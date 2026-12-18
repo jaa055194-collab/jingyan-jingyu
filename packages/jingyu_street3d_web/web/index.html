@@ -36,8 +36,15 @@
     z-index: 2; width: 72px; height: 72px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.92); color: #2d3b48;
     font: 600 15px/1.2 system-ui, -apple-system, "Noto Sans SC", "PingFang SC", sans-serif; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); }
   #interact[hidden] { display: none; }
+  #hint { position: fixed; left: 50%; bottom: calc(154px + env(safe-area-inset-bottom)); z-index: 2;
+    transform: translateX(-50%); max-width: min(72vw, 360px); padding: 7px 14px; border-radius: 999px;
+    background: rgba(30, 40, 54, 0.82); color: #f3f6f9; text-align: center; pointer-events: none;
+    font: 600 13px/1.35 system-ui, -apple-system, "Noto Sans SC", "PingFang SC", sans-serif;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22); }
+  #hint[hidden] { display: none; }
   body.theme-dark #stick { background: rgba(30, 40, 54, 0.45); box-shadow: inset 0 0 0 2px rgba(211, 221, 232, 0.3); }
   body.theme-dark #knob, body.theme-dark #interact { background: rgba(30, 40, 54, 0.92); color: #d3dde8; }
+  body.theme-dark #hint { background: rgba(236, 242, 248, 0.9); color: #16212c; }
 </style>
 </head>
 <body>
@@ -49,6 +56,7 @@
 <button id="overview" type="button" hidden>全景</button>
 <div id="stick" role="application" aria-label="移动轮盘" hidden><div id="knob"></div></div>
 <button id="interact" type="button" hidden>互动</button>
+<div id="hint" role="status" aria-live="polite" hidden></div>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

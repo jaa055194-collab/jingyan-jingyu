@@ -7,13 +7,15 @@ import * as THREE from 'three';
 import { ACTOR_HEIGHT, ResidentActor } from './actor.js';
 import { Bridge, hostTransport } from './bridge.js';
 import { CameraRig, overviewView, residentView, villaView, wrap } from './camera.js';
+import { createInputController } from './controls.js';
 import { createDemoHost } from './demo-host.js';
 import { buildHome, homeCameraView } from './home.js';
 import { SnapshotInterpolator } from './interp.js';
-import { moveVector, stickVector } from './joystick.js';
+import { moveVector } from './joystick.js';
 import { configureLabels } from './label.js';
 import { DOOR, VILLA_BOX, assignSlots, localToStreet, plotOf, residentWorldPosition, selectResidents, streetBounds } from './lots.js';
-import { correctPlayer, createPlayer, stepPlayer } from './player.js';
+import { pickNearest } from './picking.js';
+import { createPlayer, reconcilePlayer, rememberPending, stepPlayer } from './player.js';
 import {
   PROTOCOL_VERSION, cameraPayload, doorInteractPayload, enterHomePayload, helloPayload, inputPayload, readyPayload, roomChangePayload, statsPayload, summarizeErrors, tapPayload,
   validateDoorState, validateFocus, validateHelloAck, validateHome, validateHomeRoom, validateLayout, validatePlayer, validatePresence, validateTheme, validateVrmModel,
@@ -26,16 +28,32 @@ import { VrmRuntime } from './vrm.js';
 import { defaultVrmConfig } from './vrm-model.js';
 import { buildInterior } from './interior-build.js';
 import {
-  createDoorStates, doorLine, doorSpan, interiorWorld, isDoorOpen, loadedCells, passageDoor, roomAt, setDoorTarget, spawnInside, stepDoors, toggleDoor, validateManifest,
+  createDoorStates, doorLine, doorSpan, interiorWorld, isDoorOpen, loadedCells, passageDoor, roomAt, setDoorTarget, spawnInside, stepDoors, toggleDoor, validateManifest, wallSegments,
 } from './interior.js';
 
 const FRAME_MIN_MS = 1000 / 30;
 const TAP_SLOP_PX = 10;
 const TAP_MAX_MS = 300;
-const RESIDENT_TAP_PX = 28;
 const SHADOW_HEIGHT = 13;
 const INPUT_INTERVAL_MS = 200; // at most 5 walking inputs per second
-const INTERACT_RANGE = 2.2; // metres to a villa door or a resident
+const INTERACT_RANGE = 2.2; // metres to a door or a resident
+const FOLLOW_RADIUS = 16;
+const FOLLOW_ELEV = 0.62;
+const HOME_TARGET_Y = 1.12;
+const HOME_ELEV = 0.38;
+const DOOR_NAMES = Object.freeze({
+  entry: '入户门', ldk_corridor: '客厅—走廊门', bed2: '次卧门', study: '书房门', guestbath: '客卫门',
+  laundry: '洗衣房门', master: '主卧门', masterbath: '主卫门', closet: '衣帽间门',
+  case_gallery_ldk: '客厅拱门', case_tea_ldk: '茶室拱门', case_foyer_gallery: '门厅拱门', case_tea_foyer: '茶室侧拱门',
+});
+const REASON_TEXT = Object.freeze({
+  indoor_requires_invitation: '需要主人邀请才能进入',
+  door_locked: '这扇门现在打不开',
+  visit_ended: '拜访已结束',
+  visit_timed_out: '拜访已超时',
+  invitation_revoked: '邀请已撤销',
+  access_revoked: '已没有室内权限',
+});
 
 const NOTICE = Object.freeze({
   waiting: '等待宿主',
@@ -56,12 +74,22 @@ const stick = { x: 0, y: 0, active: false, magnitude: 0 };
 const stickEl = document.getElementById('stick');
 const knobEl = document.getElementById('knob');
 const interactEl = document.getElementById('interact');
+const hintEl = document.getElementById('hint');
 let player = null;
 let playerActor = null;
 let world = null;
 let follow = false;
-let inputSeq = 0;
+// Seeded from wall-clock milliseconds so a reloaded page never replays sequence numbers the host
+// already accepted for this resident (the host rejects stale intents).
+let inputSeq = Date.now();
 let lastInput = 0;
+let stopInputPending = false;
+let wasMoving = false;
+let lastPlayerSeq = -1;
+const pendingInputs = [];
+let selectedTarget = null;
+let doorHintOverride = null;
+let hintText = '';
 const flags = { acked: false, laidOut: false, paused: false, readyPending: false, restoredPending: false };
 const villas = new Map(); // spaceId -> { villa, space }; space is the applied layout entry with its slot
 const actors = new Map(); // residentId -> ResidentActor, only the residents on screen
@@ -106,6 +134,23 @@ let interior = null;
 let doorStates = null;
 let interiorPlayer = null;
 let currentCell = null;
+
+// One controller owns every pointer that could move the character. It never touches the camera.
+const input = createInputController({ onChange: onInputChange });
+
+function onInputChange(next, reason) {
+  Object.assign(stick, next);
+  if (knobEl) {
+    const k = input.knob;
+    knobEl.style.transform = `translate(${k.x}px, ${k.y}px)`;
+  }
+  if (stick.active && sceneMode === 'street' && !follow) startFollow();
+  if (reason && reason !== 'move') {
+    if (config.walk) stopInputPending = true;
+  }
+  requestRender();
+  updateHint();
+}
 
 function errorText(e) {
   return e && typeof e.message === 'string' ? e.message : String(e);
@@ -165,6 +210,7 @@ function boot() {
     overviewButton.addEventListener('click', flyOverview);
     window.addEventListener('resize', onResize);
     window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('blur', onWindowBlur);
     document.addEventListener('visibilitychange', onVisibility);
   } catch (e) {
     bridge.error('internal', `page setup failed: ${errorText(e)}`, { fatal: true });
@@ -315,15 +361,21 @@ function refreshPlayerVisual() {
 }
 
 function refreshHomeActors() {
-  if (!home || !homeSnapshot) return;
+  if (!homeSnapshot) return;
   for (const actor of homeActors.values()) actor.dispose();
   homeActors.clear();
   addHomeActors();
 }
 
 function onPageHide() {
+  input.suspend('pagehide');
   vrmRuntime?.dispose();
   vrmRuntime = null;
+}
+
+function onWindowBlur() {
+  input.suspend('blur');
+  requestRender();
 }
 
 function onHelloAck(p, ref) {
@@ -532,6 +584,8 @@ function onFocus(p, ref) {
       bridge.error('bad_payload', `focus: resident ${id} is not on screen`, { ref });
       return;
     }
+    follow = false;
+    rig.stopChase();
     rig.flyTo(residentView(actor.group.position, rig.view.az), { mode: 'resident', spaceId: actor.group.userData.spaceId, id });
     syncButton();
     requestRender();
@@ -548,7 +602,35 @@ function setStreetVisible(visible) {
   setControlsVisible(visible && !!player);
 }
 
+function setControlsVisible(visible) {
+  if (stickEl) stickEl.hidden = !visible;
+  if (interactEl) interactEl.hidden = !visible;
+  input.setEnabled(visible);
+  if (!visible) {
+    if (hintEl) hintEl.hidden = true;
+    hintText = '';
+  } else {
+    updateHint();
+  }
+}
+
+function setHint(text) {
+  if (!hintEl) return;
+  const next = text || '';
+  if (next === hintText) return;
+  hintText = next;
+  hintEl.textContent = next;
+  hintEl.hidden = !next;
+}
+
 function clearHome() {
+  input.clear('home');
+  follow = false;
+  rig?.stopChase();
+  pendingInputs.length = 0;
+  lastPlayerSeq = -1;
+  selectedTarget = null;
+  doorHintOverride = null;
   for (const actor of homeActors.values()) actor.dispose();
   homeActors.clear();
   home?.dispose();
@@ -561,29 +643,19 @@ function clearHome() {
   homeSnapshot = null;
 }
 
-// Camera framing for one interior cell (or the legacy single room).
-function frameHome({ redraw = false } = {}) {
+// Camera framing for one interior cell (or the legacy single room). The interior follows the
+// player with a room-constrained, occlusion-aware third-person camera; the legacy room keeps the
+// original fixed view.
+function frameHome({ redraw = false, resetCamera = false } = {}) {
   if (!homeSnapshot) return;
   if (interior && currentCell) {
     const room = interiorManifest.rooms.find((r) => r.id === currentCell);
     if (room) {
-      const cx = (room.minX + room.maxX) / 2;
-      const cz = (room.minZ + room.maxZ) / 2;
-      const span = Math.max(room.maxX - room.minX, room.maxZ - room.minZ);
-      rig.setBounds({ minX: room.minX, maxX: room.maxX, minZ: room.minZ, maxZ: room.maxZ }, { margin: 0, maxDistance: span * 2 });
       stage.camera.fov = 60;
       stage.camera.updateProjectionMatrix();
-      // The real shell has solid walls, so the camera must stand inside the cell: 1.2 m in from
-      // the far corner at eye height, looking across the room at the cell centre.
-      const inset = Math.min(1.2, span * 0.18);
-      const eye = { x: room.maxX - inset, y: 1.7, z: room.maxZ - inset };
-      const target = { x: cx, y: 1.0, z: cz };
-      const dx = eye.x - target.x; const dy = eye.y - target.y; const dz = eye.z - target.z;
-      const radius = Math.max(0.5, Math.hypot(dx, dy, dz));
-      const view = { target, radius, az: Math.atan2(dx, dz), elev: Math.asin(Math.max(-1, Math.min(1, dy / radius))) };
-      rig.jumpTo(view, { mode: 'home', spaceId: homeSnapshot.space.spaceId, quiet: true });
       stage.fitShadow({ minX: room.minX, maxX: room.maxX, minZ: room.minZ, maxZ: room.maxZ }, 3.2);
       stage.shadowsDirty();
+      startInteriorChase(resetCamera);
       if (redraw) flags.readyPending = true;
       overviewButton.hidden = true;
       requestRender();
@@ -591,6 +663,8 @@ function frameHome({ redraw = false } = {}) {
     }
   }
   if (!home) return;
+  follow = false;
+  rig.stopChase();
   rig.setBounds({ minX: -0.5, maxX: 0.5, minZ: 0.2, maxZ: 1.2 }, { margin: 0, maxDistance: 6 });
   const view = homeCameraView(lens());
   stage.camera.fov = view.fov;
@@ -620,7 +694,7 @@ function onHome(p, ref) {
   }
   counts = { shown: homeActors.size, culled: 0, unplaced: 0 };
   flags.laidOut = true;
-  frameHome({ redraw: true });
+  frameHome({ redraw: true, resetCamera: true });
 }
 
 // Multi-cell interior: build the procedural cells/doors, spawn the player just inside the entry
@@ -631,9 +705,9 @@ function enterInterior() {
   stage.scene.add(interior.group);
   const entry = interiorManifest.doors.find((d) => d.connects.includes('outside')) ?? interiorManifest.doors[0];
   const defaultCell = entry.connects.find((c) => c !== 'outside') ?? interiorManifest.rooms[0].id;
-  // ?cell=<id> (demo/evidence) starts in a given cell next to one of its hinged doors.
-  const requested = params.get('cell');
-  currentCell = interiorManifest.rooms.some((r) => r.id === requested) ? requested : defaultCell;
+  // Host-selected room first (re-entry), then ?cell=<id> (demo/evidence), then the entry cell.
+  const requested = [homeSnapshot?.roomId, params.get('cell')].find((id) => interiorManifest.rooms.some((r) => r.id === id));
+  currentCell = requested ?? defaultCell;
   const startDoor = interiorManifest.doors.find((d) => d.openDeg !== null && d.connects.includes(currentCell) && !d.connects.includes('outside'))
     ?? interiorManifest.doors.find((d) => d.connects.includes(currentCell));
   const spawn = startDoor ? spawnInside(interiorManifest, startDoor, currentCell) : spawnInside(interiorManifest, entry, currentCell);
@@ -647,36 +721,68 @@ function enterInterior() {
   setControlsVisible(true);
 }
 
-// Switch the active cell (door passage or home-room); reload cells and reframe the camera.
-function setCell(roomId, { report = true } = {}) {
+// Switch the active cell (door passage or home-room); clear held input so it cannot carry across
+// rooms, reload cells and reframe the camera. `reposition` moves the player into the new room (a
+// host-requested home-room switch); walking through a doorway already put the player there.
+function setCell(roomId, { report = true, reposition = false } = {}) {
   if (!interior || !interiorManifest.rooms.some((r) => r.id === roomId)) return false;
+  input.clear('room_switch');
+  selectedTarget = null;
+  doorHintOverride = null;
+  pendingInputs.length = 0;
   currentCell = roomId;
   interior.setCells(loadedCells(interiorManifest, roomId));
+  if (reposition && interiorPlayer) {
+    const room = interiorManifest.rooms.find((r) => r.id === roomId);
+    const anchor = interiorManifest.anchors?.rooms?.[roomId];
+    let point = anchor;
+    if (!point && room) {
+      const door = interiorManifest.doors.find((d) => d.connects.includes(roomId));
+      point = door ? spawnInside(interiorManifest, door, roomId) : { x: (room.minX + room.maxX) / 2, z: (room.minZ + room.maxZ) / 2 };
+    }
+    if (point) {
+      interiorPlayer.x = point.x;
+      interiorPlayer.z = point.z;
+      interiorPlayer.moving = false;
+      if (playerActor) playerActor.update({ x: point.x, y: 0, z: point.z, motion: 'idle' }, 0);
+    }
+  }
   if (report && bridge && !bridge.dead) bridge.send('room-change', roomChangePayload({ roomId }));
-  frameHome({ redraw: true });
+  frameHome({ redraw: true, resetCamera: true });
   return true;
 }
 
-// The own-home residents (self / own_ai) use the same VRM-or-chibi factory as the street.
+// Positions home residents: self is the local player inside the multi-cell interior, so only the
+// other residents/own AIs are drawn as actors. Coordinates are room-local in the host frame; keep
+// them when they fall inside the loaded current room, otherwise place them safely inside it.
+function placeHomeResident(resident, room) {
+  if (!room) return { x: Math.min(3, Math.max(-3, resident.x)), z: Math.min(3, Math.max(-3, resident.z)) };
+  const inside = resident.x >= room.minX + 0.5 && resident.x <= room.maxX - 0.5
+    && resident.z >= room.minZ + 0.5 && resident.z <= room.maxZ - 0.5;
+  if (inside) return { x: resident.x, z: resident.z };
+  return {
+    x: Math.min(room.maxX - 0.6, Math.max(room.minX + 0.6, (room.minX + room.maxX) / 2 + resident.x * 0.3)),
+    z: Math.min(room.maxZ - 0.6, Math.max(room.minZ + 0.6, (room.minZ + room.maxZ) / 2 + resident.z * 0.3)),
+  };
+}
+
+// The home residents (own_ai / self in the legacy room) use the same VRM-or-chibi factory.
 function addHomeActors() {
   if (!homeSnapshot) return;
   const parent = interior ? interior.group : home?.group;
   if (!parent) return;
   const room = interiorManifest?.rooms.find((r) => r.id === currentCell);
   for (const resident of homeSnapshot.residents) {
+    if (interior && resident.role === 'self') continue;
+    if (homeActors.has(resident.residentId)) continue;
     const actor = createResidentActor({
       id: resident.residentId,
       spaceId: resident.spaceId,
       role: resident.role,
       label: resident.label ?? '',
     });
-    let x = Math.min(3, Math.max(-3, resident.x));
-    let z = Math.min(3, Math.max(-3, resident.z));
-    if (room) {
-      x = Math.min(room.maxX - 0.6, Math.max(room.minX + 0.6, (room.minX + room.maxX) / 2 + resident.x * 0.3));
-      z = Math.min(room.maxZ - 0.6, Math.max(room.minZ + 0.6, (room.minZ + room.maxZ) / 2 + resident.z * 0.3));
-    }
-    const position = { x, y: 0, z, motion: 'idle' };
+    const { x, z } = placeHomeResident(resident, room);
+    const position = { x, y: 0, z, motion: resident.motion ?? 'idle' };
     actor.group.position.set(x, 0, z);
     actor.group.userData.spaceId = resident.spaceId;
     actor.update(position, 0);
@@ -692,7 +798,14 @@ function onHomeRoom(p, ref) {
     return;
   }
   if (interior) {
-    if (!setCell(r.roomId, { report: false })) {
+    if (r.roomId === currentCell) {
+      // The host/client may echo a room change the page already made. Re-anchoring the player
+      // here would teleport it back to the room centre, so an already-current cell is a no-op.
+      updateHint();
+      requestRender();
+      return;
+    }
+    if (!setCell(r.roomId, { report: false, reposition: true })) {
       bridge.error('bad_payload', `home-room: room ${r.roomId} is not an interior cell`, { ref });
     }
     return;
@@ -727,6 +840,7 @@ function onHomeExit() {
 }
 
 // host -> page door-state: the host is authoritative (permission for friend doors lives there).
+// A denial keeps the door shut and says why in the hint instead of pretending the door moved.
 function onDoorState(p, ref) {
   const r = validateDoorState(p);
   if (!r.door) {
@@ -735,7 +849,15 @@ function onDoorState(p, ref) {
   }
   reportErrors(r.errors, ref);
   if (!doorStates) return;
-  setDoorTarget(doorStates, r.door.doorId, r.door.state === 'open');
+  if (r.door.state === 'locked') {
+    setDoorTarget(doorStates, r.door.doorId, false);
+    doorHintOverride = { doorId: r.door.doorId, text: REASON_TEXT[r.door.reason] || '这扇门现在打不开' };
+  } else {
+    setDoorTarget(doorStates, r.door.doorId, r.door.state === 'open');
+    if (doorHintOverride?.doorId === r.door.doorId) doorHintOverride = null;
+  }
+  interior?.applyDoorAngles();
+  updateHint();
   requestRender();
 }
 
@@ -744,6 +866,7 @@ function onDoorState(p, ref) {
 function flyOverview() {
   if (!rig) return;
   follow = false;
+  rig.stopChase();
   rig.flyTo(overviewView(bounds, lens()), { mode: 'overview' });
   syncButton();
   requestRender();
@@ -752,6 +875,8 @@ function flyOverview() {
 function flyVilla(spaceId) {
   const rec = villas.get(spaceId);
   if (!rec) return false;
+  follow = false;
+  rig.stopChase();
   rig.flyTo(villaView(rec.space.slot, rec.villa.height, lens()), { mode: 'villa', spaceId });
   syncButton();
   requestRender();
@@ -774,6 +899,85 @@ function onUserMove() {
   refreshResidents();
 }
 
+// World-space blockers for the street follow camera and ray picking: the villa building volumes
+// (not the whole plots), so the camera looks over the yard and near the facade without clipping
+// through a house.
+function villaBuildingBox(rec) {
+  if (!rec?.space) return null;
+  const slot = rec.space.slot;
+  const a = localToStreet(slot, VILLA_BOX.xMin, 0, VILLA_BOX.zMin);
+  const b = localToStreet(slot, VILLA_BOX.xMax, 0, VILLA_BOX.zMax);
+  const height = Number.isFinite(rec.villa?.height) ? rec.villa.height : 6;
+  return {
+    minX: Math.min(a.x, b.x), maxX: Math.max(a.x, b.x),
+    minZ: Math.min(a.z, b.z), maxZ: Math.max(a.z, b.z),
+    minY: 0, maxY: height,
+  };
+}
+
+function streetObstacles() {
+  const boxes = [];
+  for (const rec of villas.values()) {
+    const box = villaBuildingBox(rec);
+    if (box) boxes.push(box);
+  }
+  return boxes;
+}
+
+// Room-confined blockers for the interior follow camera: current room walls (as the room bounds),
+// loaded-cell furniture taller than 0.75 m, and the ceiling. The camera never leaves the current
+// cell, so it cannot look through a solid outer wall.
+function interiorCameraWorld(room) {
+  const cells = new Set(interior?.cells ?? [currentCell]);
+  const boxes = [];
+  for (const f of interiorManifest.furniture) {
+    if (!cells.has(f.room) || f.height < 0.75) continue;
+    boxes.push({ minX: f.minX, maxX: f.maxX, minZ: f.minZ, maxZ: f.maxZ, minY: 0, maxY: f.height });
+  }
+  return {
+    bounds: {
+      minX: room.minX, maxX: room.maxX, minZ: room.minZ, maxZ: room.maxZ,
+      minY: 0.12, maxY: interiorManifest.wallHeight - 0.12,
+    },
+    obstacles: boxes,
+    padding: 0.24,
+    clearance: 0.3,
+    minRadius: 1.8,
+  };
+}
+
+// Follows the player inside the current cell. `reset` starts a fresh view from the far corner of
+// the room; otherwise the player's current orbit angles and zoom are kept while the target moves.
+function startInteriorChase(reset = false) {
+  if (!rig || !interiorPlayer || !currentCell || !interiorManifest) return;
+  const room = interiorManifest.rooms.find((r) => r.id === currentCell);
+  if (!room) return;
+  const target = { x: interiorPlayer.x, y: HOME_TARGET_Y, z: interiorPlayer.z };
+  const world = interiorCameraWorld(room);
+  if (reset || !rig.chase) {
+    const span = Math.max(room.maxX - room.minX, room.maxZ - room.minZ);
+    const radius = Math.min(5.4, Math.max(3.0, span * 0.62));
+    const inset = Math.min(1.0, span * 0.15);
+    // Put the camera in the room corner farthest from the player so it looks across the room
+    // (and the player) instead of into the nearest wall.
+    const corners = [
+      { x: room.minX + inset, z: room.minZ + inset },
+      { x: room.minX + inset, z: room.maxZ - inset },
+      { x: room.maxX - inset, z: room.minZ + inset },
+      { x: room.maxX - inset, z: room.maxZ - inset },
+    ];
+    const distTo = (c) => Math.hypot(c.x - interiorPlayer.x, c.z - interiorPlayer.z);
+    const eye = corners.reduce((best, c) => (distTo(c) > distTo(best) ? c : best), corners[0]);
+    const az = Math.atan2(eye.x - interiorPlayer.x, eye.z - interiorPlayer.z);
+    follow = true;
+    rig.startChase({ target, az, elev: HOME_ELEV, radius, ...world });
+  } else {
+    follow = true;
+    rig.setChaseTarget(target.x, target.y, target.z);
+    rig.setChaseWorld(world);
+  }
+}
+
 function syncButton() {
   const mode = rig.flight ? rig.flight.mode : rig.mode;
   overviewButton.hidden = sceneMode === 'home' || !flags.laidOut || bridge.dead || mode === 'overview';
@@ -789,7 +993,7 @@ function sameView(a, b) {
 // After a layout change or a resize, keeps the overview or the focused villa framed. A flight the
 // host or the user asked for finishes first; a dragged camera stays where it is.
 function reframe(jump) {
-  if (sceneMode === 'home' || !rig || rig.dragging) return;
+  if (sceneMode === 'home' || !rig || rig.dragging || rig.chase) return;
   const f = rig.flight;
   if (f && !f.quiet) return;
   const mode = f ? f.mode : rig.mode;
@@ -859,7 +1063,7 @@ function stopFrames() {
   if (raf !== 0) cancelAnimationFrame(raf);
   raf = 0;
   adaptive.last = 0;
-  releaseStick();
+  input.clear('stopFrames');
 }
 
 function drawFrame(now) {
@@ -878,14 +1082,54 @@ function drawFrame(now) {
   if (busy) requestRender();
 }
 
+// Sends one bounded walking intent (moving or an explicit stop) and remembers the predicted
+// position at that sequence so a correction answering it keeps later unacknowledged motion.
+function sendWalkInput(now, moveX, moveZ, x, z) {
+  if (!bridge || bridge.dead || !config.walk) return;
+  lastInput = now;
+  inputSeq += 1;
+  rememberPending(pendingInputs, { seq: inputSeq, x, z });
+  bridge.send('input', inputPayload({ seq: inputSeq, moveX, moveZ, x, z }));
+}
+
 // Advances the camera and the residents, draws one frame and says whether another one is needed.
 function step(now) {
   const dt = lastFrame === 0 ? 0 : Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
   trackFrameInterval(now);
   const t0 = performance.now();
-  let busy = rig.update(now);
+  let busy = false;
   if (sceneMode === 'street') {
+    if (player && playerActor) {
+      // The stick only ever moves the character; the camera follows separately below.
+      const move = moveVector(stick, rig.view.az);
+      stepPlayer(player, move, dt, world);
+      if (playerActor.update({ x: player.x, y: 0, z: player.z, motion: player.moving ? 'walk' : 'idle' }, dt, { visible: true })) busy = true;
+      if (player.moving) busy = true;
+      if (config.walk) {
+        if (player.moving && now - lastInput >= INPUT_INTERVAL_MS) {
+          stopInputPending = false;
+          sendWalkInput(now, move.x, move.z, player.x, player.z);
+        } else if (!player.moving && (stopInputPending || wasMoving) && now - lastInput >= INPUT_INTERVAL_MS) {
+          stopInputPending = false;
+          sendWalkInput(now, 0, 0, player.x, player.z);
+        }
+        if (stopInputPending || (wasMoving && !player.moving)) busy = true;
+      }
+      wasMoving = player.moving;
+      if (follow && rig.chase) {
+        rig.setChaseTarget(player.x, 0.95, player.z);
+        rig.setChaseWorld({ bounds: null, obstacles: streetObstacles(), padding: 0.3, clearance: 0.35, minRadius: 2.2 });
+        // Keep the short entry flight aimed at the moving player so its arrival never snaps back
+        // to where the player stood when the stick was first touched.
+        if (rig.flight?.to?.target) {
+          rig.flight.to.target.x = player.x;
+          rig.flight.to.target.y = 0.95;
+          rig.flight.to.target.z = player.z;
+        }
+      }
+    }
+    busy = rig.update(now) || busy;
     updateFrustum();
     for (const [id, actor] of actors) {
       const s = interp.sample(id, now);
@@ -900,38 +1144,57 @@ function step(now) {
       // catches the resident up from the time-stamped snapshots.
       if (!s.settled && visible) busy = true;
     }
-    if (player && playerActor) {
-      const move = moveVector(stick, rig.view.az);
-      const bx = player.x;
-      const bz = player.z;
-      stepPlayer(player, move, dt, world);
-      followPlayer(player.x - bx, player.z - bz);
-      if (playerActor.update({ x: player.x, y: 0, z: player.z, motion: player.moving ? 'walk' : 'idle' }, dt, { visible: true })) busy = true;
-      if (player.moving) busy = true;
-      if (config.walk && player.moving && now - lastInput >= INPUT_INTERVAL_MS) {
-        lastInput = now;
-        inputSeq += 1;
-        bridge.send('input', inputPayload({ seq: inputSeq, moveX: move.x, moveZ: move.z, x: player.x, z: player.z }));
-      }
-    }
   } else if (sceneMode === 'home' && interior && interiorPlayer) {
     // Interior walking: collide with walls / furniture / closed doors of the loaded cells, and
-    // switch cell when the player passes through an open doorway.
+    // switch cell when the player passes through an open doorway. The same stick only moves the
+    // character; the third-person chase camera follows inside the current room.
     const move = moveVector(stick, rig.view.az);
     const world = interiorWorld(interiorManifest, doorStates, interior.cells);
     const before = roomAt(interiorManifest, interiorPlayer.x, interiorPlayer.z);
     stepPlayer(interiorPlayer, move, dt, world);
     const after = roomAt(interiorManifest, interiorPlayer.x, interiorPlayer.z);
+    let switched = false;
     if (after && after !== before && after !== currentCell) {
       const door = passageDoor(interiorManifest, doorStates, before, after);
-      if (door) setCell(after);
+      if (door) {
+        setCell(after, { report: true });
+        selectedTarget = null;
+        switched = true;
+      }
+    }
+    if (switched) {
+      // setCell cleared the stick: never replay this frame's stale move into the new room. The
+      // room-change message itself is the host's transition intent and already stops walking.
+      interiorPlayer.moving = false;
+      wasMoving = false;
+      stopInputPending = false;
     }
     if (playerActor) {
       if (playerActor.update({ x: interiorPlayer.x, y: 0, z: interiorPlayer.z, motion: interiorPlayer.moving ? 'walk' : 'idle' }, dt, { visible: true })) busy = true;
     }
     if (interiorPlayer.moving) busy = true;
+    if (config.walk && !switched) {
+      if (interiorPlayer.moving && now - lastInput >= INPUT_INTERVAL_MS) {
+        stopInputPending = false;
+        sendWalkInput(now, move.x, move.z, interiorPlayer.x, interiorPlayer.z);
+      } else if (!interiorPlayer.moving && (stopInputPending || wasMoving) && now - lastInput >= INPUT_INTERVAL_MS) {
+        stopInputPending = false;
+        sendWalkInput(now, 0, 0, interiorPlayer.x, interiorPlayer.z);
+      }
+      if (stopInputPending || (wasMoving && !interiorPlayer.moving)) busy = true;
+    }
+    wasMoving = interiorPlayer.moving;
+    const room = interiorManifest.rooms.find((r) => r.id === currentCell);
+    if (room && rig.chase) {
+      rig.setChaseTarget(interiorPlayer.x, HOME_TARGET_Y, interiorPlayer.z);
+      rig.setChaseWorld(interiorCameraWorld(room));
+    }
+    busy = rig.update(now) || busy;
     if (stepDoors(doorStates, dt)) { interior.applyDoorAngles(); busy = true; }
+  } else {
+    busy = rig.update(now) || busy;
   }
+  updateHint();
   stage.setViewDistance(sceneMode === 'home' ? 18 : rig.view.radius);
   perf.calls = stage.render();
   perf.frames += 1;
@@ -1023,66 +1286,48 @@ function ensurePlayer() {
   setControlsVisible(sceneMode === 'street');
 }
 
-function setControlsVisible(visible) {
-  if (stickEl) stickEl.hidden = !visible;
-  if (interactEl) interactEl.hidden = !visible;
-}
-
-// The camera keeps its orbit angles and moves with the player.
-function followPlayer(dx, dz) {
-  if (!follow || !rig || rig.flight || (dx === 0 && dz === 0)) return;
-  rig.controls.target.x += dx;
-  rig.controls.target.z += dz;
-  stage.camera.position.x += dx;
-  stage.camera.position.z += dz;
-}
-
+// Starts following the street player with an occlusion-aware third-person orbit. The camera
+// begins with a short flight to the follow view, then tracks the player every frame.
 function startFollow() {
-  if (!player || !rig) return;
+  if (!player || !rig || sceneMode !== 'street' || follow) {
+    requestRender();
+    return;
+  }
   follow = true;
-  // A third-person view from above and behind: high enough to see over fences and hedges.
-  if (!rig.flight) rig.flyTo({ target: { x: player.x, y: 0.9, z: player.z }, radius: 16, az: rig.view.az, elev: 0.62 }, { mode: 'free' });
+  const view = rig.view;
+  const target = { x: player.x, y: 0.95, z: player.z };
+  rig.startChase({
+    target, az: view.az, elev: FOLLOW_ELEV, radius: FOLLOW_RADIUS,
+    bounds: null, obstacles: streetObstacles(), padding: 0.3, clearance: 0.35, minRadius: 2.2,
+  });
+  rig.flyTo({ target: { ...target }, radius: FOLLOW_RADIUS, az: view.az, elev: FOLLOW_ELEV }, { mode: 'free' });
+  syncButton();
   requestRender();
 }
 
-function releaseStick() {
-  stick.x = 0;
-  stick.y = 0;
-  stick.active = false;
-  stick.magnitude = 0;
-  if (knobEl) knobEl.style.transform = 'translate(0px, 0px)';
-}
-
+// Window-level pointer ownership: the stick only moves the character; extra fingers, losing
+// focus, capture loss and room switches clear the input (R3/W3).
 function bindStick() {
   if (!stickEl) return;
-  let pointerId = null;
-  const update = (e) => {
-    const r = stickEl.getBoundingClientRect();
-    const radius = Math.max(1, r.width / 2);
-    const dx = e.clientX - (r.left + r.width / 2);
-    const dy = e.clientY - (r.top + r.height / 2);
-    Object.assign(stick, stickVector(dx, dy, radius));
-    const len = Math.hypot(dx, dy) || 1;
-    const reach = Math.min(1, len / radius) * Math.max(0, radius - 22);
-    if (knobEl) knobEl.style.transform = `translate(${(dx / len) * reach}px, ${(dy / len) * reach}px)`;
-    if (stick.active && !follow) startFollow();
-    requestRender();
-  };
-  const end = (e) => {
-    if (e.pointerId !== pointerId) return;
-    pointerId = null;
-    releaseStick();
-    requestRender();
-  };
-  stickEl.addEventListener('pointerdown', (e) => {
-    pointerId = e.pointerId;
-    try { stickEl.setPointerCapture(e.pointerId); } catch { /* synthetic pointers cannot be captured */ }
-    update(e);
-    e.preventDefault();
-  });
-  stickEl.addEventListener('pointermove', (e) => { if (e.pointerId === pointerId) update(e); });
-  stickEl.addEventListener('pointerup', end);
-  stickEl.addEventListener('pointercancel', end);
+  const rectOf = () => stickEl.getBoundingClientRect();
+  const isStick = (target) => !!stickEl && (target === stickEl || stickEl.contains(target));
+  window.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button > 0) return;
+    const started = !stickEl.hidden && input.pointerDown({
+      pointerId: e.pointerId, x: e.clientX, y: e.clientY, onStick: isStick(e.target), rect: rectOf(),
+    });
+    if (started) {
+      try { stickEl.setPointerCapture(e.pointerId); } catch { /* synthetic pointers cannot be captured */ }
+      if (e.cancelable) e.preventDefault();
+    }
+  }, true);
+  window.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== input.activePointerId) return;
+    input.pointerMove({ pointerId: e.pointerId, x: e.clientX, y: e.clientY, rect: rectOf() });
+  }, true);
+  window.addEventListener('pointerup', (e) => input.pointerUp({ pointerId: e.pointerId, cancel: false }), true);
+  window.addEventListener('pointercancel', (e) => input.pointerUp({ pointerId: e.pointerId, cancel: true }), true);
+  stickEl.addEventListener('lostpointercapture', (e) => input.lostCapture({ pointerId: e.pointerId }));
 }
 
 function onPlayer(p, ref) {
@@ -1091,30 +1336,110 @@ function onPlayer(p, ref) {
     reportErrors(r.errors, ref);
     return;
   }
-  if (!player) return;
-  const bx = player.x;
-  const bz = player.z;
-  if (correctPlayer(player, r.player) > 0) {
-    followPlayer(player.x - bx, player.z - bz);
+  const correction = r.player;
+  // Sequence gate: a stale correction never rewinds a newer prediction, and a correction that
+  // does not apply to this scene must not consume the watermark.
+  if (correction.seq < lastPlayerSeq) return;
+  if (!player || sceneMode !== 'street') return;
+  lastPlayerSeq = correction.seq;
+  // The host may answer with a globally bumped sequence (for example after a room change). Keep
+  // future page inputs above it instead of replaying a sequence the host already accepted.
+  inputSeq = Math.max(inputSeq, correction.seq);
+  const result = reconcilePlayer(player, correction, pendingInputs);
+  if (result.distance > 0 || result.snapped) {
     requestRender();
+    updateHint();
   }
+}
+
+function doorLabel(doorId) {
+  return DOOR_NAMES[doorId] || '门';
+}
+
+function doorCenter(door) {
+  const span = doorSpan(door);
+  return span.alongX
+    ? { x: (span.lo + span.hi) / 2, z: doorLine(door) }
+    : { x: doorLine(door), z: (span.lo + span.hi) / 2 };
+}
+
+function nearestInteriorDoor() {
+  if (!interior || !interiorManifest || !interiorPlayer) return null;
+  let best = null;
+  let bestD = INTERACT_RANGE;
+  for (const d of interiorManifest.doors) {
+    if (d.connects.includes('outside')) continue;
+    const c = doorCenter(d);
+    const dist = Math.hypot(c.x - interiorPlayer.x, c.z - interiorPlayer.z);
+    if (dist < bestD) { bestD = dist; best = d; }
+  }
+  return best;
+}
+
+function selectionText(selected) {
+  if (!selected) return '';
+  if (selected.kind === 'door') return `${isDoorOpen(doorStates, selected.id) ? '关门' : '开门'} · ${doorLabel(selected.id)}`;
+  if (selected.kind === 'furniture') return '查看 · 家具';
+  if (selected.kind === 'resident') return `互动 · ${selected.label || '居民'}`;
+  return '';
+}
+
+// One consistent hint derived from the same authoritative door state, player position and
+// nearest target that drive collision and interaction on every device.
+function updateHint() {
+  if (sceneMode === 'home' && interior && interiorPlayer) {
+    if (stick.active) { setHint(''); return; }
+    if (selectedTarget?.kind === 'door') {
+      // A door selection is proximity-bound: walking away retires it so it can never pin a hint.
+      const selected = interiorManifest.doors.find((d) => d.id === selectedTarget.id);
+      const center = selected ? doorCenter(selected) : null;
+      if (!center || Math.hypot(center.x - interiorPlayer.x, center.z - interiorPlayer.z) > INTERACT_RANGE) {
+        selectedTarget = null;
+      }
+    }
+    if (doorHintOverride) {
+      const near = nearestInteriorDoor();
+      if (near && near.id === doorHintOverride.doorId) {
+        setHint(doorHintOverride.text);
+        return;
+      }
+      // A denial/pending-close notice belongs to its door: walking away retires it instead of
+      // leaving a permanent banner over every other room.
+      doorHintOverride = null;
+    }
+    const door = nearestInteriorDoor();
+    if (door) {
+      setHint(`${isDoorOpen(doorStates, door.id) ? '关门' : '开门'} · ${doorLabel(door.id)}`);
+      return;
+    }
+    if (selectedTarget) { setHint(selectionText(selectedTarget)); return; }
+    setHint('');
+    return;
+  }
+  if (sceneMode === 'street' && player) {
+    if (stick.active) { setHint(''); return; }
+    const target = nearestTarget();
+    if (target?.kind === 'villa') {
+      const rec = villas.get(target.id);
+      const name = rec?.space.label ?? rec?.space.spaceId ?? '';
+      setHint(rec?.space.relation === 'self' ? '进入我的家' : rec?.space.relation === 'friend' ? `拜访 ${name}` : `查看 ${name}`);
+      return;
+    }
+    if (target?.kind === 'resident') {
+      const meta = interp.meta(target.id);
+      setHint(`互动 · ${meta?.label || '居民'}`);
+      return;
+    }
+    if (selectedTarget) { setHint(selectionText(selectedTarget)); return; }
+  }
+  setHint('');
 }
 
 // The nearest thing the interact button can act on: an interior door, a villa door or a resident.
 function nearestTarget() {
   if (sceneMode === 'home' && interior && interiorPlayer) {
-    let best = null;
-    let bestD = INTERACT_RANGE;
-    for (const d of interiorManifest.doors) {
-      if (d.connects.includes('outside')) continue;
-      const span = doorSpan(d);
-      const s = span.alongX
-        ? { x: (span.lo + span.hi) / 2, z: doorLine(d) }
-        : { x: doorLine(d), z: (span.lo + span.hi) / 2 };
-      const dist = Math.hypot(s.x - interiorPlayer.x, s.z - interiorPlayer.z);
-      if (dist < bestD) { bestD = dist; best = { kind: 'door', id: d.id }; }
-    }
-    return best;
+    const door = nearestInteriorDoor();
+    return door ? { kind: 'door', id: door.id } : null;
   }
   if (!player) return null;
   let best = null;
@@ -1138,6 +1463,19 @@ function nearestTarget() {
   return best;
 }
 
+// Optimistic local toggle followed by the host-authoritative door-state; a denial/pending close
+// arrives as a later door-state and is rendered from that, never from local guesswork alone.
+function toggleDoorFromPage(doorId) {
+  const open = !isDoorOpen(doorStates, doorId);
+  toggleDoor(doorStates, doorId);
+  interior.applyDoorAngles();
+  doorHintOverride = null;
+  selectedTarget = { kind: 'door', id: doorId };
+  if (bridge && !bridge.dead) bridge.send('door-interact', doorInteractPayload({ doorId, open }));
+  updateHint();
+  requestRender();
+}
+
 // Interact: interior doors toggle locally and report door-interact; the own villa's front door
 // requests entry (enter-home); other taps are reported for the host to interpret.
 function onInteract() {
@@ -1145,11 +1483,7 @@ function onInteract() {
   if (sceneMode === 'home' && interior && interiorPlayer) {
     const t = nearestTarget();
     if (!t || t.kind !== 'door') return;
-    const open = !isDoorOpen(doorStates, t.id);
-    toggleDoor(doorStates, t.id);
-    interior.applyDoorAngles();
-    bridge.send('door-interact', doorInteractPayload({ doorId: t.id, open }));
-    requestRender();
+    toggleDoorFromPage(t.id);
     return;
   }
   if (!player || sceneMode !== 'street') return;
@@ -1173,6 +1507,8 @@ function onInteract() {
 function bindTaps(canvas) {
   const down = new Map();
   let multi = false;
+  const reset = () => { down.clear(); multi = false; };
+  window.addEventListener('blur', reset);
   canvas.addEventListener('pointerdown', (e) => {
     if (down.size > 0) multi = true;
     down.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), far: false, button: e.button });
@@ -1195,39 +1531,150 @@ function bindTaps(canvas) {
   canvas.addEventListener('pointercancel', (e) => end(e, true));
 }
 
-// Residents win within 28 px of their middle on screen; otherwise the ray picks a villa's plot.
-// Taps on the road or the field are not reported.
-function tapAt(clientX, clientY) {
-  if (sceneMode === 'home' || !flags.laidOut || bridge.dead) return;
+// A ray through the tap point in world space, shared by every pick target (R3/W3).
+function tapRay(clientX, clientY) {
+  const rect = stage.canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const x = clientX - rect.left;
+  const y = clientY - rect.top;
+  ndc.set((x / rect.width) * 2 - 1, 1 - (y / rect.height) * 2);
+  stage.camera.updateMatrixWorld();
+  raycaster.setFromCamera(ndc, stage.camera);
+  return {
+    origin: { x: raycaster.ray.origin.x, y: raycaster.ray.origin.y, z: raycaster.ray.origin.z },
+    dir: { x: raycaster.ray.direction.x, y: raycaster.ray.direction.y, z: raycaster.ray.direction.z },
+  };
+}
+
+// All interior pick targets: doors, furniture and the other residents, as pure AABBs/spheres.
+function interiorTargets() {
+  const targets = [];
+  const cells = new Set(interior?.cells ?? [currentCell]);
+  for (const d of interiorManifest.doors) {
+    if (!d.connects.some((c) => cells.has(c))) continue;
+    const span = doorSpan(d);
+    const line = doorLine(d);
+    const box = span.alongX
+      ? { minX: span.lo, maxX: span.hi, minY: 0, maxY: interiorManifest.doorHeight, minZ: line - 0.24, maxZ: line + 0.24 }
+      : { minX: line - 0.24, maxX: line + 0.24, minY: 0, maxY: interiorManifest.doorHeight, minZ: span.lo, maxZ: span.hi };
+    targets.push({ id: d.id, kind: 'door', box, label: doorLabel(d.id) });
+  }
+  for (const f of interiorManifest.furniture) {
+    if (!cells.has(f.room) || f.height < 0.18) continue;
+    targets.push({
+      id: f.id, kind: 'furniture', label: '家具',
+      box: { minX: f.minX, maxX: f.maxX, minY: 0, maxY: f.height, minZ: f.minZ, maxZ: f.maxZ },
+    });
+  }
+  for (const [id, actor] of homeActors) {
+    const p = actor.group.position;
+    targets.push({
+      id, kind: 'resident', label: actor.labelText || '居民',
+      sphere: { x: p.x, y: p.y + (actor.pickHeight ?? ACTOR_HEIGHT * 0.5), z: p.z, r: 0.72 },
+    });
+  }
+  return targets;
+}
+
+function interiorWallOccluders() {
+  const walls = [];
+  const cells = new Set(interior?.cells ?? [currentCell]);
+  for (const room of interiorManifest.rooms) {
+    if (!cells.has(room.id)) continue;
+    for (const edge of ['minX', 'maxX', 'minZ', 'maxZ']) {
+      for (const segment of wallSegments(interiorManifest, room, edge)) {
+        walls.push({ ...segment, minY: 0, maxY: interiorManifest.wallHeight });
+      }
+    }
+  }
+  return walls;
+}
+
+function tapInterior(clientX, clientY) {
+  if (!interior || !interiorManifest || !interiorPlayer) return;
+  const ray = tapRay(clientX, clientY);
+  if (!ray) return;
+  const hit = pickNearest(ray.origin, ray.dir, interiorTargets(), { maxDistance: 9, occluders: interiorWallOccluders() });
+  if (!hit) {
+    selectedTarget = null;
+    updateHint();
+    return;
+  }
+  const target = hit.target;
+  selectedTarget = { kind: target.kind, id: target.id, label: target.label };
+  if (target.kind === 'door') {
+    const door = interiorManifest.doors.find((d) => d.id === target.id);
+    const center = door ? doorCenter(door) : null;
+    if (center && Math.hypot(center.x - interiorPlayer.x, center.z - interiorPlayer.z) <= INTERACT_RANGE) {
+      toggleDoorFromPage(target.id);
+      return;
+    }
+  }
+  updateHint();
+  requestRender();
+}
+
+// Raycast pick: nearest target wins. Exterior residents are spheres at body height and villas are
+// their building volumes; taps on the road/yard ground hit nothing and are not reported. A small
+// screen-space resident tolerance remains as a fallback when the ray misses a far-away body.
+// Interior taps pick doors/furniture/residents; a nearby door toggles, anything else is the hint.
+function screenResidentAt(clientX, clientY) {
   const rect = stage.canvas.getBoundingClientRect();
   const x = clientX - rect.left;
   const y = clientY - rect.top;
   const camera = stage.camera;
   camera.updateMatrixWorld();
   let best = null;
-  let bestD = RESIDENT_TAP_PX;
+  let bestD = 28;
   for (const actor of actors.values()) {
     tmp.set(0, actor.pickHeight ?? ACTOR_HEIGHT * 0.5, 0);
     actor.group.localToWorld(tmp);
     tmp.project(camera);
     if (tmp.z < -1 || tmp.z > 1) continue;
     const d = Math.hypot(((tmp.x + 1) / 2) * rect.width - x, ((1 - tmp.y) / 2) * rect.height - y);
-    if (d < bestD) {
-      bestD = d;
-      best = actor;
-    }
+    if (d < bestD) { bestD = d; best = actor; }
   }
-  if (best) {
-    bridge.send('tap', tapPayload('resident', best.id, best.group.userData.spaceId));
+  return best;
+}
+
+function tapAt(clientX, clientY) {
+  if (!flags.laidOut || bridge.dead || !stage) return;
+  if (sceneMode === 'home') {
+    tapInterior(clientX, clientY);
     return;
   }
-  ndc.set((x / rect.width) * 2 - 1, 1 - (y / rect.height) * 2);
-  raycaster.setFromCamera(ndc, camera);
-  const hit = raycaster.intersectObjects([...villas.values()].map((r) => r.villa.pick), false)[0];
-  if (!hit) return;
-  const spaceId = hit.object.userData.spaceId;
-  bridge.send('tap', tapPayload('villa', spaceId));
-  flyVilla(spaceId);
+  if (!player) return;
+  const ray = tapRay(clientX, clientY);
+  if (!ray) return;
+  const targets = [];
+  for (const [id, actor] of actors) {
+    const p = actor.group.position;
+    targets.push({
+      id, kind: 'resident', label: interp.meta(id)?.label || '居民',
+      sphere: { x: p.x, y: p.y + (actor.pickHeight ?? ACTOR_HEIGHT * 0.5), z: p.z, r: 0.78 },
+    });
+  }
+  for (const [spaceId, rec] of villas) {
+    const box = villaBuildingBox(rec);
+    if (box) targets.push({ id: spaceId, kind: 'villa', box });
+  }
+  const hit = pickNearest(ray.origin, ray.dir, targets, { maxDistance: Math.max(60, rig.view.radius + 80) });
+  if (!hit) {
+    const resident = screenResidentAt(clientX, clientY);
+    selectedTarget = null;
+    updateHint();
+    if (resident) {
+      bridge.send('tap', tapPayload('resident', resident.id, resident.group.userData.spaceId));
+    }
+    return;
+  }
+  selectedTarget = null;
+  if (hit.target.kind === 'resident') {
+    bridge.send('tap', tapPayload('resident', hit.target.id, actors.get(hit.target.id).group.userData.spaceId));
+    return;
+  }
+  bridge.send('tap', tapPayload('villa', hit.target.id));
+  flyVilla(hit.target.id);
 }
 
 // ---- stats ----
@@ -1284,7 +1731,20 @@ globalThis.__street3d = {
     mode: rig?.mode, spaceId: rig?.spaceId,
     target: rig?.controls?.target?.toArray?.() ?? null,
     position: stage?.camera?.position?.toArray?.() ?? null,
+    follow: !!rig?.chase,
+    followView: rig?.chase ? { az: rig.chase.az, elev: rig.chase.elev, radius: rig.chase.radius } : null,
   }),
+  player: () => ({
+    street: player ? { x: player.x, z: player.z, moving: player.moving } : null,
+    interior: interiorPlayer ? { x: interiorPlayer.x, z: interiorPlayer.z, moving: interiorPlayer.moving, cell: currentCell } : null,
+    lastSeq: lastPlayerSeq,
+    pendingInputs: pendingInputs.length,
+    stick: { ...stick },
+  }),
+  hint: () => hintText,
+  input: () => ({ activePointerId: input.activePointerId, pointerCount: input.pointerCount, enabled: input.enabled }),
+  doors: () => (doorStates ? [...doorStates.values()].map((s) => ({ id: s.id, target: s.target, open: s.open })) : null),
+  selected: () => (selectedTarget ? { ...selectedTarget } : null),
   interiorGraph: () => {
     if (!interior) return null;
     return { ...(interior.info?.() ?? {}), visible: interior.group.visible, cells: interior.cells };

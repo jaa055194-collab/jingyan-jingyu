@@ -5,6 +5,7 @@
 // (one finger pans along the ground, two fingers zoom and turn) and animates flights between views.
 import * as THREE from 'three';
 import { OrbitControls } from '../vendor/OrbitControls.js';
+import { resolveFollowCamera } from './camera-occlusion.js';
 import { PLOT_HALF, VILLA_BOX, localToStreet, plotOf } from './lots.js';
 
 export const FLIGHT_MS = 800;
@@ -147,6 +148,8 @@ export class CameraRig {
     this.mode = 'overview';
     this.spaceId = null;
     this.bounds = null;
+    // R3/W3 follow camera: a chase owns the orbit target and resolves occlusion every frame.
+    this.chase = null;
     this.lastPos = new THREE.Vector3();
     this.lastQuat = new THREE.Quaternion();
     const c = new OrbitControls(camera, dom);
@@ -171,7 +174,17 @@ export class CameraRig {
     // Our own update() calls c.update() every frame while damping; only user input wakes the loop.
     c.addEventListener('change', () => {
       if (this.updating) return;
-      if (this.dragging && this.mode !== 'free') {
+      if (this.chase) {
+        // A gesture changed the real (possibly occluded) camera directly. Keep the requested
+        // radius and apply only the gesture's zoom ratio, so an occlusion pull-in never becomes
+        // the new preferred distance.
+        const v = this.view;
+        const previousActual = this.chase.lastResolvedRadius ?? v.radius;
+        const zoom = previousActual > 1e-6 ? v.radius / previousActual : 1;
+        this.chase.az = v.az;
+        this.chase.elev = Math.max(0.08, Math.min(1.45, v.elev));
+        this.chase.radius = Math.max(this.chase.minRadius * 0.5, this.chase.radius * zoom);
+      } else if (this.dragging && this.mode !== 'free') {
         this.mode = 'free';
         this.spaceId = null;
         onUserMove();
@@ -179,6 +192,73 @@ export class CameraRig {
       onChange();
     });
     this.controls = c;
+  }
+
+  /**
+   * Starts following [target] with an occluded third-person orbit (R3/W3). One-finger drags orbit
+   * the target instead of panning it away; two-finger gestures zoom and turn. The requested
+   * radius/angles live here and are updated from user input, while the actual camera is resolved
+   * against [obstacles]/[bounds] each frame.
+   */
+  startChase({
+    target,
+    az = 0,
+    elev = 0.5,
+    radius = 14,
+    minRadius = 2.2,
+    bounds = null,
+    obstacles = [],
+    padding = 0.28,
+    clearance = 0.35,
+  }) {
+    this.chase = {
+      target: { x: target.x, y: target.y, z: target.z },
+      az,
+      elev,
+      radius,
+      minRadius,
+      bounds,
+      obstacles,
+      padding,
+      clearance,
+    };
+    this.mode = 'free';
+    this.spaceId = null;
+    this.flight = null;
+    this.controls.enablePan = false;
+    // Occlusion may pull the real camera much closer than the map controls' 4 m floor. Lower the
+    // floor while following so an orbit gesture cannot turn that pull-in into a false zoom-out.
+    this.controls.minDistance = 0.05;
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    this.controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE };
+  }
+
+  /** Moves the chase target; safe to call every frame. */
+  setChaseTarget(x, y, z) {
+    if (!this.chase) return;
+    this.chase.target.x = x;
+    this.chase.target.y = y;
+    this.chase.target.z = z;
+  }
+
+  /** Updates the room bounds and obstacles the chase avoids (layout / cell switches). */
+  setChaseWorld({ bounds = null, obstacles = [], padding = 0.28, clearance = 0.35, minRadius = 2.2 } = {}) {
+    if (!this.chase) return;
+    this.chase.bounds = bounds;
+    this.chase.obstacles = obstacles;
+    this.chase.padding = padding;
+    this.chase.clearance = clearance;
+    this.chase.minRadius = minRadius;
+  }
+
+  /** Stops following and restores ordinary pan/orbit map controls. */
+  stopChase() {
+    if (!this.chase) return;
+    this.chase = null;
+    this.controls.enablePan = true;
+    this.controls.minDistance = 4;
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
   }
 
   get view() {
@@ -243,6 +323,7 @@ export class CameraRig {
       this.remember();
       return true;
     }
+    if (this.chase) return this.updateChase(now);
     this.updating = true;
     const changed = c.update();
     this.updating = false;
@@ -251,6 +332,42 @@ export class CameraRig {
       || 1 - Math.abs(this.camera.quaternion.dot(this.lastQuat)) > 1e-9;
     this.remember();
     return this.dragging || (changed && moved);
+  }
+
+  // Follow mode: let OrbitControls apply the user's orbit/zoom to the desired orbit around the
+  // target, then resolve the real camera against walls/obstacles without changing that request.
+  updateChase() {
+    const s = this.chase;
+    const c = this.controls;
+    const t = s.target;
+    c.target.set(t.x, t.y, t.z);
+    orbitPosition(this.camera.position, t.x, t.y, t.z, s.az, s.elev, s.radius);
+    this.camera.lookAt(c.target);
+    this.updating = true;
+    const changed = c.update();
+    this.updating = false;
+    const view = this.view;
+    s.az = view.az;
+    s.elev = Math.max(0.08, Math.min(1.45, view.elev));
+    s.radius = Math.max(s.minRadius * 0.5, view.radius);
+    const resolved = resolveFollowCamera({
+      target: t,
+      az: s.az,
+      elev: s.elev,
+      radius: s.radius,
+      minRadius: s.minRadius,
+      bounds: s.bounds,
+      obstacles: s.obstacles,
+      padding: s.padding,
+      clearance: s.clearance,
+    });
+    this.camera.position.set(resolved.position.x, resolved.position.y, resolved.position.z);
+    this.camera.lookAt(t.x, t.y, t.z);
+    s.lastResolvedRadius = resolved.radius;
+    const moved = this.camera.position.distanceToSquared(this.lastPos) > 1e-6
+      || 1 - Math.abs(this.camera.quaternion.dot(this.lastQuat)) > 1e-9;
+    this.remember();
+    return this.dragging || (changed && moved) || moved;
   }
 
   remember() {
