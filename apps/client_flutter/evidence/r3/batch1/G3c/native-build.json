@@ -1,0 +1,204 @@
+{
+  "ticket": "model-g3c-7b10a7e7d612",
+  "ticket_id": "7b10a7e7d61261ab0b4371712faf6107",
+  "unit": "R3/G3c PR2: jingyu_llama_android pull-style streaming C ABI, FFI, Dart API and engine streaming entry",
+  "recorded_at": "2026-12-18T18:30:07+08:00",
+  "host": "Windows x64",
+  "host_limitation": "This Windows host cannot load or execute the ARM64 Android shared library. Stream/cancel/error behavior was verified with a fake LlamaNative seam; the ARM64 artifact was compile/link/symbol-verified only. No on-device inference was run.",
+  "branch": "wip/g3c-native (stacked on PR1; baseline main@66124397b84cc87eb0b2d715622f6c4b0782495d)",
+  "worktree": "repo-pr2",
+  "status": "built",
+  "native_build": {
+    "status": "built",
+    "target": "jingyu_llama",
+    "toolchain": {
+      "ndk_version": "28.2.13676358",
+      "ndk_path": "%LOCALAPPDATA%\\Android\\Sdk\\ndk\\28.2.13676358",
+      "cmake_version": "3.22.1",
+      "cmake_path": "%LOCALAPPDATA%\\Android\\Sdk\\cmake\\3.22.1\\bin\\cmake.exe",
+      "generator": "Ninja",
+      "ninja_path": "%LOCALAPPDATA%\\Android\\Sdk\\cmake\\3.22.1\\bin\\ninja.exe",
+      "toolchain_file": "%LOCALAPPDATA%\\Android\\Sdk\\ndk\\28.2.13676358\\build\\cmake\\android.toolchain.cmake",
+      "abi": "arm64-v8a",
+      "platform": "android-26",
+      "stl": "c++_shared",
+      "build_type": "Release"
+    },
+    "source": "packages/jingyu_llama_android/android/src/main/cpp",
+    "llama_cpp_archive_sha256": "fd691e5ff562d7200480c56d181894b31aea5e7a11342b8513e2cc81e6dd03d7",
+    "llama_cpp_archive_sha256_checked_by_cmake": true,
+    "build_dir": "native-build/pr2-check",
+    "commands": [
+      "$env:PATH = \"$env:LOCALAPPDATA\\Android\\Sdk\\cmake\\3.22.1\\bin;$env:PATH\"",
+      "& \"$env:LOCALAPPDATA\\Android\\Sdk\\cmake\\3.22.1\\bin\\cmake.exe\" -S repo-pr2/packages/jingyu_llama_android/android/src/main/cpp -B native-build/pr2-check -G Ninja -DCMAKE_TOOLCHAIN_FILE=\"$env:LOCALAPPDATA\\Android\\Sdk\\ndk\\28.2.13676358\\build\\cmake\\android.toolchain.cmake\" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release",
+      "& \"$env:LOCALAPPDATA\\Android\\Sdk\\cmake\\3.22.1\\bin\\cmake.exe\" --build native-build/pr2-check --target jingyu_llama"
+    ],
+    "setup_notes": [
+      "The first configure attempt failed with 'CMake was unable to find a build program corresponding to Ninja' because Ninja was not on PATH; re-running with %LOCALAPPDATA%\\Android\\Sdk\\cmake\\3.22.1\\bin (which contains ninja.exe) prepended to PATH configured successfully. No source or CMakeLists change was needed.",
+      "The first full build compiled 197/197 steps (vendored llama.cpp + wrapper) and linked libjingyu_llama.so (exit 0). After a final wrapper-only hardening (a failed jy_generate_begin clears an armed stop so it cannot leak into the next generation), jingyu_llama.cpp was recompiled and the library relinked (exit 0). The recorded artifact and hash are from that final build."
+    ],
+    "result": {
+      "configure": "ok (Configuring done, Generating done)",
+      "compile": "ok",
+      "link": "ok (shared library, target jingyu_llama)",
+      "final_incremental_steps": [
+        "[1/2] Building CXX object CMakeFiles/jingyu_llama.dir/jingyu_llama.cpp.o",
+        "[2/2] Linking CXX shared library libjingyu_llama.so"
+      ]
+    },
+    "warnings": {
+      "wrapper_final_compile_link": [],
+      "wrapper_final_compile_link_log": "native-build/jingyu_llama-final-build.log",
+      "vendored_llama_cpp_full_log_retained": false,
+      "note": "The final captured wrapper compile+link log contains 0 warning/error lines. Only the tail of the earlier 197-step full build (which included vendored llama.cpp and exited 0) was retained, so vendored llama.cpp warnings are not asserted here."
+    },
+    "artifact": {
+      "path_relative_to_ticket_work_dir": "native-build/pr2-check/libjingyu_llama.so",
+      "filename": "libjingyu_llama.so",
+      "elf_class": "ELF64",
+      "elf_type": "DYN (shared object)",
+      "elf_machine": "AArch64",
+      "size_bytes": 47266056,
+      "sha256": "04370310d9fc56c0625124be853d41dc39673c15d5d12c02fc5db66df830825f",
+      "last_write_time": "2026-12-18T18:28:41+08:00",
+      "committed_to_repo": false,
+      "location_note": "Kept under the ticket work directory outside the git worktree; the .so is not committed."
+    },
+    "exported_symbol_check": {
+      "command": "& \"%LOCALAPPDATA%\\Android\\Sdk\\ndk\\28.2.13676358\\toolchains\\llvm\\prebuilt\\windows-x86_64\\bin\\llvm-readelf.exe\" --dyn-syms --wide native-build/pr2-check/libjingyu_llama.so | Select-String ' jy_'",
+      "result": "9 exported jy_* FUNC GLOBAL DEFAULT symbols; no extra wrapper symbols leaked",
+      "symbols": [
+        "jy_alloc",
+        "jy_free",
+        "jy_load",
+        "jy_generate",
+        "jy_generate_begin",
+        "jy_generate_next",
+        "jy_generate_end",
+        "jy_stop",
+        "jy_unload"
+      ],
+      "existing_symbols_preserved": [
+        "jy_alloc",
+        "jy_free",
+        "jy_load",
+        "jy_generate",
+        "jy_stop",
+        "jy_unload"
+      ],
+      "new_symbols": [
+        "jy_generate_begin",
+        "jy_generate_next",
+        "jy_generate_end"
+      ]
+    }
+  },
+  "c_abi": {
+    "header": "packages/jingyu_llama_android/android/src/main/cpp/jingyu_llama.h",
+    "implementation": "packages/jingyu_llama_android/android/src/main/cpp/jingyu_llama.cpp",
+    "streaming_interface": "pull-style begin/next/end (documented as ABI v2 in the header)",
+    "status_codes": {
+      "0": "success",
+      "1": "generic/native failure",
+      "2": "invalid argument, model not loaded, or no active pull-style stream",
+      "3": "cancelled by jy_stop() (or by load/unload/end preemption)",
+      "4": "one-shot output buffer overflow (jy_generate only)",
+      "5": "busy: another operation owns the runtime, or a second begin while a stream is active"
+    },
+    "new_entry_points": {
+      "jy_generate_begin": "Validates prompt/max_tokens/model, tokenizes the prompt once, checks promptTokens + maxTokens <= contextSize, creates a fresh llama_context + greedy llama_sampler, decodes the prompt once and keeps stream state. A second begin while a stream is active returns 5 without disturbing it; a stop armed while idle cancels this begin once (returns 3) and is cleared.",
+      "jy_generate_next": "Emits the next bounded raw UTF-8 byte chunk. *written is 0..output_capacity; *done is 1 once all bytes are delivered (EOG, token limit, error, cancel) or on an error/cancel. A token piece larger than capacity is retained in a pending buffer and its remainder flushed by later calls; bytes are never dropped. Terminal errors/cancels are sticky and report *done=1 with written=0; raw bytes may include NUL and have no terminator.",
+      "jy_generate_end": "Cancels/joins an in-flight begin/next, releases the stream's context, sampler and pending bytes, and clears cancellation. Safe and idempotent after completion, error, cancel, preemption or no begin."
+    },
+    "lifecycle_and_threading": [
+      "A single mutex (g_operation_mutex) serializes model lifecycle and generation; it is held for each individual begin/next/end call, never across pull calls. jy_stop() is lock-free and only stores the atomic stop flag, so it may be called from any thread/isolate while begin/next/load runs.",
+      "jy_generate, jy_generate_begin and jy_generate_next use try_lock and return 5 instead of blocking behind another operation. A second begin while a stream is active returns 5 and leaves the active stream untouched; one-shot jy_generate while a stream is active also returns 5.",
+      "jy_stop() arms cancellation observed by llama.cpp's abort callback during prompt/token decode and by the loop checks; next reports 3 with done=1. An idle stop is consumed by the next begin (returns 3 and clears it), and jy_generate_end also clears it, so a late/idle stop cannot poison the following generation. A begin that fails before becoming active clears any armed stop.",
+      "jy_generate_end and jy_load/jy_unload wait for an in-flight call to leave. jy_load/jy_unload arm stop, release any active stream state, and only then free the model; they never free the model while begin/next is executing. A later next after such preemption reports 2.",
+      "begin/next/end may be called from different threads but must not run concurrently with each other; call them in sequence. No prompt, path, or token text is logged; llama_log_set installs a no-op callback."
+    ],
+    "runtime_execution_on_host": "not performed (see integration_pending)"
+  },
+  "dart_verification": {
+    "package": {
+      "path": "packages/jingyu_llama_android",
+      "commands": [
+        {
+          "command": "flutter pub get --offline",
+          "result": "ok (dependencies resolved from the local pub cache; pubspec.lock is gitignored)"
+        },
+        {
+          "command": "dart format --output=none --set-exit-if-changed lib test",
+          "result": "clean (4 files, 0 changed)"
+        },
+        {
+          "command": "flutter analyze",
+          "result": "No issues found!"
+        },
+        {
+          "command": "flutter test",
+          "result": "33/33 passed (13 existing + 20 new streaming tests)"
+        }
+      ],
+      "new_streaming_tests": [
+        "decoded chunks in order across split UTF-8 byte boundaries (no replacement characters)",
+        "chunks emitted before completion; empty completion closes without error",
+        "native status codes 1/2/4/5 reported sanitarily; unclassified and synchronous native failures sanitized to 1; no prompt/path text",
+        "invalid and truncated UTF-8 fails with code 1, aborts native work, and allows a retry",
+        "stop during a stream and stop before the first chunk: signals native, joins, reports code 3, does not unload",
+        "cancelling the subscription aborts and joins; a later generation works; a cancelled-before-start stream does not poison native state",
+        "dispose during a stream stops, joins, and only then unloads in order stop -> unload",
+        "late/idle stops never reach native and cannot poison the next stream or one-shot generation",
+        "only one stream or one-shot generation may be active (code 5), both directions",
+        "load during a stream stops and joins it before replacing the model; a second concurrent load fails with 5",
+        "public Windows streaming call fails without opening the Android library; public contract fake includes generateStream"
+      ]
+    },
+    "client": {
+      "path": "apps/client_flutter",
+      "files": [
+        "lib/features/model_center/android_local_model_engine.dart",
+        "test/android_local_model_engine_test.dart"
+      ],
+      "commands": [
+        {
+          "command": "flutter pub get --offline",
+          "result": "ok"
+        },
+        {
+          "command": "dart format lib/features/model_center/android_local_model_engine.dart test/android_local_model_engine_test.dart",
+          "result": "formatted (2 files changed by the formatter before analysis)"
+        },
+        {
+          "command": "flutter analyze lib/features/model_center/android_local_model_engine.dart test/android_local_model_engine_test.dart",
+          "result": "No issues found!"
+        },
+        {
+          "command": "flutter test test/android_local_model_engine_test.dart test/android_local_model_controller_test.dart",
+          "result": "31/31 passed (engine 20 = 10 existing + 10 new streamChat; controller 11 existing, unchanged)"
+        }
+      ],
+      "stream_chat_contract": "Stream<String> streamChat(List<LocalModelMessage> messages, {required int maxTokens, double temperature = 0, Duration timeout = const Duration(seconds: 60), int maxReplyBytes = 64 * 1024}) on LlamaLocalModelEngine; single-subscription lazy stream, LocalModelEngineException(kind) errors only, same validation as completeChat, one active generation, cancel()/dispose() abort and join, late/idle cancel cannot poison the next generation. PluginLlamaAdapter.generate now returns the native generateStream instead of Stream.fromFuture(generate); LocalLlamaAdapter interface and completeChat are unchanged."
+    }
+  },
+  "integration_pending": [
+    "Actual device execution of the ARM64 .so: loading a real GGUF model, native streaming on-device, prompt decode and token decoding through jy_generate_begin/next/end.",
+    "The AndroidLlamaNative worker-isolate orchestration (worker spawn/reuse, chunk forwarding, error/exit recovery, and the stale-stop cleanup using an idempotent jy_generate_end when a stop races in after the worker finished) is reviewed by inspection and cannot run on Windows; on-device confirmation of cancel/join and repeated cancel-then-generate is pending.",
+    "On-device cancellation latency, join behavior across the worker isolate, and repeated cancel-then-generate on a real device.",
+    "Runtime model metrics (model version/hash, quantization, cold load time, first native token, first visible text, peak PSS, tokens/sec, tool-call success rate); all remain null/unverified here.",
+    "Gradle/APK app build and Flutter integration tests; only the standalone ARM64 CMake target jingyu_llama was built and checked.",
+    "G6 real-document second-pass modification and real Qwen2.5-0.5B tool-call behavior remain in the PR2/G6 acceptance matrix."
+  ],
+  "device_metrics": {
+    "device_run": null,
+    "model_version": null,
+    "quantization": null,
+    "cold_load_ms": null,
+    "first_native_token_ms": null,
+    "first_visible_text_ms": null,
+    "peak_pss_bytes": null,
+    "tokens_per_second": null,
+    "tool_call_successes": null,
+    "tool_call_attempts": null
+  }
+}
