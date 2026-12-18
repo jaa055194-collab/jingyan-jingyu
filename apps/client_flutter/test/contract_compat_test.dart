@@ -729,6 +729,7 @@ void main() {
         ('level', ProactiveSkipReason.level),
         ('global_stop', ProactiveSkipReason.globalStop),
         ('zone_unknown', ProactiveSkipReason.zoneUnknown),
+        ('zone_changed', ProactiveSkipReason.zoneChanged),
         ('model_unavailable', ProactiveSkipReason.modelUnavailable),
         ('failed', ProactiveSkipReason.failed),
         ('cancelled', ProactiveSkipReason.cancelled),
@@ -757,6 +758,21 @@ void main() {
         });
         expect(state.plan.pendingState, expected, reason: raw);
         expect(state.plan.pendingReason, 'quota_ai_cooldown');
+      }
+      // 未知枚举值仍拒绝（含与新值拼写相近的写法）。
+      for (final unknown in const [
+        'zoneChanged',
+        'zone-changed',
+        'cooldown',
+        '',
+      ]) {
+        _expectRejects(
+          () => parseProactive({
+            ...proactivePayload(),
+            'lastSkipReason': unknown,
+          }),
+          '未知 lastSkipReason 必须拒绝：$unknown',
+        );
       }
     });
 
