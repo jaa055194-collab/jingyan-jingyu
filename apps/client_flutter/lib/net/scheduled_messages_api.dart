@@ -6,10 +6,18 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
+import 'strict_json.dart';
+import 'time_zone_fields.dart';
 
 enum ScheduleStatus { pending, delivered, cancelled, expired }
 
 enum ScheduleProblem { refused, unavailable, unknown }
+
+/// R3/T3：宿主给出的逐条待处理状态（可选；旧宿主不返回）。
+enum ScheduledPendingState { scheduled, due, delivered, cancelled, expired }
+
+/// R3/T3：宿主给出的逐条跳过原因（可选；旧宿主不返回）。
+enum ScheduledSkipReason { expired, cancelled }
 
 sealed class ScheduleResult {
   const ScheduleResult();
@@ -21,9 +29,20 @@ final class ScheduleCreated extends ScheduleResult {
 }
 
 final class ScheduleLoaded extends ScheduleResult {
-  const ScheduleLoaded(this.items, {required this.hasMore});
+  const ScheduleLoaded(
+    this.items, {
+    required this.hasMore,
+    this.asOf,
+    this.timeZoneId,
+    this.timeZoneSource,
+  });
   final List<ScheduledMessage> items;
   final bool hasMore;
+
+  /// R3/T3 列表投影的判定时刻与时区来源（旧宿主不返回）。
+  final DateTime? asOf;
+  final String? timeZoneId;
+  final TimeZoneSource? timeZoneSource;
 }
 
 final class ScheduleCancelled extends ScheduleResult {
@@ -47,60 +66,86 @@ final class ScheduledMessage {
     required this.conversationId,
     required this.at,
     required this.status,
+    this.nextDueLocal,
+    this.catchUpUntilUtc,
+    this.pendingState,
+    this.lastSkipReason,
+    this.lastSkipDetail,
   });
+
   final String id;
   final String conversationId;
   final DateTime at;
   final ScheduleStatus status;
 
+  /// R3/T3 逐条下次计划（本地墙钟 `yyyy-MM-dd HH:mm`；宿主不给时不伪造）。
+  final String? nextDueLocal;
+
+  /// R3/T3 补发截止（UTC）。
+  final DateTime? catchUpUntilUtc;
+  final ScheduledPendingState? pendingState;
+  final ScheduledSkipReason? lastSkipReason;
+  final String? lastSkipDetail;
+
+  /// 已知可选字段白名单；缺失一律为 null。
+  static const Map<String, Object?> optionalFields = {
+    'nextDueLocal': null,
+    'catchUpUntilUtc': null,
+    'pendingState': null,
+    'lastSkipReason': null,
+    'lastSkipDetail': null,
+  };
+
   static ScheduledMessage? tryParse(Object? value, String conversationId) {
-    if (value is! Map ||
-        value.length != 4 ||
-        !{
-          'id',
-          'conversationId',
-          'deliverAt',
-          'status',
-        }.every(value.containsKey)) {
-      return null;
-    }
-    final id = value['id'];
-    final group = value['conversationId'];
-    final rawAt = value['deliverAt'];
-    final rawStatus = value['status'];
-    if (id is! String ||
-        group is! String ||
-        group != conversationId ||
-        rawAt is! String ||
-        rawStatus is! String) {
-      return null;
-    }
     try {
+      final fields = StrictJsonObject(
+        value,
+        requiredFields: const {'id', 'conversationId', 'deliverAt', 'status'},
+        optionalFields: optionalFields,
+        message: '定时消息响应无效',
+      );
+      final id = fields.requiredString('id');
+      final group = fields.requiredString('conversationId');
+      if (group != conversationId) return null;
       validateId(id, kind: 'scheduledMessage');
       validateId(group, kind: 'conversation');
+      final at = fields.requiredUtc('deliverAt');
+      final status = switch (fields.requiredString('status')) {
+        'pending' => ScheduleStatus.pending,
+        'delivered' => ScheduleStatus.delivered,
+        'cancelled' => ScheduleStatus.cancelled,
+        'expired' => ScheduleStatus.expired,
+        _ => fields.invalid(),
+      };
+      final pendingState = switch (fields.optionalString('pendingState')) {
+        null => null,
+        'scheduled' => ScheduledPendingState.scheduled,
+        'due' => ScheduledPendingState.due,
+        'delivered' => ScheduledPendingState.delivered,
+        'cancelled' => ScheduledPendingState.cancelled,
+        'expired' => ScheduledPendingState.expired,
+        _ => fields.invalid(),
+      };
+      final lastSkipReason = switch (fields.optionalString('lastSkipReason')) {
+        null => null,
+        'expired' => ScheduledSkipReason.expired,
+        'cancelled' => ScheduledSkipReason.cancelled,
+        _ => fields.invalid(),
+      };
+      return ScheduledMessage(
+        id: id,
+        conversationId: group,
+        at: at,
+        status: status,
+        nextDueLocal: readLocalWallClock(fields, 'nextDueLocal'),
+        catchUpUntilUtc: fields.optionalUtc('catchUpUntilUtc'),
+        pendingState: pendingState,
+        lastSkipReason: lastSkipReason,
+        lastSkipDetail: readMachineDetail(fields, 'lastSkipDetail'),
+      );
     } on FormatException {
       return null;
     }
-    final at = DateTime.tryParse(rawAt);
-    final status = switch (rawStatus) {
-      'pending' => ScheduleStatus.pending,
-      'delivered' => ScheduleStatus.delivered,
-      'cancelled' => ScheduleStatus.cancelled,
-      'expired' => ScheduleStatus.expired,
-      _ => null,
-    };
-    if (at == null ||
-        !at.isUtc ||
-        at.toIso8601String() != rawAt ||
-        status == null) {
-      return null;
-    }
-    return ScheduledMessage(
-      id: id,
-      conversationId: group,
-      at: at,
-      status: status,
-    );
   }
 }
 
@@ -158,8 +203,7 @@ class ScheduledMessagesApi {
       final item = ScheduledMessage.tryParse(payload, conversationId);
       if (item == null ||
           item.status != ScheduleStatus.pending ||
-          item.at != at ||
-          payload.length != 4) {
+          item.at != at) {
         return const ScheduleFailure(ScheduleProblem.unknown);
       }
       return ScheduleCreated(item);
@@ -176,14 +220,27 @@ class ScheduledMessagesApi {
     }
   }
 
-  Future<ScheduleResult> read(String conversationId, {String? knownId}) async {
+  Future<ScheduleResult> read(
+    String conversationId, {
+    String? knownId,
+    String? timeZoneId,
+  }) async {
     final String path;
     final Map<String, String>? query;
     try {
       path = _collection(conversationId);
-      query = knownId == null
-          ? null
-          : {'scheduledId': validateId(knownId, kind: 'scheduledMessage')};
+      final params = <String, String>{};
+      if (knownId != null) {
+        params['scheduledId'] = validateId(knownId, kind: 'scheduledMessage');
+      }
+      if (timeZoneId != null) {
+        // 仅本地展示建议值；不传时宿主返回的 nextDueLocal 为 null，不伪造。
+        if (!isValidIanaTimeZoneId(timeZoneId)) {
+          throw const FormatException('时区字段无效');
+        }
+        params['timeZoneId'] = timeZoneId;
+      }
+      query = params.isEmpty ? null : params;
     } on FormatException {
       return const ScheduleFailure(ScheduleProblem.refused);
     }
@@ -195,13 +252,21 @@ class ScheduledMessagesApi {
         maxResponseBytes: maxResponseBytes,
         expectedStatus: 200,
       );
-      if (payload.length != 2 ||
-          payload['scheduledMessages'] is! List ||
-          payload['hasMore'] is! bool ||
-          (payload['hasMore'] as bool && knownId != null)) {
+      final fields = StrictJsonObject(
+        payload,
+        requiredFields: const {'scheduledMessages', 'hasMore'},
+        optionalFields: const {
+          'asOf': null,
+          'timeZoneId': null,
+          'timeZoneSource': null,
+        },
+        message: '定时消息响应无效',
+      );
+      final raw = fields.requiredValue('scheduledMessages');
+      final hasMore = fields.requiredBool('hasMore');
+      if (raw is! List || (hasMore && knownId != null)) {
         return const ScheduleFailure(ScheduleProblem.unavailable);
       }
-      final raw = payload['scheduledMessages'] as List;
       final limit = knownId == null ? 50 : 1;
       if (raw.length > limit || (knownId != null && raw.isEmpty)) {
         return const ScheduleFailure(ScheduleProblem.unavailable);
@@ -219,7 +284,10 @@ class ScheduledMessagesApi {
       }
       return ScheduleLoaded(
         List.unmodifiable(items),
-        hasMore: payload['hasMore'] as bool,
+        hasMore: hasMore,
+        asOf: fields.optionalUtc('asOf'),
+        timeZoneId: readIanaTimeZoneId(fields, 'timeZoneId'),
+        timeZoneSource: readTimeZoneSource(fields, 'timeZoneSource'),
       );
     } on HostRequestException catch (error) {
       return ScheduleFailure(_problem(error, writing: false));
@@ -257,7 +325,12 @@ class ScheduledMessagesApi {
         maxResponseBytes: maxResponseBytes,
         expectedStatus: 200,
       );
-      return payload.length == 1 && payload['cancelled'] == true
+      final fields = StrictJsonObject(
+        payload,
+        requiredFields: const {'cancelled'},
+        message: '定时消息响应无效',
+      );
+      return fields.requiredBool('cancelled')
           ? const ScheduleCancelled()
           : const ScheduleFailure(ScheduleProblem.unknown);
     } on HostRequestException catch (error) {

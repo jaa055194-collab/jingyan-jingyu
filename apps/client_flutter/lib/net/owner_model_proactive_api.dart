@@ -5,7 +5,9 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
+import 'proactive_plan_projection.dart';
 import 'strict_json.dart';
+import 'time_zone_fields.dart';
 
 enum ProactiveProblem { refused, malformed, unavailable, conflict, unknown }
 
@@ -71,6 +73,7 @@ final class OwnerModelProactiveSettings {
     this.actor,
     this.changedAt,
     this.reason,
+    this.plan = ProactivePlanProjection.empty,
   });
 
   final String aiProfileId;
@@ -101,6 +104,10 @@ final class OwnerModelProactiveSettings {
   /// 最近一次变更理由（宿主已解密；旧宿主可能不返回）。
   final String? reason;
 
+  /// R3/T3 计划投影（时区、下次计划、补发窗、待处理状态、跳过原因）。
+  /// 旧宿主整体缺失时为 [ProactivePlanProjection.empty]，只做显式降级。
+  final ProactivePlanProjection plan;
+
   bool get prerequisitesReady =>
       !globalBlocked &&
       const {'L3', 'L4'}.contains(socialLevel) &&
@@ -125,12 +132,13 @@ final class OwnerModelProactiveSettings {
       'budgetReady',
       'lastSentAt',
     };
-    const optionalFields = {
+    const optionalFields = <String, Object?>{
       'actor': null,
       'changedAt': null,
       'reason': null,
       'dailyLimit': null,
       'budgetBlockReason': null,
+      ...ProactivePlanProjection.optionalFields,
     };
     final fields = StrictJsonObject(
       json,
@@ -196,9 +204,11 @@ final class OwnerModelProactiveSettings {
     }
     // dailyLimit 当前只做边界校验，不进入展示模型。
     fields.optionalInt('dailyLimit', min: 1, max: 3);
+    final plan = ProactivePlanProjection.parse(fields);
+    // 授权态必须有可解析的时区：显式偏移或 IANA 时区名（二者皆缺则无法判定）。
     if (quietStart == quietEnd ||
         (enabled &&
-            (offset == null ||
+            ((offset == null && plan.timeZoneId == null) ||
                 blocked ||
                 !const {'L3', 'L4'}.contains(socialLevel) ||
                 chatRevision == null))) {
@@ -223,6 +233,7 @@ final class OwnerModelProactiveSettings {
       actor: actor,
       changedAt: changedAt,
       reason: reason,
+      plan: plan,
     );
   }
 }
@@ -268,42 +279,33 @@ final class ProactiveHistoryEntry {
   static final _control = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]');
 
   factory ProactiveHistoryEntry.fromJson(Map<String, Object?> json) {
-    const fields = {
-      'revision',
-      'actor',
-      'changedAt',
-      'reason',
-      'before',
-      'after',
-    };
-    final revision = json['revision'];
-    final actor = switch (json['actor']) {
+    final fields = StrictJsonObject(
+      json,
+      requiredFields: const {
+        'revision',
+        'actor',
+        'changedAt',
+        'reason',
+        'before',
+        'after',
+      },
+      message: '主动消息历史响应无效',
+    );
+    final revision = fields.requiredInt('revision', min: 1);
+    final actor = switch (fields.requiredString('actor')) {
       'owner' => ProactiveActor.owner,
       'self' => ProactiveActor.self,
-      _ => null,
+      _ => fields.invalid(),
     };
-    final rawChangedAt = json['changedAt'];
-    final reason = json['reason'];
-    final before = json['before'];
-    final after = json['after'];
-    if (json.length != fields.length ||
-        !fields.every(json.containsKey) ||
-        revision is! int ||
-        revision < 1 ||
-        actor == null ||
-        rawChangedAt is! String ||
-        reason is! String ||
-        reason.length > 2000 ||
+    final changedAt = fields.requiredUtc('changedAt');
+    final reason = fields.requiredString('reason');
+    final before = fields.requiredValue('before');
+    final after = fields.requiredValue('after');
+    if (reason.length > 2000 ||
         _control.hasMatch(reason) ||
         before is! Map<String, Object?> ||
         after is! Map<String, Object?>) {
-      throw const FormatException('主动消息历史响应无效');
-    }
-    final changedAt = DateTime.tryParse(rawChangedAt);
-    if (changedAt == null ||
-        !changedAt.isUtc ||
-        changedAt.toIso8601String() != rawChangedAt) {
-      throw const FormatException('主动消息历史响应无效');
+      fields.invalid();
     }
     return ProactiveHistoryEntry(
       revision: revision,
@@ -321,10 +323,13 @@ final class ProactiveHistoryPage {
   final List<ProactiveHistoryEntry> items;
 
   factory ProactiveHistoryPage.fromJson(Map<String, Object?> json) {
-    final items = json['items'];
-    if (json.length != 1 || items is! List) {
-      throw const FormatException('主动消息历史响应无效');
-    }
+    final fields = StrictJsonObject(
+      json,
+      requiredFields: const {'items'},
+      message: '主动消息历史响应无效',
+    );
+    final items = fields.requiredValue('items');
+    if (items is! List) fields.invalid();
     final parsed = <ProactiveHistoryEntry>[];
     for (final row in items) {
       if (row is! Map<String, Object?>) {
@@ -382,6 +387,7 @@ class OwnerModelProactiveApi {
     required int quietStartMinute,
     required int quietEndMinute,
     required int intervalMinutes,
+    ProactiveTimeZoneUpdate timeZone = const ProactiveTimeZoneUnchanged(),
   }) async {
     if (current.aiProfileId != aiId ||
         localMinute < 0 ||
@@ -394,6 +400,8 @@ class OwnerModelProactiveApi {
         intervalMinutes < 60 ||
         intervalMinutes > 10080 ||
         (offsetMinutes != null && !_offset(offsetMinutes)) ||
+        (timeZone is ProactiveTimeZoneSet &&
+            !isValidIanaTimeZoneId(timeZone.id)) ||
         (enabled &&
             (!current.prerequisitesReady ||
                 !current.budgetReady ||
@@ -420,6 +428,7 @@ class OwnerModelProactiveApi {
           'intervalMinutes': intervalMinutes,
           'expectedChatRevision': enabled ? current.chatRevision : null,
           'expectedGlobalRevision': enabled ? current.globalRevision : null,
+          ...proactiveTimeZoneBody(timeZone),
         },
         retryAuthentication: false,
       );
@@ -433,7 +442,11 @@ class OwnerModelProactiveApi {
           next.intervalMinutes != intervalMinutes ||
           (enabled &&
               (next.globalRevision != current.globalRevision ||
-                  next.chatRevision != current.chatRevision))) {
+                  next.chatRevision != current.chatRevision)) ||
+          (timeZone is ProactiveTimeZoneSet &&
+              next.plan.timeZoneId != timeZone.id) ||
+          (timeZone is ProactiveTimeZoneCleared &&
+              next.plan.timeZoneId != null)) {
         return const ProactiveUnavailable(ProactiveProblem.unknown);
       }
       return ProactiveSettingsWritten(next);
