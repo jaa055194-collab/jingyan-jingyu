@@ -337,6 +337,69 @@ List<OfficialSessionSourceRecord> officialSessionSourceRecords(
   return List<OfficialSessionSourceRecord>.unmodifiable(records);
 }
 
+/// Builds the source records for one written-back turn using the exact digest
+/// payload of [officialSessionSourceRecords]. A G4b write-back coordinator
+/// appends these records to the mapping's source map after the host committed
+/// the turn, so the next `planOfficialSessionChange` recognizes the turn as
+/// already imported (`reuse`) instead of appending or rebuilding it.
+///
+/// Revisions are 0 (a freshly appended message has never been edited) and
+/// event offsets are left null (the DSH event span is association evidence
+/// only and does not affect the generation plan).
+List<OfficialSessionSourceRecord> officialWritebackSourceRecords({
+  required String userMessageId,
+  required int userSeq,
+  required String userText,
+  required String userSenderId,
+  String? userSenderName,
+  required int? userAtUtcMs,
+  required String assistantMessageId,
+  required int assistantSeq,
+  required String assistantText,
+  required String assistantSenderId,
+  required int? assistantAtUtcMs,
+  required List<OfficialHistoryArtifact> artifacts,
+}) {
+  if (userMessageId.trim().isEmpty ||
+      assistantMessageId.trim().isEmpty ||
+      userMessageId == assistantMessageId) {
+    throw const FormatException('invalid_field: writebackSourceIds');
+  }
+  if (userSeq < 1 || assistantSeq < 1 || userSeq == assistantSeq) {
+    throw const FormatException('invalid_field: writebackSourceSeq');
+  }
+  return List<OfficialSessionSourceRecord>.unmodifiable(
+    <OfficialSessionSourceRecord>[
+      OfficialSessionSourceRecord(
+        messageId: userMessageId,
+        seq: userSeq,
+        revision: 0,
+        role: OfficialHistoryRole.user,
+        digest: _digest(<String, Object?>{
+          'role': OfficialHistoryRole.user.wire,
+          'text': userText,
+          'senderId': userSenderId,
+          'senderName': userSenderName,
+          'atUtcMs': userAtUtcMs,
+        }),
+      ),
+      OfficialSessionSourceRecord(
+        messageId: assistantMessageId,
+        seq: assistantSeq,
+        revision: 0,
+        role: OfficialHistoryRole.assistant,
+        digest: _digest(<String, Object?>{
+          'role': OfficialHistoryRole.assistant.wire,
+          'text': assistantText,
+          'senderId': assistantSenderId,
+          'atUtcMs': assistantAtUtcMs,
+          'artifacts': _artifactSignature(artifacts),
+        }),
+      ),
+    ],
+  );
+}
+
 /// The artifact fields that affect history semantics: identity, version,
 /// name/mime and accessibility. The authorized read ref is deliberately
 /// excluded so a renewed read token does not force a rebuild.
