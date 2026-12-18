@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
@@ -53,15 +54,17 @@ void main() {
     expect(await f.count('owner_noreply_items'), 0);
   });
 
-  test('two unanswered deliveries pause only that item', () async {
+  test('unanswered deliveries keep counters but never auto-pause or block', () async {
     final first = await f.deliver('owner_rule_greeting', 'g-1');
     expect((first.json as Map)['counted'], isTrue);
     expect((first.json as Map)['paused'], isFalse);
 
     await f.deliver('owner_model_proactive', 'p-1');
     final second = await f.deliver('owner_rule_greeting', 'g-1');
-    expect((second.json as Map)['paused'], isTrue);
-    expect((second.json as Map)['pauseReason'], 'two_unanswered');
+    // R3/T2 removed the two-unanswered auto pause: counters stay informational.
+    expect((second.json as Map)['paused'], isFalse);
+    expect((second.json as Map)['pauseReason'], isNull);
+    expect((second.json as Map)['unansweredStreak'], 2);
 
     final state = await f.call('GET', _base);
     final items = ((state.json as Map)['items'] as List)
@@ -69,14 +72,55 @@ void main() {
     final byId = {
       for (final item in items) '${item['sourceKind']}:${item['itemId']}': item,
     };
-    expect(byId['owner_rule_greeting:g-1']!['paused'], isTrue);
+    expect(byId['owner_rule_greeting:g-1']!['paused'], isFalse);
     expect(byId['owner_rule_greeting:g-1']!['unansweredStreak'], 2);
     expect(byId['owner_model_proactive:p-1']!['paused'], isFalse);
-    expect((state.json as Map)['pausedItems'], 1);
+    expect((state.json as Map)['pausedItems'], 0);
 
-    final blocked = await f.deliver('owner_rule_greeting', 'g-1');
-    expect((blocked.json as Map)['counted'], isFalse);
-    expect((blocked.json as Map)['reason'], 'item_paused');
+    final third = await f.deliver('owner_rule_greeting', 'g-1');
+    expect((third.json as Map)['counted'], isTrue);
+    expect((third.json as Map)['unansweredStreak'], 3);
+  });
+
+  test('migration 1316 unpauses only items auto-paused by two unanswered', () async {
+    final dir = await Directory.systemTemp.createTemp('noreply-unblock-');
+    addTearDown(() => dir.delete(recursive: true));
+    final path = '${dir.path}/host.sqlite';
+    final before = await SqliteDatabase.open(
+      path,
+      migrations: defaultMigrationPlan()
+          .where((m) => m.version != 1316)
+          .toList(),
+    );
+    Future<void> row(String item, int paused, String? reason) => before.execute(
+      '''INSERT INTO owner_noreply_items
+(owner_id,ai_profile_id,source_kind,item_id,delivered_count,unanswered_streak,paused,pause_reason,updated_at)
+VALUES(?,?,?,?,2,2,?,?,'2026-12-16T00:00:00.000Z')''',
+      [_owner, _profile, 'owner_rule_greeting', item, paused, reason],
+    );
+    await row('auto', 1, 'two_unanswered');
+    await row('other', 1, 'owner_manual');
+    await row('active', 0, null);
+    await before.close();
+
+    final after = await SqliteDatabase.open(
+      path,
+      migrations: defaultMigrationPlan(),
+    );
+    addTearDown(after.close);
+    final rows = {
+      for (final r in await after.query(
+        'SELECT item_id,paused,pause_reason,unanswered_streak FROM owner_noreply_items',
+      ))
+        r['item_id']! as String: r,
+    };
+    expect(rows['auto']!['paused'], 0);
+    expect(rows['auto']!['pause_reason'], isNull);
+    expect(rows['auto']!['unanswered_streak'], 0);
+    // Any other pause reason is not provably from the removed rule.
+    expect(rows['other']!['paused'], 1);
+    expect(rows['other']!['pause_reason'], 'owner_manual');
+    expect(rows['active']!['paused'], 0);
   });
 
   test('a reply clears the streak and resumes, and resume is explicit',

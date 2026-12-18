@@ -100,6 +100,7 @@ LifeComposition composeLife(LifeInputs inputs) {
               lifeContext: proactiveLife,
               history: proactiveHistory,
               requestTimeClock: RequestTimeClock(clock: clock),
+              cipher: storage.cipher,
             ),
     ),
     lifeModule: LifeModule(

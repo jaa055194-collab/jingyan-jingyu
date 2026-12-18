@@ -253,20 +253,33 @@ void main() {
   );
 
   for (final mode in ['enable', 'boot', 'late']) {
-    test('$mode during or after a due minute does not catch up', () async {
+    test('$mode: only the newest valid window is backfilled, never twice', () async {
       final conversation = await f.prerequisites();
       if (mode == 'enable') {
+        // First enable starts from the next valid plan point, never the past.
         await f.pollAt(_utc(1, 9, 0, 3));
       }
       await f.ok('PUT', _settings, body: _schedule());
       if (mode == 'boot') {
+        // The host slept through 09:00; a restart rescans the valid window.
         f.clock.set(_utc(1, 9, 0, 3));
         await f.restart();
       }
-      expect(await f.pollAt(_utc(1, 9, 0, mode == 'late' ? 15 : 10)), 0);
-      expect(await f.sync(conversation), isEmpty);
+      if (mode == 'enable') {
+        expect(await f.pollAt(_utc(1, 9, 0, 10)), 0);
+        expect(await f.sync(conversation), isEmpty);
+      } else {
+        // Valid-window backfill: a point missed while asleep or late by
+        // seconds is still sent once (T3 will tune the 15 minute window).
+        expect(await f.pollAt(_utc(1, 9, 0, 10)), 1);
+        expect(await f.sync(conversation), hasLength(1));
+      }
+      expect(await f.pollAt(_utc(1, 9, 1)), 0);
+      expect(await f.pollAt(_utc(1, 9, 0, 5)), 0, reason: 'clock rollback');
+      expect(await f.pollAt(_utc(1, 12, 0)), 0);
       expect(await f.pollAt(_utc(2, 8, 59, 50)), 0);
-      expect(await f.pollAt(_utc(2, 9, 0)), 1);
+      expect(await f.pollAt(_utc(2, 9, 0, 10)), 1);
+      expect(await f.sync(conversation), hasLength(mode == 'enable' ? 1 : 2));
     });
   }
 
@@ -289,7 +302,7 @@ void main() {
 
   for (final reboot in [false, true]) {
     test(
-      'cross-midnight quiet deferral requires uninterrupted observation; reboot=$reboot',
+      'cross-midnight quiet deferral survives observation and restart; reboot=$reboot',
       () async {
         await f.pollAt(_utc(1, 23, 58, 50));
         final conversation = await f.prerequisites();
@@ -306,8 +319,11 @@ void main() {
           expect(await f.pollAt(next), 0);
           next = next.add(const Duration(seconds: 10));
         }
-        expect(await f.pollAt(_utc(2, 0, 1)), reboot ? 0 : 1);
-        expect(await f.sync(conversation), hasLength(reboot ? 0 : 1));
+        // The quiet-deferred slot is durably registered, so a restart resumes
+        // it and the send happens at the first legal instant after quiet.
+        expect(await f.pollAt(_utc(2, 0, 1)), 1);
+        expect(await f.sync(conversation), hasLength(1));
+        expect(await f.pollAt(_utc(2, 0, 10)), 0);
       },
     );
   }
@@ -364,7 +380,7 @@ VALUES(?,?,?,?,?,?,?,1)''',
   }
 
   test(
-    'failed delivery is not replayed after clock rollback and restart',
+    'failed commit rolls back and is retried once after the lease expires',
     () async {
       final conversation = await f.prerequisites();
       await f.ok('PUT', _settings, body: _schedule());
@@ -376,16 +392,29 @@ WHEN NEW.action='owner_rule_greeting.sent' BEGIN SELECT RAISE(ABORT,'test'); END
       expect(await f.pollAt(_utc(1, 9, 0)), 0);
       expect(await f.sync(conversation), isEmpty);
       await f.db.execute('DROP TRIGGER greet_audit_fail_before_restart');
+      // The failed commit rolled back every side effect; the slot keeps its
+      // lease until the lease deadline, so it is not retried immediately.
       f.clock.set(_utc(1, 8, 59, 45));
       await f.restart();
       expect(await f.pollAt(_utc(1, 8, 59, 55)), 0);
-      expect(await f.pollAt(_utc(1, 9, 0)), 0);
+      expect(await f.pollAt(_utc(1, 9, 0, 30)), 0);
       expect(await f.sync(conversation), isEmpty);
+      // Once the lease elapsed a new generation takes the same slot and sends
+      // the same business message exactly once.
+      expect(await f.pollAt(_utc(1, 9, 1, 5)), 1);
+      expect(await f.sync(conversation), hasLength(1));
+      expect(await f.pollAt(_utc(1, 9, 1, 15)), 0);
+      final slots = await f.db.query(
+        "SELECT state,lease_generation,attempt_count FROM proactive_slots WHERE channel='rule_greeting'",
+      );
+      expect(slots.single['state'], 'committed');
+      expect(slots.single['lease_generation'], 2);
+      expect(await f.db.query('SELECT * FROM proactive_receipts'), hasLength(1));
     },
   );
 
   test(
-    'uncommittable audit rolls back text, sequence, and daily watermark without replay',
+    'uncommittable audit rolls back text, sequence and watermark; retry stays one message',
     () async {
       final conversation = await f.prerequisites();
       await f.ok('PUT', _settings, body: _schedule());
@@ -400,12 +429,21 @@ WHEN NEW.action='owner_rule_greeting.sent' BEGIN SELECT RAISE(ABORT,'test'); END
         await f.db.query('SELECT * FROM owner_rule_greeting_delivery'),
         isEmpty,
       );
+      expect(await f.db.query('SELECT * FROM proactive_receipts'), isEmpty);
+      expect(
+        (await f.db.query('SELECT state FROM proactive_slots')).single['state'],
+        'claimed',
+      );
       await f.db.execute('DROP TRIGGER greet_audit_fail');
+      // Nothing is retried while the first lease is still alive.
       expect(await f.pollAt(_utc(1, 9, 0, 8)), 0);
       expect(await f.sync(conversation), isEmpty);
-      await f.pollAt(_utc(2, 8, 59, 50));
-      expect(await f.pollAt(_utc(2, 9, 0)), 1);
+      // After the lease expires the same logical slot is reclaimed within its
+      // validity window and commits exactly one message under the stable key.
+      expect(await f.pollAt(_utc(2, 8, 59, 55)), 1);
       expect((await f.sync(conversation)).single['seq'], 1);
+      expect(await f.pollAt(_utc(2, 9, 0, 5)), 0);
+      expect(await f.sync(conversation), hasLength(1));
     },
   );
 }

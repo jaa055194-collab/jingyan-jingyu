@@ -2,16 +2,19 @@ import 'package:jingyu_core/jingyu_core.dart';
 
 import '../../storage/database.dart';
 
-/// Per-item unanswered counting and per-item pause for proactive messages.
+/// Per-item unanswered counting for proactive messages.
 ///
 /// Rules:
 /// * Only `owner_model_proactive` and `owner_rule_greeting` items are counted.
 ///   A `scheduled` delivery is never counted and never creates a row.
 /// * A user reply in any channel counts as a response: it clears the streak and
 ///   resumes the paused items of that owner and AI.
-/// * Two consecutive unanswered deliveries pause exactly that item, never
-///   another item and never a global switch. The pause is resumable by a reply
-///   or by an explicit resume, and always carries a machine-readable reason.
+/// * R3/T2 removed the automatic pause and throttle triggered by unanswered
+///   proactive messages: two consecutive unanswered deliveries no longer pause
+///   the ordinary proactive plan. The item keeps informational counters for
+///   visibility, while `resume` still clears any legacy/manual pause state.
+///   Dedicated sources (scheduled messages, the meme library) keep their own
+///   independent switches.
 final class OwnerNoReply {
   OwnerNoReply({required Database database, required Clock clock})
     : _database = database,
@@ -24,6 +27,9 @@ final class OwnerNoReply {
     'owner_model_proactive',
     'owner_rule_greeting',
   };
+
+  /// Retained for compatibility with the old auto-pause threshold; no longer
+  /// used to pause ordinary proactive messages.
   static const int pauseThreshold = 2;
 
   Future<Result<Map<String, Object?>>> state({
@@ -85,36 +91,25 @@ WHERE owner_id=? AND ai_profile_id=? AND source_kind=? AND item_id=?''',
     }
     final streak = (row?['unanswered_streak'] as int? ?? 0) + 1;
     final delivered = (row?['delivered_count'] as int? ?? 0) + 1;
-    final paused = streak >= pauseThreshold;
+    // R3/T2: unanswered counts stay informational; no automatic pause.
     await tx.execute(
       '''INSERT INTO owner_noreply_items
 (owner_id,ai_profile_id,source_kind,item_id,delivered_count,unanswered_streak,
  paused,pause_reason,last_delivered_at,updated_at)
-VALUES(?,?,?,?,?,?,?,?,?,?)
+VALUES(?,?,?,?,?,?,0,NULL,?,?)
 ON CONFLICT(owner_id,ai_profile_id,source_kind,item_id) DO UPDATE SET
  delivered_count=excluded.delivered_count,
  unanswered_streak=excluded.unanswered_streak,
- paused=excluded.paused,
- pause_reason=excluded.pause_reason,
+ paused=0,
+ pause_reason=NULL,
  last_delivered_at=excluded.last_delivered_at,
  updated_at=excluded.updated_at''',
-      [
-        owner,
-        profile,
-        sourceKind,
-        itemId,
-        delivered,
-        streak,
-        paused ? 1 : 0,
-        paused ? 'two_unanswered' : null,
-        now,
-        now,
-      ],
+      [owner, profile, sourceKind, itemId, delivered, streak, now, now],
     );
     return Ok(<String, Object?>{
       'counted': true,
-      'paused': paused,
-      'pauseReason': paused ? 'two_unanswered' : null,
+      'paused': false,
+      'pauseReason': null,
       'unansweredStreak': streak,
     });
   });

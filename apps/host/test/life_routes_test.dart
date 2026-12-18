@@ -362,31 +362,24 @@ VALUES(?,?,1,540,480,1380,480,1440,?,1,?,?,?,3,?,?)''',
     );
   });
 
-  test('她自主调整后客户端 GET 可见 actor/reason 与当前值', () async {
-    for (final entry in [
-      (seq: 1, at: DateTime.utc(2025, 12, 31, 1)),
-      (seq: 2, at: DateTime.utc(2026, 1, 1, 1)),
-    ]) {
-      await db.execute(
-        '''INSERT INTO messages
-(message_id,conversation_id,seq,sender_id,client_msg_id,kind,body,sent_at)
-VALUES(?,?,?,?,?,'text','encrypted-body',?)''',
-        [
-          'auto-${entry.seq}',
-          _conversation,
-          entry.seq,
-          _ai,
-          'mp_${entry.seq}',
-          entry.at.toIso8601String(),
-        ],
-      );
-    }
-    final adjusted = await proactive.autoAdjustNow(owner: _owner, ai: ai);
+  test('她自调后客户端 GET 可见 actor/reason 与当前值（T2 不再自动降频）', () async {
+    // R3/T2 removed the automatic unreplied throttle; the bounded selfAdjust
+    // API stays owner-visible with actor/reason/history.
+    final row = (await db.query(
+      'SELECT revision FROM owner_model_proactive WHERE owner_id=? AND ai_profile_id=?',
+      [_owner, _profile],
+    )).single;
+    final adjusted = await proactive.selfAdjust(
+      owner: _owner,
+      ai: ai,
+      expectedRevision: row['revision']! as int,
+      reason: '主人最近忙，先少打扰一点',
+      dailyLimit: 1,
+    );
     expect(adjusted.isOk, isTrue);
-    expect(adjusted.value['changed'], true);
     final settings = await ok('GET', profilePath('owner-model-proactive'));
     expect(settings['actor'], 'self');
-    expect(settings['reason'], '主人两天没回，先少打扰一点');
+    expect(settings['reason'], '主人最近忙，先少打扰一点');
     expect(settings['dailyLimit'], 1);
     expect(settings['changedAt'], isA<String>());
     final history = await ok(
@@ -396,7 +389,7 @@ VALUES(?,?,?,?,?,'text','encrypted-body',?)''',
     final items = (history['items']! as List).cast<Map<String, Object?>>();
     expect(items.length, 1);
     expect(items.single['actor'], 'self');
-    expect(items.single['reason'], '主人两天没回，先少打扰一点');
+    expect(items.single['reason'], '主人最近忙，先少打扰一点');
   });
 }
 
