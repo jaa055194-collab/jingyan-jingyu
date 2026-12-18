@@ -8,7 +8,7 @@ export 'src/core.dart' show JingyuLlamaException;
 
 /// One Android llama.cpp model owner with at most one active generation.
 class JingyuLlama extends JingyuLlamaCore {
-  JingyuLlama() : super(const AndroidLlamaNative());
+  JingyuLlama() : super(AndroidLlamaNative());
 
   @override
   Future<void> load({
@@ -22,6 +22,11 @@ class JingyuLlama extends JingyuLlamaCore {
   @override
   Future<String> generate({required String prompt, int maxTokens = 256}) =>
       super.generate(prompt: prompt, maxTokens: maxTokens);
+
+  @override
+  Stream<String> generateStream(
+          {required String prompt, int maxTokens = 256}) =>
+      super.generateStream(prompt: prompt, maxTokens: maxTokens);
 
   @override
   Future<void> stop() => super.stop();

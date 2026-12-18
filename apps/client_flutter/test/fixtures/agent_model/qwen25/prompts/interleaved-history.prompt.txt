@@ -1,0 +1,44 @@
+<|im_start|>system
+你是鲸言助手，回答简洁、可靠。
+
+# Tools
+
+You may call one or more functions to assist with the user query.
+
+You are provided with function signatures within <tools></tools> XML tags:
+<tools>
+{"name": "read_file", "description": "Read a UTF-8 text file inside the allowed workspace.", "parameters": {"type": "object", "properties": {"fileId": {"type": "string", "description": "Workspace file identifier."}, "maxBytes": {"type": "integer", "description": "Maximum number of bytes to return."}}, "required": ["fileId"], "additionalProperties": false}}
+{"name": "create_document", "description": "Create a document in the test fixture store and return an explicitly synthetic receipt.", "parameters": {"type": "object", "properties": {"title": {"type": "string"}, "paragraphs": {"type": "array", "items": {"type": "object", "properties": {"text": {"type": "string"}, "style": {"type": "string"}}, "required": ["text"], "additionalProperties": false}}}, "required": ["title", "paragraphs"], "additionalProperties": false}}
+{"name": "modify_document", "description": "Modify an existing fixture document by artifactId and baseVersion and return an explicitly synthetic receipt.", "parameters": {"type": "object", "properties": {"artifactId": {"type": "string"}, "baseVersion": {"type": "integer"}, "paragraphs": {"type": "array", "items": {"type": "object", "properties": {"text": {"type": "string"}, "style": {"type": "string"}}, "required": ["text"], "additionalProperties": false}}}, "required": ["artifactId", "baseVersion", "paragraphs"], "additionalProperties": false}}
+</tools>
+
+For each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:
+<tool_call>
+{"name": <function-name>, "arguments": <args-json-object>}
+</tool_call><|im_end|>
+<|im_start|>user
+先把 note-01 读出来，再生成文档。<|im_end|>
+<|im_start|>assistant
+好的，先读取。
+<tool_call>
+{"name": "read_file", "arguments": {"fileId": "note-01"}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+会议纪要：周五 18:00 发布 G3c 公开层验收。
+负责人：小鲸。
+</tool_response><|im_end|>
+<|im_start|>assistant
+读取完成，现在创建文档。
+<tool_call>
+{"name": "create_document", "arguments": {"title": "G3c 周报", "paragraphs": [{"text": "本机只读工具与合成回执闭环已接通。", "style": "body"}, {"text": "G6 待验：真实文档生成与按产物 ID 二次修改。", "style": "body"}]}}
+</tool_call><|im_end|>
+<|im_start|>user
+<tool_response>
+{"executionKind":"synthetic","note":"test-only synthetic receipt; no real document engine or file was written","artifactId":"fixture-doc-01","version":1,"format":"docx","documentIr":{"schemaVersion":1,"kind":"docx","title":"G3c 周报","paragraphs":[{"text":"本机只读工具与合成回执闭环已接通。","style":"body"},{"text":"G6 待验：真实文档生成与按产物 ID 二次修改。","style":"body"}]}}
+</tool_response><|im_end|>
+<|im_start|>assistant
+已创建 fixture-doc-01 第 1 版。<|im_end|>
+<|im_start|>user
+再把第二段改成「G6 待验」。<|im_end|>
+<|im_start|>assistant

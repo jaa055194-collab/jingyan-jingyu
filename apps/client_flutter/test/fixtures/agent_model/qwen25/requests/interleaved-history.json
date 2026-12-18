@@ -1,0 +1,64 @@
+{
+  "model": "qwen2.5-0.5b-q4km",
+  "messages": [
+    {
+      "role": "system",
+      "content": "你是鲸言助手，回答简洁、可靠。"
+    },
+    {
+      "role": "user",
+      "content": "先把 note-01 读出来，再生成文档。"
+    },
+    {
+      "role": "assistant",
+      "content": "好的，先读取。",
+      "toolCalls": [
+        {
+          "id": "call_fixture_0",
+          "name": "read_file",
+          "argumentsJson": "{\"fileId\":\"note-01\"}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_fixture_0",
+      "name": "read_file",
+      "content": "会议纪要：周五 18:00 发布 G3c 公开层验收。\n负责人：小鲸。"
+    },
+    {
+      "role": "assistant",
+      "content": "读取完成，现在创建文档。",
+      "toolCalls": [
+        {
+          "id": "call_fixture_1",
+          "name": "create_document",
+          "argumentsJson": "{\"title\":\"G3c 周报\",\"paragraphs\":[{\"text\":\"本机只读工具与合成回执闭环已接通。\",\"style\":\"body\"},{\"text\":\"G6 待验：真实文档生成与按产物 ID 二次修改。\",\"style\":\"body\"}]}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_fixture_1",
+      "name": "create_document",
+      "content": "{\"executionKind\":\"synthetic\",\"note\":\"test-only synthetic receipt; no real document engine or file was written\",\"artifactId\":\"fixture-doc-01\",\"version\":1,\"format\":\"docx\",\"documentIr\":{\"schemaVersion\":1,\"kind\":\"docx\",\"title\":\"G3c 周报\",\"paragraphs\":[{\"text\":\"本机只读工具与合成回执闭环已接通。\",\"style\":\"body\"},{\"text\":\"G6 待验：真实文档生成与按产物 ID 二次修改。\",\"style\":\"body\"}]}}"
+    },
+    {
+      "role": "assistant",
+      "content": "已创建 fixture-doc-01 第 1 版。"
+    },
+    {
+      "role": "user",
+      "content": "再把第二段改成「G6 待验」。"
+    }
+  ],
+  "tools": [
+    "read_file",
+    "create_document",
+    "modify_document"
+  ],
+  "toolChoice": "auto",
+  "maxOutputTokens": 64,
+  "stream": true,
+  "temperature": 0
+}

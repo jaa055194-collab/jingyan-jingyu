@@ -1,0 +1,5 @@
+<|im_start|>system
+你是鲸言助手，回答简洁、可靠。<|im_end|>
+<|im_start|>user
+你好，请介绍一下你自己。<|im_end|>
+<|im_start|>assistant

@@ -1,0 +1,22 @@
+{
+  "model": "qwen2.5-0.5b-q4km",
+  "messages": [
+    {
+      "role": "system",
+      "content": "你是鲸言助手，回答简洁、可靠。"
+    },
+    {
+      "role": "user",
+      "content": "读取 note-01 的内容，然后告诉我要点。"
+    }
+  ],
+  "tools": [
+    "read_file",
+    "create_document",
+    "modify_document"
+  ],
+  "toolChoice": "auto",
+  "maxOutputTokens": 64,
+  "stream": true,
+  "temperature": 0
+}

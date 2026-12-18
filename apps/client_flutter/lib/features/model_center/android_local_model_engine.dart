@@ -88,11 +88,11 @@ final class PluginLlamaAdapter implements LocalLlamaAdapter {
         StateError('Only greedy local sampling is enabled'),
       );
     }
-    return Stream<String>.fromFuture(
-      _native.generate(
-        prompt: formatLocalChatMl(messages),
-        maxTokens: maxTokens,
-      ),
+    // The native plugin streams decoded chunks as tokens are produced; the
+    // engine's one-shot completeChat still collects the same stream.
+    return _native.generateStream(
+      prompt: formatLocalChatMl(messages),
+      maxTokens: maxTokens,
     );
   }
 
@@ -101,6 +101,16 @@ final class PluginLlamaAdapter implements LocalLlamaAdapter {
 
   @override
   Future<void> dispose() => _native.dispose();
+}
+
+/// Bookkeeping for one in-flight [LlamaLocalModelEngine.streamChat] call.
+final class _ChatStream {
+  final Completer<void> done = Completer<void>();
+  StreamSubscription<String>? subscription;
+  Timer? timer;
+  bool terminal = false;
+  bool consumerCancelled = false;
+  int bytes = 0;
 }
 
 /// One loaded model and at most one active generation. It never starts an
@@ -124,6 +134,7 @@ final class LlamaLocalModelEngine {
   bool _cancelRequested = false;
   int _cancelEpoch = 0;
   bool _disposed = false;
+  _ChatStream? _activeStream;
 
   bool get isLoaded => !_disposed && _loaded != null;
   bool get isGenerating => !_disposed && _generating;
@@ -369,6 +380,247 @@ final class LlamaLocalModelEngine {
     }
   }
 
+  /// Streams one bounded chat completion as decoded text chunks.
+  ///
+  /// The returned stream is single-subscription and starts native work when
+  /// listened to. It keeps [completeChat]'s guarantees for the streaming path:
+  /// the same input validation, a single active generation at a time
+  /// ([LocalModelEngineFailure.busy]), a deadline over the whole generation
+  /// ([LocalModelEngineFailure.timeout]), a cumulative UTF-8 reply-byte cap
+  /// ([LocalModelEngineFailure.invalidResponse]), an empty/NUL reply rejected
+  /// as [LocalModelEngineFailure.invalidResponse], and sanitized exceptions
+  /// that never carry prompts, paths or native details.
+  ///
+  /// [cancel] aborts an active stream with [LocalModelEngineFailure.cancelled]
+  /// and returns only after the native generation has exited; [dispose] aborts
+  /// it with [LocalModelEngineFailure.disposed]; a late or idle [cancel]
+  /// cannot poison the next generation. Cancelling the subscription directly
+  /// aborts native work and waits for it to exit without delivering an error.
+  /// Partial text already emitted before a failure or cancellation is not
+  /// retracted and must not be treated as a complete reply.
+  Stream<String> streamChat(
+    List<LocalModelMessage> messages, {
+    required int maxTokens,
+    double temperature = 0,
+    Duration timeout = const Duration(seconds: 60),
+    int maxReplyBytes = 64 * 1024,
+  }) {
+    late final StreamController<String> controller;
+    _ChatStream? state;
+
+    void release(_ChatStream current) {
+      current.timer?.cancel();
+      current.timer = null;
+      if (identical(_activeStream, current)) _activeStream = null;
+      _generating = false;
+      _cancelRequested = false;
+      _busy = false;
+      if (!controller.isClosed) controller.close();
+      if (!current.done.isCompleted) current.done.complete();
+    }
+
+    void finish(_ChatStream current, {LocalModelEngineFailure? failure}) {
+      if (current.terminal) return;
+      current.terminal = true;
+      if (!current.consumerCancelled &&
+          failure != null &&
+          !controller.isClosed) {
+        controller.addError(LocalModelEngineException(failure));
+      }
+      release(current);
+    }
+
+    Future<void> fail(
+      _ChatStream current,
+      LocalModelEngineFailure failure, {
+      required bool stopNative,
+    }) async {
+      if (current.terminal) return;
+      current.terminal = true;
+      current.timer?.cancel();
+      current.timer = null;
+      if (stopNative) {
+        try {
+          await _adapter?.stop();
+        } on Object {
+          // The sanitized failure below is reported regardless.
+        }
+      }
+      final subscription = current.subscription;
+      current.subscription = null;
+      if (subscription != null) {
+        try {
+          await subscription.cancel();
+        } on Object {
+          // The sanitized failure below is reported regardless.
+        }
+      }
+      if (!current.consumerCancelled && !controller.isClosed) {
+        controller.addError(LocalModelEngineException(failure));
+      }
+      release(current);
+    }
+
+    Future<void> onCancel() async {
+      final current = state;
+      if (current == null) return;
+      current.consumerCancelled = true;
+      if (current.terminal) {
+        // A timeout, overflow or disposal is already stopping native work.
+        await current.done.future;
+        return;
+      }
+      current.terminal = true;
+      current.timer?.cancel();
+      current.timer = null;
+      try {
+        await _adapter?.stop();
+      } on Object {
+        // Consumer cancellation never exposes native implementation details.
+      }
+      final subscription = current.subscription;
+      current.subscription = null;
+      if (subscription != null) {
+        try {
+          await subscription.cancel();
+        } on Object {
+          // Consumer cancellation never exposes native implementation details.
+        }
+      }
+      release(current);
+    }
+
+    void reject(LocalModelEngineFailure failure) {
+      if (!controller.isClosed) {
+        controller.addError(LocalModelEngineException(failure));
+        controller.close();
+      }
+    }
+
+    void onListen() {
+      if (_disposed) {
+        reject(LocalModelEngineFailure.disposed);
+        return;
+      }
+      if (_loaded == null || _adapter == null) {
+        reject(LocalModelEngineFailure.notLoaded);
+        return;
+      }
+      if (_busy) {
+        reject(LocalModelEngineFailure.busy);
+        return;
+      }
+      if (maxTokens < 1 ||
+          maxTokens > 512 ||
+          timeout <= Duration.zero ||
+          timeout > const Duration(minutes: 5) ||
+          maxReplyBytes < 1 ||
+          maxReplyBytes > 64 * 1024 ||
+          messages.isEmpty ||
+          messages.length > 65) {
+        reject(LocalModelEngineFailure.invalidInput);
+        return;
+      }
+      var inputBytes = 0;
+      for (final message in messages) {
+        if (!const {'system', 'user', 'assistant'}.contains(message.role) ||
+            message.content.trim().isEmpty ||
+            message.content.contains('\u0000')) {
+          reject(LocalModelEngineFailure.invalidInput);
+          return;
+        }
+        inputBytes += utf8.encode(message.content).length;
+        if (inputBytes > 256 * 1024) {
+          reject(LocalModelEngineFailure.invalidInput);
+          return;
+        }
+      }
+
+      final adapter = _adapter!;
+      final current = _ChatStream();
+      state = current;
+      _activeStream = current;
+      _busy = true;
+      _generating = true;
+      _cancelRequested = false;
+      current.timer = Timer(timeout, () {
+        unawaited(
+          fail(current, LocalModelEngineFailure.timeout, stopNative: true),
+        );
+      });
+      try {
+        final stream = adapter.generate(
+          List.unmodifiable(messages),
+          maxTokens: maxTokens,
+          temperature: temperature,
+        );
+        current.subscription = stream.listen(
+          (String chunk) {
+            if (current.terminal || current.consumerCancelled) return;
+            if (chunk.isEmpty) return;
+            if (chunk.contains('\u0000')) {
+              unawaited(
+                fail(
+                  current,
+                  LocalModelEngineFailure.invalidResponse,
+                  stopNative: true,
+                ),
+              );
+              return;
+            }
+            final length = utf8.encode(chunk).length;
+            if (current.bytes + length > maxReplyBytes) {
+              unawaited(
+                fail(
+                  current,
+                  LocalModelEngineFailure.invalidResponse,
+                  stopNative: true,
+                ),
+              );
+              return;
+            }
+            current.bytes += length;
+            if (!controller.isClosed) controller.add(chunk);
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            if (current.terminal || current.consumerCancelled) return;
+            final failure = _cancelRequested
+                ? LocalModelEngineFailure.cancelled
+                : (_disposed
+                      ? LocalModelEngineFailure.disposed
+                      : LocalModelEngineFailure.unavailable);
+            finish(current, failure: failure);
+          },
+          onDone: () {
+            if (current.terminal || current.consumerCancelled) return;
+            if (_cancelRequested) {
+              finish(current, failure: LocalModelEngineFailure.cancelled);
+              return;
+            }
+            if (_disposed) {
+              finish(current, failure: LocalModelEngineFailure.disposed);
+              return;
+            }
+            if (current.bytes == 0) {
+              finish(current, failure: LocalModelEngineFailure.invalidResponse);
+              return;
+            }
+            finish(current);
+          },
+          cancelOnError: false,
+        );
+      } on Object {
+        finish(current, failure: LocalModelEngineFailure.unavailable);
+      }
+    }
+
+    controller = StreamController<String>(
+      onListen: onListen,
+      onCancel: onCancel,
+    );
+    return controller.stream;
+  }
+
   Future<void> cancel() async {
     if (_disposed) return;
     _cancelEpoch++;
@@ -380,6 +632,8 @@ final class LlamaLocalModelEngine {
         LocalModelEngineFailure.unavailable,
       );
     }
+    final streaming = _activeStream;
+    if (streaming != null) await streaming.done.future;
   }
 
   Future<void> unload() async {
@@ -406,6 +660,7 @@ final class LlamaLocalModelEngine {
     if (_disposed) return;
     _disposed = true;
     _cancelEpoch++;
+    final streaming = _activeStream;
     try {
       await (_pendingAdapter ?? _adapter)?.dispose();
     } on Object {
@@ -415,6 +670,15 @@ final class LlamaLocalModelEngine {
       _loaded = null;
       _generating = false;
       _busy = false;
+    }
+    if (streaming != null) {
+      try {
+        // Native disposal already joined the generation; wait for the public
+        // stream's terminal handling so state is released before returning.
+        await streaming.done.future.timeout(const Duration(seconds: 5));
+      } on Object {
+        // The stream's own terminal path still releases the remaining state.
+      }
     }
   }
 }

@@ -1,0 +1,682 @@
+{
+  "schemaVersion": 1,
+  "protocol": "qwen25-hermes-local-template",
+  "description": "Qwen2.5-0.5B-Instruct ChatML/Hermes prompt and output goldens for the R3/G3c local model adapter.",
+  "template": {
+    "id": "qwen25-hermes",
+    "model": "qwen2.5-0.5b-q4km",
+    "upstreamModel": "Qwen/Qwen2.5-0.5B-Instruct",
+    "upstreamRevision": "9217f5db79a29953eb74d5343926648285ec7e67",
+    "officialTokenizerConfigChatTemplateSha256": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+    "defaultSystemPrompt": "You are Qwen, created by Alibaba Cloud. You are a helpful assistant.",
+    "jsonPolicy": "transformers tojson: json.dumps(ensure_ascii=false, indent=None, separators=None, sort_keys=false) -> ', ' and ': ' separators, insertion order, non-ASCII kept raw",
+    "neutralisation": "every '<|' -> '< |'; literal <tool_call>/</tool_call>/<tool_response>/</tool_response>/<tools>/</tools> -> '< tag>'; braces/JSON stay literal",
+    "referenceRenderer": "official tokenizer_config.json chat_template rendered with Jinja2 3.1.6 + transformers tojson policy + documented neutralisation"
+  },
+  "toolsFile": "tools.json",
+  "defaultTaskId": "qwen-fixture-task",
+  "fixtures": [
+    {
+      "id": "plain-chat",
+      "kind": "prompt",
+      "scenario": "Plain chat with a system persona and no tools: no # Tools block.",
+      "request": "requests/plain-chat.json",
+      "file": "prompts/plain-chat.prompt.txt",
+      "expected": {
+        "outcome": "ok",
+        "promptSha256": "b8b3eef4f25b702d3499285615c363d9ebc6ddcd2650dab52e7a22d792ec1207",
+        "promptBytes": 161
+      }
+    },
+    {
+      "id": "default-system-chat",
+      "kind": "prompt",
+      "scenario": "No system message and no tools: the official Qwen default system prompt is emitted.",
+      "request": "requests/default-system-chat.json",
+      "file": "prompts/default-system-chat.prompt.txt",
+      "expected": {
+        "outcome": "ok",
+        "promptSha256": "3671b7405313e866bf4f644d2f5e1ccc9c86e20f3208d11fe370e57b83f8a6b9",
+        "promptBytes": 157
+      }
+    },
+    {
+      "id": "tools-declaration",
+      "kind": "prompt",
+      "scenario": "System persona + tool declarations: # Tools with the official instruction and one JSON object per tool.",
+      "request": "requests/tools-declaration.json",
+      "file": "prompts/tools-declaration.prompt.txt",
+      "expected": {
+        "outcome": "ok",
+        "promptSha256": "895aebd3012accf56e3b85f8df4f3c008e7c6218c12dd5f978b874ec19d06137",
+        "promptBytes": 1929
+      }
+    },
+    {
+      "id": "default-system-with-tools",
+      "kind": "prompt",
+      "scenario": "No system message but tools exist: default Qwen system prompt + # Tools.",
+      "request": "requests/default-system-with-tools.json",
+      "file": "prompts/default-system-with-tools.prompt.txt",
+      "expected": {
+        "outcome": "ok",
+        "promptSha256": "af3c43167f2955db7bd012da501484faf807bd1e82067b4b583902ee01a87311",
+        "promptBytes": 901
+      }
+    },
+    {
+      "id": "tool-call-and-result",
+      "kind": "prompt",
+      "scenario": "Assistant tool_call followed by a single tool result back-filled as <tool_response> in a user block.",
+      "request": "requests/tool-call-and-result.json",
+      "file": "prompts/tool-call-and-result.prompt.txt",
+      "expected": {
+        "outcome": "ok",
+        "promptSha256": "feb0ec284903bea57d6ea659cfe38f2cf7160c47683bb6b212a3a352b29fe81c",
+        "promptBytes": 1632
+      }
+    },
+    {
+      "id": "multiple-calls-out-of-order-results",
+      "kind": "prompt",
+      "scenario": "Two calls in one assistant turn; tool results arrive out of order and are back-filled in call order.",
+      "request": "requests/multiple-calls-out-of-order-results.json",
+      "file": "prompts/multiple-calls-out-of-order-results.prompt.txt",
+      "expected": {
+        "outcome": "ok",
+        "promptSha256": "2c9614ef2eed6bdfdcbab7ef83e96f3a63b58448ab6a53085f3897f693ef612f",
+        "promptBytes": 1834
+      }
+    },
+    {
+      "id": "synthetic-receipt-history",
+      "kind": "prompt",
+      "scenario": "Three interleaved calls with mixed tool results supplied in reverse order; paired by tool_call_id and rendered in call order.",
+      "request": "requests/synthetic-receipt-history.json",
+      "file": "prompts/synthetic-receipt-history.prompt.txt",
+      "expected": {
+        "outcome": "ok",
+        "promptSha256": "b20c8c808760e5fb9b0e570543ead33bd2a8969d2b844e61d8d47d25f2f8d8a0",
+        "promptBytes": 3741
+      }
+    },
+    {
+      "id": "interleaved-history",
+      "kind": "prompt",
+      "scenario": "Multi-turn history mixing plain assistant text, assistant text + tool_calls, tool results and a follow-up user turn.",
+      "request": "requests/interleaved-history.json",
+      "file": "prompts/interleaved-history.prompt.txt",
+      "expected": {
+        "outcome": "ok",
+        "promptSha256": "860f03458170ff6d09b74ac32058450ffad9222b6d464aea836402fd54ac408a",
+        "promptBytes": 3166
+      }
+    },
+    {
+      "id": "hostile-role-boundary",
+      "kind": "prompt",
+      "scenario": "Persona/user text and a tool schema containing ChatML role markers, <tool_call> markup and brakes: neutralised, braces stay literal.",
+      "request": "requests/hostile-role-boundary.json",
+      "file": "prompts/hostile-role-boundary.prompt.txt",
+      "expected": {
+        "outcome": "ok",
+        "promptSha256": "e20d87d9ac8762e13a92fe237566c0a9e4312272734a44c28478deec73db973e",
+        "promptBytes": 1485
+      }
+    },
+    {
+      "id": "hostile-tool-result",
+      "kind": "prompt",
+      "scenario": "Tool result content containing role markers and closing tags is neutralised inside <tool_response>; braces stay literal.",
+      "request": "requests/hostile-tool-result.json",
+      "file": "prompts/hostile-tool-result.prompt.txt",
+      "expected": {
+        "outcome": "ok",
+        "promptSha256": "6b2a6b7d4139bbc9fb5063e46968d2448099f77d330e2305bea4173d346971c1",
+        "promptBytes": 1207
+      }
+    },
+    {
+      "id": "tool-result-unpaired",
+      "kind": "prompt",
+      "scenario": "A tool result after a plain assistant message cannot be paired by tool_call_id: explicit invalidInput/tool_result_unpaired.",
+      "request": "requests/tool-result-unpaired.json",
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidInput",
+        "code": "tool_result_unpaired"
+      }
+    },
+    {
+      "id": "unknown-tool-result-id",
+      "kind": "prompt",
+      "scenario": "A tool result whose tool_call_id is not one of the preceding assistant's calls is rejected.",
+      "request": "requests/unknown-tool-result-id.json",
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidInput",
+        "code": "tool_result_unpaired"
+      }
+    },
+    {
+      "id": "empty-user-message",
+      "kind": "prompt",
+      "scenario": "An empty user message would produce an empty engine message: explicit invalidInput/empty_message_content.",
+      "request": "requests/empty-user-message.json",
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidInput",
+        "code": "empty_message_content"
+      }
+    },
+    {
+      "id": "parse-plain-text",
+      "kind": "parse",
+      "scenario": "Plain Chinese answer streamed one rune per chunk with <|im_end|> split across chunks.",
+      "request": "requests/parse-plain-text.json",
+      "file": "outputs/parse-plain-text.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 1,
+      "expected": {
+        "outcome": "ok",
+        "finishReason": "stop",
+        "text": "你好，世界！这是普通文本回答。",
+        "toolCalls": [],
+        "textDeltas": [
+          "你",
+          "好",
+          "，",
+          "世",
+          "界",
+          "！",
+          "这",
+          "是",
+          "普",
+          "通",
+          "文",
+          "本",
+          "回",
+          "答",
+          "。"
+        ]
+      }
+    },
+    {
+      "id": "parse-stop-marker-ignores-tail",
+      "kind": "parse",
+      "scenario": "Everything after the first stop marker is ignored, including a trailing tool call.",
+      "request": "requests/parse-stop-marker-ignores-tail.json",
+      "file": "outputs/parse-stop-marker-ignores-tail.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 4,
+      "expected": {
+        "outcome": "ok",
+        "finishReason": "stop",
+        "text": "已完成。",
+        "toolCalls": [],
+        "textDeltas": [
+          "已完成。"
+        ]
+      }
+    },
+    {
+      "id": "parse-single-tool-call",
+      "kind": "parse",
+      "scenario": "Single <tool_call> block: parsed into a structured call with a generated stable ID, no text.",
+      "request": "requests/parse-single-tool-call.json",
+      "file": "outputs/parse-single-tool-call.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 6,
+      "expected": {
+        "outcome": "ok",
+        "finishReason": "tool_calls",
+        "text": "",
+        "toolCalls": [
+          {
+            "id": "call_qwen_3f803815_t0_0",
+            "name": "read_file",
+            "argumentsJson": "{\"fileId\":\"note-01\"}"
+          }
+        ],
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-tool-call-whitespace",
+      "kind": "parse",
+      "scenario": "Leading/trailing whitespace around the XML tags and inside the JSON block is tolerated.",
+      "request": "requests/parse-tool-call-whitespace.json",
+      "file": "outputs/parse-tool-call-whitespace.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 5,
+      "expected": {
+        "outcome": "ok",
+        "finishReason": "tool_calls",
+        "text": "",
+        "toolCalls": [
+          {
+            "id": "call_qwen_3f803815_t0_0",
+            "name": "read_file",
+            "argumentsJson": "{\"fileId\":\"note-01\"}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "parse-multiple-calls-with-text",
+      "kind": "parse",
+      "scenario": "Two calls with surrounding intermediate text: text outside blocks is returned, calls keep block order, IDs use task+turn+index.",
+      "request": "requests/parse-multiple-calls-with-text.json",
+      "file": "outputs/parse-multiple-calls-with-text.output.txt",
+      "taskId": "qwen-fixture-multi",
+      "turnIndex": 1,
+      "chunkSize": 7,
+      "expected": {
+        "outcome": "ok",
+        "finishReason": "tool_calls",
+        "text": "好的，我先读取笔记，再创建文档。\n然后创建文档。\n已完成。",
+        "toolCalls": [
+          {
+            "id": "call_qwen_382e34c1_t1_0",
+            "name": "read_file",
+            "argumentsJson": "{\"fileId\":\"note-01\"}"
+          },
+          {
+            "id": "call_qwen_382e34c1_t1_1",
+            "name": "create_document",
+            "argumentsJson": "{\"title\":\"周报\",\"paragraphs\":[{\"text\":\"本周完成 G3c 本机工具闭环。\",\"style\":\"body\"}]}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "parse-chinese-split-tags",
+      "kind": "parse",
+      "scenario": "Chinese text and every <tool_call> tag byte split one rune per chunk; no markup leaks into text deltas.",
+      "request": "requests/parse-chinese-split-tags.json",
+      "file": "outputs/parse-chinese-split-tags.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 1,
+      "expected": {
+        "outcome": "ok",
+        "finishReason": "tool_calls",
+        "text": "好的，我来读。\n完成。",
+        "toolCalls": [
+          {
+            "id": "call_qwen_3f803815_t0_0",
+            "name": "read_file",
+            "argumentsJson": "{\"fileId\":\"note-01\"}"
+          }
+        ],
+        "textDeltas": [
+          "好",
+          "的",
+          "，",
+          "我",
+          "来",
+          "读",
+          "。",
+          "\n",
+          "完",
+          "成",
+          "。"
+        ]
+      }
+    },
+    {
+      "id": "parse-unclosed-tool-call",
+      "kind": "parse",
+      "scenario": "A complete <tool_call> opener without </tool_call> at stream end is truncated and never executed.",
+      "request": "requests/parse-unclosed-tool-call.json",
+      "file": "outputs/parse-unclosed-tool-call.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 9,
+      "expected": {
+        "outcome": "error",
+        "failure": "truncated",
+        "code": "unclosed_tool_call",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-unclosed-tool-call-stop",
+      "kind": "parse",
+      "scenario": "A stop marker inside an unclosed <tool_call> block truncates the call; it is never executed.",
+      "request": "requests/parse-unclosed-tool-call-stop.json",
+      "file": "outputs/parse-unclosed-tool-call-stop.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 8,
+      "expected": {
+        "outcome": "error",
+        "failure": "truncated",
+        "code": "unclosed_tool_call",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-malformed-json",
+      "kind": "parse",
+      "scenario": "Complete tags but malformed JSON arguments: explicit toolArgumentsInvalid, never executed.",
+      "request": "requests/parse-malformed-json.json",
+      "file": "outputs/parse-malformed-json.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 10,
+      "expected": {
+        "outcome": "error",
+        "failure": "toolArgumentsInvalid",
+        "code": "tool_arguments_malformed",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-unknown-tool",
+      "kind": "parse",
+      "scenario": "A well-formed call to an unregistered tool fails with toolUnregistered.",
+      "request": "requests/parse-unknown-tool.json",
+      "file": "outputs/parse-unknown-tool.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 12,
+      "expected": {
+        "outcome": "error",
+        "failure": "toolUnregistered",
+        "code": "tool_unregistered",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-schema-mismatch",
+      "kind": "parse",
+      "scenario": "Arguments that fail the registered JSON Schema (fileId must be a string) fail with toolArgumentsInvalid.",
+      "request": "requests/parse-schema-mismatch.json",
+      "file": "outputs/parse-schema-mismatch.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 9,
+      "expected": {
+        "outcome": "error",
+        "failure": "toolArgumentsInvalid",
+        "code": "tool_arguments_schema",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-extra-argument",
+      "kind": "parse",
+      "scenario": "Additional properties are rejected by the registered schema.",
+      "request": "requests/parse-extra-argument.json",
+      "file": "outputs/parse-extra-argument.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 11,
+      "expected": {
+        "outcome": "error",
+        "failure": "toolArgumentsInvalid",
+        "code": "tool_arguments_schema",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-arguments-not-object",
+      "kind": "parse",
+      "scenario": "arguments must be a JSON object; a JSON string is rejected.",
+      "request": "requests/parse-arguments-not-object.json",
+      "file": "outputs/parse-arguments-not-object.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 10,
+      "expected": {
+        "outcome": "error",
+        "failure": "toolArgumentsInvalid",
+        "code": "arguments_not_object",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-missing-name",
+      "kind": "parse",
+      "scenario": "A call envelope without a valid name is invalidResponse/tool_call_malformed.",
+      "request": "requests/parse-missing-name.json",
+      "file": "outputs/parse-missing-name.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 10,
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "code": "tool_call_malformed",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-empty-output",
+      "kind": "parse",
+      "scenario": "An empty model output is invalidResponse/empty_output.",
+      "request": "requests/parse-empty-output.json",
+      "file": "outputs/parse-empty-output.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "code": "empty_output",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-stop-only",
+      "kind": "parse",
+      "scenario": "Output consisting only of a stop marker is invalidResponse/empty_output.",
+      "request": "requests/parse-stop-only.json",
+      "file": "outputs/parse-stop-only.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "code": "empty_output",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-whitespace-only",
+      "kind": "parse",
+      "scenario": "Whitespace-only output is invalidResponse/empty_output when it did not hit the token limit.",
+      "request": "requests/parse-whitespace-only.json",
+      "file": "outputs/parse-whitespace-only.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "code": "empty_output",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-truncated-text-length",
+      "kind": "parse",
+      "scenario": "Text without a stop marker whose estimated tokens reach maxOutputTokens ends with finishReason length.",
+      "request": "requests/parse-truncated-text-length.json",
+      "file": "outputs/parse-truncated-text-length.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 20,
+      "expected": {
+        "outcome": "ok",
+        "finishReason": "length",
+        "text": "This answer was cut off by the local output limit before it could finish.",
+        "toolCalls": []
+      }
+    },
+    {
+      "id": "parse-complete-call-at-token-limit",
+      "kind": "parse",
+      "scenario": "A complete tool call with no stop marker that hits the output limit becomes finishReason length with no calls (truncated turns never execute).",
+      "request": "requests/parse-complete-call-at-token-limit.json",
+      "file": "outputs/parse-complete-call-at-token-limit.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 8,
+      "expected": {
+        "outcome": "ok",
+        "finishReason": "length",
+        "text": "",
+        "toolCalls": [],
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-stray-tool-close",
+      "kind": "parse",
+      "scenario": "A </tool_call> outside any block is invalidResponse/stray_tool_close; text emitted before it stays emitted.",
+      "request": "requests/parse-stray-tool-close.json",
+      "file": "outputs/parse-stray-tool-close.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 3,
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "code": "stray_tool_close",
+        "textDeltas": [
+          "先说明",
+          "一下。"
+        ]
+      }
+    },
+    {
+      "id": "parse-tool-choice-none",
+      "kind": "parse",
+      "scenario": "When toolChoice is none, any <tool_call> block is invalidResponse/tool_choice_none.",
+      "request": "requests/parse-tool-choice-none.json",
+      "file": "outputs/parse-tool-choice-none.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 9,
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "code": "tool_choice_none",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-empty-block",
+      "kind": "parse",
+      "scenario": "An empty <tool_call> block is not valid JSON: toolArgumentsInvalid/tool_arguments_malformed.",
+      "request": "requests/parse-empty-block.json",
+      "file": "outputs/parse-empty-block.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 5,
+      "expected": {
+        "outcome": "error",
+        "failure": "toolArgumentsInvalid",
+        "code": "tool_arguments_malformed",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-name-invalid",
+      "kind": "parse",
+      "scenario": "A name that does not match the tool-name grammar is invalidResponse/tool_call_malformed.",
+      "request": "requests/parse-name-invalid.json",
+      "file": "outputs/parse-name-invalid.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 9,
+      "expected": {
+        "outcome": "error",
+        "failure": "invalidResponse",
+        "code": "tool_call_malformed",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-non-object-block",
+      "kind": "parse",
+      "scenario": "A block that decodes to a JSON string (not an object) is toolArgumentsInvalid/tool_arguments_malformed.",
+      "request": "requests/parse-non-object-block.json",
+      "file": "outputs/parse-non-object-block.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 6,
+      "expected": {
+        "outcome": "error",
+        "failure": "toolArgumentsInvalid",
+        "code": "tool_arguments_malformed",
+        "textDeltas": []
+      }
+    },
+    {
+      "id": "parse-text-then-call-no-stop",
+      "kind": "parse",
+      "scenario": "Text followed by a complete call and no stop marker (native EOG) is a complete tool_calls turn when below the output limit.",
+      "request": "requests/parse-text-then-call-no-stop.json",
+      "file": "outputs/parse-text-then-call-no-stop.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 11,
+      "expected": {
+        "outcome": "ok",
+        "finishReason": "tool_calls",
+        "text": "先读文件。",
+        "toolCalls": [
+          {
+            "id": "call_qwen_3f803815_t0_0",
+            "name": "read_file",
+            "argumentsJson": "{\"fileId\":\"note-01\"}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "parse-trailing-angle-bracket",
+      "kind": "parse",
+      "scenario": "A trailing '<' that is only a prefix of a marker is flushed as literal text at EOF; whitespace handling is exact.",
+      "request": "requests/parse-trailing-angle-bracket.json",
+      "file": "outputs/parse-trailing-angle-bracket.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 4,
+      "expected": {
+        "outcome": "ok",
+        "finishReason": "stop",
+        "text": "不等式 1 <",
+        "toolCalls": [],
+        "textDeltas": [
+          "不等式",
+          " ",
+          "1",
+          " ",
+          "<"
+        ]
+      }
+    },
+    {
+      "id": "parse-arguments-null",
+      "kind": "parse",
+      "scenario": "arguments: null is not an object: toolArgumentsInvalid/arguments_not_object.",
+      "request": "requests/parse-arguments-null.json",
+      "file": "outputs/parse-arguments-null.output.txt",
+      "taskId": "qwen-fixture-task",
+      "turnIndex": 0,
+      "chunkSize": 9,
+      "expected": {
+        "outcome": "error",
+        "failure": "toolArgumentsInvalid",
+        "code": "arguments_not_object",
+        "textDeltas": []
+      }
+    }
+  ]
+}

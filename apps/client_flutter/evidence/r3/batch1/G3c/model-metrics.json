@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 1,
+  "unit": "R3/G3c",
+  "kind": "model-metrics",
+  "generatedAt": "2026-12-18T11:32:14.161Z",
+  "generatedBy": "apps/client_flutter temporary latency probe (not committed) + the flutter test suites listed in evidence/r3/batch1/G3c/README.md; protocol counts come from tool/g3c_evidence.dart",
+  "environment": {
+    "os": "windows",
+    "osVersion": "\"Windows 11 专业版\" 10.0 (Build 26200)",
+    "platform": "windows_x64",
+    "abi": "windows_x64",
+    "dart": "3.14.0 (stable) (Wed Nov 4 16:28:39 2026 -0800) on \"windows_x64\"",
+    "flutter": "3.50.0",
+    "hostMode": "Windows x64 build host, no ARM64 Android device; no real GGUF inference is possible here"
+  },
+  "model": {
+    "id": "qwen2.5-0.5b-q4km",
+    "displayName": "Qwen2.5 0.5B Instruct (Q4_K_M)",
+    "upstreamModel": "Qwen/Qwen2.5-0.5B-Instruct",
+    "upstreamSource": "Qwen/Qwen2.5-0.5B-Instruct-GGUF (catalog URL revision)",
+    "version": "9217f5db79a29953eb74d5343926648285ec7e67",
+    "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+    "revisionSource": "apps/client_flutter/lib/features/model_center/local_model_catalog.dart (pinned download URL revision)",
+    "quantization": "Q4_K_M",
+    "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+    "sizeBytes": 491400032,
+    "license": "apache-2.0",
+    "contextTokens": 2048,
+    "maxOutputTokens": 512,
+    "template": "qwen25-hermes",
+    "templateDigest": {
+      "algorithm": "sha256",
+      "source": "official Qwen2.5-0.5B-Instruct tokenizer_config.json chat_template (the template text itself is not copied into evidence)",
+      "sha256": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f",
+      "dartConstant": "qwen25OfficialChatTemplateSha256 in apps/client_flutter/lib/features/official_agent/official_local_model_template.dart"
+    },
+    "renderer": {
+      "files": [
+        "apps/client_flutter/lib/features/official_agent/official_local_model_template.dart",
+        "apps/client_flutter/lib/features/official_agent/official_local_model_budget.dart",
+        "apps/client_flutter/lib/features/official_agent/official_local_model_backend.dart"
+      ],
+      "promptFraming": "renderEngineMessages(request) fed through the existing formatLocalChatMl/LlamaLocalModelEngine.streamChat; renderPrompt == formatLocalChatMl(renderEngineMessages)",
+      "jsonPolicy": "transformers tojson: Python json.dumps(ensure_ascii=False), insertion order, ', ' and ': ' separators, non-ASCII kept raw",
+      "neutralisation": "every '<|' -> '< |'; literal <tool_call>/</tool_call>/<tool_response>/</tool_response>/<tools>/</tools> -> '< tag>'; braces and JSON stay literal (raw Jinja performs no escaping; the deviation is deliberate)",
+      "callIdScheme": "call_qwen_<8hex>_t<turn>_<index>, 8hex = first 8 hex of SHA-256(taskId), persisted by OfficialLocalToolCallLedger keyed by (taskId, turnIndex, callIndex)"
+    }
+  },
+  "measurements": {
+    "source": "fixture_harness",
+    "note": "All numbers here are measured on this Windows host with scripted Qwen-format fixture output (a fake local engine/adapter). No real model inference, device memory, tokens/sec or real tool success rate was measured or is claimed.",
+    "firstVisibleDeltaLatencyMs": {
+      "min": 0.406,
+      "median": 0.5125,
+      "max": 1.503,
+      "samples": 40,
+      "warmup": 5,
+      "fixture": "LlamaLocalModelEngine + fake LocalLlamaAdapter streaming ['你好', '，', '世界', '！'] to the first AgentModelTextDelta; measures the Dart template/filter/ledger pipeline only"
+    },
+    "fakeTurnTotalLatencyMs": {
+      "min": 1.068,
+      "median": 1.281,
+      "max": 2.533,
+      "samples": 40,
+      "warmup": 5,
+      "fixture": "same fixture, listen-start to terminal AgentModelCompleted(stop)"
+    },
+    "localToolLoop": {
+      "attempts": 1,
+      "successes": 1,
+      "sequence": "read_file(real file) -> create_document(synthetic v1) -> modify_document(synthetic v2) -> final text",
+      "realReadFileContentFlowed": true,
+      "syntheticDocumentV1ToV2": true,
+      "artifactId": "fixture-doc-01",
+      "versionFrom": 1,
+      "versionTo": 2,
+      "baseVersion": 1,
+      "executionKind": "synthetic",
+      "networkRequests": 0,
+      "httpClientCreations": 0,
+      "onlinePortCalls": 0,
+      "credentialResolveCalls": 0
+    },
+    "toolLoopDegradationCases": {
+      "passed": 5,
+      "total": 5,
+      "cases": [
+        "unclosed_tool_call",
+        "tool_arguments_malformed",
+        "tool_unregistered",
+        "tool_arguments_schema",
+        "stray_tool_close"
+      ],
+      "toolsExecuted": 0
+    },
+    "localUnavailableVariants": {
+      "passed": 3,
+      "total": 3,
+      "variants": [
+        "runtime selected = false",
+        "runtime installed = false",
+        "runtime supported = false"
+      ],
+      "result": "unsupported/local_model_unavailable, zero network"
+    },
+    "budgetAndTermination": {
+      "budgetExceededBeforeEngine": 2,
+      "budgetCases": [
+        "context_budget_exceeded",
+        "max_output_tokens_exceeded"
+      ],
+      "truncatedLength": 1,
+      "cancelMidStreamThenFreshTurn": 1,
+      "outOfOrderToolCompletionsPairedById": 1,
+      "engineMessageLimitTrim": 1
+    },
+    "failureCodesCovered": [
+      "local_model_unavailable",
+      "local_model_disposed",
+      "local_model_busy",
+      "local_model_invalid",
+      "local_invalid_input",
+      "local_timeout",
+      "local_invalid_response",
+      "local_template_unsupported",
+      "local_route_required",
+      "model_mismatch",
+      "temperature_unsupported",
+      "tool_calls_unsupported",
+      "tool_unregistered",
+      "tool_arguments_malformed",
+      "tool_arguments_schema",
+      "arguments_not_object",
+      "tool_call_malformed",
+      "unclosed_tool_call",
+      "stray_tool_close",
+      "tool_choice_none",
+      "empty_output",
+      "context_budget_exceeded",
+      "max_output_tokens_exceeded",
+      "length",
+      "backend_closed",
+      "task_id_invalid",
+      "turn_index_invalid"
+    ],
+    "callIdLedger": {
+      "flightLoopRecords": 3,
+      "stableAcrossRetries": true,
+      "uniqueAcrossTurnsAndIndexes": true,
+      "pairingByIdWithOutOfOrderResults": true,
+      "persistence": "OfficialLocalToolCallLedgerPersistence interface + in-memory implementation (reload keeps IDs); durable on-device storage is part of the G4a/G6 wiring"
+    },
+    "protocolFixtures": {
+      "suites": 2,
+      "fixtures": 98,
+      "matched": 98,
+      "core": {
+        "suite": "openai-compatible-protocol",
+        "fixtures": 58,
+        "matched": 58
+      },
+      "qwen25": {
+        "suite": "qwen25-hermes-local-template",
+        "fixtures": 40,
+        "matched": 40,
+        "prompt": 13,
+        "parse": 27
+      },
+      "evidence": "evidence/r3/batch1/G3c/protocol-matrix.json"
+    },
+    "tests": {
+      "official_local_template_test.dart": 51,
+      "official_local_budget_test.dart": 8,
+      "official_local_backend_test.dart": 17,
+      "official_local_tool_loop_test.dart": 11,
+      "totalNewLocalTests": 87,
+      "regression": [
+        "test/official_model_router_test.dart",
+        "test/official_model_scope_test.dart",
+        "test/official_model_byok_http_test.dart",
+        "test/android_local_model_engine_test.dart",
+        "test/android_local_model_controller_test.dart"
+      ]
+    }
+  },
+  "device": {
+    "coldLoadMs": null,
+    "firstNativeTokenMs": null,
+    "firstVisibleTextMsOnDevice": null,
+    "peakPssBytes": null,
+    "tokensPerSecond": null,
+    "realToolSuccessRate": null,
+    "pendingReason": "No ARM64 Android device/emulator with libjingyu_llama.so was available. The plugin builds arm64-v8a only and the Windows x64 host cannot load the native library or run real GGUF inference. Native build/FFI coverage is recorded in native-build.json; real cold load, native first token, first visible text, peak PSS, tokens/sec and real tool-call success rate (incl. multi-step agent ability of the 0.5B model) must be measured on a compatible ARM64 device and remain 集成待验 (G6)."
+  },
+  "integrationPending": [
+    "real ARM64 GGUF inference and device metrics (cold load, native first token, first visible text, peak PSS, tokens/sec)",
+    "real Qwen2.5-0.5B tool-call success rate and multi-step agent capability judgement",
+    "private DSH provider wiring and exposing the shared engine to AndroidLocalOfficialModelRuntime (AndroidLocalModelController keeps its engine private)",
+    "durable on-device OfficialLocalToolCallLedgerPersistence (file/secure store instead of in-memory)",
+    "G6 real document generation/opening/re-modification by artifact ID (D1/D2); G3c uses synthetic receipts only"
+  ]
+}
