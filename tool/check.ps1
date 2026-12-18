@@ -19,6 +19,7 @@ $packages = @(
   'packages/jingyu_net_guard',
   'packages/jingyu_live2d_web',
   'packages/jingyu_plugin_runtime',
+  'packages/jingyu_tool_adapter',
   'apps/host'
 )
 
