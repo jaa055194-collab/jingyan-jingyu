@@ -247,6 +247,25 @@ void main() {
       if (entry.action == 'agent.app_tool.call') entry,
   ];
 
+  test('the four app tools match the shared 17+1 definitions', () {
+    final tools = toolsFor(launch()).tools();
+    expect(tools.map((tool) => tool.name).toSet(), {
+      listConversationsTool,
+      readMessagesTool,
+      listGroupsTool,
+      getOwnProfileTool,
+    });
+    for (final tool in tools) {
+      final definition = jingyuToolDefinition(tool.name)!;
+      expect(tool.description, definition.description, reason: tool.name);
+      expect(tool.parameters, equals(definition.inputSchema), reason: tool.name);
+      expect(tool.tier, ApprovalTier.exec, reason: tool.name);
+      expect(definition.requiresApproval, isFalse, reason: tool.name);
+      expect(agentAppToolCapability(tool.name)?.name, definition.capability);
+    }
+    expect(agentAppToolCapability(createDocumentTool), isNull);
+  });
+
   group('additive policy capabilities', () {
     test('default off, legacy payloads parse, unknown keys rejected', () {
       final defaults = AgentPolicy.defaults();

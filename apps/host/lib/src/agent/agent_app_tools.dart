@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_agent_harness/flutter_agent_harness.dart'
-    hide AgentCapability, Err, Ok, Result, SqliteDatabase;
+    hide AgentCapability, Err, Ok, Result, SqliteDatabase, readFileTool;
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
@@ -14,23 +14,27 @@ import '../social/private_conversations.dart';
 import 'agent_broker.dart';
 import 'agent_policy_store.dart';
 
-const listConversationsTool = 'list_conversations';
-const readMessagesTool = 'read_messages';
-const listGroupsTool = 'list_groups';
-const getOwnProfileTool = 'get_own_profile';
-const searchMessagesTool = 'search_messages';
-const listFavoritesTool = 'list_favorites';
-const listScheduledMessagesTool = 'list_scheduled_messages';
-const listMomentsTool = 'list_moments';
-const readMemoryTool = 'read_memory';
-const readPersonaTool = 'read_persona';
-const sendMessageTool = 'send_message';
-const createScheduledMessageTool = 'create_scheduled_message';
-const writeMemoryTool = 'write_memory';
-const publishMomentTool = 'publish_moment';
-const saveFileTool = 'save_file';
-const listFilesTool = 'list_files';
-const readFileTool = 'read_file';
+// Tool names are part of the shared 17 + 1 contract in `jingyu_core`.
+export 'package:jingyu_core/jingyu_core.dart'
+    show
+        createDocumentTool,
+        createScheduledMessageTool,
+        getOwnProfileTool,
+        listConversationsTool,
+        listFavoritesTool,
+        listFilesTool,
+        listGroupsTool,
+        listMomentsTool,
+        listScheduledMessagesTool,
+        publishMomentTool,
+        readFileTool,
+        readMemoryTool,
+        readMessagesTool,
+        readPersonaTool,
+        saveFileTool,
+        searchMessagesTool,
+        sendMessageTool,
+        writeMemoryTool;
 
 /// Capability gating one app tool, or null for a non-app tool.
 ///
