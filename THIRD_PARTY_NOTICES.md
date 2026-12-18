@@ -41,6 +41,12 @@
 - 上游：<https://github.com/bcgit/pc-dart>
 - 用途：宿主存储的跨平台 AES-256-GCM（Linux/其它 POSIX 上没有 Windows BCrypt 时的纯 Dart 实现）与迁移/备份包的 PBKDF2-HMAC-SHA256 派生；密文格式与 Windows BCrypt 实现一致。
 
+### IANA Time Zone Database（tzdata 2026e）— public domain
+
+- 来源：IANA Time Zone Database，版本 2026e（<https://www.iana.org/time-zones>），数据本身为 public domain。
+- 用途：`packages/jingyu_core/lib/src/time/iana_tz_data.dart` 为签入的紧凑 Dart 常量时区数据（1970-01-01..2038-01-01 的偏移与 DST 跳变），供宿主/core 离线解析 IANA 时区，不依赖运行时文件或网络。
+- 生成：`packages/jingyu_core/tool/generate_iana_tz_data.dart` 在开发期从 pub 包 `timezone` 0.11.2 内置的 `latest_all.tzf`（tzdata 2026e）导出；该包为 BSD-3-Clause（Copyright (c) 2014, timezone project authors），仅作开发期生成工具（dev_dependency），不进入运行时依赖。
+
 ### jingyu_llama_android / llama.cpp
 
 - 实现：仓库内 `packages/jingyu_llama_android` 的自有 Dart FFI/C++ 薄封装，Android ARM64 / API 26+；不使用第三方插件的 `jni_wrapper.cpp`。

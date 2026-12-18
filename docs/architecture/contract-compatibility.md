@@ -48,10 +48,15 @@ if (quietStart == quietEnd) fields.invalid();
 | DTO / 解析器 | 已知可选字段 | 缺失默认值 | 备注 |
 |---|---|---|---|
 | `ProviderConfigView`（`ai_config_write_api.dart`） | `kind` | `'cloud'` | 旧宿主不返回 kind；仍需是 `cloud`/`local` |
-| `OwnerModelProactiveSettings`（`owner_model_proactive_api.dart`） | `actor`、`changedAt`、`reason`、`dailyLimit` | 均为 `null` | `actor` 与 `changedAt` 成对，必须同时缺失；`dailyLimit` 只校验 1–3，不进入展示模型 |
+| `OwnerModelProactiveSettings`（`owner_model_proactive_api.dart`） | `actor`、`changedAt`、`reason`、`dailyLimit`、`budgetBlockReason`；R3/T3 计划投影 21 键：`timeZoneId`、`zoneRevision`、`timeZoneSource`、`effectiveOffsetMinutes`、`zoneDataVersion`、`catchUpMinutes`、`nextNominalLocal`、`nextDueLocal`、`nextNominalAtUtc`、`nextDueUtc`、`nextCatchUpUntilUtc`、`nextPlanLocalDay`、`nextPlanSlot`、`nextDeferredByQuiet`、`pendingState`、`pendingReason`、`lastAttemptAt`、`lastSkipAt`、`lastSkipReason`、`lastSkipDetail`、`asOf` | 均为 `null` | `actor` 与 `changedAt` 成对，必须同时缺失；`dailyLimit` 只校验 1–3，不进入展示模型。R3/T3：存在时严格校验类型/范围/格式/枚举与跨字段不变量（`nextDueUtc ≥ nextNominalAtUtc`、`nextCatchUpUntilUtc ≥ nextDueUtc`、来源与时区名一致）；`timeZoneId` 非空时启用态不再要求 `offsetMinutes`。写请求只增可选键 `timeZoneId`（缺省=不变，`null`=清除并回退 `offsetMinutes`） |
+| `OwnerRuleGreetingSettings`（`owner_rule_greeting_api.dart`） | 同上 R3/T3 计划投影 21 键 | 均为 `null` | 同上 |
 | `Moment`（`moments_api.dart`） | `attachmentId`、`generated`、`generatedLabel` | `null`、`false`、`null` | 三者是一组 AC-12 配图元数据：要么整体缺失（旧宿主），要么整体出现；不完整组仍拒绝 |
+| `ScheduledMessage`（`scheduled_messages_api.dart`） | `nextDueLocal`、`catchUpUntilUtc`、`pendingState`、`lastSkipReason`、`lastSkipDetail` | 均为 `null` | R3/T3 逐 ID 计划投影；列表响应顶层可选 `asOf`、`timeZoneId`、`timeZoneSource`；列表 query 可选 `timeZoneId`（仅本地展示建议值，不传则宿主返回 `nextDueLocal=null`） |
+| `AgentScheduleItem`（`owner_visibility_api.dart`） | `aiId`、`allowedToolIds`、`budgetCaps`、`lastRunId`、`lastStatus`、`lastDeliveryStatus`、`lastFiredAt`、`consumedAt`、`createdAt`、`updatedAt`、`nextDueUtc`、`nextDueLocal`、`pendingState`、`lastSkipReason` | 均为 `null` | 宿主既有投影键此前未做白名单，R3/T3 起纳入 `StrictJsonObject`，未知键一律拒绝 |
 
-`ReplyPolicyState`、`SkippedMessage`、`SkippedMessagePage`、`OwnerRuleGreetingSettings`、`LocalModelStatus`、`OwnerReplyPreferences`、`GlobalGreetingStop`、`GlobalProactiveStop` 当前没有已知可选字段；它们已接入共享工具做必填 + 未知键校验。
+`ReplyPolicyState`、`SkippedMessage`、`SkippedMessagePage`、`LocalModelStatus`、`OwnerReplyPreferences`、`GlobalGreetingStop`、`GlobalProactiveStop` 当前没有已知可选字段；它们已接入共享工具做必填 + 未知键校验。
+
+R3/T3 起 `ProactiveHistoryEntry`/`ProactiveHistoryPage`、`ScheduledMessage`、定时消息读/取消回执与 `AgentScheduleItem` 全部改用 `StrictJsonObject`（不再数键数），未知键仍一律拒绝。
 
 ## 4. 变更流程（新增可选字段）
 
