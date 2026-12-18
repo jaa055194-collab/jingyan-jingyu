@@ -138,6 +138,89 @@ void main() {
     });
   });
 
+  group('OfficialUiExpectation G3a persona/binding identity', () {
+    const OfficialUiExpectation placeholder = OfficialUiExpectation(
+      accountId: 'owner-1',
+      aiId: 'profile-a',
+      aiName: '小鲸',
+      authGeneration: 2,
+    );
+
+    OfficialUiExpectation bound({int personaVersion = 3, String digest = 'd0'}) =>
+        OfficialUiExpectation(
+          accountId: placeholder.accountId,
+          aiId: placeholder.aiId,
+          aiName: placeholder.aiName,
+          authGeneration: placeholder.authGeneration,
+          personaVersion: personaVersion,
+          bindingDigest: digest,
+        );
+
+    test('defaults stay null so the placeholder identity is unchanged', () {
+      expect(placeholder.personaVersion, isNull);
+      expect(placeholder.bindingDigest, isNull);
+      expect(placeholder.sameIdentity(bound()), isFalse);
+      // An expectation with only the new fields differs from the placeholder.
+      expect(placeholder == bound(), isFalse);
+    });
+
+    test('sameIdentity includes personaVersion and bindingDigest', () {
+      final a = bound();
+      expect(a.sameIdentity(bound()), isTrue);
+      expect(a.sameIdentity(bound(personaVersion: 4)), isFalse);
+      expect(a.sameIdentity(bound(digest: 'd1')), isFalse);
+      expect(a == bound(), isTrue);
+      expect(a.hashCode, bound().hashCode);
+      expect(a == bound(personaVersion: 4), isFalse);
+      expect(a == bound(digest: 'd1'), isFalse);
+      // Generation / account / AI still dominate as before.
+      expect(
+        a.sameIdentity(
+          OfficialUiExpectation(
+            accountId: placeholder.accountId,
+            aiId: placeholder.aiId,
+            aiName: placeholder.aiName,
+            authGeneration: placeholder.authGeneration + 1,
+            personaVersion: 3,
+            bindingDigest: 'd0',
+          ),
+        ),
+        isFalse,
+      );
+    });
+
+    test('copyWith, withLocateRequest and pinnedToObservation preserve the new fields', () {
+      final a = bound();
+      expect(a.copyWith().personaVersion, 3);
+      expect(a.copyWith().bindingDigest, 'd0');
+      final located = a.withLocateRequest(
+        requestId: 'r-9',
+        pageGeneration: 2,
+        runtimeGeneration: 11,
+      );
+      expect(located.personaVersion, 3);
+      expect(located.bindingDigest, 'd0');
+      expect(located.runtimeGeneration, 11);
+      expect(located.sameIdentity(a), isTrue);
+      final pinned = a.pinnedToObservation(
+        const OfficialUiObservation(
+          requestId: 'r-1',
+          pageGeneration: 1,
+          actualSessionId: 'sess-9',
+          sessionGeneration: 5,
+          observedBoundary: 9,
+        ),
+      );
+      expect(pinned.personaVersion, 3);
+      expect(pinned.bindingDigest, 'd0');
+      expect(pinned.sessionId, 'sess-9');
+      expect(pinned.expectedBoundary, 9);
+      expect(pinned.sameIdentity(a), isTrue);
+      expect(a.toString(), contains('persona: 3'));
+      expect(a.toString(), contains('binding: d0'));
+    });
+  });
+
   group('OfficialUiObservation.fromJson', () {
     test('parses all evidence fields', () {
       final OfficialUiObservation obs = OfficialUiObservation.fromJson(

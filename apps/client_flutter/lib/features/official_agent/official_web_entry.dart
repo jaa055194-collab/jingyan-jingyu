@@ -79,6 +79,7 @@ class OfficialAgentController extends ChangeNotifier {
     OfficialWebScheduler? scheduler,
     this.surfaceBuilder,
     this.bindingProvider,
+    this.bindingListenable,
     this.sessionId,
     OfficialWebController Function(
       OfficialWebRuntime runtime,
@@ -94,6 +95,7 @@ class OfficialAgentController extends ChangeNotifier {
         : OfficialWebController(runtime: runtime, scheduler: scheduler);
     _controller.addListener(_onPageChanged);
     _model.addListener(_onModelChanged);
+    bindingListenable?.addListener(_onModelChanged);
     final seeded = runtime.lastStatus;
     if (seeded != null) _status = seeded;
   }
@@ -110,6 +112,13 @@ class OfficialAgentController extends ChangeNotifier {
   /// Null uses the honest placeholder binding (signed-in account, selected
   /// own AI, `authGeneration = 0`, runtime's active generation).
   final OfficialAgentBindingProvider? bindingProvider;
+
+  /// Optional change signal for the G3a binding provider (for example the
+  /// local material service refreshing a persona or binding generation
+  /// asynchronously). A change is handled exactly like a model change: a new
+  /// identity clears the old page before the next entry. Null keeps the G2
+  /// placeholder behaviour untouched.
+  final Listenable? bindingListenable;
 
   /// Session target for the next open; null = official home/independent view.
   /// "在 Agent 中继续此对话" (G3a/G3b) passes a session id here.
@@ -372,6 +381,7 @@ class OfficialAgentController extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _model.removeListener(_onModelChanged);
+    bindingListenable?.removeListener(_onModelChanged);
     _controller.removeListener(_onPageChanged);
     final StreamSubscription<OfficialRuntimeStatus>? subscription =
         _statusSubscription;
@@ -661,11 +671,18 @@ class OfficialAgentController extends ChangeNotifier {
       account,
     );
     final OfficialUiExpectation? previous = _pageExpectation;
-    if (previous != null &&
-        nextExpectation != null &&
-        !previous.sameIdentity(nextExpectation)) {
-      // The bound AI changed while a page was open/kept: clear the old view
-      // so the next entry opens the newly selected AI, with no stale page.
+    final bool identityChanged = previous != null &&
+        (nextExpectation == null
+            // A real provider returning null means the binding is no longer
+            // authorized/usable; the G2 placeholder keeps its historical
+            // behaviour (no provider -> an empty own-AI list does not clear).
+            ? bindingProvider != null
+            : !previous.sameIdentity(nextExpectation));
+    if (identityChanged) {
+      // The bound AI, persona version, binding digest or authorization
+      // generation changed while a page was open/kept (or the binding is no
+      // longer valid, e.g. revoked): clear the old view so the next entry
+      // opens the current binding, with no stale page.
       _pageExpectation = null;
       _controller.clearSurfaceForIdentityChange();
     }
@@ -773,7 +790,7 @@ class OfficialAgentController extends ChangeNotifier {
         ),
       );
     }
-    final _OwnAiChoice? ai = _selectOwnAi(_model);
+    final OfficialOwnAiChoice? ai = selectOfficialOwnAi(_model);
     if (ai == null) return null;
     return OfficialUiExpectation(
       accountId: account,
@@ -827,20 +844,44 @@ String sanitizeOfficialErrorText(String raw) {
   return text;
 }
 
-class _OwnAiChoice {
-  const _OwnAiChoice({required this.aiId, required this.aiName});
+/// The own AI selected for an official binding, with the raw pieces the
+/// placeholder and the G3a local provider both need.
+class OfficialOwnAiChoice {
+  const OfficialOwnAiChoice({
+    required this.aiAccountId,
+    required this.aiId,
+    required this.aiName,
+    this.profileId,
+    this.conversationId,
+  });
 
+  final String aiAccountId;
+
+  /// `profileId ?? accountId` (the G2 placeholder's `aiId`).
   final String aiId;
   final String aiName;
+
+  /// Host direct-consent profile id when the runtime has one; null when the
+  /// direct state has not been loaded.
+  final String? profileId;
+
+  /// Canonical direct conversation id when known.
+  final String? conversationId;
 }
 
-/// Placeholder binding until G3a: the currently selected own AI, preferring
-/// one with a direct chat and enabled; the first enabled own AI otherwise.
-_OwnAiChoice? _selectOwnAi(ShellViewModel model) {
+/// Selects the own AI for the official Agent, preserving the G2 placeholder
+/// priority exactly:
+/// 1. the own AI whose direct chat is currently selected (sticky or mapped);
+/// 2. an enabled own AI with a direct chat (ready + enabled first, then any);
+/// 3. the first enabled own AI.
+///
+/// Shared by the G2 placeholder and the G3a local provider so both bind the
+/// same AI for the same model state.
+OfficialOwnAiChoice? selectOfficialOwnAi(ShellViewModel model) {
   final List<ShellOwnedAi> ais = model.ownAiAccounts;
   if (ais.isEmpty) return null;
 
-  _OwnAiChoice? choiceFor(ShellOwnedAi ai) {
+  OfficialOwnAiChoice choiceFor(ShellOwnedAi ai) {
     final ShellOwnAiDirectState direct = model.ownAiDirectState(ai.accountId);
     final String? profileId = direct.profileId;
     final String id = profileId != null && profileId.isNotEmpty
@@ -849,7 +890,13 @@ _OwnAiChoice? _selectOwnAi(ShellViewModel model) {
     final String name = ai.displayName.trim().isEmpty
         ? ai.accountId
         : ai.displayName.trim();
-    return _OwnAiChoice(aiId: id, aiName: name);
+    return OfficialOwnAiChoice(
+      aiAccountId: ai.accountId,
+      aiId: id,
+      aiName: name,
+      profileId: profileId != null && profileId.isNotEmpty ? profileId : null,
+      conversationId: direct.conversationId,
+    );
   }
 
   bool hasConversation(ShellOwnedAi ai) {

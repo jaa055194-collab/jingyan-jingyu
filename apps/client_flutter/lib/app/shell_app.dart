@@ -24,6 +24,9 @@ import '../features/onboarding/onboarding_screen.dart';
 import '../features/splash/splash_video_screen.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_slot_view.dart';
+import '../features/official_agent/official_local_material.dart'
+    show InMemoryLocalAgentMaterialPersistence, LocalAgentMaterialPersistence;
+import '../features/official_agent/official_local_provider.dart';
 import '../features/official_agent/official_web_entry.dart';
 import '../features/chat/chat_pane.dart';
 import '../features/ai_hub/ai_hub_screen.dart';
@@ -259,6 +262,10 @@ class _ShellHomeState extends State<_ShellHome> {
   /// exactly as before with an honest "unsupported" settings row.
   OfficialAgentController? _officialAgent;
 
+  /// G3a local material service that backs the real binding provider. Owned
+  /// together with [_officialAgent] when the shell creates both.
+  OfficialLocalAgentService? _officialLocalAgentService;
+
   /// Whether this state created (and therefore must dispose) [_officialAgent].
   /// An injected controller is owned by its caller.
   bool _ownsOfficialAgent = false;
@@ -268,19 +275,46 @@ class _ShellHomeState extends State<_ShellHome> {
     super.initState();
     final ShellViewModel model = widget.model;
     OfficialAgentController? agent = widget.officialAgent;
+    OfficialLocalAgentService? localService;
     if (agent == null &&
         model is ClientRuntime &&
         model.pluginControllerReady) {
       final runtime = officialWebRuntimeFor(model);
       if (runtime != null) {
-        agent = OfficialAgentController(model: model, runtime: runtime);
+        localService = OfficialLocalAgentService(
+          model: model,
+          persistence: _localAgentPersistenceFor(model),
+        );
+        agent = OfficialAgentController(
+          model: model,
+          runtime: runtime,
+          bindingProvider: localService.resolve,
+          bindingListenable: localService,
+        );
         _ownsOfficialAgent = true;
       }
     }
     if (agent != null) {
+      _officialLocalAgentService = localService;
       _officialAgent = agent;
+      if (localService != null) unawaited(localService.initialize());
       agent.addListener(_onOfficialAgentChanged);
       unawaited(agent.initialize());
+    }
+  }
+
+  /// Account-scoped encrypted persistence for the local agent archive. The
+  /// shell is ready by the time the home state mounts; if it is not, start
+  /// with an honest in-memory archive instead of crashing the shell.
+  static LocalAgentMaterialPersistence _localAgentPersistenceFor(
+    ClientRuntime runtime,
+  ) {
+    try {
+      return ClientPersistenceLocalAgentMaterialPersistence(
+        runtime.shell.persistence,
+      );
+    } catch (_) {
+      return InMemoryLocalAgentMaterialPersistence();
     }
   }
 
@@ -292,10 +326,14 @@ class _ShellHomeState extends State<_ShellHome> {
   void dispose() {
     final OfficialAgentController? agent = _officialAgent;
     _officialAgent = null;
+    final OfficialLocalAgentService? localService =
+        _officialLocalAgentService;
+    _officialLocalAgentService = null;
     if (agent != null) {
       agent.removeListener(_onOfficialAgentChanged);
       if (_ownsOfficialAgent) agent.dispose();
     }
+    if (localService != null) localService.dispose();
     super.dispose();
   }
 

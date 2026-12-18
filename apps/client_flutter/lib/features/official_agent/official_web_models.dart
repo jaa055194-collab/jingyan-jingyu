@@ -80,6 +80,8 @@ class OfficialUiExpectation {
     required this.aiId,
     required this.aiName,
     this.authGeneration = 0,
+    this.personaVersion,
+    this.bindingDigest,
     this.runtimeGeneration,
     this.sessionId,
     this.sessionGeneration,
@@ -99,6 +101,16 @@ class OfficialUiExpectation {
 
   /// Authorization snapshot the binding was minted under (G3a; 0 until then).
   final int authGeneration;
+
+  /// Persona card version captured into the local binding (G3a). Null for the
+  /// G2 placeholder binding; a change is an identity change.
+  final int? personaVersion;
+
+  /// Local ledger evidence digest of the binding (G3a). It changes whenever
+  /// the owner/AI/persona/grant/recall/policy evidence changes; it is a local
+  /// evidence summary (not the PR2 runtime `AgentPresetBinding` digest) and
+  /// never contains persona text. Null for the G2 placeholder binding.
+  final String? bindingDigest;
 
   /// G1 `activeGeneration` the page belongs to; bound by the controller when
   /// the page opens and validated against the live runtime on every reveal.
@@ -128,10 +140,17 @@ class OfficialUiExpectation {
   }
 
   /// Whether two expectations describe the same identity binding.
+  ///
+  /// The G3a persona version and binding digest are part of the identity: a
+  /// persona change or a new ledger generation invalidates the old page
+  /// (mask + clear storage + fresh page generation) through the entry's
+  /// existing identity-change path.
   bool sameIdentity(OfficialUiExpectation other) =>
       accountId == other.accountId &&
       aiId == other.aiId &&
       authGeneration == other.authGeneration &&
+      personaVersion == other.personaVersion &&
+      bindingDigest == other.bindingDigest &&
       expectedPresetId == other.expectedPresetId;
 
   /// Whether two expectations describe the same session target.
@@ -153,6 +172,8 @@ class OfficialUiExpectation {
     aiId: aiId,
     aiName: aiName,
     authGeneration: authGeneration,
+    personaVersion: personaVersion,
+    bindingDigest: bindingDigest,
     runtimeGeneration: runtimeGeneration ?? this.runtimeGeneration,
     sessionId: sessionId,
     sessionGeneration: sessionGeneration,
@@ -173,6 +194,8 @@ class OfficialUiExpectation {
       aiId: aiId,
       aiName: aiName,
       authGeneration: authGeneration,
+      personaVersion: personaVersion,
+      bindingDigest: bindingDigest,
       runtimeGeneration: runtimeGeneration,
       sessionId: actual,
       sessionGeneration: observation.sessionGeneration ?? sessionGeneration,
@@ -194,11 +217,15 @@ class OfficialUiExpectation {
     int? expectedBoundary,
     String? requestId,
     int? pageGeneration,
+    int? personaVersion,
+    String? bindingDigest,
   }) => OfficialUiExpectation(
     accountId: accountId,
     aiId: aiId,
     aiName: aiName,
     authGeneration: authGeneration,
+    personaVersion: personaVersion ?? this.personaVersion,
+    bindingDigest: bindingDigest ?? this.bindingDigest,
     runtimeGeneration: runtimeGeneration ?? this.runtimeGeneration,
     sessionId: clearSession ? null : (sessionId ?? this.sessionId),
     sessionGeneration: sessionGeneration ?? this.sessionGeneration,
@@ -215,6 +242,8 @@ class OfficialUiExpectation {
       other.aiId == aiId &&
       other.aiName == aiName &&
       other.authGeneration == authGeneration &&
+      other.personaVersion == personaVersion &&
+      other.bindingDigest == bindingDigest &&
       other.runtimeGeneration == runtimeGeneration &&
       other.sessionId == sessionId &&
       other.sessionGeneration == sessionGeneration &&
@@ -229,6 +258,8 @@ class OfficialUiExpectation {
     aiId,
     aiName,
     authGeneration,
+    personaVersion,
+    bindingDigest,
     runtimeGeneration,
     sessionId,
     sessionGeneration,
@@ -241,6 +272,7 @@ class OfficialUiExpectation {
   @override
   String toString() =>
       'OfficialUiExpectation(account: $accountId, ai: $aiId, authGen: $authGeneration, '
+      'persona: $personaVersion, binding: $bindingDigest, '
       'runtimeGen: $runtimeGeneration, session: $sessionId, sessionGen: $sessionGeneration, '
       'boundary: $expectedBoundary, request: $requestId, page: $pageGeneration)';
 }
