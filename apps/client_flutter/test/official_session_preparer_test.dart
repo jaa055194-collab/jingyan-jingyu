@@ -368,11 +368,35 @@ class _FlakyJournalStore implements OfficialSessionJournalStore {
   }
 }
 
+/// Captures B1 commitTurn delegation: the preparer must forward the exact
+/// source/result without inventing a receipt.
+class _FakeTurnWriteback implements TurnExchange {
+  final List<(TurnSource, R3Json)> commits = <(TurnSource, R3Json)>[];
+  TurnReceipt receipt = const TurnReceipt(
+    messages: <String, String>{'u0': 'm1'},
+    artifacts: <String, String>{'a1': 'att-1'},
+  );
+
+  @override
+  Future<SessionReceipt> prepareSession(
+    String binding,
+    int cutoff,
+    int revision,
+  ) async => throw UnimplementedError();
+
+  @override
+  Future<TurnReceipt> commitTurn(TurnSource source, R3Json result) async {
+    commits.add((source, result));
+    return receipt;
+  }
+}
+
 class _Rig {
   _Rig({
     AgentPresetBinding? binding,
     OfficialHistorySourceSnapshot? snapshot,
     this.sessionId = 'sess-1',
+    this.turnWriteback,
   }) : binding = binding ?? _binding(),
        snapshot = snapshot ?? _snapshot() {
     final store = ClientPersistenceOfficialSessionJournalStore(persistence);
@@ -380,6 +404,7 @@ class _Rig {
       historySource: historySource,
       driver: driver,
       journalStore: store,
+      turnWriteback: turnWriteback,
       bindingResolver: () => currentBinding,
       onPublished: (receipt, seed, journal) async {
         published.add((receipt: receipt, seed: seed, journal: journal));
@@ -390,6 +415,7 @@ class _Rig {
     );
   }
 
+  final TurnExchange? turnWriteback;
   AgentPresetBinding binding;
   AgentPresetBinding get currentBinding => binding;
   OfficialHistorySourceSnapshot snapshot;
@@ -1002,7 +1028,7 @@ void main() {
   });
 
   group('B1 TurnExchange', () {
-    test('prepareSession returns verified SessionReceipt and commitTurn stays unsupported', () async {
+    test('prepareSession returns verified SessionReceipt and commitTurn stays unsupported without a delegate', () async {
       final rig = _Rig();
       final receipt = await rig.preparer.prepareSession(
         rig.binding.bindingDigest,
@@ -1028,6 +1054,31 @@ void main() {
           isA<R3Error>().having((e) => e.code, 'code', 'unsupported_capability'),
         ),
       );
+      expect(rig.driver.calls.where((c) => c == 'create'), hasLength(1));
+    });
+
+    test('commitTurn forwards the exact source/result to the injected write-back exchange', () async {
+      final fake = _FakeTurnWriteback();
+      final rig = _Rig(turnWriteback: fake);
+      final receipt = await rig.preparer.prepareSession(
+        rig.binding.bindingDigest,
+        rig.snapshot.selection.sourceCutoffSeq,
+        rig.snapshot.selection.sourceRevision,
+      );
+      expect(receipt.sessionId, 'sess-1');
+      final source = (
+        source: 'src',
+        sessionId: receipt.sessionId,
+        generation: receipt.generation,
+        expectedBoundary: receipt.expectedBoundary,
+      );
+      final result = <String, Object?>{'text': 'x'};
+      final committed = await rig.preparer.commitTurn(source, result);
+      expect(committed.messages, <String, String>{'u0': 'm1'});
+      expect(committed.artifacts, <String, String>{'a1': 'att-1'});
+      expect(fake.commits, hasLength(1));
+      expect(fake.commits.single.$1, source);
+      expect(fake.commits.single.$2, result);
       expect(rig.driver.calls.where((c) => c == 'create'), hasLength(1));
     });
 

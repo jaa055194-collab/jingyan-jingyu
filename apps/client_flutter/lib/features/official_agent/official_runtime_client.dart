@@ -7,6 +7,7 @@ import 'official_agent_binding_channel.dart';
 import 'official_runtime_models.dart';
 import 'official_session_channel.dart';
 import 'official_session_driver.dart';
+import 'official_turn_driver.dart';
 
 /// Flutter client for the single native official-runtime coordinator.
 ///
@@ -21,8 +22,9 @@ import 'official_session_driver.dart';
 /// settled [ServiceReceipt] changes. Call [refresh] once on mount to get the
 /// current status without waiting for the next transition.
 class OfficialRuntimeClient implements OfficialService {
-  OfficialRuntimeClient({MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel(channelName) {
+  OfficialRuntimeClient({MethodChannel? channel, OfficialTurnDriver? turnDriver})
+    : _channel = channel ?? const MethodChannel(channelName),
+      _turnDriver = turnDriver ?? const UnavailableOfficialTurnDriver() {
     _channel.setMethodCallHandler(_handlePlatformCall);
   }
 
@@ -33,6 +35,7 @@ class OfficialRuntimeClient implements OfficialService {
       OfficialAgentBindingChannel(invoke: _invoke);
   late final OfficialSessionDriver _sessionDriver =
       officialSessionChannelDriverFor(_invoke);
+  final OfficialTurnDriver _turnDriver;
   final StreamController<OfficialRuntimeStatus> _statuses =
       StreamController<OfficialRuntimeStatus>.broadcast();
   final StreamController<ServiceReceipt> _states =
@@ -55,6 +58,13 @@ class OfficialRuntimeClient implements OfficialService {
   /// `retireSession` / `appendSeededEvents`). The private integration injects
   /// the real DSH Host driver; the default fails honestly.
   OfficialSessionDriver get sessionDriver => _sessionDriver;
+
+  /// R3/G4b: committed-turn driver for write-back (read committed turns, look
+  /// one up by stable turn key, acknowledge after write-back). The private
+  /// integration injects the real DSH implementation through the constructor;
+  /// the default is [UnavailableOfficialTurnDriver] and fails honestly with
+  /// `runtime_unavailable` — G2 read-only page state is never a substitute.
+  OfficialTurnDriver get turnDriver => _turnDriver;
 
   /// Fetches the current native status and publishes it to [statuses]/[states].
   Future<OfficialRuntimeStatus> refresh() async {

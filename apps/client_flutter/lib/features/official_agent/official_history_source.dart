@@ -344,7 +344,13 @@ _HostPage _parsePage(Object? raw) {
       if (state != 'available' && state != 'unavailable') {
         _bad('artifact.state');
       }
-      final sourceMessageId = _text(artifact['messageId'], 'artifact.messageId');
+      final rawMessageId = _text(artifact['messageId'], 'artifact.messageId');
+      final role = artifact['role'] == null
+          ? null
+          : _text(artifact['role'], 'artifact.role');
+      if (role != null && role != 'user' && role != 'assistant') {
+        _bad('artifact.role');
+      }
       final ownerMessageId = _text(turn['userMessageId'], 'turn.userMessageId');
       final replyMessageId = _text(
         turn['assistantMessageId'],
@@ -352,8 +358,21 @@ _HostPage _parsePage(Object? raw) {
       );
       // Artifacts must belong to one of the two messages of this turn; a
       // foreign/unknown owner is rejected rather than silently re-attributed.
-      if (sourceMessageId != ownerMessageId &&
-          sourceMessageId != replyMessageId) {
+      // G4b write-back artifacts are the exception: the host returns them with
+      // the canonical AI *file message* ID and `role: 'assistant'` (the file
+      // message is a separate AI row of the same turn), so the declared
+      // assistant role attributes them to the assistant reply. A contradictory
+      // role (e.g. an assistant-owned artifact on the user row) is rejected.
+      final String sourceMessageId;
+      if (rawMessageId == ownerMessageId) {
+        if (role == 'assistant') _bad('artifact.role');
+        sourceMessageId = ownerMessageId;
+      } else if (rawMessageId == replyMessageId) {
+        if (role == 'user') _bad('artifact.role');
+        sourceMessageId = replyMessageId;
+      } else if (role == 'assistant') {
+        sourceMessageId = replyMessageId;
+      } else {
         _bad('artifact.messageId');
       }
       artifacts.add(

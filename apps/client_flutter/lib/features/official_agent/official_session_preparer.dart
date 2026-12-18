@@ -15,9 +15,11 @@
 /// B1 compatibility: [OfficialSessionPreparer] implements `TurnExchange`.
 /// `prepareSession(binding, cutoff, revision)` returns the verified
 /// `SessionReceipt(sessionId, generation, expectedBoundary)` where
-/// `expectedBoundary` is the exclusive DSH log end offset. `commitTurn` stays
-/// explicitly unavailable in G3b (`unsupported_capability`), because write-back
-/// belongs to G4b; it never fabricates a success receipt.
+/// `expectedBoundary` is the exclusive DSH log end offset. G4b write-back is
+/// delegated to the optional injected [turnWriteback] (the
+/// `OfficialTurnWritebackCoordinator`); without it `commitTurn` stays
+/// explicitly unavailable (`unsupported_capability`) and never fabricates a
+/// success receipt.
 ///
 /// Revocation fence: `authGeneration` comes from the G3a local ledger binding.
 /// A retired/revoked binding, or a journal published under an older binding
@@ -467,6 +469,7 @@ final class OfficialSessionPreparer implements TurnExchange {
     required this.journalStore,
     this.bindingResolver,
     this.onPublished,
+    this.turnWriteback,
     String Function()? newSessionId,
     String Function()? newImportBatchId,
     int Function()? nowMs,
@@ -480,6 +483,10 @@ final class OfficialSessionPreparer implements TurnExchange {
   final OfficialSessionJournalStore journalStore;
   final OfficialSessionBindingResolver? bindingResolver;
   final OfficialSessionPublishCallback? onPublished;
+
+  /// G4b write-back delegate (`OfficialTurnWritebackCoordinator`). Null keeps
+  /// `commitTurn` explicitly unsupported; it is never replaced by a fake.
+  final TurnExchange? turnWriteback;
   final String Function() _newSessionId;
   final String Function() _newImportBatchId;
   final int Function() _nowMs;
@@ -636,11 +643,16 @@ final class OfficialSessionPreparer implements TurnExchange {
     );
   }
 
-  /// G4b owns write-back. G3b must return an explicit unavailable result and
-  /// never a fake successful `TurnReceipt`.
+  /// G4b owns write-back. When a delegate is injected (`turnWriteback`) the
+  /// B1 `commitTurn` is forwarded to it unchanged; without one this stays an
+  /// explicit unavailable result and never fakes a successful `TurnReceipt`.
   @override
   Future<TurnReceipt> commitTurn(TurnSource source, R3Json result) async {
-    throw const R3Error('unsupported_capability');
+    final delegate = turnWriteback;
+    if (delegate == null) {
+      throw const R3Error('unsupported_capability');
+    }
+    return delegate.commitTurn(source, result);
   }
 
   // ------------------------------------------------------------- explicit API
