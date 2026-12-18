@@ -1186,6 +1186,12 @@ class OfficialWebController extends ChangeNotifier {
           _surface != null &&
           _viewExpectation != null &&
           _viewExpectation!.sameIdentity(working) &&
+          // R3/G3b: a changed session target or session generation is a new
+          // view even for the same identity. Treating it as a new view makes
+          // the old surface be released with its origin storage cleared, so
+          // the old session can never be restored from page storage before
+          // the new target is located.
+          _viewExpectation!.sameTarget(working) &&
           _viewGeneration == liveGen &&
           _viewBaseUrl == baseUrl &&
           _viewToken == token;

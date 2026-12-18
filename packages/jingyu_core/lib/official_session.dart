@@ -7,3 +7,5 @@
 library;
 
 export 'src/agent/official_history_seed.dart';
+export 'src/agent/official_history_pager.dart';
+export 'src/agent/official_session_generation.dart';
