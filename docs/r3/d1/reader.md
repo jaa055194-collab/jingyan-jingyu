@@ -340,6 +340,7 @@ dart run reference/malicious/generate_malicious.dart   # 重新生成并自校�
 | 恶意样本生成器自校验 | **96 reject / 10 accept** 全部符合预期类别；两次运行 109 个文件 SHA-256 一致（`deterministic=True`） |
 | D0 参考样件 | 11 个（docx 3 / xlsx 6 / pptx 2）全部读回语义与应用级期望一致（含 SheetJS `t="e"` 公式、目录条目、`pptxgenjs` 文本框） |
 | PR1 D1 五件套样件（手工在 PR1 分支验证） | 5/5 读回与 `inputs/*.json` 一致；XLSX 按归一化网格（5 行×4 列等）完全相等；合并 PR1 后 `read_roundtrip_test.dart` 对应测试自动启用 |
+| PR1 兼容性复跑（临时副本，不改 PR1 分支） | 以 PR1 分支的包（PR1 writer/预算 + `apps/.../D1` 证据）为底，叠加本 PR 的 `read*` 源码/样本/测试后跑 9 个 read 测试文件：**249/249 通过**（含 D1 五件套条件测试由 skip 变为实际通过，PR1 `<w:br/>` 换行写出被读回为 `\n` 且写→读→写字节一致） |
 | 写→读→写字节往返 | DOCX/XLSX/PPTX/HTML/Markdown 各归一化样例 `writeBytes(read(bytes)) == bytes` |
 | `archive 4.7.1` 独立对照 | 写出器 DOCX 9 条目 CRC 全部通过且与 reader 一致；D0 `edge-cells.xlsx` 的 `t="e"><f>` 由 archive 原始 XML 证实；Zip Slip 原始名 `../evil.txt` 可见；重复名 archive 折叠为 1 而 reader 在原始中央目录层拒绝；炸弹总量/比率与 reader 预算触发原因一致；stored/deflate 均可读 |
 | 性能（单例探针，VM，非承诺） | 2,000 段×约 350 字中文 DOCX（16,475 B 压缩 / 2,223,525 B 解压、比率 135）约 404 ms 读回；默认 4 MiB 下限下可读，若关闭下限则触发压缩比 `budget`（§4.4 依据） |
