@@ -79,5 +79,15 @@
 - UI（时区选择、显示下次计划/跳过原因、清理“等回复”、把“错过不补发”文案改为 15 分钟规则）在 PR2（t3-client）。
 - 生活日程/约定提醒等其它固定 +08:00 调用点未纳入本 PR（按 GPT 口径优先 core 解析器 + T1 + 两主动器；后续可复用 `ScheduleTimeResolver` 迁移）。
 
-## 验证（真实命令与结果）
-见本节末尾“验证记录”（在最后一次运行后填写）。
+## 验证记录（真实命令与结果）
+- `packages/jingyu_core`：`dart test --timeout 120s -r compact` → **401 项通过**（含 `time_zone_test.dart` 17 项；`official_final_request_test.dart` 的 IANA-only 渲染更新为按 tzdb 解析并新增未知 IANA 用例）。
+- `packages/jingyu_core`：`dart analyze --fatal-infos` → `No issues found!`。
+- `apps/host` 新增：`dart test test/timezone_t3_test.dart --timeout 180s -r compact` → **16 项通过**（纽约春/秋 × 模型/规则 4 项、15 分钟窗 4 项、切区不重发 3 项、24h 冷却跨 DST 2 项、设置读投影与共享切区历史 2 项、Agent 定时逐 ID 1 项）。
+- `apps/host` 相关既有批次（最新代码）：`dart test test/proactive_slots_test.dart test/owner_model_proactive_test.dart test/owner_model_proactive_v2_test.dart test/owner_rule_greeting_host_test.dart test/request_time_t1_test.dart test/request_time_paths_test.dart test/message_scheduled_test.dart test/agent_schedule_routes_test.dart --timeout 180s -j 4 -r compact` → **127 项通过**。
+- `apps/host` 迁移/装配/升级回归批次：`dart test test/default_assembly_order_test.dart test/host_models_assembly_test.dart test/storage_extra_migrations_test.dart test/b1_durable_task_test.dart test/lifecycle_migrations_test.dart test/migration_delete_watermark_test.dart test/b1_upgrade_test.dart test/request_time_paths_test.dart test/phase_one_memory_proactive_e2e_test.dart --timeout 180s -j 4 -r compact` → **40 项通过**。
+- `apps/host`：`dart analyze --fatal-infos` → `No issues found!`。
+- 架构门禁：`python tool/architecture/check_imports.py --repo-root . --policy tool/architecture/import_policy.json --baseline tool/architecture/import_baseline.json --fail-on-new` → `0 new cross-module edges; baseline 106, current 104`（减少 2 条：两主动器不再 import `creative/creative_time.dart`，改用 core；baseline 未改）。
+- 独立核验（lead，Python `zoneinfo`/tzdata 2026e，86,049 项：598 区瞬时偏移 + 2026–2027 全部 gap/fold/unique 墙钟 + 窗口边界）→ **0 不一致**。
+- 证据环境：Windows x64 / Dart 3.14 / 真实 SQLite 文件 + `FakeClock` + 真实默认宿主装配/HTTP 路由/M1 分发器 + 确定性模型端口；无真机、无真实 provider、无网络。
+
+> 备注：本机单测较慢（单用例可达 60–80s），相关测试均使用 `--timeout 180s`；不带该参数时默认 30s 超时会把最慢的重启用例误报为失败（基线即如此，非缺陷）。

@@ -277,6 +277,13 @@ final class OwnerModelProactive {
         // No usable zone: refuse rather than scheduling against the host zone.
         return _invalid();
       }
+      if (update.enabled &&
+          update.offsetMinutes == null &&
+          resolver.timeZoneId == null) {
+        // Legacy gate kept: without an authoritative IANA zone an enabled
+        // plan still needs a reported offset (old clients keep their 400).
+        return _invalid();
+      }
       final _Slot? next = update.enabled
           ? proactiveNextAfter(
               resolver,
@@ -296,7 +303,7 @@ final class OwnerModelProactive {
           reportedOffset ??
           (resolver.timeZoneId != null
               ? resolver.offsetMinutesAt(now)
-              : row?['offset_minutes'] as int?);
+              : null);
       final before = _snapshot(row, revision, timeZoneId: previousZoneId);
       await tx.execute(
         modern

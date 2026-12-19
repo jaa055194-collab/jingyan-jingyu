@@ -918,8 +918,12 @@ VALUES(?,?,?,?,?,?, 'pending',?)''',
       );
 
       // 26 hours later both pending rows are past their 24h catch-up; the
-      // projection says expired before the tick terminalizes them.
+      // projection says expired before the tick terminalizes them. The short
+      // access token expired with the clock jump, so refresh it first.
       clock.advance(const Duration(hours: 26));
+      tokens['member'] = (await accounts.refresh(
+        refreshTokens['member']!,
+      )).value.accessToken;
       final stale = (await readScheduled(group, tokens['member']!, {
         'timeZoneId': 'Asia/Shanghai',
       })).json! as Map<String, Object?>;

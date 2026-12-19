@@ -471,6 +471,17 @@ LIMIT 1''',
       );
       if (existingRows.isNotEmpty) {
         final existing = ProactiveSlot.fromRow(existingRows.single);
+        // A terminal slot from an *earlier occurrence* of the same logical
+        // key (the same local day/plan minute registered under the previous
+        // zone before a switch) is a skipped occurrence, not this zone's next
+        // plan: advance to the next distinct point and let `lastSkip*` explain
+        // the skip. Only a slot for this exact nominal instant is shown as
+        // blocked with its receipt reason.
+        if (existing.state == ProactiveSlotState.terminal &&
+            !existing.nominalAt.isAtSameMomentAs(next.nominalAtUtc)) {
+          probe = next.nominalAtUtc;
+          continue;
+        }
         nextNominalAt = existing.nominalAt;
         nextDueAt = atLeast(existing.dueAt, existing.nominalAt);
         nextCatchUpUntil = atLeast(existing.validUntil, nextDueAt);
@@ -520,7 +531,7 @@ LIMIT 1''',
   // UTC separate is exactly what makes a DST gap explainable.
   nextNominalLocal = nextLocalDay == null || nextPlanSlot == null
       ? null
-      : '$nextLocalDay ${_two(nextPlanSlot! ~/ 60)}:${_two(nextPlanSlot! % 60)}';
+      : '$nextLocalDay ${_two(nextPlanSlot ~/ 60)}:${_two(nextPlanSlot % 60)}';
   nextDueLocal = localLabel(nextDueAt);
 
   final skipRows = await tx.query(
@@ -597,7 +608,16 @@ String _skipReason(ProactiveReceipt receipt) {
   // A plan-revision bump replaced this occurrence; `lastSkipDetail` keeps the
   // raw `plan_changed` reason while the settings vocabulary says superseded.
   if (reason == 'plan_changed') return 'superseded';
+  // `*:beyond_validity` terminal receipts keep their terminal state (often
+  // `expired`) but the skip *reason* is the gate that could not fit: a 24h
+  // cooldown across DST is `quota`, not a mysterious expiry.
   if (reason.startsWith('quiet')) return 'quiet';
+  if (reason.startsWith('quota')) return 'quota';
+  if (reason.startsWith('budget')) return 'budget';
+  if (reason.startsWith('model_unavailable')) return 'model_unavailable';
+  if (reason.startsWith('expired')) return 'expired';
+  if (reason.startsWith('cancelled')) return 'cancelled';
+  if (reason.startsWith('superseded')) return 'superseded';
   switch (receipt.state) {
     case ProactiveReceiptState.expired:
       return 'expired';

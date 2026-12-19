@@ -642,21 +642,29 @@ void main() {
         expect(quota.single['reserved_count'], 0);
         expect(quota.single['sent_count'], 0);
 
-        // The skipped occurrence is explainable: Honolulu 09:00 on 03-08 is
-        // blocked by the zone-change revocation of the same logical slot.
-        expect(switched['nextPlanLocalDay'], '2026-03-08');
-        expect(switched['nextNominalAtUtc'], '2026-03-08T19:00:00.000Z');
-        expect(switched['nextCatchUpUntilUtc'], '2026-03-08T19:15:00.000Z');
+        // The voided occurrence is explained by `lastSkip*`; because its
+        // logical slot (2026-03-08, 540) is terminal, Honolulu's same-day
+        // 09:00 point (19:00Z) is skipped too and the next plan is the next
+        // local day. Nothing is sent on 03-08; 03-09 sends normally.
+        expect(switched['nextPlanLocalDay'], '2026-03-09');
+        expect(switched['nextNominalAtUtc'], '2026-03-09T19:00:00.000Z');
+        expect(switched['nextCatchUpUntilUtc'], '2026-03-09T19:15:00.000Z');
         final state = await f.ok('GET', _modelSettings);
         expect(state['lastSkipReason'], 'zone_changed');
         expect(state['lastSkipDetail'], 'zone_changed');
         expect(state['lastSkipAt'], '2026-03-08T13:02:00.000Z');
-        expect(state['pendingState'], 'blocked');
-        expect(state['pendingReason'], 'zone_changed');
+        expect(state['pendingState'], 'scheduled');
+        expect(state['pendingReason'], isNull);
+        expect(state['nextPlanLocalDay'], '2026-03-09');
         // The voided occurrence is never re-registered or sent at 19:00Z.
         expect(await f.pollModelAt(_now(3, 8, 19, 0, 5)), 0);
         expect(await f.syncOwn(), isEmpty);
         expect(await f.db.query('SELECT * FROM proactive_slots'), hasLength(1));
+        // The next future plan point of the new zone sends once.
+        expect(await f.pollModelAt(_now(3, 9, 19, 0, 5)), 1);
+        await waitForDispatchIdle(f.host);
+        expect(await f.syncOwn(), hasLength(1));
+        expect(f.modelCalls, hasLength(2));
       },
     );
   });
@@ -691,11 +699,12 @@ void main() {
         );
         expect(receipts, hasLength(2));
         expect(receipts[1]['local_day'], '2026-03-08');
-        expect(receipts[1]['state'], 'quota');
+        expect(receipts[1]['state'], 'expired');
         expect(
           receipts[1]['reason'],
           'quota_ai_cooldown:beyond_validity',
-          reason: 'the 24h cooldown outlives the 15-minute catch-up window',
+          reason: 'the 24h cooldown outlives the 15-minute catch-up window; '
+              'lastSkipReason still names the quota cause',
         );
         final state = await f.ok('GET', _modelSettings);
         expect(state['lastSkipReason'], 'quota');
@@ -737,7 +746,7 @@ void main() {
         final receipt = (await f.db.query(
           "SELECT state,reason FROM proactive_receipts WHERE local_day='2026-03-08'",
         )).single;
-        expect(receipt['state'], 'quota');
+        expect(receipt['state'], 'expired');
         expect(receipt['reason'], 'quota_ai_cooldown:beyond_validity');
         final state = await f.ok('GET', _ruleSettings);
         expect(state['lastSkipReason'], 'quota');
@@ -1121,8 +1130,10 @@ void main() {
                 .cast<String, Object?>();
         expect(
           fallbackItem['nextDueLocal'],
-          '2026-03-08 06:00',
-          reason: 'stored owner/AI zone still wins',
+          '2026-03-08 18:00',
+          reason: 'stored owner/AI zone (Asia/Shanghai) wins over the query '
+              'suggestion; the query is only a fallback without a stored zone '
+              '(covered by agent_schedule_routes_test)',
         );
         expect(
           (await f.call(
