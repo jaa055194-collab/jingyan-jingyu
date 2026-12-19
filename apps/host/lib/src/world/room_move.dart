@@ -5,26 +5,17 @@
 /// 旧布局房间或未知房间一律返回 null（不移动、不编造、不回退旧房序）。
 library;
 
+import 'activity_mapping.dart';
 import 'interior_manifest.dart';
 import 'layout_store.dart';
 
-/// `LifeActivity.name` -> canonical 房间 id（显式、稳定的数据表；不是房名判断）。
-const Map<String, String> roomActivityDestinations = <String, String>{
-  'sleeping': 'master',
-  'waking': 'master',
-  'washing': 'guestbath',
-  'bathing': 'masterbath',
-  'cooking': 'ldk',
-  'eating': 'ldk',
-  'reading': 'study',
-  'writing': 'study',
-  'writingDiary': 'study',
-  'tidying': 'ldk',
-  'daydreaming': 'gallery',
-  'lookingOutside': 'foyer',
-  'listeningToMusic': 'ldk',
-  'waitingForYou': 'foyer',
-};
+/// `LifeActivity.name` -> canonical 房间 id（R3/W4 起唯一来源是
+/// [worldActivityMappings]；保留本常量供既有调用与测试使用，不另维护第二份表）。
+final Map<String, String> roomActivityDestinations =
+    Map<String, String>.unmodifiable(<String, String>{
+      for (final entry in worldActivityMappings.entries)
+        entry.key: entry.value.roomId,
+    });
 
 /// 解析活动的目标房间。纯确定性、无 IO、无模型。
 String? resolveRoomForActivity(
