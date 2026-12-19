@@ -52,6 +52,22 @@ const Duration agentScheduleMaxHorizon = Duration(days: 366);
 /// is allowed, a month-old slot is a client defect).
 const Duration agentScheduleMaxPast = Duration(days: 1);
 
+/// Strictly parses one owner-supplied schedule due instant (ISO-8601 string)
+/// into UTC, bounded to `[now - maxPast, now + maxHorizon]`. Shared by creation
+/// and the explicit reschedule entry so both enforce the same window.
+DateTime parseAgentScheduleDueAt(Object? raw, {required DateTime now}) {
+  if (raw is! String || raw.length > 64) {
+    throw const FormatException('Invalid agent schedule due time');
+  }
+  final dueAt = DateTime.tryParse(raw)?.toUtc();
+  if (dueAt == null ||
+      dueAt.isBefore(now.toUtc().subtract(agentScheduleMaxPast)) ||
+      dueAt.isAfter(now.toUtc().add(agentScheduleMaxHorizon))) {
+    throw const FormatException('Invalid agent schedule due time');
+  }
+  return dueAt;
+}
+
 /// Recurrence of a schedule. The next occurrence is always derived from the
 /// previous one, so a host outage skips missed slots instead of replaying them.
 enum AgentScheduleRecurrence {
@@ -182,6 +198,7 @@ final class AgentScheduledRun {
     required Iterable<String> allowedToolIds,
     required this.caps,
     this.deliverToChat = false,
+    this.scheduleGeneration = 1,
   }) : allowedToolIds = Set.unmodifiable(
          allowedToolIds.where(agentScheduledReadToolIds.contains),
        );
@@ -193,6 +210,12 @@ final class AgentScheduledRun {
   final DateTime occurrenceAt;
   final Set<String> allowedToolIds;
   final AgentScheduleCaps caps;
+
+  /// The schedule generation this occurrence was scanned/claimed under. Owner
+  /// enable/disable/reschedule changes it; `markFired` advancing to the next
+  /// slot does not. Admission and queued resume refuse to start when the live
+  /// row no longer carries this generation.
+  final int scheduleGeneration;
 
   /// The schedule's delivery toggle as captured when this occurrence was fired.
   /// Default off: the answer then stays encrypted on the run row only.
@@ -268,13 +291,13 @@ final class AgentScheduleDraft {
     final body = <String, Object?>{};
     for (final entry in raw.entries) {
       final key = entry.key;
-      if (key is! String ||
-          (!keys.contains(key) && key != deliverToChatKey)) {
+      if (key is! String || (!keys.contains(key) && key != deliverToChatKey)) {
         throw const FormatException('Unknown agent schedule field');
       }
       body[key] = entry.value;
     }
-    if (body.length != keys.length + (body.containsKey(deliverToChatKey) ? 1 : 0)) {
+    if (body.length !=
+        keys.length + (body.containsKey(deliverToChatKey) ? 1 : 0)) {
       throw const FormatException('Invalid agent schedule object');
     }
     final rawDeliver = body[deliverToChatKey];
@@ -300,16 +323,7 @@ final class AgentScheduleDraft {
     if (promptRunes == 0 || promptRunes > agentSchedulePromptMaxRunes) {
       throw const FormatException('Invalid agent schedule prompt');
     }
-    final rawDueAt = body['dueAt'];
-    if (rawDueAt is! String || rawDueAt.length > 64) {
-      throw const FormatException('Invalid agent schedule due time');
-    }
-    final dueAt = DateTime.tryParse(rawDueAt)?.toUtc();
-    if (dueAt == null ||
-        dueAt.isBefore(now.toUtc().subtract(agentScheduleMaxPast)) ||
-        dueAt.isAfter(now.toUtc().add(agentScheduleMaxHorizon))) {
-      throw const FormatException('Invalid agent schedule due time');
-    }
+    final dueAt = parseAgentScheduleDueAt(body['dueAt'], now: now);
     final recurrence = AgentScheduleRecurrence.tryParse(body['recurrence']);
     if (recurrence == null) {
       throw const FormatException('Invalid agent schedule recurrence');
@@ -321,7 +335,9 @@ final class AgentScheduleDraft {
     final tools = <String>{};
     for (final item in rawTools) {
       if (item is! String || !agentScheduledReadToolIds.contains(item)) {
-        throw const FormatException('Scheduled runs allow read-tier tools only');
+        throw const FormatException(
+          'Scheduled runs allow read-tier tools only',
+        );
       }
       if (!tools.add(item)) {
         throw const FormatException('Duplicate agent schedule tool');
@@ -362,6 +378,7 @@ final class AgentSchedule {
     this.lastDeliveryStatus,
     this.lastFiredAt,
     this.consumedOccurrenceAt,
+    this.generation = 1,
   });
 
   final String id;
@@ -376,6 +393,11 @@ final class AgentSchedule {
   final AgentScheduleCaps caps;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  /// Owner-intent generation (R3/G5). Incremented by enable/disable and an
+  /// explicit reschedule, never by the scheduler advancing the slot or by the
+  /// delivery toggle. Kept internal: the T3 wire projection does not expose it.
+  final int generation;
 
   /// The explicit per-schedule delivery toggle. Default off: the answer of a
   /// completed run then stays encrypted on the run row and is never appended.
@@ -412,6 +434,7 @@ final class AgentSchedule {
     allowedToolIds: allowedToolIds,
     caps: caps,
     deliverToChat: deliverToChat,
+    scheduleGeneration: generation,
   );
 
   AgentSchedule copyWith({
@@ -423,6 +446,7 @@ final class AgentSchedule {
     String? lastDeliveryStatus,
     DateTime? lastFiredAt,
     DateTime? updatedAt,
+    int? generation,
   }) => AgentSchedule(
     id: id,
     ownerId: ownerId,
@@ -442,6 +466,7 @@ final class AgentSchedule {
     lastDeliveryStatus: lastDeliveryStatus ?? this.lastDeliveryStatus,
     lastFiredAt: lastFiredAt ?? this.lastFiredAt,
     consumedOccurrenceAt: consumedOccurrenceAt,
+    generation: generation ?? this.generation,
   );
 
   Map<String, Object?> toJson() => {
@@ -496,6 +521,16 @@ abstract interface class AgentScheduleStore {
     required bool deliverToChat,
   });
 
+  /// Explicit owner reschedule (G5): moves the due instant while keeping the
+  /// current enabled state. A new generation invalidates any occurrence that
+  /// was already queued or scanned under the old one. Rescheduling to the same
+  /// instant is an idempotent no-op (no generation bump, no audit row).
+  Future<Result<AgentSchedule>> reschedule({
+    required String ownerId,
+    required String id,
+    required DateTime dueAt,
+  });
+
   Future<Result<void>> delete({required String ownerId, required String id});
 
   /// Enabled schedules whose due time has passed, oldest first.
@@ -520,10 +555,16 @@ abstract interface class AgentScheduleStore {
   /// A null [nextDue] means the schedule is exhausted: it is disabled AND the
   /// consumed occurrence is recorded ([AgentSchedule.consumed]), so an
   /// exhausted one-off is distinguishable from one the owner switched off.
+  ///
+  /// [generation] is the generation the fired occurrence was scanned under.
+  /// When given, the advance is fenced on it: a schedule the owner re-armed at
+  /// the same instant is a NEW generation and must not have its slot advanced
+  /// by the stale run.
   Future<bool> markFired({
     required String id,
     required DateTime occurrence,
     required DateTime? nextDue,
+    int? generation,
   });
 
   /// Advances an occurrence that was already claimed (duplicate admission):
@@ -533,6 +574,7 @@ abstract interface class AgentScheduleStore {
     required String id,
     required DateTime occurrence,
     required DateTime? nextDue,
+    int? generation,
   });
 
   /// Records the terminal outcome of the run this schedule started.
@@ -573,7 +615,7 @@ final class SqliteAgentScheduleStore implements AgentScheduleStore {
 SELECT s.id,s.owner_id,s.ai_id,s.prompt,s.due_at,s.recurrence,s.enabled,
  s.deliver_to_chat,s.allowed_tool_ids,s.budget_caps,s.last_run_id,s.last_status,
  s.last_delivery_status,s.last_fired_at,s.consumed_occurrence_at,
- s.created_at,s.updated_at,p.account_id AS ai_account_id
+ s.created_at,s.updated_at,s.generation,p.account_id AS ai_account_id
 FROM agent_schedules s
 JOIN ai_profile p ON p.id=s.ai_id
 ''';
@@ -585,11 +627,7 @@ JOIN ai_profile p ON p.id=s.ai_id
   String _aad(String id) => 'agent_schedule:$id';
 
   /// Resolves the AI the caller owns, returning its AI account id.
-  Future<String?> _ownedAiAccount(
-    Tx tx,
-    String ownerId,
-    String aiId,
-  ) async {
+  Future<String?> _ownedAiAccount(Tx tx, String ownerId, String aiId) async {
     final rows = await tx.query(
       '''
 SELECT p.account_id FROM ai_profile p
@@ -642,10 +680,16 @@ WHERE p.id=? AND o.operator_id=?
       consumedOccurrenceAt: row['consumed_occurrence_at'] == null
           ? null
           : DateTime.parse(row['consumed_occurrence_at'] as String).toUtc(),
+      generation: row['generation'] as int? ?? 1,
     );
   }
 
-  Future<void> _record(String ownerId, String action, String id, Map<String, Object?> meta) async {
+  Future<void> _record(
+    String ownerId,
+    String action,
+    String id,
+    Map<String, Object?> meta,
+  ) async {
     final audit = _audit;
     if (audit == null) return;
     await audit.record(
@@ -780,11 +824,13 @@ INSERT INTO agent_schedules(
     if (!_validScheduleId(id)) {
       return err(FailureCode.notFound, 'Agent schedule not found');
     }
-    final rows = await _database.query('$_select WHERE s.id=? AND s.owner_id=?', [
-      id,
-      ownerId,
-    ]);
-    if (rows.isEmpty) return err(FailureCode.notFound, 'Agent schedule not found');
+    final rows = await _database.query(
+      '$_select WHERE s.id=? AND s.owner_id=?',
+      [id, ownerId],
+    );
+    if (rows.isEmpty) {
+      return err(FailureCode.notFound, 'Agent schedule not found');
+    }
     try {
       return Ok(_fromRow(rows.single));
     } on FormatException {
@@ -823,24 +869,45 @@ INSERT INTO agent_schedules(
       final now = _clock.now().toUtc();
       // Re-arming an overdue schedule fires one occurrence at the next tick
       // instead of replaying every slot missed while it was off.
-      final dueAt = enabled && !current.dueAt.isAfter(now) ? now : current.dueAt;
+      final dueAt = enabled && !current.dueAt.isAfter(now)
+          ? now
+          : current.dueAt;
+      // Owner enable/disable is a new scheduling generation: any occurrence
+      // already queued or scanned under the old intent is fenced.
+      final generation = current.generation + 1;
       await tx.execute(
-        'UPDATE agent_schedules SET enabled=?,due_at=?,updated_at=? '
+        'UPDATE agent_schedules SET enabled=?,due_at=?,generation=?,updated_at=? '
         'WHERE id=? AND owner_id=?',
-        [enabled ? 1 : 0, dueAt.toIso8601String(), now.toIso8601String(), id, ownerId],
+        [
+          enabled ? 1 : 0,
+          dueAt.toIso8601String(),
+          generation,
+          now.toIso8601String(),
+          id,
+          ownerId,
+        ],
       );
       await SqliteAuditLog.recordInTransaction(
         tx,
         AuditEntry(
           at: now,
           actorId: ownerId,
-          action: enabled ? 'agent.schedule.enabled' : 'agent.schedule.disabled',
+          action: enabled
+              ? 'agent.schedule.enabled'
+              : 'agent.schedule.disabled',
           targetKind: 'agent_schedule',
           targetId: id,
           meta: {'dueAt': dueAt.toIso8601String()},
         ),
       );
-      return Ok(current.copyWith(enabled: enabled, dueAt: dueAt, updatedAt: now));
+      return Ok(
+        current.copyWith(
+          enabled: enabled,
+          dueAt: dueAt,
+          updatedAt: now,
+          generation: generation,
+        ),
+      );
     });
   }
 
@@ -890,8 +957,75 @@ INSERT INTO agent_schedules(
           meta: {'deliverToChat': deliverToChat},
         ),
       );
+      return Ok(current.copyWith(deliverToChat: deliverToChat, updatedAt: now));
+    });
+  }
+
+  @override
+  Future<Result<AgentSchedule>> reschedule({
+    required String ownerId,
+    required String id,
+    required DateTime dueAt,
+  }) async {
+    if (!_validScheduleId(id)) {
+      return err(FailureCode.notFound, 'Agent schedule not found');
+    }
+    final target = dueAt.toUtc();
+    return _database.transaction((tx) async {
+      final rows = await tx.query('$_select WHERE s.id=? AND s.owner_id=?', [
+        id,
+        ownerId,
+      ]);
+      if (rows.isEmpty) {
+        return err(FailureCode.notFound, 'Agent schedule not found');
+      }
+      final AgentSchedule current;
+      try {
+        current = _fromRow(rows.single);
+      } on FormatException {
+        return err(FailureCode.internal, 'Agent schedule unavailable');
+      } on TypeError {
+        return err(FailureCode.internal, 'Agent schedule unavailable');
+      }
+      final now = _clock.now().toUtc();
+      try {
+        parseAgentScheduleDueAt(target.toIso8601String(), now: now);
+      } on FormatException {
+        return err(
+          FailureCode.invalidArgument,
+          'Invalid agent schedule due time',
+        );
+      }
+      // Same instant: idempotent no-op, no generation bump and no audit row.
+      if (current.dueAt.isAtSameMomentAs(target)) return Ok(current);
+      // A real schedule move is owner intent: the new generation fences any
+      // occurrence already queued or scanned under the previous instant, while
+      // the enabled state is deliberately left as it is.
+      final generation = current.generation + 1;
+      await tx.execute(
+        'UPDATE agent_schedules SET due_at=?,generation=?,updated_at=? '
+        'WHERE id=? AND owner_id=?',
+        [
+          target.toIso8601String(),
+          generation,
+          now.toIso8601String(),
+          id,
+          ownerId,
+        ],
+      );
+      await SqliteAuditLog.recordInTransaction(
+        tx,
+        AuditEntry(
+          at: now,
+          actorId: ownerId,
+          action: 'agent.schedule.rescheduled',
+          targetKind: 'agent_schedule',
+          targetId: id,
+          meta: {'dueAt': target.toIso8601String(), 'generation': generation},
+        ),
+      );
       return Ok(
-        current.copyWith(deliverToChat: deliverToChat, updatedAt: now),
+        current.copyWith(dueAt: target, updatedAt: now, generation: generation),
       );
     });
   }
@@ -940,7 +1074,7 @@ INSERT INTO agent_schedules(
 SELECT s.id,s.owner_id,s.ai_id,s.prompt,s.due_at,s.recurrence,s.enabled,
  s.deliver_to_chat,s.allowed_tool_ids,s.budget_caps,s.last_run_id,
  s.last_status,s.last_delivery_status,s.last_fired_at,s.consumed_occurrence_at,
- s.created_at,s.updated_at,p.account_id AS ai_account_id
+ s.created_at,s.updated_at,s.generation,p.account_id AS ai_account_id
 FROM agent_schedules s
 JOIN ai_profile p ON p.id=s.ai_id
 JOIN account a ON a.id=p.account_id AND a.kind='ai' AND a.disabled=0
@@ -995,10 +1129,12 @@ ORDER BY s.due_at,s.id LIMIT ?
     required String id,
     required DateTime occurrence,
     required DateTime? nextDue,
+    int? generation,
   }) => _advance(
     id: id,
     occurrence: occurrence,
     nextDue: nextDue,
+    generation: generation,
   );
 
   @override
@@ -1006,40 +1142,58 @@ ORDER BY s.due_at,s.id LIMIT ?
     required String id,
     required DateTime occurrence,
     required DateTime? nextDue,
+    int? generation,
   }) => _advance(
     id: id,
     occurrence: occurrence,
     nextDue: nextDue,
+    generation: generation,
   );
 
-  /// Consumes [occurrence] (CAS on the slot AND on `enabled = 1`) and arms
-  /// [nextDue]. A null [nextDue] means there is no next occurrence: the
-  /// schedule is exhausted, so it disables AND records which occurrence was
-  /// consumed. The marker is what tells "exhausted" apart from "the owner
-  /// switched it off", so a queued one-off run is not failed as
-  /// `schedule_disabled` when its slot frees.
+  /// Consumes [occurrence] (CAS on the slot AND on `enabled = 1`, plus the
+  /// generation when supplied) and arms [nextDue]. A null [nextDue] means there
+  /// is no next occurrence: the schedule is exhausted, so it disables AND
+  /// records which occurrence was consumed. The marker is what tells
+  /// "exhausted" apart from "the owner switched it off", so a queued one-off
+  /// run is not failed as `schedule_disabled` when its slot frees.
   Future<bool> _advance({
     required String id,
     required DateTime occurrence,
     required DateTime? nextDue,
+    int? generation,
   }) async {
     final now = _clock.now().toUtc();
     final consumed = nextDue == null
         ? occurrence.toUtc().toIso8601String()
         : null;
-    final updated = await _database.execute(
-      'UPDATE agent_schedules SET due_at=?,enabled=?,'
-      'consumed_occurrence_at=COALESCE(?,consumed_occurrence_at),updated_at=? '
-      'WHERE id=? AND due_at=? AND enabled=1',
-      [
-        (nextDue ?? occurrence).toUtc().toIso8601String(),
-        nextDue == null ? 0 : 1,
-        consumed,
-        now.toIso8601String(),
-        id,
-        occurrence.toUtc().toIso8601String(),
-      ],
-    );
+    final updated = generation == null
+        ? await _database.execute(
+            'UPDATE agent_schedules SET due_at=?,enabled=?,'
+            'consumed_occurrence_at=COALESCE(?,consumed_occurrence_at),updated_at=? '
+            'WHERE id=? AND due_at=? AND enabled=1',
+            [
+              (nextDue ?? occurrence).toUtc().toIso8601String(),
+              nextDue == null ? 0 : 1,
+              consumed,
+              now.toIso8601String(),
+              id,
+              occurrence.toUtc().toIso8601String(),
+            ],
+          )
+        : await _database.execute(
+            'UPDATE agent_schedules SET due_at=?,enabled=?,'
+            'consumed_occurrence_at=COALESCE(?,consumed_occurrence_at),updated_at=? '
+            'WHERE id=? AND due_at=? AND enabled=1 AND generation=?',
+            [
+              (nextDue ?? occurrence).toUtc().toIso8601String(),
+              nextDue == null ? 0 : 1,
+              consumed,
+              now.toIso8601String(),
+              id,
+              occurrence.toUtc().toIso8601String(),
+              generation,
+            ],
+          );
     return updated == 1;
   }
 
@@ -1137,11 +1291,7 @@ enum AgentScheduledLaunchState {
 }
 
 final class AgentScheduledAdmission {
-  const AgentScheduledAdmission(
-    this.state, {
-    this.runId,
-    this.errorCode,
-  });
+  const AgentScheduledAdmission(this.state, {this.runId, this.errorCode});
 
   const AgentScheduledAdmission.duplicate()
     : state = AgentScheduledLaunchState.duplicate,

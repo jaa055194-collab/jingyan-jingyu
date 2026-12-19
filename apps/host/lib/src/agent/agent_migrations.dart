@@ -225,3 +225,33 @@ CREATE INDEX agent_artifact_versions_current ON agent_artifact_versions(owner_id
 CREATE INDEX agent_artifact_versions_message ON agent_artifact_versions(source_message_id);
 ''',
 );
+
+/// R3/G5: owner-intent generation fence for scheduled agent occurrences.
+///
+/// `agent_schedules.generation` increments only when the OWNER changes the
+/// scheduling intent: enabling, disabling or an explicit reschedule. Advancing
+/// the slot after a fire (`markFired` / `advanceOccurrence`) and the delivery
+/// toggle keep it, because they do not start a new occurrence.
+///
+/// A scheduled run records the generation it was claimed under
+/// (`agent_runs.schedule_generation`). P1-05 already fences admission against
+/// the live row; the recorded generation extends the same fence to the durable
+/// queue (a run waiting behind the busy slot must not start after its schedule
+/// was stopped and re-armed, or rescheduled) and covers the frozen-clock edge
+/// where a disable/re-enable leaves `due_at` and `enabled` unchanged.
+///
+/// Existing scheduled runs are backfilled to their schedule's current
+/// generation so a legitimate queued occurrence stays runnable across the
+/// upgrade; chat runs and runs whose schedule is already gone stay NULL and
+/// fail closed as before.
+const Migration agentScheduleGenerationMigration = Migration(
+  1319,
+  'agent schedule generation fence for queued occurrences',
+  '''
+ALTER TABLE agent_schedules ADD COLUMN generation INTEGER NOT NULL DEFAULT 1 CHECK(generation >= 1);
+ALTER TABLE agent_runs ADD COLUMN schedule_generation INTEGER;
+UPDATE agent_runs SET schedule_generation=(
+  SELECT s.generation FROM agent_schedules s WHERE s.id=agent_runs.schedule_id
+) WHERE schedule_id IS NOT NULL;
+''',
+);

@@ -150,13 +150,10 @@ abstract interface class AgentRunSession {
   void cancel();
 }
 
-typedef AgentRunSessionFactory = FutureOr<AgentRunSession> Function(
-  AgentRunLaunch launch,
-);
-typedef AgentPlainReplyFallback = Future<void> Function(
-  StoredMessage message,
-  String notice,
-);
+typedef AgentRunSessionFactory =
+    FutureOr<AgentRunSession> Function(AgentRunLaunch launch);
+typedef AgentPlainReplyFallback =
+    Future<void> Function(StoredMessage message, String notice);
 
 final class AgentRunView {
   const AgentRunView({
@@ -475,7 +472,10 @@ final class AgentBroker implements AgentRunControl {
       if (_active.isEmpty && (queued.single['n'] as int) == 0) return;
       final waiter = Completer<void>();
       _idleWaiters.add(waiter);
-      await waiter.future.timeout(const Duration(seconds: 30), onTimeout: () {});
+      await waiter.future.timeout(
+        const Duration(seconds: 30),
+        onTimeout: () {},
+      );
     }
   }
 
@@ -784,7 +784,8 @@ INSERT INTO agent_runs(
 
   /// Slot admission for a scheduled occurrence under the scheduling lock,
   /// mirroring [_admitRun]: start, queue durably, or report the duplicate.
-  Future<(AgentScheduledLaunchState, _ActiveRun?, String?)> _admitScheduledLocked(
+  Future<(AgentScheduledLaunchState, _ActiveRun?, String?)>
+  _admitScheduledLocked(
     String id,
     AgentScheduledRun run,
     _AgentSource source,
@@ -812,7 +813,11 @@ INSERT INTO agent_runs(
     );
     final queuedCount = queuedRows.single['n'] as int;
     if (queuedCount >= agentMaxQueuedRuns) {
-      return (AgentScheduledLaunchState.rejected, null, agentQueueFullErrorCode);
+      return (
+        AgentScheduledLaunchState.rejected,
+        null,
+        agentQueueFullErrorCode,
+      );
     }
     final busy = _active.isNotEmpty || queuedCount > 0;
     final active = _ActiveRun(id, null, source, policy, now, scheduled: run);
@@ -835,7 +840,7 @@ INSERT INTO agent_runs(
         }
         final occurrence = run.occurrenceAt.toUtc().toIso8601String();
         final armedRows = await tx.query(
-          'SELECT enabled,due_at,consumed_occurrence_at FROM agent_schedules '
+          'SELECT enabled,due_at,consumed_occurrence_at,generation FROM agent_schedules '
           'WHERE id=?',
           [run.scheduleId],
         );
@@ -860,6 +865,16 @@ INSERT INTO agent_runs(
           claimLost = 'schedule_disabled';
           return;
         }
+        // Generation fence (R3/G5): even when a frozen-clock re-arm leaves the
+        // due instant and enabled flag unchanged, the scanned occurrence
+        // belongs to the older owner intent and must not start. A plain
+        // disable keeps `schedule_disabled` above; only a still-enabled or
+        // re-armed row reaches this check.
+        final generation = armed['generation'] as int? ?? 1;
+        if (generation != run.scheduleGeneration) {
+          claimLost = 'schedule_rescheduled';
+          return;
+        }
         final seqRows = await tx.query(
           'SELECT COALESCE(MAX(queue_seq),0)+1 AS next FROM agent_runs',
         );
@@ -867,8 +882,9 @@ INSERT INTO agent_runs(
           '''
 INSERT INTO agent_runs(
  id,owner_id,ai_id,ai_account_id,conversation_id,source_message_id,status,
- policy_revision,tools_executed,created_at,updated_at,queue_seq,origin,schedule_id
-) VALUES(?,?,?,?,?,?,?,?,0,?,?,?,'scheduled',?)
+ policy_revision,tools_executed,created_at,updated_at,queue_seq,origin,schedule_id,
+ schedule_generation
+) VALUES(?,?,?,?,?,?,?,?,0,?,?,?,'scheduled',?,?)
 ''',
           [
             id,
@@ -883,22 +899,16 @@ INSERT INTO agent_runs(
             now.toIso8601String(),
             seqRows.single['next'] as int,
             run.scheduleId,
+            run.scheduleGeneration,
           ],
         );
-        await _insertEvent(
-          tx,
-          id,
-          1,
-          busy ? 'run_queued' : 'run_started',
-          {
-            'aiId': source.aiProfileId,
-            'scheduleId': run.scheduleId,
-            'origin': 'scheduled',
-            'policyRevision': policy.revision,
-            'tools': run.allowedToolIds.toList()..sort(),
-          },
-          now,
-        );
+        await _insertEvent(tx, id, 1, busy ? 'run_queued' : 'run_started', {
+          'aiId': source.aiProfileId,
+          'scheduleId': run.scheduleId,
+          'origin': 'scheduled',
+          'policyRevision': policy.revision,
+          'tools': run.allowedToolIds.toList()..sort(),
+        }, now);
         await SqliteAuditLog.recordInTransaction(
           tx,
           AuditEntry(
@@ -1071,21 +1081,20 @@ INSERT INTO agent_runs(
     );
   }
 
-  Future<AgentRunLaunch> _launchFor(_ActiveRun active) async =>
-      AgentRunLaunch(
-        id: active.id,
-        ownerId: active.source.ownerAccountId,
-        ai: AiId.parse(active.source.aiProfileId),
-        aiAccountId: active.source.aiAccountId,
-        conversationId: active.source.conversationId,
-        sourceMessageId: active.source.sourceMessageId,
-        text: active.source.text,
-        policy: active.policy,
-        startedAt: active.startedAt,
-        hooks: active.hooks,
-        scheduled: active.scheduled,
-        timeSnapshot: await _timeSnapshotFor(active),
-      );
+  Future<AgentRunLaunch> _launchFor(_ActiveRun active) async => AgentRunLaunch(
+    id: active.id,
+    ownerId: active.source.ownerAccountId,
+    ai: AiId.parse(active.source.aiProfileId),
+    aiAccountId: active.source.aiAccountId,
+    conversationId: active.source.conversationId,
+    sourceMessageId: active.source.sourceMessageId,
+    text: active.source.text,
+    policy: active.policy,
+    startedAt: active.startedAt,
+    hooks: active.hooks,
+    scheduled: active.scheduled,
+    timeSnapshot: await _timeSnapshotFor(active),
+  );
 
   /// Runs one admitted session to completion and ALWAYS releases the slot, so a
   /// later queued run can start on every terminal path (end, cancel, error).
@@ -1157,6 +1166,7 @@ INSERT INTO agent_runs(
         conversationId: conversationId,
         sourceMessageId: sourceMessageId,
         scheduleId: row['schedule_id'] as String?,
+        scheduleGeneration: row['schedule_generation'] as int?,
         now: now,
       );
       return;
@@ -1256,6 +1266,13 @@ INSERT INTO agent_runs(
   /// silently lose it. Only the owner switching an armed schedule off fails
   /// closed. Every failure path records the schedule outcome and one
   /// `agent.schedule.failed` audit row, never only a run-level failure.
+  ///
+  /// R3/G5: the run must still belong to the live schedule GENERATION it was
+  /// claimed under. An owner disable/re-arm (改期) or explicit reschedule is a
+  /// new generation, so a queued occurrence from the old slot fails closed as
+  /// `schedule_rescheduled` (a plain disable keeps the existing
+  /// `schedule_disabled` code). `markFired` advancing the slot does NOT bump
+  /// the generation, so an untouched queued run still starts.
   Future<void> _startQueuedScheduled({
     required String id,
     required String ownerId,
@@ -1264,6 +1281,7 @@ INSERT INTO agent_runs(
     required String conversationId,
     required String sourceMessageId,
     required String? scheduleId,
+    required int? scheduleGeneration,
     required DateTime now,
   }) async {
     final store = _schedules;
@@ -1307,6 +1325,21 @@ INSERT INTO agent_runs(
         id,
         ownerId,
         'schedule_disabled',
+        now,
+        scheduleId: scheduleId,
+      );
+      return;
+    }
+    if (scheduleGeneration == null ||
+        scheduleGeneration != schedule.generation) {
+      // The occurrence was claimed under an older owner intent: disable/re-arm
+      // or explicit reschedule moved the schedule on, so this old slot never
+      // starts. Re-arming a one-off keeps its consumed marker but is still a
+      // different generation, so the queued old occurrence stays fenced.
+      await _failQueued(
+        id,
+        ownerId,
+        'schedule_rescheduled',
         now,
         scheduleId: scheduleId,
       );
@@ -1366,8 +1399,34 @@ INSERT INTO agent_runs(
       now,
       scheduled: run,
     );
+    String? claimLost;
     try {
       await _database.transaction((tx) async {
+        // R3/G5: recheck the live schedule inside the claim transaction. The
+        // read above happens before the scheduling lock, so the owner could
+        // have stopped, re-armed or rescheduled the schedule in between; the
+        // locked occurrence must never start under a stale generation.
+        final liveRows = await tx.query(
+          'SELECT enabled,due_at,consumed_occurrence_at,generation '
+          'FROM agent_schedules WHERE id=?',
+          [schedule.id],
+        );
+        if (liveRows.isEmpty) {
+          claimLost = 'schedule_unavailable';
+          return;
+        }
+        final liveRow = liveRows.single;
+        final liveGeneration = liveRow['generation'] as int? ?? 1;
+        if (liveRow['enabled'] != 1 &&
+            liveRow['consumed_occurrence_at'] !=
+                occurrence.toUtc().toIso8601String()) {
+          claimLost = 'schedule_disabled';
+          return;
+        }
+        if (liveGeneration != scheduleGeneration) {
+          claimLost = 'schedule_rescheduled';
+          return;
+        }
         final updated = await tx.execute(
           "UPDATE agent_runs SET status='running',updated_at=?,error_code=NULL "
           "WHERE id=? AND status='queued'",
@@ -1410,6 +1469,10 @@ INSERT INTO agent_runs(
       });
     } catch (_) {
       // Claimed or cancelled concurrently: nothing to run.
+      return;
+    }
+    if (claimLost != null) {
+      await _failQueued(id, ownerId, claimLost!, now, scheduleId: scheduleId);
       return;
     }
     _active[id] = active;
@@ -1458,7 +1521,11 @@ INSERT INTO agent_runs(
           action: 'agent.run.failed',
           targetKind: 'agent_run',
           targetId: id,
-          meta: {'errorCode': code, 'toolsExecuted': 0, 'scheduleId': ?scheduleId},
+          meta: {
+            'errorCode': code,
+            'toolsExecuted': 0,
+            'scheduleId': ?scheduleId,
+          },
         ),
       );
       if (scheduleId == null) return;
@@ -1524,10 +1591,7 @@ INSERT INTO agent_runs(
       await _database.execute(
         "UPDATE agent_runs SET scheduled_answer=? WHERE id=?",
         [
-          _cipher.encrypt(
-            bounded,
-            aad: 'agent_run_answer:${active.id}',
-          ),
+          _cipher.encrypt(bounded, aad: 'agent_run_answer:${active.id}'),
           active.id,
         ],
       );
@@ -1535,12 +1599,17 @@ INSERT INTO agent_runs(
           ? await _deliverScheduledAnswer(active, bounded)
           : null;
       await _terminal(active, AgentRunStatus.completed);
-      await _audit(active.source.ownerAccountId, 'agent.run.completed', active.id, {
-        'toolsExecuted': active.toolsExecuted,
-        'scheduleId': scheduled.scheduleId,
-        'answerChars': answer.runes.length,
-        'deliveryStatus': ?delivery?.status,
-      });
+      await _audit(
+        active.source.ownerAccountId,
+        'agent.run.completed',
+        active.id,
+        {
+          'toolsExecuted': active.toolsExecuted,
+          'scheduleId': scheduled.scheduleId,
+          'answerChars': answer.runes.length,
+          'deliveryStatus': ?delivery?.status,
+        },
+      );
       final delivered = delivery?.messagePayload;
       if (delivered != null) {
         // The canonical row reaches the owner's live clients exactly like a
@@ -1823,9 +1892,7 @@ WHERE id=?
       if (scheduled == null) return live;
       // Rewriting the budgets here is what makes the per-run caps hold at every
       // later policy re-read inside the harness, not only at admission.
-      return live.copyWith(
-        budgets: scheduled.caps.clampBudgets(live.budgets),
-      );
+      return live.copyWith(budgets: scheduled.caps.clampBudgets(live.budgets));
     } catch (_) {
       return null;
     }
@@ -2504,10 +2571,7 @@ final _previewControls = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]');
   final cleaned = value.replaceAll(_previewControls, '');
   final runes = cleaned.runes.toList();
   if (runes.length <= _previewCap) return (text: cleaned, truncated: false);
-  return (
-    text: String.fromCharCodes(runes.take(_previewCap)),
-    truncated: true,
-  );
+  return (text: String.fromCharCodes(runes.take(_previewCap)), truncated: true);
 }
 
 /// Scalar-only audit metadata for one tool event (C3 audit hygiene).
