@@ -378,6 +378,8 @@ final class _ActiveAction {
   int _eventSeq = 0;
   final List<WorldActionEvent> events = <WorldActionEvent>[];
   List<String> path = const <String>[];
+  List<ActionRoutePoint> polyline = const <ActionRoutePoint>[];
+  List<double> nodeDistances = const <double>[];
   double totalDistance = 0;
   double distance = 0;
   DateTime? windowStart;
@@ -1081,6 +1083,8 @@ final class WorldActionMachine {
     action.targetRoomId = anchor.roomId;
     action.targetSpotId = anchor.spotId;
     action.path = route.waypointIds;
+    action.polyline = route.polyline;
+    action.nodeDistances = route.nodeDistances;
     action.totalDistance = route.cost;
     action.distance = 0;
     action.waitDoorId = route.isWaitAtDoor ? route.doorId : null;
@@ -1174,7 +1178,7 @@ final class WorldActionMachine {
         action.z = nearNode.z;
         final room = catalog.roomOfNode(nearNodeId);
         if (room != null) action.currentRoomId = room;
-        action.distance = _distanceToNode(action.path, nearNodeId, catalog);
+        action.distance = _distanceToNode(action, nearNodeId);
         _publishPosition(action);
       }
       action.emit(WorldActionEventKind.replanned, now, <String, Object?>{
@@ -1198,9 +1202,9 @@ final class WorldActionMachine {
       return;
     }
 
-    final sample = _samplePath(action.path, nextDistance, catalog);
+    final sample = _samplePolyline(action.polyline, nextDistance);
     final atEnd = nextDistance >= action.totalDistance - 1e-9;
-    final nextNodeId = _nodeAtOrBefore(action.path, nextDistance, catalog);
+    final nextNodeId = _nodeAtOrBefore(action, nextDistance);
     final nextRoom = catalog.roomOfNode(nextNodeId);
     action.distance = nextDistance;
     action.x = sample.x;
@@ -1321,6 +1325,8 @@ final class WorldActionMachine {
     }
     final waitDoorId = action.waitDoorId;
     action.path = route.waypointIds;
+    action.polyline = route.polyline;
+    action.nodeDistances = route.nodeDistances;
     action.totalDistance = route.cost;
     action.distance = 0;
     action.waitDoorId = route.isWaitAtDoor ? route.doorId : null;
@@ -1535,22 +1541,20 @@ final class WorldActionMachine {
   ) {
     if (nextDistance <= action.distance) return null;
     final graph = catalog.structuralGraph;
-    var traversed = 0.0;
     for (var i = 1; i < action.path.length; i++) {
       final fromId = action.path[i - 1];
       final toId = action.path[i];
-      final from = graph.graph.node(fromId);
-      final to = graph.graph.node(toId);
-      if (from == null || to == null) continue;
-      final length = from.distanceTo(to);
-      final segStart = traversed;
-      final segEnd = traversed + length;
-      traversed = segEnd;
-      if (length <= 0) continue;
       final doorId = graph.doorOfNode(fromId);
       if (doorId == null || graph.doorOfNode(toId) != doorId) continue;
       final door = graph.manifest.doors[doorId];
       if (door == null || door.isArch) continue;
+      final segStart = i - 1 < action.nodeDistances.length
+          ? action.nodeDistances[i - 1]
+          : 0.0;
+      final segEnd = i < action.nodeDistances.length
+          ? action.nodeDistances[i]
+          : action.totalDistance;
+      if (segEnd <= segStart + 1e-9) continue;
       if (nextDistance <= segStart + 1e-9 ||
           action.distance >= segEnd - 1e-9) {
         continue;
@@ -1563,40 +1567,21 @@ final class WorldActionMachine {
     return null;
   }
 
-  double _distanceToNode(
-    List<String> path,
-    String nodeId,
-    ActivityAnchorCatalog catalog,
-  ) {
-    final graph = catalog.structuralGraph;
-    var traversed = 0.0;
-    for (var i = 1; i < path.length; i++) {
-      final from = graph.graph.node(path[i - 1]);
-      final to = graph.graph.node(path[i]);
-      if (from == null || to == null) continue;
-      traversed += from.distanceTo(to);
-      if (path[i] == nodeId) return traversed;
-    }
-    return 0;
+  double _distanceToNode(_ActiveAction action, String nodeId) {
+    final index = action.path.indexOf(nodeId);
+    if (index < 0 || index >= action.nodeDistances.length) return 0;
+    return action.nodeDistances[index];
   }
 
-  String _nodeAtOrBefore(
-    List<String> path,
-    double distance,
-    ActivityAnchorCatalog catalog,
-  ) {
-    if (path.isEmpty) return catalog.entryNodeId;
-    final graph = catalog.structuralGraph;
-    var traversed = 0.0;
-    var candidate = path.first;
-    for (var i = 1; i < path.length; i++) {
-      final from = graph.graph.node(path[i - 1]);
-      final to = graph.graph.node(path[i]);
-      if (from == null || to == null) continue;
-      final length = from.distanceTo(to);
-      if (traversed + length <= distance + 1e-9) {
-        traversed += length;
-        candidate = path[i];
+  String _nodeAtOrBefore(_ActiveAction action, double distance) {
+    if (action.path.isEmpty) return 'entry';
+    var candidate = action.path.first;
+    for (var i = 0; i < action.path.length; i++) {
+      final at = i < action.nodeDistances.length
+          ? action.nodeDistances[i]
+          : action.totalDistance;
+      if (at <= distance + 1e-9) {
+        candidate = action.path[i];
       } else {
         break;
       }
@@ -1604,24 +1589,20 @@ final class WorldActionMachine {
     return candidate;
   }
 
-  ({double x, double y, double z}) _samplePath(
-    List<String> path,
+  ({double x, double y, double z}) _samplePolyline(
+    List<ActionRoutePoint> polyline,
     double distance,
-    ActivityAnchorCatalog catalog,
   ) {
-    final graph = catalog.structuralGraph;
-    if (path.length == 1 || distance <= 0) {
-      final node = graph.graph.node(path.first);
-      return node == null
-          ? (x: 0, y: 0, z: 0)
-          : (x: node.x, y: node.y, z: node.z);
+    if (polyline.isEmpty) return (x: 0, y: 0, z: 0);
+    if (polyline.length == 1 || distance <= 0) {
+      final point = polyline.first;
+      return (x: point.x, y: point.y, z: point.z);
     }
     var traversed = 0.0;
-    for (var i = 1; i < path.length; i++) {
-      final from = graph.graph.node(path[i - 1]);
-      final to = graph.graph.node(path[i]);
-      if (from == null || to == null) continue;
-      final length = from.distanceTo(to);
+    for (var i = 1; i < polyline.length; i++) {
+      final from = polyline[i - 1];
+      final to = polyline[i];
+      final length = _distance2D(from.x, from.z, to.x, to.z);
       if (length <= 0) continue;
       if (distance <= traversed + length + 1e-9) {
         final fraction = ((distance - traversed) / length).clamp(0.0, 1.0);
@@ -1633,9 +1614,13 @@ final class WorldActionMachine {
       }
       traversed += length;
     }
-    final last = graph.graph.node(path.last);
-    return last == null
-        ? (x: 0, y: 0, z: 0)
-        : (x: last.x, y: last.y, z: last.z);
+    final last = polyline.last;
+    return (x: last.x, y: last.y, z: last.z);
+  }
+
+  double _distance2D(double ax, double az, double bx, double bz) {
+    final dx = ax - bx;
+    final dz = az - bz;
+    return math.sqrt(dx * dx + dz * dz);
   }
 }

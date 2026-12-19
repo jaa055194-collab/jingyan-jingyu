@@ -105,9 +105,13 @@ void main() {
       ]));
 
       var now = _t0;
-      for (var i = 0; i < 3; i++) {
+      for (var i = 0; i < 12; i++) {
         now = now.add(_step);
         fixture.machine.tick(now);
+        if (fixture.machine.snapshotFor('ai')!.state ==
+            WorldActionState.waitingAtDoor) {
+          break;
+        }
       }
       snap = fixture.machine.snapshotFor('ai')!;
       expect(snap.state, WorldActionState.waitingAtDoor);

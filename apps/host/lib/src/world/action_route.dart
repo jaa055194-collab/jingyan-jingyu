@@ -13,6 +13,8 @@
 ///   `locked` → 不可等待的阻断（`blocked/door_locked`）。等待与重算由状态机有界处理。
 library;
 
+import 'dart:math' as math;
+
 import 'package:jingyu_core/jingyu_core.dart';
 
 import 'activity_mapping.dart';
@@ -190,12 +192,31 @@ final class ActivityAnchorCatalog {
 
 enum ActionRouteStatus { ready, waitAtDoor, blocked }
 
+/// 实际行走折线上的一个点（含绕家具的局部避障点；不是新图节点）。
+final class ActionRoutePoint {
+  const ActionRoutePoint(this.x, this.y, this.z);
+
+  final double x;
+  final double y;
+  final double z;
+
+  Map<String, Object?> toJson() => <String, Object?>{'x': x, 'y': y, 'z': z};
+}
+
+/// 角色身体半径（米）：家具包围盒外扩该安全距离后不可穿越。
+const double actionBodyClearance = 0.25;
+
+const double _wallMargin = 0.15;
+const double _navGridStep = 0.25;
+
 /// 一次到活动锚点的路径规划结果。
 final class ActionRoutePlan {
   const ActionRoutePlan({
     required this.anchor,
     required this.fromNodeId,
     required this.waypointIds,
+    required this.polyline,
+    required this.nodeDistances,
     required this.cost,
     required this.status,
     this.doorId,
@@ -209,6 +230,14 @@ final class ActionRoutePlan {
   /// `ready`：完整可行路径（终点=对齐点）；`waitAtDoor`：走到本侧门前等待点；
   /// `blocked`：不可执行（`locked`/`no_route`/`invalid_start`），不据此移动。
   final List<String> waypointIds;
+
+  /// 实际行走折线（节点之间可能包含绕家具的局部避障点）；连续段不压家具
+  /// （家具包围盒外扩 [actionBodyClearance]）。空路径时为空。
+  final List<ActionRoutePoint> polyline;
+
+  /// 每个 `waypointIds[i]` 在折线上的累计里程（用于到达节点确认与门洞复核）。
+  final List<double> nodeDistances;
+
   final double cost;
   final ActionRouteStatus status;
 
@@ -259,11 +288,9 @@ final class ActionRoutePlanner {
   }) {
     final structural = catalog.structuralGraph;
     if (structural.graph.node(fromNodeId) == null) {
-      return ActionRoutePlan(
-        anchor: anchor,
-        fromNodeId: fromNodeId,
-        waypointIds: const <String>[],
-        cost: 0,
+      return _emptyPlan(
+        anchor,
+        fromNodeId,
         status: ActionRouteStatus.blocked,
         failureReason: 'invalid_start',
       );
@@ -275,11 +302,9 @@ final class ActionRoutePlanner {
       doorOpen: (doorId) => doorStatus(doorId) == DoorStatus.open,
     );
     if (actualBuilt.isErr) {
-      return ActionRoutePlan(
-        anchor: anchor,
-        fromNodeId: fromNodeId,
-        waypointIds: const <String>[],
-        cost: 0,
+      return _emptyPlan(
+        anchor,
+        fromNodeId,
         status: ActionRouteStatus.blocked,
         failureReason: 'no_route',
       );
@@ -292,21 +317,18 @@ final class ActionRoutePlanner {
     if (direct.isOk) {
       for (final id in direct.value.waypointIds) {
         if (actualBuilt.value.graph.node(id) == null) {
-          return ActionRoutePlan(
-            anchor: anchor,
-            fromNodeId: fromNodeId,
-            waypointIds: const <String>[],
-            cost: 0,
+          return _emptyPlan(
+            anchor,
+            fromNodeId,
             status: ActionRouteStatus.blocked,
             failureReason: 'no_route',
           );
         }
       }
-      return ActionRoutePlan(
-        anchor: anchor,
-        fromNodeId: fromNodeId,
-        waypointIds: List<String>.unmodifiable(direct.value.waypointIds),
-        cost: direct.value.cost,
+      return _buildPlan(
+        anchor,
+        fromNodeId,
+        direct.value.waypointIds,
         status: ActionRouteStatus.ready,
       );
     }
@@ -317,23 +339,18 @@ final class ActionRoutePlanner {
       to: anchor.alignNodeId,
     );
     if (structuralRoute.isErr) {
-      return ActionRoutePlan(
-        anchor: anchor,
-        fromNodeId: fromNodeId,
-        waypointIds: const <String>[],
-        cost: 0,
+      return _emptyPlan(
+        anchor,
+        fromNodeId,
         status: ActionRouteStatus.blocked,
         failureReason: 'no_route',
       );
     }
     final ids = structuralRoute.value.waypointIds;
     final partial = <String>[ids.first];
-    var partialCost = 0.0;
     for (var i = 1; i < ids.length; i++) {
       final previous = ids[i - 1];
       final next = ids[i];
-      final previousNode = structural.graph.node(previous)!;
-      final nextNode = structural.graph.node(next)!;
       final doorId = structural.doorOfNode(previous);
       final crossesDoor =
           doorId != null && structural.doorOfNode(next) == doorId;
@@ -343,11 +360,10 @@ final class ActionRoutePlanner {
           final planStatus = status == DoorStatus.locked
               ? ActionRouteStatus.blocked
               : ActionRouteStatus.waitAtDoor;
-          return ActionRoutePlan(
-            anchor: anchor,
-            fromNodeId: fromNodeId,
-            waypointIds: List<String>.unmodifiable(partial),
-            cost: partialCost,
+          return _buildPlan(
+            anchor,
+            fromNodeId,
+            partial,
             status: planStatus,
             doorId: doorId,
             waitNodeId: previous,
@@ -355,18 +371,410 @@ final class ActionRoutePlanner {
           );
         }
       }
-      partialCost += previousNode.distanceTo(nextNode);
       partial.add(next);
     }
     // 结构路径可达但可通行图不可达却没有定位到阻断门（异常布局/门状态回调不一致）：
     // 保守返回 blocked，不给出未验证路径。
-    return ActionRoutePlan(
-      anchor: anchor,
-      fromNodeId: fromNodeId,
-      waypointIds: const <String>[],
-      cost: 0,
+    return _emptyPlan(
+      anchor,
+      fromNodeId,
       status: ActionRouteStatus.blocked,
       failureReason: 'no_route',
     );
+  }
+
+  ActionRoutePlan _emptyPlan(
+    ActivityAnchor anchor,
+    String fromNodeId, {
+    required ActionRouteStatus status,
+    String? failureReason,
+  }) => ActionRoutePlan(
+    anchor: anchor,
+    fromNodeId: fromNodeId,
+    waypointIds: const <String>[],
+    polyline: const <ActionRoutePoint>[],
+    nodeDistances: const <double>[],
+    cost: 0,
+    status: status,
+    failureReason: failureReason,
+  );
+
+  /// 把节点路径展开为避障折线：同房间的「房间/对齐锚点 ↔ 门侧锚点」直线段若
+  /// 穿过家具（外扩角色半径），在房间内做确定性网格 A* 绕行；门洞穿越段保持
+  /// 原有门拓扑，不绕路、不穿家具。
+  ActionRoutePlan _buildPlan(
+    ActivityAnchor anchor,
+    String fromNodeId,
+    List<String> waypointIds, {
+    required ActionRouteStatus status,
+    String? doorId,
+    String? waitNodeId,
+    String? failureReason,
+  }) {
+    if (waypointIds.isEmpty) {
+      return ActionRoutePlan(
+        anchor: anchor,
+        fromNodeId: fromNodeId,
+        waypointIds: const <String>[],
+        polyline: const <ActionRoutePoint>[],
+        nodeDistances: const <double>[],
+        cost: 0,
+        status: status,
+        doorId: doorId,
+        waitNodeId: waitNodeId,
+        failureReason: failureReason,
+      );
+    }
+    final graph = catalog.structuralGraph.graph;
+    final nodes = <Waypoint>[
+      for (final id in waypointIds) graph.node(id)!,
+    ];
+    final polyline = <ActionRoutePoint>[
+      ActionRoutePoint(nodes.first.x, nodes.first.y, nodes.first.z),
+    ];
+    final nodeDistances = <double>[0];
+    var total = 0.0;
+    for (var i = 1; i < nodes.length; i++) {
+      final extra = _segmentTo(nodes[i - 1], nodes[i]);
+      for (final point in extra) {
+        final previous = polyline.last;
+        total += _distance2D(previous.x, previous.z, point.x, point.z);
+        polyline.add(point);
+      }
+      nodeDistances.add(total);
+    }
+    return ActionRoutePlan(
+      anchor: anchor,
+      fromNodeId: fromNodeId,
+      waypointIds: List<String>.unmodifiable(waypointIds),
+      polyline: List<ActionRoutePoint>.unmodifiable(polyline),
+      nodeDistances: List<double>.unmodifiable(nodeDistances),
+      cost: total,
+      status: status,
+      doorId: doorId,
+      waitNodeId: waitNodeId,
+      failureReason: failureReason,
+    );
+  }
+
+  List<ActionRoutePoint> _segmentTo(Waypoint from, Waypoint to) {
+    final end = ActionRoutePoint(to.x, to.y, to.z);
+    final structural = catalog.structuralGraph;
+    final roomId = structural.roomOfNode(from.id);
+    final toRoom = structural.roomOfNode(to.id);
+    if (roomId == null || roomId != toRoom) return <ActionRoutePoint>[end];
+    final room = catalog.manifest.rooms[roomId];
+    if (room == null) return <ActionRoutePoint>[end];
+    final obstacles = <_Rect>[
+      for (final furniture in catalog.manifest.furniture)
+        if (furniture.room == roomId)
+          _Rect(
+            furniture.minX,
+            furniture.maxX,
+            furniture.minZ,
+            furniture.maxZ,
+          ),
+    ];
+    if (obstacles.isEmpty) return <ActionRoutePoint>[end];
+    final start = ActionRoutePoint(from.x, from.y, from.z);
+    if (!_segmentHitsAny(start, end, obstacles, actionBodyClearance)) {
+      return <ActionRoutePoint>[end];
+    }
+    final detour = _detourInRoom(room, obstacles, start, end);
+    if (detour == null || detour.length < 2) return <ActionRoutePoint>[end];
+    return detour.sublist(1);
+  }
+
+  /// 在单个房间内用 0.25m 网格 A* 绕过家具，再做直线可见性简化。
+  List<ActionRoutePoint>? _detourInRoom(
+    InteriorRoom room,
+    List<_Rect> obstacles,
+    ActionRoutePoint start,
+    ActionRoutePoint end,
+  ) {
+    final minX = room.minX + _wallMargin;
+    final maxX = room.maxX - _wallMargin;
+    final minZ = room.minZ + _wallMargin;
+    final maxZ = room.maxZ - _wallMargin;
+    if (maxX <= minX || maxZ <= minZ) return null;
+    final cols = ((maxX - minX) / _navGridStep).floor() + 1;
+    final rows = ((maxZ - minZ) / _navGridStep).floor() + 1;
+    final xs = <double>[for (var c = 0; c < cols; c++) minX + c * _navGridStep];
+    final zs = <double>[for (var r = 0; r < rows; r++) minZ + r * _navGridStep];
+    final free = List<bool>.filled(cols * rows, false);
+    bool isFree(double x, double z) {
+      if (x < minX - 1e-9 ||
+          x > maxX + 1e-9 ||
+          z < minZ - 1e-9 ||
+          z > maxZ + 1e-9) {
+        return false;
+      }
+      for (final rect in obstacles) {
+        if (x >= rect.minX - actionBodyClearance &&
+            x <= rect.maxX + actionBodyClearance &&
+            z >= rect.minZ - actionBodyClearance &&
+            z <= rect.maxZ + actionBodyClearance) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        final idx = r * cols + c;
+        free[idx] = isFree(xs[c], zs[r]);
+      }
+    }
+    if (!free.contains(true)) return null;
+
+    int? nearestReachable(ActionRoutePoint point) {
+      int? best;
+      var bestDistance = double.infinity;
+      for (var r = 0; r < rows; r++) {
+        for (var c = 0; c < cols; c++) {
+          final idx = r * cols + c;
+          if (!free[idx]) continue;
+          final candidate = ActionRoutePoint(xs[c], 0, zs[r]);
+          final d = _distance2D(point.x, point.z, candidate.x, candidate.z);
+          if (d >= bestDistance) continue;
+          if (_segmentHitsAny(point, candidate, obstacles, actionBodyClearance)) {
+            continue;
+          }
+          best = idx;
+          bestDistance = d;
+        }
+      }
+      return best;
+    }
+
+    final startIdx = nearestReachable(start);
+    final endIdx = nearestReachable(end);
+    if (startIdx == null || endIdx == null) return null;
+    final cellCount = cols * rows;
+    final gScore = List<double>.filled(cellCount, double.infinity);
+    final fScore = List<double>.filled(cellCount, double.infinity);
+    final parent = List<int>.filled(cellCount, -1);
+    final closed = List<bool>.filled(cellCount, false);
+    final heap = _MinHeap();
+    gScore[startIdx] = 0;
+    final startH = _distance2D(
+      xs[startIdx % cols],
+      zs[startIdx ~/ cols],
+      xs[endIdx % cols],
+      zs[endIdx ~/ cols],
+    );
+    fScore[startIdx] = startH;
+    heap.push(startIdx, fScore[startIdx]);
+    const directions = <(int, int)>[
+      (1, 0),
+      (-1, 0),
+      (0, 1),
+      (0, -1),
+      (1, 1),
+      (1, -1),
+      (-1, 1),
+      (-1, -1),
+    ];
+    while (heap.isNotEmpty) {
+      final current = heap.pop();
+      if (closed[current]) continue;
+      closed[current] = true;
+      if (current == endIdx) break;
+      final cr = current ~/ cols;
+      final cc = current % cols;
+      for (final (dc, dr) in directions) {
+        final nc = cc + dc;
+        final nr = cr + dr;
+        if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+        final next = nr * cols + nc;
+        if (!free[next] || closed[next]) continue;
+        if (dc != 0 && dr != 0) {
+          if (!free[cr * cols + nc] || !free[nr * cols + cc]) continue;
+        }
+        final fromPoint = ActionRoutePoint(xs[cc], 0, zs[cr]);
+        final toPoint = ActionRoutePoint(xs[nc], 0, zs[nr]);
+        if (_segmentHitsAny(
+          fromPoint,
+          toPoint,
+          obstacles,
+          actionBodyClearance,
+        )) {
+          continue;
+        }
+        final stepCost = _distance2D(
+          fromPoint.x,
+          fromPoint.z,
+          toPoint.x,
+          toPoint.z,
+        );
+        final tentative = gScore[current] + stepCost;
+        if (tentative + 1e-9 < gScore[next]) {
+          gScore[next] = tentative;
+          final h = _distance2D(
+            xs[nc],
+            zs[nr],
+            xs[endIdx % cols],
+            zs[endIdx ~/ cols],
+          );
+          fScore[next] = tentative + h;
+          parent[next] = current;
+          heap.push(next, fScore[next]);
+        }
+      }
+    }
+    if (parent[endIdx] == -1 && startIdx != endIdx) return null;
+    final cellIndices = <int>[];
+    var cursor = endIdx;
+    while (cursor != -1) {
+      cellIndices.add(cursor);
+      if (cursor == startIdx) break;
+      cursor = parent[cursor];
+    }
+    if (cellIndices.last != startIdx) return null;
+    final raw = <ActionRoutePoint>[
+      start,
+      for (final idx in cellIndices.reversed) ActionRoutePoint(xs[idx % cols], 0, zs[idx ~/ cols]),
+      end,
+    ];
+    // 直线可见性简化：保留首尾，跳过能直线直达的中间点。
+    final smoothed = <ActionRoutePoint>[raw.first];
+    var i = 0;
+    while (i < raw.length - 1) {
+      var j = raw.length - 1;
+      while (j > i + 1 &&
+          _segmentHitsAny(raw[i], raw[j], obstacles, actionBodyClearance)) {
+        j--;
+      }
+      smoothed.add(raw[j]);
+      i = j;
+    }
+    return smoothed;
+  }
+}
+
+double _distance2D(double ax, double az, double bx, double bz) {
+  final dx = ax - bx;
+  final dz = az - bz;
+  return math.sqrt(dx * dx + dz * dz);
+}
+
+final class _Rect {
+  const _Rect(this.minX, this.maxX, this.minZ, this.maxZ);
+  final double minX;
+  final double maxX;
+  final double minZ;
+  final double maxZ;
+}
+
+bool _segmentHitsAny(
+  ActionRoutePoint a,
+  ActionRoutePoint b,
+  List<_Rect> obstacles,
+  double clearance,
+) {
+  for (final rect in obstacles) {
+    if (_segmentHitsRect(
+      a.x,
+      a.z,
+      b.x,
+      b.z,
+      rect.minX - clearance,
+      rect.maxX + clearance,
+      rect.minZ - clearance,
+      rect.maxZ + clearance,
+    )) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _segmentHitsRect(
+  double ax,
+  double az,
+  double bx,
+  double bz,
+  double minX,
+  double maxX,
+  double minZ,
+  double maxZ,
+) {
+  var tMin = 0.0;
+  var tMax = 1.0;
+  final dx = bx - ax;
+  final dz = bz - az;
+  bool clip(double p, double q) {
+    if (p.abs() < 1e-12) return q >= 0;
+    final r = q / p;
+    if (p < 0) {
+      if (r > tMax) return false;
+      if (r > tMin) tMin = r;
+    } else {
+      if (r < tMin) return false;
+      if (r < tMax) tMax = r;
+    }
+    return true;
+  }
+
+  return clip(-dx, ax - minX) &&
+      clip(dx, maxX - ax) &&
+      clip(-dz, az - minZ) &&
+      clip(dz, maxZ - az) &&
+      tMin <= tMax;
+}
+
+/// 最小堆（节点索引 + f 值），用于 0.25m 网格 A*。
+final class _MinHeap {
+  final List<int> _nodes = <int>[];
+  final List<double> _scores = <double>[];
+
+  bool get isNotEmpty => _nodes.isNotEmpty;
+
+  void push(int node, double score) {
+    _nodes.add(node);
+    _scores.add(score);
+    var i = _nodes.length - 1;
+    while (i > 0) {
+      final parent = (i - 1) ~/ 2;
+      if (_scores[parent] <= _scores[i]) break;
+      _swap(parent, i);
+      i = parent;
+    }
+  }
+
+  int pop() {
+    final top = _nodes.first;
+    final lastNode = _nodes.removeLast();
+    final lastScore = _scores.removeLast();
+    if (_nodes.isNotEmpty) {
+      _nodes[0] = lastNode;
+      _scores[0] = lastScore;
+      var i = 0;
+      while (true) {
+        final left = i * 2 + 1;
+        final right = left + 1;
+        var smallest = i;
+        if (left < _nodes.length && _scores[left] < _scores[smallest]) {
+          smallest = left;
+        }
+        if (right < _nodes.length && _scores[right] < _scores[smallest]) {
+          smallest = right;
+        }
+        if (smallest == i) break;
+        _swap(i, smallest);
+        i = smallest;
+      }
+    }
+    return top;
+  }
+
+  void _swap(int a, int b) {
+    final node = _nodes[a];
+    _nodes[a] = _nodes[b];
+    _nodes[b] = node;
+    final score = _scores[a];
+    _scores[a] = _scores[b];
+    _scores[b] = score;
   }
 }
