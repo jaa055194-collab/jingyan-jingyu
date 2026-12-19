@@ -1,0 +1,231 @@
+{
+  "unit": "R3/D1",
+  "suite": "office",
+  "scope": "独立读者校验 office 修改再保存产物；语义期望来自 inputs/*.json。",
+  "generatedBy": "python -X utf8 tool/interop/verify_interop.py --suite office",
+  "readers": {
+    "python": "3.12.10",
+    "python-docx": "1.2.0",
+    "openpyxl": "3.1.5",
+    "python-pptx": "1.0.2"
+  },
+  "samplesUnchanged": true,
+  "sampleDigests": {
+    "docx": {
+      "file": "sample.docx",
+      "expected": "969d0e0552da2069987728e995ac50e87b8954399099bcca668156b36ba2155b",
+      "actual": "969d0e0552da2069987728e995ac50e87b8954399099bcca668156b36ba2155b",
+      "match": true
+    },
+    "xlsx": {
+      "file": "sample.xlsx",
+      "expected": "f38e36fe84f921b85eb84a02c3c8dd2dcfdd75fc24cc72c3863867b2785808d4",
+      "actual": "f38e36fe84f921b85eb84a02c3c8dd2dcfdd75fc24cc72c3863867b2785808d4",
+      "match": true
+    },
+    "pptx": {
+      "file": "sample.pptx",
+      "expected": "7aa84adb9f0e6cb10284643fd834c4cda04bd192b25243af9263d55d36728494",
+      "actual": "7aa84adb9f0e6cb10284643fd834c4cda04bd192b25243af9263d55d36728494",
+      "match": true
+    },
+    "html": {
+      "file": "sample.html",
+      "expected": "4c427e0ed71e201357a30a0f13f98abfbe854c1d996a834b352a4eb0113db042",
+      "actual": "4c427e0ed71e201357a30a0f13f98abfbe854c1d996a834b352a4eb0113db042",
+      "match": true
+    },
+    "markdown": {
+      "file": "sample.md",
+      "expected": "9d0c669886dc483a500667d79cf622bc1594a1ab7b3321ed967ad36dbb1a6658",
+      "actual": "9d0c669886dc483a500667d79cf622bc1594a1ab7b3321ed967ad36dbb1a6658",
+      "match": true
+    }
+  },
+  "checks": {
+    "docx": {
+      "paragraphCountExpected": 10,
+      "paragraphCountActual": 10,
+      "paragraphCountMatch": true,
+      "textsMatch": true,
+      "stylesMatch": true,
+      "bulletsHaveNumbering": true,
+      "lineBreakVisible": true,
+      "mismatches": [],
+      "longestParagraphLength": 597,
+      "stylesSeen": [
+        "Heading 1",
+        "List Paragraph",
+        "Normal",
+        "Title"
+      ],
+      "brElementsTotal": 1,
+      "numberingParagraphs": 2,
+      "appendedText": "【Word 互开修改】本段由 Microsoft Word 追加，用于验证修改再保存。",
+      "appendedPresent": true,
+      "passed": true,
+      "file": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\word-mod.docx",
+      "label": "office 修改再保存"
+    },
+    "xlsx": {
+      "sheetNamesExpected": [
+        "周报",
+        "明细",
+        "只读说明"
+      ],
+      "sheetNamesActual": [
+        "周报",
+        "明细",
+        "只读说明"
+      ],
+      "sheetNamesMatch": true,
+      "cellsMatch": true,
+      "textCellsPreserved": true,
+      "formulasPreserved": true,
+      "mismatches": [],
+      "keyCells": {
+        "周报!D2": {
+          "value": "001",
+          "dataType": "s"
+        },
+        "周报!D3": {
+          "value": "=保持文本",
+          "dataType": "s"
+        },
+        "周报!D4": {
+          "value": "+7 与 -9 与 @文本",
+          "dataType": "s"
+        },
+        "只读说明!A2": {
+          "value": "001",
+          "dataType": "s"
+        },
+        "只读说明!A3": {
+          "value": "=1+1",
+          "dataType": "s"
+        }
+      },
+      "formulaCells": {
+        "周报!C5": {
+          "formula": "=SUM(C2:C4)",
+          "cached": 2.4,
+          "dataType": "f"
+        },
+        "明细!D2": {
+          "formula": "=B2*C2",
+          "cached": 50,
+          "dataType": "f"
+        },
+        "明细!D3": {
+          "formula": "=B3*C3",
+          "cached": 16,
+          "dataType": "f"
+        },
+        "明细!D4": {
+          "formula": "=B4*C4",
+          "cached": 42.5,
+          "dataType": "f"
+        }
+      },
+      "changesApplied": true,
+      "passed": true,
+      "file": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\excel-mod.xlsx",
+      "label": "office 修改再保存"
+    },
+    "pptx": {
+      "slideCountExpected": 4,
+      "slideCountActual": 4,
+      "slideCountMatch": true,
+      "titlesMatch": true,
+      "bulletsPresent": true,
+      "mismatches": [],
+      "slides": [
+        {
+          "index": 0,
+          "shapeTexts": [
+            "鲸言鲸语 R3 D1 文档引擎样件（PowerPoint 互开修改）",
+            "五格式：DOCX / XLSX / PPTX / HTML / Markdown\n共享纯 Dart 实现，VM 与 Windows AOT 同源\n样件可重复生成并校验 SHA-256"
+          ]
+        },
+        {
+          "index": 1,
+          "shapeTexts": [
+            "预算与安全边界",
+            "总单元格 ≤ 100,000；总文本 ≤ 2,000,000 code units\n输出 ≤ 16 MiB；写时间默认 5 s 软预算\nHTML 仅受限块结构，不执行脚本或外链"
+          ]
+        },
+        {
+          "index": 2,
+          "shapeTexts": [
+            "互开检查",
+            "Word / Excel / PowerPoint 打开、修改再保存\nWriter / Calc / Impress 打开、修改再保存\n公式、前导零、等号文本与多表语义保持一致"
+          ]
+        },
+        {
+          "index": 3,
+          "shapeTexts": [
+            "下一步",
+            "D2 文档申请、审批、落库与事务发布\nAndroid 设备实测后收紧时间与内存预算"
+          ]
+        }
+      ],
+      "modifiedTitle": "鲸言鲸语 R3 D1 文档引擎样件（PowerPoint 互开修改）",
+      "modifiedTitlePresent": true,
+      "passed": true,
+      "file": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\powerpoint-mod.pptx",
+      "label": "office 修改再保存"
+    }
+  },
+  "rawEvidence": "apps/client_flutter/evidence/r3/batch1/D1/office/office-raw.json",
+  "app": {
+    "word": {
+      "name": "Microsoft Word",
+      "version": "16.0",
+      "build": "16.0.20625",
+      "exe": {
+        "path": "C:\\Program Files\\Microsoft Office\\Root\\Office16\\WINWORD.EXE",
+        "productVersion": "16.0.20625.20232",
+        "fileVersion": "16.0.20625.20232"
+      },
+      "repairDialogProbe": {
+        "state": "done",
+        "blockedByModalDialog": false,
+        "dialogCount": 0,
+        "openError": null
+      }
+    },
+    "excel": {
+      "name": "Microsoft Excel",
+      "version": "16.0",
+      "build": 20625,
+      "exe": {
+        "path": "C:\\Program Files\\Microsoft Office\\Root\\Office16\\EXCEL.EXE",
+        "productVersion": "16.0.20625.20232",
+        "fileVersion": "16.0.20625.20232"
+      },
+      "repairDialogProbe": {
+        "state": "done",
+        "blockedByModalDialog": false,
+        "dialogCount": 0,
+        "openError": null
+      }
+    },
+    "powerpoint": {
+      "name": "Microsoft PowerPoint",
+      "version": "16.0",
+      "build": "20625",
+      "exe": {
+        "path": "C:\\Program Files\\Microsoft Office\\Root\\Office16\\POWERPNT.EXE",
+        "productVersion": "16.0.20625.20232",
+        "fileVersion": "16.0.20625.20232"
+      },
+      "repairDialogProbe": {
+        "state": "done",
+        "blockedByModalDialog": false,
+        "dialogCount": 0,
+        "openError": null
+      }
+    }
+  },
+  "allPassed": true
+}
