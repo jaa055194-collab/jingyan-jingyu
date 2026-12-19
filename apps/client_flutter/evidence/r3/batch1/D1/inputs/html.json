@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "kind": "html",
+  "title": "D1 周报草稿 <内部>",
+  "blocks": [
+    {
+      "type": "heading",
+      "text": "本周进展",
+      "level": 1
+    },
+    {
+      "type": "paragraph",
+      "text": "第一行：总量预算已接入生成路径。\n第二行：<script>alert(1)</script> 只作为文本显示。"
+    },
+    {
+      "type": "list",
+      "ordered": false,
+      "items": [
+        "生成预算与拒绝路径",
+        "五格式样件与摘要",
+        "Office / LibreOffice 互开"
+      ]
+    },
+    {
+      "type": "heading",
+      "text": "下周计划",
+      "level": 2
+    },
+    {
+      "type": "list",
+      "ordered": true,
+      "items": [
+        "安全读取器合并",
+        "Android AOT 复核"
+      ]
+    }
+  ]
+}

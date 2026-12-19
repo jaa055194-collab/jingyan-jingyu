@@ -95,13 +95,49 @@ String _documentRelsXml() => relationshipsXml([
 
 /// A single run holding [text], or nothing when the text is empty.
 ///
-/// `xml:space="preserve"` keeps leading/trailing spaces, tabs and line feeds;
-/// the shared escaper keeps `&`, `<`, `>` and carriage returns intact.
+/// `xml:space="preserve"` keeps leading/trailing spaces and tabs; the shared
+/// escaper keeps `&`, `<` and `>` intact. Line breaks are emitted as real
+/// `<w:br/>` elements between text segments: Word displays a literal LF/CR
+/// inside a single `w:t` as a space, while `<w:br/>` is the standard visible
+/// line break spoken by Word, LibreOffice, python-docx and WPS. `\r\n`, lone
+/// `\n` and lone `\r` each become one break. A run consisting only of breaks
+/// emits no `w:t` at all (`<w:r><w:br/></w:r>`).
 String _runXml(String text, String context, {bool bold = false}) {
   if (text.isEmpty) return '';
-  final escaped = escapeXmlText(text, context);
   final rPr = bold ? '<w:rPr><w:b/></w:rPr>' : '';
-  return '<w:r>$rPr<w:t xml:space="preserve">$escaped</w:t></w:r>';
+  if (!text.contains('\n') && !text.contains('\r')) {
+    final escaped = escapeXmlText(text, context);
+    return '<w:r>$rPr<w:t xml:space="preserve">$escaped</w:t></w:r>';
+  }
+  final out = StringBuffer('<w:r>$rPr');
+  var start = 0;
+  var i = 0;
+  void emitText(int end) {
+    if (end > start) {
+      final escaped = escapeXmlText(text.substring(start, end), context);
+      out.write('<w:t xml:space="preserve">$escaped</w:t>');
+    }
+  }
+
+  while (i < text.length) {
+    final unit = text.codeUnitAt(i);
+    if (unit == 0x0D || unit == 0x0A) {
+      emitText(i);
+      out.write('<w:br/>');
+      if (unit == 0x0D &&
+          i + 1 < text.length &&
+          text.codeUnitAt(i + 1) == 0x0A) {
+        i++;
+      }
+      i++;
+      start = i;
+    } else {
+      i++;
+    }
+  }
+  emitText(text.length);
+  out.write('</w:r>');
+  return out.toString();
 }
 
 String _titleParagraphXml(String title) =>

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "kind": "pptx",
+  "slides": [
+    {
+      "title": "鲸言鲸语 R3 D1 文档引擎样件",
+      "bullets": [
+        "五格式：DOCX / XLSX / PPTX / HTML / Markdown",
+        "共享纯 Dart 实现，VM 与 Windows AOT 同源",
+        "样件可重复生成并校验 SHA-256"
+      ]
+    },
+    {
+      "title": "预算与安全边界",
+      "bullets": [
+        "总单元格 ≤ 100,000；总文本 ≤ 2,000,000 code units",
+        "输出 ≤ 16 MiB；写时间默认 5 s 软预算",
+        "HTML 仅受限块结构，不执行脚本或外链"
+      ]
+    },
+    {
+      "title": "互开检查",
+      "bullets": [
+        "Word / Excel / PowerPoint 打开、修改再保存",
+        "Writer / Calc / Impress 打开、修改再保存",
+        "公式、前导零、等号文本与多表语义保持一致"
+      ]
+    },
+    {
+      "title": "下一步",
+      "bullets": [
+        "D2 文档申请、审批、落库与事务发布",
+        "Android 设备实测后收紧时间与内存预算"
+      ]
+    }
+  ]
+}

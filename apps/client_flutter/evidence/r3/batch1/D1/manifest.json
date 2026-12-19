@@ -1,0 +1,166 @@
+{
+  "schemaVersion": 1,
+  "unit": "R3/D1",
+  "evidenceDir": "apps/client_flutter/evidence/r3/batch1/D1",
+  "generator": "packages/jingyu_documents/tool/generate_d1_samples.dart",
+  "package": "packages/jingyu_documents",
+  "samples": [
+    {
+      "format": "docx",
+      "kind": "docx",
+      "file": "samples/sample.docx",
+      "input": "inputs/docx.json",
+      "bytes": 4895,
+      "sha256": "969d0e0552da2069987728e995ac50e87b8954399099bcca668156b36ba2155b",
+      "deterministic": true,
+      "usage": {
+        "totalCells": 0,
+        "totalTextCodeUnits": 885
+      },
+      "budgets": {
+        "maxTotalCells": 100000,
+        "maxTotalTextCodeUnits": 2000000,
+        "maxOutputBytes": 16777216,
+        "writeTimeBudgetMs": 5000,
+        "withinOutputBudget": true
+      },
+      "estimate": {
+        "estimatedBytes": 5327,
+        "upperBoundBytes": 17754,
+        "exact": false,
+        "withinUpperBound": true
+      },
+      "previewKeys": [
+        "schemaVersion",
+        "kind",
+        "title",
+        "paragraphs"
+      ]
+    },
+    {
+      "format": "xlsx",
+      "kind": "xlsx",
+      "file": "samples/sample.xlsx",
+      "input": "inputs/xlsx.json",
+      "bytes": 4874,
+      "sha256": "f38e36fe84f921b85eb84a02c3c8dd2dcfdd75fc24cc72c3863867b2785808d4",
+      "deterministic": true,
+      "usage": {
+        "totalCells": 44,
+        "totalTextCodeUnits": 394
+      },
+      "budgets": {
+        "maxTotalCells": 100000,
+        "maxTotalTextCodeUnits": 2000000,
+        "maxOutputBytes": 16777216,
+        "writeTimeBudgetMs": 5000,
+        "withinOutputBudget": true
+      },
+      "estimate": {
+        "estimatedBytes": 4500,
+        "upperBoundBytes": 12196,
+        "exact": false,
+        "withinUpperBound": true
+      },
+      "previewKeys": [
+        "schemaVersion",
+        "kind",
+        "sheets"
+      ]
+    },
+    {
+      "format": "pptx",
+      "kind": "pptx",
+      "file": "samples/sample.pptx",
+      "input": "inputs/pptx.json",
+      "bytes": 11513,
+      "sha256": "7aa84adb9f0e6cb10284643fd834c4cda04bd192b25243af9263d55d36728494",
+      "deterministic": true,
+      "usage": {
+        "totalCells": 0,
+        "totalTextCodeUnits": 332
+      },
+      "budgets": {
+        "maxTotalCells": 100000,
+        "maxTotalTextCodeUnits": 2000000,
+        "maxOutputBytes": 16777216,
+        "writeTimeBudgetMs": 5000,
+        "withinOutputBudget": true
+      },
+      "estimate": {
+        "estimatedBytes": 9378,
+        "upperBoundBytes": 27436,
+        "exact": false,
+        "withinUpperBound": true
+      },
+      "previewKeys": [
+        "schemaVersion",
+        "kind",
+        "slides"
+      ]
+    },
+    {
+      "format": "html",
+      "kind": "html",
+      "file": "samples/sample.html",
+      "input": "inputs/html.json",
+      "bytes": 2028,
+      "sha256": "4c427e0ed71e201357a30a0f13f98abfbe854c1d996a834b352a4eb0113db042",
+      "deterministic": true,
+      "usage": {
+        "totalCells": 0,
+        "totalTextCodeUnits": 136
+      },
+      "budgets": {
+        "maxTotalCells": 100000,
+        "maxTotalTextCodeUnits": 2000000,
+        "maxOutputBytes": 16777216,
+        "writeTimeBudgetMs": 5000,
+        "withinOutputBudget": true
+      },
+      "estimate": {
+        "estimatedBytes": 2125,
+        "upperBoundBytes": 3419,
+        "exact": false,
+        "withinUpperBound": true
+      },
+      "previewKeys": [
+        "schemaVersion",
+        "kind",
+        "title",
+        "blocks"
+      ]
+    },
+    {
+      "format": "markdown",
+      "kind": "markdown",
+      "file": "samples/sample.md",
+      "input": "inputs/markdown.json",
+      "bytes": 260,
+      "sha256": "9d0c669886dc483a500667d79cf622bc1594a1ab7b3321ed967ad36dbb1a6658",
+      "deterministic": true,
+      "usage": {
+        "totalCells": 0,
+        "totalTextCodeUnits": 152
+      },
+      "budgets": {
+        "maxTotalCells": 100000,
+        "maxTotalTextCodeUnits": 2000000,
+        "maxOutputBytes": 16777216,
+        "writeTimeBudgetMs": 5000,
+        "withinOutputBudget": true
+      },
+      "estimate": {
+        "estimatedBytes": 260,
+        "upperBoundBytes": 260,
+        "exact": true,
+        "withinUpperBound": true
+      },
+      "previewKeys": [
+        "schemaVersion",
+        "kind",
+        "text"
+      ]
+    }
+  ]
+}

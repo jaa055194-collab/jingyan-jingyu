@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "kind": "docx",
+  "title": "鲸言鲸语 R3 D1 文档引擎样件 <复核> & 互开",
+  "paragraphs": [
+    {
+      "text": "一、生成与预算",
+      "style": "heading1"
+    },
+    {
+      "text": "D1 在 D0 的 IR、流式 ZIP 与最小 OOXML 写入器之上加入总量预算：总单元格、总文本、输出字节与写时间；超限以受控异常拒绝，不产出完整文件。",
+      "style": "body"
+    },
+    {
+      "text": "第一行：段内换行现在写成 <w:br/>，Word 与 LibreOffice 均可见。\n第二行：中文长段落、特殊字符 <&> 与前后空格  按原文保留。",
+      "style": "body"
+    },
+    {
+      "text": "本段用于跨页与长中文检查：鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。",
+      "style": "body"
+    },
+    {
+      "text": "标题与一级标题使用真实 Word 样式。",
+      "style": "bullet"
+    },
+    {
+      "text": "列表项可在 Office / LibreOffice 中继续增删。",
+      "style": "bullet"
+    },
+    {
+      "text": "二、互开要求",
+      "style": "heading1"
+    },
+    {
+      "text": "Office 与 LibreOffice 打开、修改再保存后，语义读回保持一致。",
+      "style": "body"
+    }
+  ]
+}

@@ -258,6 +258,12 @@ Future<void> main(List<String> args) async {
   final childScenarioName =
       childIndex >= 0 && childIndex + 1 < args.length ? args[childIndex + 1] : null;
   final positional = [...args];
+  var unit = 'R3/D0';
+  final unitIndex = positional.indexOf('--unit');
+  if (unitIndex >= 0 && unitIndex + 1 < positional.length) {
+    unit = positional[unitIndex + 1];
+    positional.removeRange(unitIndex, unitIndex + 2);
+  }
   if (childIndex >= 0) {
     positional.removeRange(
       childIndex,
@@ -335,7 +341,7 @@ Future<void> main(List<String> args) async {
   }
 
   final report = {
-    'unit': 'R3/D0',
+    'unit': unit,
     'runtime': runtime,
     'dartVersion': Platform.version,
     'os': Platform.operatingSystem,
