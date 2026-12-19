@@ -18,6 +18,7 @@ import '../ai/life/proactive_life_context.dart';
 import '../messages/sqlite_message_store.dart';
 import '../models/model_runtime.dart';
 import '../world/journey.dart';
+import '../world/presence.dart';
 import '../world/sqlite_presence_service.dart';
 import 'composition_inputs.dart';
 
@@ -28,6 +29,7 @@ typedef LifeInputs = ({
   SqliteMessageStore messages,
   SqlitePresenceService presence,
   WorldJourneyService journeys,
+  AiLifeActionService? actions,
 });
 
 typedef LifeComposition = ({
@@ -53,6 +55,7 @@ LifeComposition composeLife(LifeInputs inputs) {
     presence: inputs.presence,
     clock: clock,
     journeys: inputs.journeys,
+    actions: inputs.actions,
   );
   final lifeService = LifeService(
     database: storage.database,

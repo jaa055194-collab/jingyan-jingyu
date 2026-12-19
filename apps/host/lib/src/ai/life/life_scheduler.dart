@@ -15,6 +15,20 @@ import 'life_engine.dart';
 import 'life_plan.dart';
 import 'life_rules.dart';
 
+/// R3/W4：把某天日程项的本地分钟窗口换算成 UTC 绝对时刻（晚入相位/动作窗口
+/// 依据）。只使用注入时刻与固定 UTC 偏移，不读取宿主本地时区。
+({DateTime start, DateTime end}) activityWindowForItem({
+  required LifePlanItem item,
+  required DateTime now,
+  required Duration utcOffset,
+}) {
+  final wall = now.toUtc().add(utcOffset);
+  final midnight = DateTime.utc(wall.year, wall.month, wall.day);
+  final start = midnight.add(Duration(minutes: item.start)).subtract(utcOffset);
+  final end = midnight.add(Duration(minutes: item.end)).subtract(utcOffset);
+  return (start: start, end: end);
+}
+
 /// Daily plan plus today's follow-ups, as consumed by the read routes.
 final class LifePlanSnapshot {
   const LifePlanSnapshot({
@@ -297,6 +311,22 @@ VALUES(?,?,?,?,?,NULL,?)''',
       [clock.now().toUtc().toIso8601String(), id, owner, ai.value],
     );
   }
+
+  /// R3/W4：当前时刻命中的日程项（无计划/无命中返回 null），供心跳向动作服务
+  /// 传递稳定窗口与晚入相位依据。
+  LifePlanItem? currentPlanItem(LifePlan? plan) {
+    if (plan == null) return null;
+    final wall = timeZone.toLocalWall(clock.now().toUtc());
+    return plan.itemAt(wall.hour * 60 + wall.minute);
+  }
+
+  /// R3/W4：日程项本地窗口 → UTC 绝对时刻。
+  ({DateTime start, DateTime end}) windowForItem(LifePlanItem item) =>
+      activityWindowForItem(
+        item: item,
+        now: clock.now().toUtc(),
+        utcOffset: timeZone.offset,
+      );
 
   /// Plan-driven selector for the synchronous 60s heartbeat. It never calls a
   /// model: it only reads the already-decoded plan item for the current minute.

@@ -100,11 +100,17 @@ JOIN account h ON h.id=o.operator_id AND h.kind='human' AND h.disabled=0
             if (bridge != null) {
               final account = await _aiAccount(owner, ai);
               if (account != null) {
+                final item = scheduler?.currentPlanItem(plan);
+                final window = item == null
+                    ? null
+                    : scheduler!.windowForItem(item);
                 await bridge.sync(
                   owner: owner,
                   ai: ai,
                   aiAccountId: account,
                   state: record.state!,
+                  windowStart: window?.start,
+                  windowEnd: window?.end,
                 );
               }
             }

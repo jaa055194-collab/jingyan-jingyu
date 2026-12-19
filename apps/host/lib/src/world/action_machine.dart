@@ -491,6 +491,10 @@ final class WorldActionMachine {
   static const double _metersPerSecond = 4;
   static const Duration _tickInterval = Duration(milliseconds: 250);
 
+  /// 当前活动动作的居民 id（供宿主 tick 同步 presence；不含已终态）。
+  List<String> get activeResidents =>
+      List<String>.unmodifiable(_active.keys);
+
   /// 当前活动或最近终态快照；未知居民返回 null（不编造）。
   WorldActionSnapshot? snapshotFor(String residentId) =>
       _active[residentId]?.snapshot() ?? _current[residentId];

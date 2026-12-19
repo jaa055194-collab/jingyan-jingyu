@@ -12,6 +12,7 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../world_snapshot_port.dart';
+import 'action_service.dart';
 import 'avatars.dart';
 import 'door_control.dart';
 import 'doors.dart';
@@ -33,6 +34,7 @@ class WorldModule extends HostModule {
     WalkAuthorityService? walks,
     DoorRegistry? doors,
     WorldSyncService? sync,
+    WorldActionService? actions,
     ReceptionSettingsStore? reception,
     this.clock = const SystemClock(),
   }) : _layouts = layouts ?? InMemorySpaceLayoutStore(clock: clock),
@@ -66,11 +68,19 @@ class WorldModule extends HostModule {
           doorControl: _doorControl,
           clock: clock,
         );
+    _actions = actions ??
+        WorldActionService(
+          presence: _presence,
+          layouts: _layouts,
+          doors: _doors,
+          clock: clock,
+        );
     _snapshots = WorldSnapshotService(
       presence: _presence,
       layouts: _layouts,
       clock: clock,
       journeys: _journeys,
+      actions: _actions,
     );
   }
 
@@ -83,6 +93,7 @@ class WorldModule extends HostModule {
   late final WorldJourneyService _journeys;
   late final WalkAuthorityService _walks;
   late final WorldSyncService _sync;
+  late final WorldActionService _actions;
   late final WorldSnapshotService _snapshots;
   Timer? _journeyTimer;
   Future<void>? _journeyTick;
@@ -105,6 +116,8 @@ class WorldModule extends HostModule {
     services.provide<WalkAuthorityService>(_walks, owner: name);
     services.provide<DoorRegistry>(_doors, owner: name);
     services.provide<WorldSyncService>(_sync, owner: name);
+    // R3/W4：宿主动作状态机服务（预约/寻路/门前等待/对齐/动作/释放）。
+    services.provide<WorldActionService>(_actions, owner: name);
     // v2.1 §9.5/E6：AI 世界快照端口（中立接口；ai 模块只依赖该接口，不 import world）。
     services.provide<WorldSnapshotPort>(_snapshots, owner: name);
     services.provide<ReceptionSettingsStore>(_reception, owner: name);
@@ -123,9 +136,10 @@ class WorldModule extends HostModule {
     });
   }
 
-  /// 一个 250ms tick 同时推进行程、行走意图与 world 推送扇出（单飞）。
+  /// 一个 250ms tick 同时推进行程、动作状态机、行走意图与 world 推送扇出（单飞）。
   Future<void> _tick() async {
     await _journeys.tick();
+    await _actions.tick();
     await _walks.tick();
     await _sync.tick();
   }

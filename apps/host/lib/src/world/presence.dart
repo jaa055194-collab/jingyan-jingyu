@@ -344,6 +344,57 @@ abstract interface class AiLifeJourneyService {
   });
 }
 
+/// R3/W4 生活心跳提交给宿主动作服务的“活动意向”。心跳只提交意图，不直接写
+/// 位置；预约、寻路、动作与释放由 [AiLifeActionService] 背后的宿主状态机完成。
+final class AiLifeActivityIntent {
+  const AiLifeActivityIntent({
+    required this.actionId,
+    required this.residentId,
+    required this.ownerId,
+    required this.homeSpaceId,
+    required this.activity,
+    required this.windowStart,
+    required this.windowEnd,
+    this.fromRoomId,
+  });
+
+  final String actionId;
+  final String residentId;
+  final String ownerId;
+  final String homeSpaceId;
+  final String activity;
+  final DateTime windowStart;
+  final DateTime windowEnd;
+  final String? fromRoomId;
+}
+
+/// 动作事实的公开投影视图（用于生活标签：不提前宣称动作已开始/完成）。
+final class AiLifeActionView {
+  const AiLifeActionView({
+    required this.phase,
+    required this.publicLabel,
+    required this.redacted,
+    required this.performing,
+    required this.arrived,
+  });
+
+  final String phase;
+  final String publicLabel;
+  final bool redacted;
+  final bool performing;
+  final bool arrived;
+}
+
+/// R3/W4 宿主动作端口：ai 侧只通过本接口提交意向/取消/读公开投影，不触碰
+/// world 动作状态机实现文件（保持模块边不新增）。
+abstract interface class AiLifeActionService {
+  Future<Result<void>> submitIntent(AiLifeActivityIntent intent);
+
+  Future<void> cancelAction(String residentId, {required String reason});
+
+  Future<AiLifeActionView?> actionView(String residentId);
+}
+
 /// Presence 服务契约：位置权威 + 拜访/门锁权威都在宿主。
 abstract interface class PresenceService {
   /// 位置快照下发间隔，必须落在 2–5Hz（200–500ms，NFR-04）。

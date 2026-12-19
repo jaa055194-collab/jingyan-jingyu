@@ -33,6 +33,7 @@ import '../social/social_module.dart';
 import '../storage/database.dart';
 import '../storage/image_vision_ports.dart';
 import '../storage/sqlite_audit_log.dart';
+import '../world/action_service.dart';
 import '../world/journey.dart';
 import '../world/database_visit_access_policy.dart';
 import '../world/sqlite_avatar_registry.dart';
@@ -68,6 +69,7 @@ typedef ConversationComposition = ({
   CombinedMembership membership,
   SqlitePresenceService presence,
   WorldJourneyService journeys,
+  WorldActionService actionService,
   MessagesModule messagesModule,
   AttachmentsModule attachmentsModule,
   SocialModule socialModule,
@@ -311,6 +313,14 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     layouts: worldLayouts,
     doors: worldDoors,
   );
+  // R3/W4：宿主动作服务与 WorldModule、生活心跳共享同一 presence/布局/门仓库，
+  // 是 AI 家中动作位置的唯一写入者。
+  final actionService = WorldActionService(
+    presence: presence,
+    layouts: worldLayouts,
+    doors: worldDoors,
+    clock: clock,
+  );
   // Latency P0: run post-ACK indexing and the accepted-message fanout from a
   // durable host-local queue instead of inside the send response.
   final acceptedDispatch = AcceptedMessageDispatcher(
@@ -355,6 +365,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     membership: membership,
     presence: presence,
     journeys: journeys,
+    actionService: actionService,
     messagesModule: messagesModule,
     attachmentsModule: AttachmentsModule(
       attachments: attachments,
@@ -386,6 +397,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
       layouts: worldLayouts,
       presence: presence,
       journeys: journeys,
+      actions: actionService,
       avatars: SqliteAvatarRegistry(database: storage.database, clock: clock),
       // R3/W3：门状态 SQLite 持久化（world_doors，迁移 912），与 journeys 共享
       // 同一仓库；宿主启动/重启由 WorldModule.start 调 loadPersisted 载入，

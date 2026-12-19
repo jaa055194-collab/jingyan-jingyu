@@ -8,6 +8,8 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
 import '../../world_snapshot_port.dart';
+import 'action_machine.dart';
+import 'action_service.dart';
 import 'interior_manifest.dart';
 import 'journey.dart';
 import 'layout_store.dart';
@@ -34,6 +36,7 @@ class WorldSnapshotInput {
     this.activity,
     this.journey,
     this.intent,
+    this.action,
     this.selfRoomId,
     this.lastTimeInRoom,
     this.roles = const <String, String>{},
@@ -48,11 +51,30 @@ class WorldSnapshotInput {
   final String? activity;
   final WorldJourneySnapshot? journey;
   final Map<String, Object?>? intent;
+  final WorldSnapshotAction? action;
   final String? selfRoomId;
   final String? lastTimeInRoom;
   final Map<String, String> roles;
   final Set<String> onlineApproximateResidents;
 }
+
+/// 把 world 动作事实投影为中立快照 DTO（同源字段，不重复解释）。
+WorldSnapshotAction worldSnapshotActionFromFact(WorldActionFact fact) =>
+    WorldSnapshotAction(
+      actionId: fact.actionId,
+      state: fact.state,
+      phase: fact.phase,
+      currentRoomId: fact.currentRoomId,
+      targetRoomId: fact.targetRoomId,
+      plannedActivity: fact.plannedActivity,
+      currentActivity: fact.currentActivity,
+      arrived: fact.arrived,
+      performing: fact.performing,
+      redacted: fact.redacted,
+      publicLabel: fact.publicLabel,
+      evidence: fact.evidence,
+      statement: fact.statement,
+    );
 
 /// 从纯输入确定性构建有界快照（房间/家具/在场者/未知项上限；家具截断聚合）。
 WorldSnapshot buildWorldSnapshot(WorldSnapshotInput input) {
@@ -159,6 +181,7 @@ WorldSnapshot buildWorldSnapshot(WorldSnapshotInput input) {
     visitCapacity: worldSnapshotVisitCapacity,
     reachableRooms: reachable,
     intent: input.intent,
+    action: input.action,
     unknown: unknown.take(WorldSnapshotLimits.maxUnknownEntries).toList(),
   );
 }
@@ -170,6 +193,7 @@ final class WorldSnapshotService implements WorldSnapshotPort {
     required this.layouts,
     this.clock = const SystemClock(),
     this.journeys,
+    this.actions,
   });
 
   final PresenceService presence;
@@ -178,6 +202,9 @@ final class WorldSnapshotService implements WorldSnapshotPort {
 
   /// 可选行程服务：提供 journey 事实（状态/目标房间）。null 时快照不含行程。
   final WorldJourneyService? journeys;
+
+  /// R3/W4 动作服务：提供唯一只读事实投影（当前房间/目标/计划活动/当前活动）。
+  final WorldActionService? actions;
 
   static WorldSnapshotService? fromServices(
     HostServices services, {
@@ -191,6 +218,7 @@ final class WorldSnapshotService implements WorldSnapshotPort {
       layouts: layouts,
       clock: clock,
       journeys: services.maybeGet<WorldJourneyService>(),
+      actions: services.maybeGet<WorldActionService>(),
     );
   }
 
@@ -234,15 +262,24 @@ final class WorldSnapshotService implements WorldSnapshotPort {
         journey = null;
       }
     }
+    // W4 动作服务挂载时，快照中的“当前活动”只能来自动作事实：未真正开始动作
+    // 前保持为空，计划/目的地作为意图放在 action 投影中，避免快照把意向写成事实。
+    final actionFact = actions?.factFor(selfResidentId);
+    final effectiveActivity = actions != null
+        ? actionFact?.currentActivity
+        : activity;
     return Ok(buildWorldSnapshot(WorldSnapshotInput(
       selfRecord: self.value,
       layout: layout.value,
       occupants: positions.value,
       visits: visits,
       asOf: clock.now(),
-      activity: activity,
+      activity: effectiveActivity,
       journey: journey,
       intent: intent,
+      action: actionFact == null
+          ? null
+          : worldSnapshotActionFromFact(actionFact),
       selfRoomId: self.value.cellId,
       lastTimeInRoom: lastTimeInRoom,
       roles: roles,
