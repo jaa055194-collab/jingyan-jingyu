@@ -163,6 +163,53 @@ class ParseAndroidPerfTest(unittest.TestCase):
             self.assertEqual(data["targets"]["3d30fps"]["status"], "FAIL")
             self.assertEqual(data["status"], "FAIL")
 
+    def test_w6_thirty_fps_boundary_uses_raw_frames_not_rounded_fps(self):
+        # R3/W6 boundary fixture: 60,000 ms of active window with 1,799 frames is
+        # 29.983 fps (FAIL) even though a one-decimal display would show 30.0;
+        # 1,800 frames is exactly 30 fps (PASS).
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_capture(root)
+            (root / "web_stats.json").write_text(
+                json.dumps(
+                    {
+                        "samples": [
+                            {"frames": 1799, "durationMs": 60000, "mode": "running"}
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = run_parser(root)
+
+            self.assertEqual(result.returncode, 1, result.stderr)
+            data = json.loads((root / "result.json").read_text(encoding="utf-8"))
+            self.assertAlmostEqual(data["web"]["fps"], 1799 / 60, places=3)
+            self.assertEqual(data["web"]["frames"], 1799)
+            self.assertEqual(data["web"]["durationMs"], 60000)
+            self.assertEqual(data["targets"]["3d30fps"]["status"], "FAIL")
+            self.assertEqual(data["status"], "FAIL")
+
+            (root / "web_stats.json").write_text(
+                json.dumps(
+                    {
+                        "samples": [
+                            {"frames": 1800, "durationMs": 60000, "mode": "running"}
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            result = run_parser(root)
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            data = json.loads((root / "result.json").read_text(encoding="utf-8"))
+            self.assertEqual(data["web"]["fps"], 30)
+            self.assertEqual(data["targets"]["3d30fps"]["status"], "PASS")
+            self.assertEqual(data["status"], "CHECK")
+
     def test_utf16_logs_and_missing_optional_metrics_stay_descriptive(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

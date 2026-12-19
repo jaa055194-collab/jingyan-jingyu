@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'package:client_flutter/app/shell_view_model.dart';
 import 'package:client_flutter/features/world/offline_home.dart';
 import 'package:client_flutter/features/world/offline_home_screen.dart';
+import 'package:client_flutter/features/world/street3d_quality.dart';
 import 'package:client_flutter/features/world/street3d_screen.dart';
+import 'package:client_flutter/features/world/street3d_telemetry.dart';
 import 'package:client_flutter/features/world/world_offline.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
@@ -77,6 +79,10 @@ class _Surface implements Street3DSurface {
       }),
     );
   }
+
+  void say(String type, Map<String, Object?> payload) => _messages.add(
+    jsonEncode({'v': 1, 'type': type, 'ts': 1764115200000, 'payload': payload}),
+  );
 }
 
 class _View extends StatefulWidget {
@@ -125,6 +131,9 @@ Future<_Surface> _open(
   OfflineHomeRepository repository, {
   String? spaceId,
   VoidCallback? onExit,
+  Street3DQuality quality = street3dDefaultQuality,
+  bool captureStats = false,
+  Street3DTelemetryController? telemetry,
 }) async {
   final surface = _Surface();
   await tester.pumpWidget(
@@ -133,6 +142,9 @@ Future<_Surface> _open(
         repository: repository,
         spaceId: spaceId,
         onExit: onExit,
+        quality: quality,
+        captureStats: captureStats,
+        telemetry: telemetry,
         surfaceBuilder: (context, onCreated) => _View(onCreated, surface),
       ),
     ),
@@ -244,6 +256,70 @@ void main() {
     expect(surface.disposed, isFalse);
     expect(storage.reads, 0);
     expect(storage.writes, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'W6: offline entry sends the explicit tier, fixed resolution and capture interval',
+    (tester) async {
+      final storage = await _seededStorage();
+      final telemetry = Street3DTelemetryController();
+      final surface = await _open(
+        tester,
+        _repository(storage),
+        quality: Street3DQuality.low,
+        captureStats: true,
+        telemetry: telemetry,
+      );
+      final ack = surface.sent.firstWhere((m) => m['type'] == 'hello-ack');
+      final config = (ack['payload'] as Map)['config'] as Map;
+      expect(config['quality'], 'low');
+      expect(config['adaptiveResolution'], false);
+      expect(config['statsIntervalMs'], 1000);
+      expect(config.containsKey('walk'), isFalse);
+
+      surface.say('stats', {
+        'fps': 30,
+        'frameMs': 2,
+        'calls': 40,
+        'mode': 'running',
+        'residents': {'shown': 2, 'culled': 0, 'unplaced': 0},
+        'window': {
+          'frames': 30,
+          'durationMs': 1000,
+          'windowSeq': 1,
+          'segment': 1,
+          'intervalsUs': [33300, 33400],
+          'fps': 29.98,
+        },
+      });
+      await tester.pump();
+      expect(telemetry.windows, hasLength(1));
+      expect(telemetry.toWebStatsJson(), {
+        'samples': [
+          {
+            'frames': 30,
+            'durationMs': 1000,
+            'mode': 'running',
+            'shown': 2,
+            'culled': 0,
+          },
+        ],
+      });
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('W6: offline entry defaults to high tier with capture off', (
+    tester,
+  ) async {
+    final storage = await _seededStorage();
+    final surface = await _open(tester, _repository(storage));
+    final ack = surface.sent.firstWhere((m) => m['type'] == 'hello-ack');
+    final config = (ack['payload'] as Map)['config'] as Map;
+    expect(config['quality'], 'high');
+    expect(config['adaptiveResolution'], false);
+    expect(config['statsIntervalMs'], 0);
     await tester.pumpWidget(const SizedBox());
   });
 }

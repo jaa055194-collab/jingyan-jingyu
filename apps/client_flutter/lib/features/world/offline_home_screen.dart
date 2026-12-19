@@ -7,7 +7,9 @@ import '../../net/world_api.dart';
 import '../../ui/ui.dart';
 import 'offline_home.dart';
 import 'street3d_protocol.dart';
+import 'street3d_quality.dart';
 import 'street3d_screen.dart';
+import 'street3d_telemetry.dart';
 
 /// Standalone cache-only entry to the signed-in account's own 3D interior.
 ///
@@ -22,12 +24,25 @@ class OfflineHomeScreen extends StatefulWidget {
     required this.surfaceBuilder,
     this.spaceId,
     this.onExit,
+    this.quality = street3dDefaultQuality,
+    this.captureStats = false,
+    this.telemetry,
   });
 
   final OfflineHomeRepository repository;
   final Street3DSurfaceBuilder? surfaceBuilder;
   final String? spaceId;
   final VoidCallback? onExit;
+
+  /// Explicit W6 quality tier sent in hello-ack (same tiers as the online
+  /// street entry).
+  final Street3DQuality quality;
+
+  /// W6 capture mode: when true, hello-ack asks for `statsIntervalMs = 1000`.
+  final bool captureStats;
+
+  /// Where stats windows go; null uses [Street3DTelemetryController.instance].
+  final Street3DTelemetryController? telemetry;
 
   @override
   State<OfflineHomeScreen> createState() => _OfflineHomeScreenState();
@@ -142,11 +157,23 @@ class _OfflineHomeScreenState extends State<OfflineHomeScreen>
         }
         _acked = true;
         _ready = false;
-        _send(_host.helloAck(theme: _themeOf(context)));
+        _send(
+          _host.helloAck(
+            theme: _themeOf(context),
+            quality: widget.quality.wire,
+            adaptiveResolution: false,
+            statsIntervalMs: widget.captureStats
+                ? street3dTelemetryIntervalMs
+                : 0,
+          ),
+        );
         if (_paused) _send(_host.pause());
         _sendHome();
       case Street3DReady():
         if (!_ready) setState(() => _ready = true);
+      case final Street3DStats stats:
+        (widget.telemetry ?? Street3DTelemetryController.instance)
+            .record(stats);
       case final Street3DPageError error:
         if (error.fatal) {
           setState(() => _problem = error);

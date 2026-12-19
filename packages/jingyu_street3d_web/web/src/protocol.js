@@ -1,10 +1,10 @@
-// jingyu_street3d_web: page side of the bridge protocol v1.7 (see ../../PROTOCOL.md).
+// jingyu_street3d_web: page side of the bridge protocol v1.8 (see ../../PROTOCOL.md).
 // Pure module: envelope parsing, payload validation and message builders.
 // No DOM and no three.js, so node --test imports it directly. Written for this package.
-import { QUALITIES } from './quality.js';
+import { QUALITIES, QUALITY_PROFILE_VERSION } from './quality.js';
 import { defaultVrmConfig, readVrmConfig, readVrmModelMessage } from './vrm-model.js';
 
-export const PROTOCOL_VERSION = '1.7';
+export const PROTOCOL_VERSION = '1.8';
 export const PROTOCOL_MAJOR = 1;
 export const MAX_MESSAGE_BYTES = 256 * 1024;
 export const MAX_ID_LENGTH = 64;
@@ -145,7 +145,114 @@ export function cameraPayload(mode, spaceId) {
   return p;
 }
 
-export function statsPayload({ fps = 0, frameMs = 0, calls = 0, mode = 'idle', shown = 0, culled = 0, unplaced = 0, pixelRatio, renderScale, vrm } = {}) {
+// v1.8 optional stats blocks. Every v1.8 block is optional and additive; an old host ignores
+// unknown keys, and a v1.8 host keeps reading the v1.3/v1.5 fields above. Numbers are bounded and
+// rounded, arrays are capped, so one stats envelope stays far below MAX_MESSAGE_BYTES.
+const STATS_MAX_INTERVALS = 600;
+const STATS_MAX_ACTION_SAMPLES = 50;
+const STATS_ACTION_KINDS = Object.freeze(['input', 'door', 'tap', 'enter-home', 'room-change']);
+const STATS_ASSET_MODES = Object.freeze(['glb', 'procedural', 'legacy', 'none']);
+const STATS_MILESTONES = Object.freeze(['pageReadyMs', 'homeReceivedMs', 'shellAttachedMs', 'cellAttachedMs', 'firstContentSubmitMs', 'visualConfirmedMs', 'interactiveReadyMs']);
+
+const round1 = (v) => Math.round(v * 10) / 10;
+const round2 = (v) => Math.round(v * 100) / 100;
+const round3 = (v) => Math.round(v * 1000) / 1000;
+const count = (v) => (isNum(v) && v >= 0 ? Math.min(1e9, Math.round(v)) : 0);
+const optNum = (v, digits = 2) => (isNum(v) ? (digits === 1 ? round1(v) : digits === 3 ? round3(v) : round2(v)) : null);
+
+function cleanStatsWindow(w) {
+  const out = {
+    // 30 fps acceptance (tool/perf): exact drawn frames over the actual wall-clock window.
+    frames: count(w.frames),
+    durationMs: count(w.durationMs),
+    windowSeq: count(w.windowSeq),
+    segment: count(w.segment),
+    // Stutter diagnostics: raw render-interval summary (not the 30 fps acceptance ratio).
+    intervalCount: count(w.intervalCount),
+    renderedFrames: count(w.renderedFrames),
+    elapsedMs: optNum(w.elapsedMs, 1) ?? 0,
+    dropped: count(w.dropped),
+    fps: optNum(w.fps, 3),
+    p50Ms: optNum(w.p50Ms, 3),
+    p95Ms: optNum(w.p95Ms, 3),
+    p99Ms: optNum(w.p99Ms, 3),
+    worstMs: optNum(w.worstMs, 3),
+    meanMs: optNum(w.meanMs, 3),
+    slow1MeanMs: optNum(w.slow1MeanMs, 3),
+    low1Fps: optNum(w.low1Fps, 3),
+    low1Unavailable: typeof w.low1Unavailable === 'string' ? clipText(w.low1Unavailable, 24) : null,
+    cpuStepMeanMs: optNum(w.cpuStepMeanMs),
+    cpuStepPeakMs: optNum(w.cpuStepPeakMs),
+    callsMean: optNum(w.callsMean),
+    callsPeak: optNum(w.callsPeak),
+    triangles: count(w.triangles),
+    geometries: count(w.geometries),
+    textures: count(w.textures),
+    programs: count(w.programs),
+  };
+  if (Array.isArray(w.intervalsUs)) {
+    out.intervalsUs = w.intervalsUs
+      .filter((v) => isNum(v) && v > 0 && v <= 10_000_000)
+      .slice(0, STATS_MAX_INTERVALS)
+      .map((v) => Math.round(v));
+  }
+  return out;
+}
+
+function cleanStatsProfile(p) {
+  return {
+    quality: QUALITIES.includes(p.quality) ? p.quality : 'high',
+    profileVersion: Number.isInteger(p.profileVersion) ? p.profileVersion : QUALITY_PROFILE_VERSION,
+    adaptiveResolution: p.adaptiveResolution === true,
+    pixelRatio: optNum(p.pixelRatio),
+    renderScale: optNum(p.renderScale),
+    bufferWidth: count(p.bufferWidth),
+    bufferHeight: count(p.bufferHeight),
+    antialias: p.antialias === true,
+    shadowMapSize: count(p.shadowMapSize),
+    pageEpochMs: optNum(p.pageEpochMs, 1),
+  };
+}
+
+function cleanStatsAssets(a) {
+  return {
+    mode: STATS_ASSET_MODES.includes(a.mode) ? a.mode : 'none',
+    shellReady: a.shellReady === true,
+    currentCellReady: a.currentCellReady === true,
+    loadedCells: count(a.loadedCells),
+    doorLeaves: count(a.doorLeaves),
+    loadedVrm: a.loadedVrm === true,
+    visibleActors: count(a.visibleActors),
+    vrmInstances: count(a.vrmInstances),
+  };
+}
+
+function cleanStatsMilestones(m) {
+  const out = {};
+  for (const key of STATS_MILESTONES) if (isNum(m[key]) && m[key] >= 0) out[key] = round1(m[key]);
+  return out;
+}
+
+function cleanStatsActions(a) {
+  const samples = [];
+  for (const s of Array.isArray(a.samples) ? a.samples.slice(0, STATS_MAX_ACTION_SAMPLES) : []) {
+    if (!isObj(s) || !STATS_ACTION_KINDS.includes(s.kind) || !isNum(s.ms) || s.ms < 0) continue;
+    samples.push({ kind: s.kind, ms: round1(s.ms) });
+  }
+  return {
+    submitted: count(a.submitted),
+    applied: count(a.applied),
+    failed: count(a.failed),
+    pending: count(a.pending),
+    samples,
+  };
+}
+
+export function statsPayload({
+  fps = 0, frameMs = 0, calls = 0, mode = 'idle', shown = 0, culled = 0, unplaced = 0,
+  pixelRatio, renderScale, vrm,
+  heapUsedMb, window: windowStats, profile, assets, milestones, actions,
+} = {}) {
   const p = {
     fps: Math.round(fps * 10) / 10,
     frameMs: Math.round(frameMs * 100) / 100,
@@ -157,6 +264,13 @@ export function statsPayload({ fps = 0, frameMs = 0, calls = 0, mode = 'idle', s
   if (isNum(renderScale)) p.renderScale = Math.round(renderScale * 100) / 100;
   // Optional since v1.5: VRM load state and live instance count.
   if (isObj(vrm)) p.vrm = vrm;
+  // Optional since v1.8: the W6 measurement blocks (all read-only diagnostics).
+  if (isNum(heapUsedMb) && heapUsedMb >= 0) p.heapUsedMb = round2(heapUsedMb);
+  if (isObj(windowStats)) p.window = cleanStatsWindow(windowStats);
+  if (isObj(profile)) p.profile = cleanStatsProfile(profile);
+  if (isObj(assets)) p.assets = cleanStatsAssets(assets);
+  if (isObj(milestones)) p.milestones = cleanStatsMilestones(milestones);
+  if (isObj(actions)) p.actions = cleanStatsActions(actions);
   return p;
 }
 

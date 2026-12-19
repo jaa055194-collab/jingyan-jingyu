@@ -38,6 +38,7 @@ import '../features/plugins/plugin_runtime_controller.dart';
 import '../features/profile/profile_preferences.dart';
 import '../features/world/home_sync.dart';
 import '../features/world/own_villa_layout.dart';
+import '../features/world/street3d_quality.dart';
 import '../features/world/world_offline.dart';
 import '../features/world/world_sync.dart';
 import '../net/account_auth.dart';
@@ -3131,6 +3132,18 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   @override
   Future<void> setAllowInsecureHttp(bool value) =>
       _applyPreference('allowInsecureHttp', value);
+
+  // R3/W6: device-wide explicit 3D street quality tier (low/mid/high, default
+  // high) and the opt-in 1 Hz capture switch. Both 3D entries read these and
+  // always send adaptiveResolution:false; an invalid stored tier falls back to
+  // high, like the page does.
+  Street3DQuality get street3dQuality =>
+      Street3DQuality.fromWire(preferences['street3dQuality']);
+  Future<void> setStreet3DQuality(Street3DQuality value) =>
+      _applyPreference('street3dQuality', value.wire);
+  bool get street3dPerfCapture => preferences['street3dPerfCapture'] == true;
+  Future<void> setStreet3dPerfCapture(bool value) =>
+      _applyPreference('street3dPerfCapture', value);
 
   // Local-device profile customisation. The host has no profile/avatar API,
   // so these values are read only from the encrypted device settings and are

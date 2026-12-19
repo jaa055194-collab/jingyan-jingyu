@@ -18,6 +18,21 @@ test('pixelRatioFor caps each tier and never exceeds the device ratio', () => {
   assert.equal(Q.pixelRatioFor('high', undefined), 1);
 });
 
+test('qualityProfile is the explicit W6 tier table (quality first, same assets everywhere)', () => {
+  assert.equal(Q.QUALITY_PROFILE_VERSION, 1);
+  assert.deepEqual(Q.qualityProfile('low'), { quality: 'low', pixelRatioCap: 1, shadowMapSize: 1024, anisotropy: 1 });
+  assert.deepEqual(Q.qualityProfile('mid'), { quality: 'mid', pixelRatioCap: 1.5, shadowMapSize: 2048, anisotropy: 2 });
+  assert.deepEqual(Q.qualityProfile('high'), { quality: 'high', pixelRatioCap: 2, shadowMapSize: 2048, anisotropy: 4 });
+  assert.deepEqual(Q.qualityProfile('ultra'), Q.qualityProfile('high'));
+  assert.equal(Q.shadowMapSizeFor('low'), 1024);
+  assert.equal(Q.shadowMapSizeFor('mid'), 2048);
+  assert.equal(Q.shadowMapSizeFor('high'), 2048);
+  assert.equal(Q.shadowMapSizeFor(undefined), 2048);
+  // Profiles are frozen so the table cannot drift at runtime.
+  assert.equal(Object.isFrozen(Q.QUALITY_PROFILES), true);
+  assert.equal(Object.isFrozen(Q.QUALITY_PROFILES.low), true);
+});
+
 test('clampRenderScale keeps the scale inside the ladder', () => {
   assert.equal(Q.clampRenderScale(1), 1);
   assert.equal(Q.clampRenderScale(0.6), 0.6);

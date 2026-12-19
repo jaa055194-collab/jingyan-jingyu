@@ -10,7 +10,9 @@ import '../../net/world_api.dart';
 import 'home_sync.dart';
 import 'offline_home.dart';
 import 'street3d_protocol.dart';
+import 'street3d_quality.dart';
 import 'street3d_source.dart';
+import 'street3d_telemetry.dart';
 
 /// Why the view that hosts the 3D page stopped working.
 enum Street3DSurfaceFailureKind {
@@ -67,6 +69,9 @@ class Street3DScreen extends StatefulWidget {
     required this.surfaceBuilder,
     this.homeRepository,
     this.presenceInterval = const Duration(milliseconds: 500),
+    this.quality = street3dDefaultQuality,
+    this.captureStats = false,
+    this.telemetry,
   });
 
   /// Null when there is no host connection.
@@ -80,6 +85,17 @@ class Street3DScreen extends StatefulWidget {
   final OfflineHomeRepository? homeRepository;
 
   final Duration presenceInterval;
+
+  /// Explicit W6 quality tier sent in hello-ack; the page keeps
+  /// `renderScale = 1` and applies only this tier's pixel ratio and shadows.
+  final Street3DQuality quality;
+
+  /// W6 capture mode: when true, hello-ack asks for `statsIntervalMs = 1000`
+  /// and the page's 1 Hz stats windows are collected. Release default is off.
+  final bool captureStats;
+
+  /// Where stats windows go; null uses [Street3DTelemetryController.instance].
+  final Street3DTelemetryController? telemetry;
 
   @override
   State<Street3DScreen> createState() => _Street3DScreenState();
@@ -676,7 +692,17 @@ class _Street3DScreenState extends State<Street3DScreen>
         // 响应 seq 必然 ≥ 已应用值；持久门禁挡住重载前的迟到响应。
         _playerEpoch += 1;
         _walkRequestSerial += 1;
-        _send(_host.helloAck(theme: theme, walk: _walkEnabled));
+        _send(
+          _host.helloAck(
+            theme: theme,
+            quality: widget.quality.wire,
+            walk: _walkEnabled,
+            adaptiveResolution: false,
+            statsIntervalMs: widget.captureStats
+                ? street3dTelemetryIntervalMs
+                : 0,
+          ),
+        );
         if (_paused) _send(_host.pause());
         _sendLayout();
         if (_home != null) {
@@ -717,6 +743,11 @@ class _Street3DScreenState extends State<Street3DScreen>
             }
           }
         }
+      case final Street3DStats stats:
+        // W6: 1 Hz stats windows go to the in-memory ring; exports are
+        // sanitized counters only (no ids, names or raw bridge text).
+        (widget.telemetry ?? Street3DTelemetryController.instance)
+            .record(stats);
       case final Street3DPageError error:
         if (error.fatal) _fail(_Problem.forPageError(error.code));
       default:

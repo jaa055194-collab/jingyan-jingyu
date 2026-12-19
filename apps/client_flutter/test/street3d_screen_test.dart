@@ -4,8 +4,10 @@ import 'dart:convert';
 import 'package:client_flutter/features/world/home_sync.dart';
 import 'package:client_flutter/features/world/offline_home.dart';
 import 'package:client_flutter/features/world/street3d_protocol.dart';
+import 'package:client_flutter/features/world/street3d_quality.dart';
 import 'package:client_flutter/features/world/street3d_screen.dart';
 import 'package:client_flutter/features/world/street3d_source.dart';
+import 'package:client_flutter/features/world/street3d_telemetry.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/world_api.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -553,17 +555,30 @@ class _ViewState extends State<_View> {
 }
 
 class _Harness {
-  _Harness(this.source, {this.android = true, this.homeRepository});
+  _Harness(
+    this.source, {
+    this.android = true,
+    this.homeRepository,
+    this.quality = street3dDefaultQuality,
+    this.captureStats = false,
+    this.telemetry,
+  });
 
   final _Source? source;
   final bool android;
   final OfflineHomeRepository? homeRepository;
+  final Street3DQuality quality;
+  final bool captureStats;
+  final Street3DTelemetryController? telemetry;
   final surfaces = <_Surface>[];
 
   Widget app() => MaterialApp(
     home: Street3DScreen(
       source: source,
       homeRepository: homeRepository,
+      quality: quality,
+      captureStats: captureStats,
+      telemetry: telemetry,
       surfaceBuilder: android
           ? (context, onCreated) => _View(onCreated, () {
               final surface = _Surface();
@@ -1098,6 +1113,115 @@ void main() {
       expect(page.payloads('player'), isEmpty);
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets(
+      'W6: default handshake sends high tier, adaptiveResolution=false and stats off',
+      (tester) async {
+        final source = _WalkSource(_street());
+        final page = await _Harness(source).connect(tester);
+        final ack = page.sent.firstWhere((m) => m['type'] == 'hello-ack');
+        final config = (ack['payload'] as Map)['config'] as Map;
+        expect(config['quality'], 'high');
+        expect(config['adaptiveResolution'], false);
+        expect(config['statsIntervalMs'], 0);
+        expect(config['walk'], true);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'W6: capture mode sends mid tier + stats 1000, records windows and replays on reload',
+      (tester) async {
+        final source = _WalkSource(_street());
+        final telemetry = Street3DTelemetryController(limit: 2);
+        final page = await _Harness(
+          source,
+          quality: Street3DQuality.mid,
+          captureStats: true,
+          telemetry: telemetry,
+        ).connect(tester);
+        final ack = page.sent.firstWhere((m) => m['type'] == 'hello-ack');
+        final config = (ack['payload'] as Map)['config'] as Map;
+        expect(config['quality'], 'mid');
+        expect(config['adaptiveResolution'], false);
+        expect(config['statsIntervalMs'], 1000);
+
+        Map<String, Object?> statsPayload(int seq) => {
+          'fps': 29.9,
+          'frameMs': 3.2,
+          'calls': 71,
+          'mode': 'running',
+          'residents': {'shown': 7, 'culled': 3, 'unplaced': 1},
+          'heapUsedMb': 48.2,
+          'window': {
+            'frames': 30,
+            'durationMs': 1000,
+            'windowSeq': seq,
+            'segment': 1,
+            'dropped': 0,
+            'intervalCount': 2,
+            'intervalsUs': [33400, 33300],
+            'fps': 29.98,
+            'p50Ms': 33.4,
+            'p95Ms': 33.4,
+            'p99Ms': 33.4,
+            'slow1MeanMs': 33.4,
+            'low1Fps': null,
+            'low1Unavailable': 'sample_below_100',
+          },
+          'profile': {
+            'quality': 'mid',
+            'profileVersion': 1,
+            'adaptiveResolution': false,
+            'pixelRatio': 1.5,
+            'renderScale': 1,
+            'bufferWidth': 780,
+            'bufferHeight': 1688,
+            'antialias': true,
+            'shadowMapSize': 2048,
+          },
+        };
+        page.say('stats', statsPayload(1));
+        await tester.pump();
+        expect(telemetry.windows, hasLength(1));
+        expect(telemetry.windows.single.window!.frames, 30);
+        expect(telemetry.toWebStatsJson(), {
+          'samples': [
+            {
+              'frames': 30,
+              'durationMs': 1000,
+              'mode': 'running',
+              'shown': 7,
+              'culled': 3,
+            },
+          ],
+        });
+        expect(
+          (telemetry.toExportJson()['windows'] as List).single,
+          containsPair('heapUsedMb', 48.2),
+        );
+
+        // A reloaded page says hello again: the same explicit config is re-sent.
+        page.say('hello', _hello);
+        await tester.pump();
+        final acks = page.sent.where((m) => m['type'] == 'hello-ack').toList();
+        expect(acks, hasLength(2));
+        final replay = (acks.last['payload'] as Map)['config'] as Map;
+        expect(replay['quality'], 'mid');
+        expect(replay['adaptiveResolution'], false);
+        expect(replay['statsIntervalMs'], 1000);
+
+        // The ring keeps the newest windows and counts drops.
+        page.say('stats', statsPayload(2));
+        page.say('stats', statsPayload(3));
+        await tester.pump();
+        expect(telemetry.windows, hasLength(2));
+        expect(telemetry.windows.first.window!.windowSeq, 2);
+        expect(telemetry.received, 3);
+        expect(telemetry.dropped, 1);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
 
     testWidgets('in-flight intents merge to the newest one', (tester) async {
       final source = _WalkSource(_street());
