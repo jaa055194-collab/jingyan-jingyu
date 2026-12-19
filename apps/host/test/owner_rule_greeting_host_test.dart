@@ -24,6 +24,37 @@ const _baseConsent = '/api/v1/ai-profiles/$_profile/direct-conversation';
 const _level = '/api/v1/ai-profiles/$_profile/social-level';
 const _budget = '/api/v1/ai-profiles/$_profile/budget';
 
+/// R3/T3 additive keys on the settings read/write response. Legacy assertions
+/// strip them so the old contract stays pinned exactly.
+const _t3ScheduleKeys = {
+  'timeZoneId',
+  'zoneRevision',
+  'timeZoneSource',
+  'effectiveOffsetMinutes',
+  'zoneDataVersion',
+  'catchUpMinutes',
+  'nextPlanLocalDay',
+  'nextPlanSlot',
+  'nextNominalLocal',
+  'nextDueLocal',
+  'nextNominalAtUtc',
+  'nextDueUtc',
+  'nextCatchUpUntilUtc',
+  'nextDeferredByQuiet',
+  'pendingState',
+  'pendingReason',
+  'lastAttemptAt',
+  'lastSkipReason',
+  'lastSkipDetail',
+  'lastSkipAt',
+  'asOf',
+};
+
+Map<String, Object?> _legacySchedule(Map<String, Object?> map) => {
+  for (final entry in map.entries)
+    if (!_t3ScheduleKeys.contains(entry.key)) entry.key: entry.value,
+};
+
 void main() {
   late _Fixture f;
   setUp(() async => f = await _Fixture.create());
@@ -31,7 +62,7 @@ void main() {
   test(
     'owner settings default off, do not open a pair, and are owner-only',
     () async {
-      expect(await f.ok('GET', _settings), {
+      expect(_legacySchedule(await f.ok('GET', _settings)), {
         'revision': 0,
         'enabled': false,
         'localMinute': 540,
@@ -94,7 +125,7 @@ void main() {
         409,
       );
       final active = await f.ok('PUT', _settings, body: _schedule());
-      expect(active, {
+      expect(_legacySchedule(active), {
         'revision': 1,
         'enabled': true,
         'localMinute': 540,
@@ -438,11 +469,19 @@ WHEN NEW.action='owner_rule_greeting.sent' BEGIN SELECT RAISE(ABORT,'test'); END
       // Nothing is retried while the first lease is still alive.
       expect(await f.pollAt(_utc(1, 9, 0, 8)), 0);
       expect(await f.sync(conversation), isEmpty);
-      // After the lease expires the same logical slot is reclaimed within its
-      // validity window and commits exactly one message under the stable key.
-      expect(await f.pollAt(_utc(2, 8, 59, 55)), 1);
+      // R3/T3: the Jan 1 slot's validity is 09:00–09:15 only; by Jan 2 it is a
+      // terminal `expired` receipt and is never replayed late.
+      expect(await f.pollAt(_utc(2, 8, 59, 55)), 0);
+      expect(await f.sync(conversation), isEmpty);
+      final expired = (await f.db.query(
+        'SELECT state,reason FROM proactive_receipts',
+      )).single;
+      expect(expired['state'], 'expired');
+      expect(expired['reason'], 'validity_elapsed');
+      // Jan 2 09:00 is a new logical slot: one message under the stable key.
+      expect(await f.pollAt(_utc(2, 9, 0, 5)), 1);
       expect((await f.sync(conversation)).single['seq'], 1);
-      expect(await f.pollAt(_utc(2, 9, 0, 5)), 0);
+      expect(await f.pollAt(_utc(2, 9, 0, 10)), 0);
       expect(await f.sync(conversation), hasLength(1));
     },
   );

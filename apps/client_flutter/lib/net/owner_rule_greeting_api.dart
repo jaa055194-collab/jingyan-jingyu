@@ -5,7 +5,9 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
+import 'proactive_plan_projection.dart';
 import 'strict_json.dart';
+import 'time_zone_fields.dart';
 
 enum GreetingProblem { refused, malformed, unavailable, conflict, unknown }
 
@@ -53,6 +55,7 @@ final class OwnerRuleGreetingSettings {
     required this.chatRevision,
     required this.budgetReady,
     required this.lastSentAt,
+    this.plan = ProactivePlanProjection.empty,
   });
 
   final String aiProfileId;
@@ -68,6 +71,10 @@ final class OwnerRuleGreetingSettings {
   final int? chatRevision;
   final bool budgetReady;
   final DateTime? lastSentAt;
+
+  /// R3/T3 计划投影（时区、下次计划、补发窗、待处理状态、跳过原因）。
+  /// 旧宿主整体缺失时为 [ProactivePlanProjection.empty]，只做显式降级。
+  final ProactivePlanProjection plan;
 
   bool get prerequisitesReady =>
       !globalBlocked &&
@@ -95,6 +102,7 @@ final class OwnerRuleGreetingSettings {
     final fields = StrictJsonObject(
       json,
       requiredFields: requiredFields,
+      optionalFields: ProactivePlanProjection.optionalFields,
       message: 'Greeting settings response invalid',
     );
     AiId.parse(aiId);
@@ -122,9 +130,11 @@ final class OwnerRuleGreetingSettings {
     final chatRevision = fields.requiredNullableInt('chatRevision', min: 1);
     final budgetReady = fields.requiredBool('budgetReady');
     final lastSentAt = fields.requiredNullableUtc('lastSentAt');
+    final plan = ProactivePlanProjection.parse(fields);
+    // 授权态必须有可解析的时区：显式偏移或 IANA 时区名（二者皆缺则无法判定）。
     if (quietStart == quietEnd ||
         (enabled &&
-            (offset == null ||
+            ((offset == null && plan.timeZoneId == null) ||
                 blocked ||
                 !const {'L3', 'L4'}.contains(socialLevel) ||
                 chatRevision == null))) {
@@ -144,6 +154,7 @@ final class OwnerRuleGreetingSettings {
       chatRevision: chatRevision,
       budgetReady: budgetReady,
       lastSentAt: lastSentAt,
+      plan: plan,
     );
   }
 }
@@ -214,6 +225,7 @@ class OwnerRuleGreetingApi {
     required int? offsetMinutes,
     required int quietStartMinute,
     required int quietEndMinute,
+    ProactiveTimeZoneUpdate timeZone = const ProactiveTimeZoneUnchanged(),
   }) async {
     if (current.aiProfileId != aiId ||
         localMinute < 0 ||
@@ -224,6 +236,8 @@ class OwnerRuleGreetingApi {
         quietEndMinute > 1439 ||
         quietStartMinute == quietEndMinute ||
         (offsetMinutes != null && !_offset(offsetMinutes)) ||
+        (timeZone is ProactiveTimeZoneSet &&
+            !isValidIanaTimeZoneId(timeZone.id)) ||
         (enabled &&
             (!current.prerequisitesReady ||
                 !current.budgetReady ||
@@ -249,6 +263,7 @@ class OwnerRuleGreetingApi {
           'quietEndMinute': quietEndMinute,
           'expectedChatRevision': enabled ? current.chatRevision : null,
           'expectedGlobalRevision': enabled ? current.globalRevision : null,
+          ...proactiveTimeZoneBody(timeZone),
         },
         retryAuthentication: false,
       );
@@ -261,7 +276,11 @@ class OwnerRuleGreetingApi {
           next.quietEndMinute != quietEndMinute ||
           (enabled &&
               (next.globalRevision != current.globalRevision ||
-                  next.chatRevision != current.chatRevision))) {
+                  next.chatRevision != current.chatRevision)) ||
+          (timeZone is ProactiveTimeZoneSet &&
+              next.plan.timeZoneId != timeZone.id) ||
+          (timeZone is ProactiveTimeZoneCleared &&
+              next.plan.timeZoneId != null)) {
         return const GreetingUnavailable(GreetingProblem.unknown);
       }
       return GreetingSettingsWritten(next);

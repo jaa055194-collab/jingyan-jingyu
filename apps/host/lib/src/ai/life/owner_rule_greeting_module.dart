@@ -67,6 +67,33 @@ final class OwnerRuleGreetingModule extends HostModule {
       Routes.ownerRuleGreetingStop,
       (r) => _handle(r, write: true, global: true),
     );
+    // R3/T3: the pinned IANA zone catalog is a shared, read-only resource for
+    // both proactive channels; the device list may be used instead. Kept here
+    // (rather than a new module) so no composition surface changes.
+    router.get('/api/v1/time-zones', (r) async => _timeZones(r));
+  }
+
+  HostResponse _timeZones(HostRequest request) {
+    if (request.principal == null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.unauthenticated, 'Invalid credentials'),
+      );
+    }
+    final length = request.headers['content-length'];
+    if (request.query.isNotEmpty ||
+        request.body != null ||
+        (length != null && int.tryParse(length) != 0) ||
+        request.headers.containsKey('transfer-encoding')) {
+      return _invalid();
+    }
+    return HostResponse(
+      200,
+      json: {
+        'dataVersion': IanaTimeZone.dataVersion,
+        'ids': IanaTimeZone.ids,
+      },
+      headers: const {'Cache-Control': 'no-store'},
+    );
   }
 
   HostResponse _invalid() => HostResponse.failure(
@@ -129,19 +156,24 @@ final class OwnerRuleGreetingModule extends HostModule {
         ),
       );
     }
-    if (body.length != 8 ||
-        !const {
-          'expectedRevision',
-          'enabled',
-          'localMinute',
-          'offsetMinutes',
-          'quietStartMinute',
-          'quietEndMinute',
-          'expectedChatRevision',
-          'expectedGlobalRevision',
-        }.every(body.containsKey)) {
+    // R3/T3: `timeZoneId` is the single new OPTIONAL key; the legacy 8-key
+    // body keeps working and leaves the shared zone untouched.
+    const requiredKeys = {
+      'expectedRevision',
+      'enabled',
+      'localMinute',
+      'offsetMinutes',
+      'quietStartMinute',
+      'quietEndMinute',
+      'expectedChatRevision',
+      'expectedGlobalRevision',
+    };
+    if (!requiredKeys.every(body.containsKey) ||
+        body.keys.any((key) => key != 'timeZoneId' && !requiredKeys.contains(key))) {
       return _invalid();
     }
+    final timeZoneId = body['timeZoneId'];
+    if (timeZoneId != null && timeZoneId is! String) return _invalid();
     final enabled = body['enabled'];
     final minute = body['localMinute'];
     final offset = body['offsetMinutes'];
@@ -171,6 +203,8 @@ final class OwnerRuleGreetingModule extends HostModule {
           quietEndMinute: quietEnd,
           expectedChatRevision: chat as int?,
           expectedGlobalRevision: globalRevision as int?,
+          timeZoneId: timeZoneId as String?,
+          timeZoneIdSpecified: body.containsKey('timeZoneId'),
         ),
       ),
     );

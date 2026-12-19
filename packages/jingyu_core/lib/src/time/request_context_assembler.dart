@@ -379,7 +379,9 @@ String _elapsedLabel(int ms) {
 
 String _localNowLine(RequestTimeSnapshot snapshot) {
   if (snapshot.localDate == null || snapshot.localTime == null) {
-    return '未知（缺少时区偏移，不推断）';
+    return snapshot.timeZoneEvidence == TimeZoneEvidence.ianaOnly
+        ? '未知（IANA 时区规则未覆盖，不推断）'
+        : '未知（缺少时区偏移，不推断）';
   }
   return '${snapshot.localDate} ${snapshot.localTime}'
       '（${snapshot.weekdayLabel}）';
@@ -395,7 +397,11 @@ String _zoneLine(RequestTimeSnapshot snapshot) {
     case TimeZoneEvidence.legacyOffsetOnly:
       return '未知（旧数据仅有偏移 $offsetLabel，IANA 未知）';
     case TimeZoneEvidence.ianaOnly:
-      return '$zone（IANA；当前偏移未知）';
+      // R3/T3: the pinned tzdb resolves the offset for an IANA-only snapshot.
+      // Unknown zones / out-of-coverage instants stay explicitly unknown.
+      return offsetLabel == null
+          ? '$zone（IANA；当前偏移未知）'
+          : '$zone（IANA，$offsetLabel，按 tzdb 规则解析）';
     case TimeZoneEvidence.unknown:
       return '未知（缺少 IANA 时区与偏移，不推断）';
   }

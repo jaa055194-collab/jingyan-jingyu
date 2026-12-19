@@ -13,5 +13,7 @@ export 'src/memory.dart';
 export 'src/persona_v2.dart';
 export 'src/persona_v2_prompt.dart';
 export 'src/result.dart';
+export 'src/time/iana_time_zone.dart';
+export 'src/time/schedule_time_resolver.dart';
 export 'src/r3_agent_tools.dart';
 export 'r3_contracts.dart';

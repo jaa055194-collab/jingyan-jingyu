@@ -5,6 +5,8 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
+import 'strict_json.dart';
+import 'time_zone_fields.dart';
 
 /// One effective authorization switch of one AI, as reported by the host.
 final class VisibilitySwitch {
@@ -132,6 +134,12 @@ final class OwnerVisibilityApi {
   }
 }
 
+/// R3/T3：Agent 定时任务逐条的待处理状态（可选；旧宿主不返回）。
+enum AgentSchedulePendingState { scheduled, disabled }
+
+/// R3/T3：Agent 定时任务逐条的跳过原因（可选；旧宿主不返回）。
+enum AgentScheduleSkipReason { planDisabled }
+
 /// One scheduled agent run, as listed by the existing host control plane.
 final class AgentScheduleItem {
   const AgentScheduleItem({
@@ -142,6 +150,10 @@ final class AgentScheduleItem {
     required this.enabled,
     required this.deliverToChat,
     required this.lastStatus,
+    this.nextDueUtc,
+    this.nextDueLocal,
+    this.pendingState,
+    this.lastSkipReason,
   });
 
   final String scheduleId;
@@ -152,24 +164,67 @@ final class AgentScheduleItem {
   final bool deliverToChat;
   final String? lastStatus;
 
+  /// R3/T3 逐条下次计划与跳过原因（宿主不给时为 null，不伪造）。
+  final DateTime? nextDueUtc;
+  final String? nextDueLocal;
+  final AgentSchedulePendingState? pendingState;
+  final AgentScheduleSkipReason? lastSkipReason;
+
+  /// 已知可选字段白名单：宿主既有投影键 + R3/T3 追加键；缺失一律为 null。
+  static const Map<String, Object?> optionalFields = {
+    'aiId': null,
+    'allowedToolIds': null,
+    'budgetCaps': null,
+    'lastRunId': null,
+    'lastStatus': null,
+    'lastDeliveryStatus': null,
+    'lastFiredAt': null,
+    'consumedAt': null,
+    'createdAt': null,
+    'updatedAt': null,
+    'nextDueUtc': null,
+    'nextDueLocal': null,
+    'pendingState': null,
+    'lastSkipReason': null,
+  };
+
   factory AgentScheduleItem.fromJson(Object? value) {
-    final json = _map(value, '定时任务响应无效');
-    if (json['scheduleId'] is! String ||
-        json['prompt'] is! String ||
-        json['dueAt'] is! String ||
-        json['recurrence'] is! String ||
-        json['enabled'] is! bool ||
-        json['deliverToChat'] is! bool) {
-      throw const FormatException('定时任务响应无效');
-    }
+    final fields = StrictJsonObject(
+      value,
+      requiredFields: const {
+        'scheduleId',
+        'prompt',
+        'dueAt',
+        'recurrence',
+        'enabled',
+        'deliverToChat',
+      },
+      optionalFields: optionalFields,
+      message: '定时任务响应无效',
+    );
+    final pendingState = switch (fields.optionalString('pendingState')) {
+      null => null,
+      'scheduled' => AgentSchedulePendingState.scheduled,
+      'disabled' => AgentSchedulePendingState.disabled,
+      _ => fields.invalid(),
+    };
+    final lastSkipReason = switch (fields.optionalString('lastSkipReason')) {
+      null => null,
+      'plan_disabled' => AgentScheduleSkipReason.planDisabled,
+      _ => fields.invalid(),
+    };
     return AgentScheduleItem(
-      scheduleId: json['scheduleId']! as String,
-      prompt: json['prompt']! as String,
-      dueAt: json['dueAt']! as String,
-      recurrence: json['recurrence']! as String,
-      enabled: json['enabled']! as bool,
-      deliverToChat: json['deliverToChat']! as bool,
-      lastStatus: json['lastStatus'] as String?,
+      scheduleId: fields.requiredString('scheduleId'),
+      prompt: fields.requiredString('prompt'),
+      dueAt: fields.requiredString('dueAt'),
+      recurrence: fields.requiredString('recurrence'),
+      enabled: fields.requiredBool('enabled'),
+      deliverToChat: fields.requiredBool('deliverToChat'),
+      lastStatus: fields.optionalString('lastStatus'),
+      nextDueUtc: fields.optionalUtc('nextDueUtc'),
+      nextDueLocal: readLocalWallClock(fields, 'nextDueLocal'),
+      pendingState: pendingState,
+      lastSkipReason: lastSkipReason,
     );
   }
 }

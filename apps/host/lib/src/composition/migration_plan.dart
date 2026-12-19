@@ -15,6 +15,7 @@ import '../ai/life/owner_model_proactive_history_migration.dart';
 import '../ai/life/owner_model_proactive_migration.dart';
 import '../ai/life/owner_rule_greeting_migration.dart';
 import '../ai/life/proactive_slot_migrations.dart';
+import '../ai/life/proactive_timezone_migrations.dart';
 import '../ai/life/proactive_unblock_migration.dart';
 import '../ai/memory/memory_migrations.dart';
 import '../ai/memory/memory_recall_migrations.dart';
@@ -155,4 +156,6 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   agentWritebackMigration,
   proactiveSlotMigration,
   proactiveUnblockMigration,
+  ownerAiTimeZoneMigration,
+  proactiveOccurrenceMigration,
 ];

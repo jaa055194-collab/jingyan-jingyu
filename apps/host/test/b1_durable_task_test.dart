@@ -84,7 +84,7 @@ void main() {
     () async {
       final s = await store();
       final db = opened.single;
-      expect(await db.schemaVersion(), 1316);
+      expect(await db.schemaVersion(), 1318);
       final tables = (await db.query(
         "SELECT name FROM sqlite_master WHERE type = 'table'",
       )).map((r) => r['name']).toSet();
