@@ -896,6 +896,14 @@ class _ChatPaneState extends State<ChatPane> {
       _locateInFlight = false;
       return;
     }
+    bool stillOwnsPane() =>
+        mounted &&
+        widget.model.selectedConversationId == request.conversationId;
+    if (!stillOwnsPane()) {
+      _locateInFlight = false;
+      _clearLocateState();
+      return;
+    }
     final messages = widget.model.messages;
     final index = messages.indexWhere(
       (message) => message.id == request.messageId,
@@ -910,7 +918,8 @@ class _ChatPaneState extends State<ChatPane> {
     setState(() => _locateTargetId = request.messageId);
     for (var attempt = 0; attempt < _maxLocateAttempts; attempt++) {
       await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) break;
+      // The pane may have moved to another conversation while locating.
+      if (!stillOwnsPane()) break;
       // The list may not be attached yet while the shell is still navigating.
       if (!messageScroll.hasClients) continue;
       final target = _locateKeys[request.messageId]?.currentContext;
@@ -932,6 +941,10 @@ class _ChatPaneState extends State<ChatPane> {
       );
     }
     _locateInFlight = false;
+    if (!stillOwnsPane()) {
+      _clearLocateState();
+      return;
+    }
     if (mounted) setState(() => _locateTargetId = null);
     _locateKeys.remove(request.messageId);
     _revealNewestEdge();
