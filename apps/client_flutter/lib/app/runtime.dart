@@ -225,11 +225,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// session. It is reset on logout because `clearSession` stops the service.
   bool _foregroundServiceStarted = false;
 
-  /// S1 background message notifications: the pure decision rules, the rows a
-  /// sync batch has accepted (one latest row per conversation), and a tap that
-  /// arrived while the shell was not ready to select it yet.
-  final MessageNotificationGate _messageNotificationGate =
-      MessageNotificationGate();
+  /// R3/N1 unified notification intents: the pure center owns dedupe keys,
+  /// maximum revisions, channels, the active account and the Agent task-page
+  /// route. [_syncNotificationCandidates] holds the rows a sync batch accepted
+  /// (one latest row per conversation); [_pendingNotificationConversationId]
+  /// is a tap that arrived while the shell was not ready to select it yet.
+  final NotificationIntentCenter _notificationCenter =
+      NotificationIntentCenter();
   final Map<String, MessageEventFrame> _syncNotificationCandidates = {};
   String? _pendingNotificationConversationId;
 
@@ -2950,6 +2952,20 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   bool get hideNotificationBody =>
       _controllersReady && appLock.hideNotificationBody;
 
+  /// Device-level 「Agent 通知」 preference (default on). When off, task-channel
+  /// intents (source `scheduled`/`agent`) never post a system notification;
+  /// they are recorded for the Agent task page instead.
+  @override
+  bool get agentNotificationsEnabled =>
+      preferences['agentNotificationsEnabled'] != false;
+
+  /// Task-channel intents routed to the Agent task page while Agent
+  /// notifications are off (newest first, bounded). This is the handoff
+  /// surface for the Agent task pages; switching the preference back on never
+  /// replays them as system notifications.
+  List<NotificationIntent> get taskPageNotifications =>
+      _notificationCenter.taskPageIntents;
+
   /// The last Android notification permission this process observed. `null`
   /// until the platform reports it; an explicit `false` suppresses local posts.
   bool? get notificationPermission => _notificationPermission;
@@ -3057,6 +3073,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       preferences =
           storedSettings['preferences'] as Map<String, Object?>? ?? {};
       _sanitizeProfilePreferences();
+      _notificationCenter.setAgentNotificationsEnabled(
+        preferences['agentNotificationsEnabled'] != false,
+      );
       appLock = _OwnAiEpochAppLock(
         persistence: _settingsStorage,
         auth: native,
@@ -3766,6 +3785,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     });
     _controllersReady = true;
     _rebuildOfflineSessions();
+    // R3/N1: rows and dedupe state are account-scoped. A new published
+    // account (login, account switch) or a cleared account (logout) cancels
+    // every row left by the previous account before any new intent arrives.
+    final notificationAccount = connectedAccountId;
+    final notificationCancels = _notificationCenter.setAccount(
+      notificationAccount,
+    );
+    if (notificationCancels.isNotEmpty) {
+      unawaited(_cancelAllMessageNotifications());
+    }
   }
 
   /// A host call may only leave the device for the live, unlocked, accepted
@@ -3972,7 +4001,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _selected = null;
     _draft = '';
     _foregroundServiceStarted = false;
-    _messageNotificationGate.reset();
     _syncNotificationCandidates.clear();
     _pendingNotificationConversationId = null;
     appLock.lock();
@@ -6532,9 +6560,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     // 撤回是终态，且撤回后的行不是用户可见的新消息：通知无论来自哪条路径
     // 都不得预览旧正文。
     if (message.body['recalled'] == true) return;
-    final candidate = _messageNotificationGate.consider(
+    final decision = _notificationCenter.offerMessage(
       conversationId: message.conversationId,
       seq: message.seq,
+      messageId: message.messageId,
+      revision: message.revision,
       senderId: message.senderId,
       selfAccountId: connectedAccountId ?? '',
       kindWire: message.kind.wire,
@@ -6544,24 +6574,82 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       locked: locked,
       hideNotificationBody: appLock.hideNotificationBody,
       unread: _unreadFor(message.conversationId),
+      // R3/N1 当前会话免弹：目标会话确实在屏（前台+未锁+聊天可见+选中）时
+      // 连系统通知都不发，去重水位仍推进；后台/其它会话才允许弹出。
+      inCurrentConversation: _chatOnScreen(message.conversationId),
+      systemAllowed: _androidNative && _notificationPermission != false,
     );
-    if (candidate != null) await _postMessageNotification(candidate);
+    await _applyNotificationDecision(decision);
   }
 
-  Future<void> _postMessageNotification(
-    MessageNotificationCandidate candidate,
+  Future<void> _applyNotificationDecision(
+    NotificationDecision decision,
   ) async {
+    final effect = decision.effect;
+    if (effect == null) return;
+    await _applyNotificationEffect(effect);
+  }
+
+  Future<void> _applyNotificationEffect(NotificationEffect effect) async {
+    switch (effect.kind) {
+      case NotificationEffectKind.show:
+        final intent = effect.intent;
+        if (intent != null) {
+          await _postNotificationIntent(intent, silent: effect.silent);
+        }
+      case NotificationEffectKind.cancel:
+        await _cancelNotificationEffect(effect);
+    }
+  }
+
+  /// Posts or updates one conversation-target intent through the existing
+  /// `showMessageNotification` bridge. The payload carries the N1 channel,
+  /// dedupe key, revision, account and locate fields. Call and persistent rows
+  /// keep their existing native posters on the same channel table.
+  Future<void> _postNotificationIntent(
+    NotificationIntent intent, {
+    bool silent = false,
+  }) async {
     if (!_androidNative || _notificationPermission == false) return;
+    if (intent.target.kind != NotificationTargetKind.conversation) return;
     try {
-      await native.invoke<bool>(
-        'showMessageNotification',
-        candidate.toPlatformPayload(),
-      );
+      await native.invoke<bool>('showMessageNotification', {
+        ...intent.toPlatformPayload(),
+        if (silent) 'silent': true,
+      });
     } on PlatformException {
       // A denied/revoked permission or a platform race is not an error the
       // user must see; the next candidate retries after the callback arrives.
     } catch (_) {
       // Local notification is best-effort and must never disturb delivery.
+    }
+  }
+
+  Future<void> _cancelNotificationEffect(NotificationEffect effect) async {
+    if (!_androidNative) return;
+    final conversationId = effect.conversationId;
+    if (conversationId == null || conversationId.isEmpty) return;
+    try {
+      await native.invoke<void>('cancelMessageNotifications', {
+        'conversationId': conversationId,
+        if (effect.channel != null) 'channel': effect.channel!.wire,
+      });
+    } catch (_) {
+      // Clearing a vanished notification is not an error.
+    }
+  }
+
+  /// Clears every message row; used when the active account changes so the
+  /// old account's previews never stay on the lock screen.
+  Future<void> _cancelAllMessageNotifications() async {
+    if (!_androidNative) return;
+    try {
+      await native.invoke<void>(
+        'cancelMessageNotifications',
+        const <String, Object?>{},
+      );
+    } catch (_) {
+      // Clearing vanished rows is not an error.
     }
   }
 
@@ -6729,8 +6817,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _aiReplyDrafts.clear();
     _aiDraftStaleTimer?.cancel();
     _aiDraftStaleTimer = null;
-    _messageNotificationGate.reset();
     _syncNotificationCandidates.clear();
+    // R3/N1：通知去重/渠道/账号状态属于已发布账号，不随本地发送状态清空；
+    // 账号变化由 _publishSnapshot 的 setAccount 统一收敛并取消旧账号通知。
     // A tap that arrived during a cold start must survive _publishSnapshot's
     // local-send reset: it is navigation intent, not send state. Logout still
     // clears it explicitly.
@@ -7559,6 +7648,28 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   });
 
   @override
+  Future<void> setAgentNotificationsEnabled(bool value) => _run(() async {
+    final previous = preferences['agentNotificationsEnabled'];
+    preferences['agentNotificationsEnabled'] = value;
+    try {
+      await _savePreferences();
+    } catch (_) {
+      if (previous == null) {
+        preferences.remove('agentNotificationsEnabled');
+      } else {
+        preferences['agentNotificationsEnabled'] = previous;
+      }
+      rethrow;
+    }
+    // R3/N1: turning the switch off cancels existing task rows and records
+    // them for the task page; turning it back on never replays old intents.
+    final cancels = _notificationCenter.setAgentNotificationsEnabled(value);
+    for (final cancel in cancels) {
+      await _applyNotificationEffect(cancel);
+    }
+  });
+
+  @override
   Future<void> setAutoStart(bool value) => _run(() async {
     await native.invoke<void>('setAutostart', {'enabled': value});
     preferences['autoStart'] = value;
@@ -7687,6 +7798,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _invalidateOwnAiDirect();
     _pendingMention = null;
     _resetLocalSendState();
+    _notificationCenter.reset();
     unawaited(_clearAttachmentSelection());
     _credentials = null;
     _pendingRenewal = null;

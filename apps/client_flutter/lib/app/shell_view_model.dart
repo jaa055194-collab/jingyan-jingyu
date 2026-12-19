@@ -150,6 +150,11 @@ abstract class ShellViewModel extends ChangeNotifier {
   bool get aiConsentGranted;
   bool get appLockEnabled;
   bool get hideNotificationBody;
+
+  /// Device-level 「Agent 通知」 preference (default on). When off, task-channel
+  /// intents (Agent 定时任务/写回) post no system notification and only reach
+  /// the Agent task page.
+  bool get agentNotificationsEnabled => true;
   bool get autoStart;
   ThemeMode get themeMode;
   double get fontScale;
@@ -432,6 +437,7 @@ abstract class ShellViewModel extends ChangeNotifier {
   Future<void> setAppLock(bool enabled, String pin);
   Future<void> unlock(String pin);
   Future<void> setHideNotificationBody(bool value);
+  Future<void> setAgentNotificationsEnabled(bool value) async {}
   Future<void> setAutoStart(bool value);
   Future<void> setThemeMode(ThemeMode value);
   Future<void> setFontScale(double value);

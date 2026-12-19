@@ -241,7 +241,17 @@ private const val REQUEST_RECORD_AUDIO = 1203
                         val title = call.argument<String>("title")
                         val body = call.argument<String>("body")
                         val unread = call.argument<Int>("unreadCount") ?: 1
+                        val channel = call.argument<String>("channel")
+                        val intentKey = call.argument<String>("intentKey") ?: ""
+                        val revision = call.argument<Int>("revision") ?: 0
+                        val accountId = call.argument<String>("accountId") ?: ""
+                        val messageId = call.argument<String>("messageId") ?: ""
+                        val seq = call.argument<Int>("seq") ?: 0
+                        val silent = call.argument<Boolean>("silent") ?: false
                         if (!MessageNotificationWire.isValidConversationId(conversationId) ||
+                            !MessageNotificationWire.isValidChannel(channel) ||
+                            !MessageNotificationWire.isValidIntentKey(intentKey) ||
+                            revision < 0 ||
                             title == null || body == null
                         ) {
                             result.error("invalid_arguments", "Invalid message notification arguments", null)
@@ -253,21 +263,31 @@ private const val REQUEST_RECORD_AUDIO = 1203
                                     title,
                                     body,
                                     unread,
+                                    channel ?: MessageNotificationWire.NORMAL,
+                                    intentKey,
+                                    revision,
+                                    accountId,
+                                    messageId,
+                                    seq,
+                                    silent,
                                 ),
                             )
                         }
                     }
                     "cancelMessageNotifications" -> {
                         val conversationId = call.argument<String>("conversationId")
+                        val channel = call.argument<String>("channel")
                         if (conversationId != null &&
                             !MessageNotificationWire.isValidConversationId(conversationId)
                         ) {
                             result.error("invalid_arguments", "Invalid conversation id", null)
+                        } else if (channel != null && !MessageNotificationWire.isValidChannel(channel)) {
+                            result.error("invalid_arguments", "Invalid notification channel", null)
                         } else {
                             if (conversationId == null) {
                                 MessageNotifications.cancelAll(this)
                             } else {
-                                MessageNotifications.cancel(this, conversationId)
+                                MessageNotifications.cancel(this, conversationId, channel)
                             }
                             result.success(null)
                         }
