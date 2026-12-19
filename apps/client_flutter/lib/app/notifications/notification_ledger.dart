@@ -281,6 +281,29 @@ class NotificationLedger {
     return cancel;
   }
 
+  /// R3/G5: cancels task-channel rows by their N1 row key (approval handled,
+  /// resume offer retired, or a stale row posted by a background pass).
+  /// Removing a row never replays it; a strictly newer revision may still
+  /// notify the same business object later.
+  List<NotificationEffect> cancelTaskRows(Set<String> rowKeys) {
+    if (rowKeys.isEmpty) return const [];
+    final cancels = <NotificationEffect>[];
+    for (final key in rowKeys) {
+      final row = _rows.remove(key);
+      if (row == null) continue;
+      cancels.add(
+        NotificationEffect.cancel(
+          rowKey: key,
+          conversationId: row.intent.target.conversationId,
+          cancelReason: NotificationCancelReason.recalled,
+          channel: row.channel,
+        ),
+      );
+    }
+    _taskPageIntents.removeWhere((intent) => rowKeys.contains(intent.rowKey));
+    return cancels;
+  }
+
   /// Advances the read floor for [conversationId] and cancels covered rows.
   ///
   /// The floor is monotonic. Rows for newer messages (seq above [readSeq])

@@ -28,6 +28,9 @@ import '../features/agent/agent_run_controller.dart';
 import '../features/chat/peer_identity.dart';
 import '../features/moments/moments_offline.dart';
 import '../features/official_agent/official_runtime_client.dart';
+import '../features/official_agent/official_runtime_models.dart';
+import '../features/official_agent/official_task_recovery.dart';
+import '../features/official_agent/official_task_recovery_bridge.dart';
 import '../features/onboarding/room_presets.dart';
 import '../features/plugins/plugin_activation_host.dart';
 import '../features/plugins/plugin_controller.dart';
@@ -345,13 +348,118 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   }
 
   OfficialRuntimeClient? _officialRuntime;
+  OfficialTaskRecoveryCoordinator? _agentTaskRecovery;
+  StreamSubscription<OfficialRuntimeStatus>? _agentTaskStatusSubscription;
+  OfficialResumePermit? _resumePermit;
+
+  /// R3/G5: single-use permit issued after the user's explicit resume
+  /// confirmation. The DSH session layer consumes it to resume the original
+  /// session; nothing in this client starts DSH from it.
+  OfficialResumePermit? get resumePermit => _resumePermit;
+
+  /// R3/G5: recovery coordinator for on-device slots, task rows and resume
+  /// offers. Lazily created; the native runtime channel may be unavailable in
+  /// tests, in which case every bridge call fails closed and nothing is faked.
+  OfficialTaskRecoveryCoordinator get agentTaskRecovery =>
+      _agentTaskRecovery ??= _createAgentTaskRecovery(
+        _officialRuntime ??= OfficialRuntimeClient(),
+      );
 
   /// 官方 DSH 运行时开关/生命周期客户端（惰性创建；原生协调器是进程内单例）。
   ///
   /// G1 只提供契约客户端与状态流：关闭后不唤醒、快速开关按运行代次串行、
   /// 返回只离开页面；开关入口与官方页面壳由 G2/U1 接入。
-  OfficialRuntimeClient get officialRuntime =>
-      _officialRuntime ??= OfficialRuntimeClient();
+  OfficialRuntimeClient get officialRuntime {
+    final client = _officialRuntime ??= OfficialRuntimeClient();
+    _agentTaskRecovery ??= _createAgentTaskRecovery(client);
+    return client;
+  }
+
+  /// R3/G5: explicit resume confirmation from the settings dialog. Returns true
+  /// only when a single-use permit bound to the original session was granted
+  /// (the offer was presented and the user confirmed). It never starts DSH by
+  /// itself: the enable action is the caller's separate explicit step.
+  bool confirmAgentResume() {
+    final gate = agentTaskRecovery.gate;
+    final offer = gate.offer;
+    if (offer == null) return false;
+    gate.present();
+    final result = gate.confirmResume(
+      signedInAccountId: connectedAccountId,
+      status: agentTaskRecovery.lastStatus,
+      sessionId: offer.sessionId,
+    );
+    if (result.granted) {
+      _resumePermit = result.permit;
+      agentTaskRecovery.recordResumePermit(result.permit);
+    }
+    if (!_disposed) notifyListeners();
+    return result.granted;
+  }
+
+  /// R3/G5: the user chose to start a new generation without resuming. The
+  /// native pending occurrence is cancelled before the caller enables, so the
+  /// old slot never reminds or executes afterwards.
+  Future<void> declineAgentResume() async {
+    await agentTaskRecovery.declineResume();
+    _resumePermit = null;
+    if (!_disposed) notifyListeners();
+  }
+
+  /// R3/G5: real session/authorization proof for on-device DSH work. Only a
+  /// ready, authenticated, unlocked session that was not rejected passes; a
+  /// stricter G3a binding check can tighten this further, and nothing defaults
+  /// to true for an unproven path.
+  bool _agentAuthorizationValid() =>
+      _controllersReady &&
+      authenticated &&
+      !locked &&
+      !_sessionRejected &&
+      connectedAccountId != null;
+
+  OfficialTaskRecoveryCoordinator _createAgentTaskRecovery(
+    OfficialRuntimeClient client,
+  ) {
+    final coordinator = OfficialTaskRecoveryCoordinator(
+      bridge: MethodChannelOfficialTaskRecoveryBridge(),
+      center: _notificationCenter,
+      signedInAccountId: () => connectedAccountId,
+      appForeground: () => _voiceFlutterResumed,
+      notificationAllowed: () =>
+          _androidNative && _notificationPermission != false,
+      authorizationValid: _agentAuthorizationValid,
+      // R3/G5: real approval references reported by the native DSH port. Older
+      // builds report a count only, which stays a neutral task-page number.
+      approvals: (OfficialRuntimeStatus status) => <AgentApprovalReference>[
+        for (final ref in status.pendingApprovalRefs)
+          AgentApprovalReference(
+            runId: ref.runId,
+            sessionId: ref.sessionId,
+            revision: ref.revision,
+          ),
+      ],
+      onOfferChanged: (_) {
+        if (!_disposed) notifyListeners();
+      },
+      openOfficialUi: () => client.openOfficialUi(),
+    );
+    _agentTaskStatusSubscription?.cancel();
+    _agentTaskStatusSubscription = client.statuses.listen((status) {
+      if (_disposed) return;
+      unawaited(coordinator.onStatus(status));
+    });
+    unawaited(() async {
+      try {
+        final status = await client.refresh();
+        if (_disposed) return;
+        await coordinator.onStatus(status);
+      } catch (_) {
+        // Native runtime channel unavailable (tests/older build): the
+        // coordinator stays inert and no task row is fabricated.
+      }
+    }());
+    return coordinator;
+  }
 
   /// `_dataRoot` 是否已由平台初始化；未初始化时插件中心显示诚实不可用，
   /// 避免在真实 runtime 的早期测试/首帧读到 late 字段。
@@ -3823,6 +3931,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (notificationCancels.isNotEmpty) {
       unawaited(_cancelAllMessageNotifications());
     }
+    // R3/G5: account switch/logout withdraws task rows and re-syncs the
+    // compensation snapshot (the planner cancels old-account rows).
+    if (_androidNative &&
+        (_agentTaskRecovery != null || notificationCancels.isNotEmpty)) {
+      unawaited(agentTaskRecovery.refresh());
+    }
     // Applied navigation state never crosses a published session; a tap that
     // belongs to another account is stale. A pending tap without an account id
     // (older rows) or a tap that arrived before the session was restored (the
@@ -6833,6 +6947,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _pendingNotificationTarget = null;
       return;
     }
+    // R3/G5: a task-row tap recalls the same run/schedule. It never selects a
+    // conversation and never enables the DSH runtime.
+    if (target.isTask) {
+      _pendingNotificationTarget = null;
+      unawaited(agentTaskRecovery.handleTaskTap(target));
+      return;
+    }
     if (!_conversations.any(
       (conversation) => conversation.id == target.conversationId,
     )) {
@@ -7834,6 +7955,19 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     for (final cancel in cancels) {
       await _applyNotificationEffect(cancel);
     }
+    // R3/G5: also withdraw native task rows (the N1 cancel effect has no
+    // conversation target) and stop/restart the compensation worker. This never
+    // touches the runtime switch.
+    if (_androidNative) {
+      final coordinator = agentTaskRecovery;
+      unawaited(
+        coordinator.withdrawTaskRows(<String>[
+          for (final cancel in cancels)
+            if (cancel.channel == NotificationChannel.task) cancel.rowKey,
+        ]),
+      );
+      unawaited(coordinator.onNotificationsPreferenceChanged());
+    }
   });
 
   @override
@@ -7973,6 +8107,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _visibleSync?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _pluginController?.dispose();
+    unawaited(_agentTaskStatusSubscription?.cancel());
+    _agentTaskRecovery?.dispose();
     NativePlatform.channel.setMethodCallHandler(null);
     unawaited(connection?.close());
     unawaited(_submissionTransport?.close());

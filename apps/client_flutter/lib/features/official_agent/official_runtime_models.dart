@@ -32,6 +32,23 @@ enum OfficialCloseMode {
   final String wire;
 }
 
+/// R3/G5: one real pending-approval reference reported by the native DSH port
+/// (run id, original session, the approval object's maximum revision).
+///
+/// Optional additive field: an older native build reports only a count and this
+/// list stays empty, so the N1 task row never gets a fabricated run id.
+class OfficialPendingApprovalRef {
+  const OfficialPendingApprovalRef({
+    required this.runId,
+    this.sessionId = '',
+    required this.revision,
+  });
+
+  final String runId;
+  final String sessionId;
+  final int revision;
+}
+
 class OfficialRuntimeError {
   const OfficialRuntimeError({required this.code, required this.message});
 
@@ -118,6 +135,7 @@ class OfficialRuntimeStatus {
     required this.pendingApprovals,
     required this.queuedTasks,
     required this.updatedAtMs,
+    this.pendingApprovalRefs = const <OfficialPendingApprovalRef>[],
   });
 
   final OfficialRuntimePhase phase;
@@ -146,6 +164,10 @@ class OfficialRuntimeStatus {
   final int pendingApprovals;
   final int queuedTasks;
   final int updatedAtMs;
+
+  /// R3/G5: real pending-approval references; empty when the native port does
+  /// not report them (count only).
+  final List<OfficialPendingApprovalRef> pendingApprovalRefs;
 
   /// B1 `ServiceReceipt`: active until verified exit (`stopping` is still active).
   ServiceReceipt get receipt => ServiceReceipt(
@@ -181,8 +203,34 @@ class OfficialRuntimeStatus {
       pendingApprovals: _int(map, 'pendingApprovals'),
       queuedTasks: _int(map, 'queuedTasks'),
       updatedAtMs: _int(map, 'updatedAtMs'),
+      pendingApprovalRefs: _approvalRefs(map['pendingApprovalRefs']),
     );
   }
+}
+
+/// Additive optional field: missing/null is empty, a non-list fails closed and
+/// malformed entries are skipped instead of being guessed into ids.
+List<OfficialPendingApprovalRef> _approvalRefs(Object? value) {
+  if (value == null) return const <OfficialPendingApprovalRef>[];
+  if (value is! List) {
+    throw const FormatException('pendingApprovalRefs must be a list');
+  }
+  final refs = <OfficialPendingApprovalRef>[];
+  for (final entry in value) {
+    if (entry is! Map) continue;
+    final runId = entry['runId'];
+    final revision = entry['revision'];
+    if (runId is! String || runId.isEmpty || revision is! int) continue;
+    final sessionId = entry['sessionId'];
+    refs.add(
+      OfficialPendingApprovalRef(
+        runId: runId,
+        sessionId: sessionId is String ? sessionId : '',
+        revision: revision,
+      ),
+    );
+  }
+  return List<OfficialPendingApprovalRef>.unmodifiable(refs);
 }
 
 /// Typed failure from the official runtime channel.

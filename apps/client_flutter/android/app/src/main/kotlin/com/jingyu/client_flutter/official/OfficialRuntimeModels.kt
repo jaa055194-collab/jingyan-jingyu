@@ -112,6 +112,12 @@ data class OfficialRuntimeSnapshot(
     val launchToken: String? = null,
     val runningTasks: Int = 0,
     val pendingApprovals: Int = 0,
+    /**
+     * R3/G5: real pending-approval references (run id, original session, the
+     * approval object's maximum revision). Empty while the native DSH port does
+     * not report them: the count alone is never turned into a fabricated id.
+     */
+    val pendingApprovalRefs: List<AgentApprovalRef> = emptyList(),
     val queuedTasks: Int = 0,
     val installProgress: Double? = null,
     val lastError: OfficialRuntimeError? = null,
@@ -196,6 +202,12 @@ data class OfficialRuntimeStatus(
     val pendingApprovals: Int,
     val queuedTasks: Int,
     val updatedAtMs: Long,
+    /**
+     * R3/G5: real pending-approval references reported by the native DSH port.
+     * Empty for an older driver; the N1 task notification then falls back to the
+     * neutral count on the task page and never invents a run id.
+     */
+    val pendingApprovalRefs: List<AgentApprovalRef> = emptyList(),
 ) {
     /**
      * B1 `ServiceReceipt` projection: active until the exit is verified, so
@@ -224,6 +236,13 @@ data class OfficialRuntimeStatus(
         "installProgress" to installProgress,
         "runningTasks" to runningTasks,
         "pendingApprovals" to pendingApprovals,
+        "pendingApprovalRefs" to pendingApprovalRefs.map {
+            mapOf(
+                "runId" to it.runId,
+                "sessionId" to (it.sessionId ?: ""),
+                "revision" to it.revision,
+            )
+        },
         "queuedTasks" to queuedTasks,
         "updatedAtMs" to updatedAtMs,
     )

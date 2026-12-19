@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import 'official_runtime_models.dart';
+import 'official_task_recovery.dart';
 import 'official_web_controller.dart';
 import 'official_web_screen.dart';
 
@@ -26,7 +27,36 @@ abstract final class OfficialAgentKeys {
   static const Key closeCancelTasks = Key('official-agent-close-cancel-tasks');
   static const Key closeConfirm = Key('official-agent-close-confirm');
   static const Key overlay = Key('official-agent-overlay');
+
+  // R3/G5: explicit resume prompt shown before enabling with unfinished work.
+  static const Key resumeDialog = Key('official-agent-resume-dialog');
+  static const Key resumeConfirm = Key('official-agent-resume-confirm');
+  static const Key resumeDecline = Key('official-agent-resume-decline');
+  static const Key resumeCancel = Key('official-agent-resume-cancel');
 }
+
+/// R3/G5 resume advisor injected by the shell/runtime.
+///
+/// [offer] exposes the current resume offer; [present] records the first
+/// confirmation when the prompt is actually shown; [accept] performs the second
+/// explicit confirmation and stores a single-use permit; [decline] dismisses the
+/// offer so the same interrupted generation is never prompted again. A
+/// notification tap or an enabled switch alone never calls [accept].
+class OfficialResumeAdvisor {
+  const OfficialResumeAdvisor({
+    required this.offer,
+    required this.present,
+    required this.accept,
+    required this.decline,
+  });
+
+  final OfficialResumeOffer? Function() offer;
+  final bool Function() present;
+  final bool Function() accept;
+  final Future<void> Function() decline;
+}
+
+enum _ResumeChoice { resume, fresh }
 
 /// Resolves the official runtime port for [model], or null when the model is
 /// not the real client runtime (UI-only doubles never pretend to run).
@@ -146,6 +176,7 @@ class OfficialAgentController extends ChangeNotifier {
     this.sessionId,
     this.sessionTargetProvider,
     this.sessionTargetResolver,
+    this.resumeAdvisor,
     OfficialWebController Function(
       OfficialWebRuntime runtime,
       OfficialWebScheduler? scheduler,
@@ -201,6 +232,11 @@ class OfficialAgentController extends ChangeNotifier {
   /// Session target for the next open; null = official home/independent view.
   /// "在 Agent 中继续此对话" (G3a/G3b) passes a session id here.
   final String? sessionId;
+
+  /// R3/G5 optional resume advisor. Null keeps the pre-G5 behaviour (enabling
+  /// never asks); when set, enabling with an offered resume always asks the
+  /// user to resume or start fresh before any enable request is sent.
+  final OfficialResumeAdvisor? resumeAdvisor;
 
   /// G3b synchronous target lookup (the session coordinator's committed
   /// mapping for the current binding). Null keeps the G2 placeholder behaviour
@@ -427,6 +463,99 @@ class OfficialAgentController extends ChangeNotifier {
     _initialized = true;
     _evaluateEnableIntent();
     _notify();
+  }
+
+  /// R3/G5: the resume offer currently shown to the user, if any. Only real
+  /// original-session references produce an offer; closing/account switch/new
+  /// generation retire it.
+  OfficialResumeOffer? get resumeOffer => resumeAdvisor?.offer();
+
+  /// R3/G5: user-initiated enable from the settings switch.
+  ///
+  /// With no resume offer this is the pre-G5 behaviour (direct enable). With an
+  /// offer (an interrupted run, or a close that saved progress and left the
+  /// original session/slot) the user must explicitly choose 「续办上次任务」 or
+  /// 「开始新任务」 in a dialog; cancelling sends no enable request. A
+  /// notification tap is never a substitute for this confirmation.
+  Future<void> requestEnable(BuildContext context) async {
+    if (_disposed || busy) return;
+    final OfficialResumeAdvisor? advisor = resumeAdvisor;
+    final OfficialResumeOffer? offer = advisor?.offer();
+    if (advisor == null || offer == null || _account == null) {
+      await setEnabled(true);
+      return;
+    }
+    // First confirmation: the prompt is actually presented to the user.
+    advisor.present();
+    final _ResumeChoice? choice = await showDialog<_ResumeChoice>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        key: OfficialAgentKeys.resumeDialog,
+        title: const Text('续办上次 Agent 任务？'),
+        content: Text(
+          offer.resumable
+              ? '上次运行已中断，仍有未完成的工作。\n\n'
+                    '续办只针对原会话；重新开启是新运行代次，授权仍有效时才会从已确认的边界继续，不会自动续跑。\n'
+                    '开始新任务：不续办上次工作，直接开启新的运行代次。'
+              : '上次运行已中断，但原会话不可用或授权已失效，无法续办。\n\n'
+                    '开启后将开始新的运行代次。',
+        ),
+        actions: <Widget>[
+          TextButton(
+            key: OfficialAgentKeys.resumeCancel,
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          if (offer.resumable)
+            OutlinedButton(
+              key: OfficialAgentKeys.resumeDecline,
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_ResumeChoice.fresh),
+              child: const Text('开始新任务'),
+            ),
+          FilledButton(
+            key: offer.resumable
+                ? OfficialAgentKeys.resumeConfirm
+                : OfficialAgentKeys.resumeDecline,
+            onPressed: () => Navigator.of(
+              dialogContext,
+            ).pop(offer.resumable ? _ResumeChoice.resume : _ResumeChoice.fresh),
+            child: Text(offer.resumable ? '续办上次任务' : '开始新任务'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || _disposed) return;
+    if (choice == _ResumeChoice.resume) {
+      // Second explicit confirmation. A stale/invalid offer never quietly
+      // starts a resume; no enable is sent and the error is shown honestly.
+      final bool granted = advisor.accept();
+      if (!granted) {
+        _actionError = '未能确认续办：原会话或授权已变化；请重新开启或选择开始新任务。';
+        _notify();
+        return;
+      }
+    } else {
+      // Declining also cancels the native pending occurrence first, so the old
+      // slot can never remind or execute after 「开始新任务」.
+      await advisor.decline();
+    }
+    await setEnabled(true);
+  }
+
+  /// R3/G5: retry from the settings error row. A timed-out stop still only
+  /// retries the stop; a new generation goes through the explicit resume prompt.
+  Future<void> requestRetry(BuildContext context) async {
+    if (stopTimedOut) {
+      await retryStop();
+      return;
+    }
+    if (_disposed || busy) return;
+    if (canRestart) {
+      await requestEnable(context);
+      return;
+    }
+    await refresh();
   }
 
   /// Retries whatever the entry is currently offering to retry:

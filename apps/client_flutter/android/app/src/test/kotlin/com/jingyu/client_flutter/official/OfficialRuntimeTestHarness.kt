@@ -115,6 +115,8 @@ class FakeOfficialRuntimeDriver(
     var launchToken: String? = null
     var runningTasks = 0
     var pendingApprovals = 0
+    /** R3/G5: real approval references an integrated DSH port would report. */
+    var pendingApprovalRefs: List<AgentApprovalRef> = emptyList()
     var queuedTasks = 0
     var installProgress: Double? = null
     var lastError: OfficialRuntimeError? = null
@@ -248,6 +250,7 @@ class FakeOfficialRuntimeDriver(
             launchToken = launchToken,
             runningTasks = runningTasks,
             pendingApprovals = pendingApprovals,
+            pendingApprovalRefs = pendingApprovalRefs,
             queuedTasks = queuedTasks,
             installProgress = installProgress,
             lastError = lastError,
