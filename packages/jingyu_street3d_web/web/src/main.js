@@ -114,7 +114,6 @@ const milestones = {
   pageReadyMs: null, homeReceivedMs: null, shellAttachedMs: null, cellAttachedMs: null,
   firstContentSubmitMs: null, visualConfirmedMs: null, interactiveReadyMs: null,
 };
-let pendingCellMilestone = null;
 const actions = { submitted: 0, applied: 0, failed: 0, pending: new Map(), samples: [] };
 
 function markMilestone(name, at = performance.now()) {
@@ -163,13 +162,21 @@ function noteActionApplied(kind, key = '') {
   if (actions.samples.length > 50) actions.samples.shift();
 }
 
-function onInteriorAssets(ev) {
-  if (!ev || typeof ev !== 'object') return;
-  if (ev.kind === 'shell') markMilestone('shellAttachedMs');
-  if (ev.kind === 'cell' && ev.cellId) {
-    if (ev.cellId === currentCell || ev.cellId === pendingCellMilestone) markMilestone('cellAttachedMs');
-    else if (currentCell === null) pendingCellMilestone = ev.cellId;
-  }
+// W6: content events of one interior instance. The generation is bumped on every exit, so a late
+// shell/cell/fallback event of a disposed interior is ignored. Real content that arrives while the
+// on-demand loop is idle (no input, static camera) must still be drawn: redraw and re-fit shadows.
+let homeGeneration = 0;
+
+function interiorAssetsListener(generation) {
+  return (ev) => {
+    if (!ev || typeof ev !== 'object' || generation !== homeGeneration) return;
+    if (ev.kind === 'shell') markMilestone('shellAttachedMs');
+    if (ev.kind === 'cell' && ev.cellId === currentCell) markMilestone('cellAttachedMs');
+    if (sceneMode === 'home' && interior && stage) {
+      stage.shadowsDirty();
+      requestRender();
+    }
+  };
 }
 // Adaptive resolution: frame intervals of consecutive frames, evaluated every two seconds.
 const adaptive = { scale: { scale: 1, slow: 0, fast: 0 }, frames: 0, sumMs: 0, since: 0, last: 0 };
@@ -707,6 +714,8 @@ function setHint(text) {
 }
 
 function clearHome() {
+  // Invalidate this interior's callbacks before anything is disposed.
+  homeGeneration += 1;
   input.clear('home');
   follow = false;
   rig?.stopChase();
@@ -794,21 +803,24 @@ function onHome(p, ref) {
 function enterInterior() {
   doorStates = createDoorStates(interiorManifest);
   doorAuthority = createDoorAuthority();
-  pendingCellMilestone = null;
-  interior = buildInterior(interiorManifest, doorStates, {
-    theme: config.theme, useAssets: params.get('assets') !== '0', onAssets: onInteriorAssets,
-  });
-  stage.scene.add(interior.group);
   const entry = interiorManifest.doors.find((d) => d.connects.includes('outside')) ?? interiorManifest.doors[0];
   const defaultCell = entry.connects.find((c) => c !== 'outside') ?? interiorManifest.rooms[0].id;
   // Host-selected room first (re-entry), then ?cell=<id> (demo/evidence), then the entry cell.
   const requested = [homeSnapshot?.roomId, params.get('cell')].find((id) => interiorManifest.rooms.some((r) => r.id === id));
   currentCell = requested ?? defaultCell;
-  if (pendingCellMilestone === currentCell) markMilestone('cellAttachedMs');
+  // W6: the real spawn room is known before the interior is built, so its first cell set is
+  // planned once (no "first manifest room, then the real room" double load).
+  const generation = homeGeneration;
+  interior = buildInterior(interiorManifest, doorStates, {
+    theme: config.theme,
+    useAssets: params.get('assets') !== '0',
+    initialCell: currentCell,
+    onAssets: interiorAssetsListener(generation),
+  });
+  stage.scene.add(interior.group);
   const startDoor = interiorManifest.doors.find((d) => d.openDeg !== null && d.connects.includes(currentCell) && !d.connects.includes('outside'))
     ?? interiorManifest.doors.find((d) => d.connects.includes(currentCell));
   const spawn = startDoor ? spawnInside(interiorManifest, startDoor, currentCell) : spawnInside(interiorManifest, entry, currentCell);
-  interior.setCells(loadedCells(interiorManifest, currentCell));
   interiorPlayer = createPlayer(spawn.x, spawn.z);
   if (playerActor) {
     playerActor.group.visible = true;
@@ -2043,6 +2055,12 @@ globalThis.__street3d = {
   // W6 diagnostics: the effective render profile, capture state, content milestones and the
   // last stats envelope that was actually sent to the host.
   profile: () => (stage ? stage.effective() : null),
+  // W6 release evidence: three.js resource counters (renderer-owned objects + programs).
+  memory: () => (stage ? {
+    geometries: stage.renderer.info.memory.geometries,
+    textures: stage.renderer.info.memory.textures,
+    programs: stage.renderer.info.programs?.length ?? 0,
+  } : null),
   telemetry: () => ({
     enabled: statsEnabled, segment: statsSegment, windowSeq: statsWindowSeq,
     milestones: { ...milestones }, lastStats,

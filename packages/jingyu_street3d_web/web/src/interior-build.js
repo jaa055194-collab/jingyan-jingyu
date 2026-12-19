@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/vrm/loaders/GLTFLoader.js';
 import { DOOR_THICKNESS, doorAngleRad, loadedCells, wallSegments } from './interior.js';
+import { createInflightOnce, disposeOwned } from './interior-assets.js';
 
 const FLOOR_COLORS = { wood: 0xb98d5f, tile: 0xc9cdd2 };
 const WALL_COLOR = 0xe8e2d4;
@@ -23,7 +24,12 @@ function hashColor(text) {
   return palette[(h >>> 0) % palette.length];
 }
 
-export function buildInterior(manifest, states, { theme = 'light', assetBase = '', useAssets = true, onAssets = () => {} } = {}) {
+// `initialCell` (W6) is the room the interior starts in, so the first cell set is planned once
+// instead of "manifest first room, then the real spawn room". `loadAsset` lets the node tests
+// inject a loader without a browser (url -> Promise<{ scene }>); production uses the GLTF loader.
+export function buildInterior(manifest, states, {
+  theme = 'light', assetBase = '', useAssets = true, onAssets = () => {}, initialCell = null, loadAsset = null,
+} = {}) {
   const group = new THREE.Group();
   group.name = 'interior';
   group.userData = { kind: 'interior' };
@@ -63,6 +69,11 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
     loader.load(assetBase + url, (gltf) => { if (!settled) { settled = true; clearTimeout(timer); resolve(gltf); } }, undefined,
       (err) => { if (!settled) { settled = true; clearTimeout(timer); reject(err); } });
   });
+  // W6: one in-flight request per resource. A second request for the same URL (for example the
+  // duplicate "first room, then spawn room" plan) joins the same promise instead of reading,
+  // decoding and uploading the GLB twice; the joining caller only releases what it did not attach.
+  const inflight = createInflightOnce((url) => (loadAsset ? loadAsset(url) : loadGlb(url)));
+  const loadAssetOnce = (url) => inflight.once(url);
 
   function box(parent, name, material, x, y, z, sx, sy, sz, kind) {
     const mesh = new THREE.Mesh(geometry, material);
@@ -136,20 +147,32 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
 
   // ---- real-asset loading ----
 
+  // ---- real-asset ownership (W6) ----
+  // A real GLB root owns its geometries, materials and every texture slot of those materials
+  // (web/src/interior-assets.js). Shared resources stay alive while another attached root still
+  // references them, so a cell that shares a texture with the shell never frees what the shell
+  // still draws.
+
+  function attachedRoots() {
+    const roots = [];
+    if (shellScene) roots.push(shellScene);
+    for (const g of cellGroups.values()) roots.push(g);
+    return roots;
+  }
+
   function disposeObject(root) {
-    root.traverse((node) => {
-      if (node.isMesh) {
-        node.geometry?.dispose?.();
-        for (const m of Array.isArray(node.material) ? node.material : [node.material]) m?.dispose?.();
-      }
-    });
+    return disposeOwned(root, attachedRoots());
   }
 
   // Any asset failure falls back to the procedural interior for the cells that need it.
   function fallBack(reason) {
-    if (!assetsMode) return;
+    if (!assetsMode || disposed) return;
     assetsMode = false;
-    shellScene = null;
+    if (shellScene) {
+      group.remove(shellScene);
+      disposeObject(shellScene);
+      shellScene = null;
+    }
     leafNodes.clear();
     if (typeof console !== 'undefined') console.warn(`[interior] falling back to the procedural interior: ${reason}`);
     try { onAssets({ kind: 'fallback', mode: 'procedural', reason }); } catch { /* ignore */ }
@@ -165,10 +188,16 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
   async function loadShell() {
     if (!assets?.shell) { fallBack('no shell asset'); return; }
     try {
-      const gltf = await loadGlb(assets.shell);
-      if (disposed || !assetsMode) return;
-      shellScene = gltf.scene;
+      const gltf = await loadAssetOnce(assets.shell);
+      const scene = gltf?.scene;
+      // Late or duplicate result: release what this call did not attach, never touch a newer scene.
+      if (disposed || !assetsMode || shellScene || !scene) {
+        if (scene && !scene.userData?.attached) disposeObject(scene);
+        return;
+      }
+      shellScene = scene;
       shellScene.name = 'interior-shell';
+      shellScene.userData = { ...(shellScene.userData ?? {}), attached: true };
       group.add(shellScene);
       for (const [doorId, nodeName] of Object.entries(assets.leafNodes ?? {})) {
         const node = shellScene.getObjectByName(nodeName);
@@ -177,6 +206,8 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
       applyDoorAngles();
       try { onAssets({ kind: 'shell', mode: 'glb', doors: leafNodes.size }); } catch { /* ignore */ }
     } catch (e) {
+      // A failure that arrives after exit or after a fallback must not rebuild anything.
+      if (disposed || !assetsMode) return;
       fallBack(`shell: ${e?.message ?? e}`);
     }
   }
@@ -185,17 +216,24 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
     const url = assets?.cells?.[id];
     if (!assetsMode || !url) { buildCell(manifest.rooms.find((r) => r.id === id)); return; }
     try {
-      const gltf = await loadGlb(url);
-      if (disposed || !assetsMode) { disposeObject(gltf.scene); return; }
-      if (!cells.includes(id) || cellGroups.has(id)) { disposeObject(gltf.scene); return; }
-      const g = gltf.scene;
+      const gltf = await loadAssetOnce(url);
+      const scene = gltf?.scene;
+      // Not wanted any more (exited, switched room, or already attached by the first caller):
+      // release only an unattached result.
+      if (disposed || !assetsMode || !cells.includes(id) || cellGroups.has(id) || !scene) {
+        if (scene && !scene.userData?.attached) disposeObject(scene);
+        return;
+      }
+      const g = scene;
       g.name = `cell:${id}`;
-      g.userData = { kind: 'cell', roomId: id, asset: url };
+      g.userData = { ...(g.userData ?? {}), kind: 'cell', roomId: id, asset: url, attached: true };
       group.add(g);
       cellGroups.set(id, g);
       try { onAssets({ kind: 'cell', cellId: id, mode: 'glb' }); } catch { /* listener */ }
     } catch (e) {
-      if (assetsMode && cells.includes(id)) buildCell(manifest.rooms.find((r) => r.id === id));
+      // A stale failure never overwrites a newer success and never mounts into a disposed interior.
+      if (disposed || !assetsMode || !cells.includes(id) || cellGroups.has(id)) return;
+      buildCell(manifest.rooms.find((r) => r.id === id));
     }
   }
 
@@ -240,6 +278,8 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
       };
       return {
         mode: interior.mode,
+        inflight: inflight.size,
+        disposed,
         shell: shellScene ? { children: shellScene.children.length, box: boxOf(shellScene) } : null,
         leafNodes: leafNodes.size,
         doorLeaves: [...leafNodes.entries()].map(([id, leaf]) => ({
@@ -258,17 +298,26 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
       wallMat.color.setHex(dark ? 0x4a4f58 : WALL_COLOR);
     },
     dispose() {
+      // Idempotent: a second exit (or a late callback) must not double-free or resurrect anything.
+      if (disposed) return;
       disposed = true;
-      group.removeFromParent();
-      geometry.dispose();
-      for (const m of materials) m.dispose();
-      group.clear();
+      const real = [shellScene, ...[...cellGroups.values()].filter((g) => g?.userData?.asset)].filter(Boolean);
+      for (const root of real) group.remove(root);
+      shellScene = null;
       cellGroups.clear();
       doorNodes.clear();
       leafNodes.clear();
+      inflight.clear();
+      // Nothing is attached any more, so every real-asset resource of this interior can go.
+      for (const root of real) disposeObject(root);
+      group.removeFromParent();
+      group.clear();
+      geometry.dispose();
+      for (const m of materials) m.dispose();
     },
   };
-  setCells(loadedCells(manifest, manifest.rooms[0].id));
+  const startCell = manifest.rooms.some((r) => r.id === initialCell) ? initialCell : manifest.rooms[0].id;
+  setCells(loadedCells(manifest, startCell));
   if (assetsMode) loadShell();
   interior.setTheme(theme);
   return interior;
