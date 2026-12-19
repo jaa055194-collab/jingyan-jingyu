@@ -367,6 +367,8 @@ final class _ActiveAction {
   String? targetSpotId;
   String? blockedDoorId;
   String? waitDoorId;
+  String? waitNodeId;
+  ActionRoutePoint? waitPoint;
   double x;
   double y;
   double z;
@@ -1036,7 +1038,8 @@ final class WorldActionMachine {
         if (reason != 'start') 'reason': reason,
       });
       final route = planner.plan(
-        fromNodeId: action.currentNodeId ?? catalog.entryNodeId,
+        fromNodeId:
+            action.waitNodeId ?? action.currentNodeId ?? catalog.entryNodeId,
         anchor: anchor,
         doorStatus: doorStatus,
       );
@@ -1088,6 +1091,8 @@ final class WorldActionMachine {
     action.totalDistance = route.cost;
     action.distance = 0;
     action.waitDoorId = route.isWaitAtDoor ? route.doorId : null;
+    action.waitNodeId = route.isWaitAtDoor ? route.waitNodeId : null;
+    action.waitPoint = route.isWaitAtDoor ? route.waitPoint : null;
     action.blockedDoorId = route.doorId;
     action.arrivedAt = null;
     action.actingAt = null;
@@ -1220,21 +1225,33 @@ final class WorldActionMachine {
       return;
     }
 
-    // 到达部分路径终点：门前等待点。
+    // 到达部分路径终点：门前等待点（在 W3 门洞占用区外，不挡门）。
     if (action.waitDoorId != null) {
-      final node = catalog.structuralGraph.graph.node(nextNodeId);
-      if (node != null) {
-        action.x = node.x;
-        action.y = node.y;
-        action.z = node.z;
+      final waitPoint = action.waitPoint;
+      final waitNodeId = action.waitNodeId ?? nextNodeId;
+      if (waitPoint != null) {
+        action.x = waitPoint.x;
+        action.y = waitPoint.y;
+        action.z = waitPoint.z;
+      } else {
+        final node = catalog.structuralGraph.graph.node(nextNodeId);
+        if (node != null) {
+          action.x = node.x;
+          action.y = node.y;
+          action.z = node.z;
+        }
       }
+      final room = catalog.roomOfNode(waitNodeId);
+      if (room != null) action.currentRoomId = room;
+      action.currentNodeId = waitNodeId;
       action.state = WorldActionState.waitingAtDoor;
       action.motion = PresenceMotion.idle;
       action.blockedDoorId = action.waitDoorId;
       action.waitStartedAt = now;
       action.emit(WorldActionEventKind.waitAtDoor, now, <String, Object?>{
         'doorId': action.waitDoorId,
-        'waitNodeId': nextNodeId,
+        'waitNodeId': waitNodeId,
+        'waitPointId': waitPoint == null ? null : 'outside_door_zone',
         'roomId': action.currentRoomId,
       });
       _publishPosition(action);
@@ -1314,8 +1331,10 @@ final class WorldActionMachine {
       (candidate) => candidate.spotId == action.targetSpotId,
       orElse: () => action.candidates.first,
     );
+    final crossingNodeId =
+        action.waitNodeId ?? action.currentNodeId ?? catalog.entryNodeId;
     final route = ActionRoutePlanner(catalog).plan(
-      fromNodeId: action.currentNodeId ?? catalog.entryNodeId,
+      fromNodeId: crossingNodeId,
       anchor: anchor,
       doorStatus: doorStatus,
     );
@@ -1324,18 +1343,23 @@ final class WorldActionMachine {
       return;
     }
     final waitDoorId = action.waitDoorId;
-    action.path = route.waypointIds;
-    action.polyline = route.polyline;
-    action.nodeDistances = route.nodeDistances;
-    action.totalDistance = route.cost;
-    action.distance = 0;
+    final startPoint =
+        action.waitPoint ??
+        ActionRoutePoint(action.x, action.y, action.z);
     action.waitDoorId = route.isWaitAtDoor ? route.doorId : null;
+    action.waitNodeId = route.isWaitAtDoor ? route.waitNodeId : null;
+    action.waitPoint = route.isWaitAtDoor ? route.waitPoint : null;
     action.blockedDoorId = route.doorId;
     action.waitStartedAt = null;
     action.lastTickAt = now;
     action.updateAt = now;
     action.revision++;
     if (route.isReady && route.waypointIds.length == 1) {
+      action.path = route.waypointIds;
+      action.polyline = route.polyline;
+      action.nodeDistances = route.nodeDistances;
+      action.totalDistance = route.cost;
+      action.distance = 0;
       action.x = anchor.position.x;
       action.y = 0;
       action.z = anchor.position.z;
@@ -1356,6 +1380,29 @@ final class WorldActionMachine {
       _publishPosition(action);
       return;
     }
+    // 从等待点（占用区外）先走到穿越锚点，再沿新路线继续；不瞬移到 0.6m 锚点。
+    final offset = _distance2D(
+      startPoint.x,
+      startPoint.z,
+      route.polyline.first.x,
+      route.polyline.first.z,
+    );
+    action.path = route.waypointIds;
+    action.polyline = <ActionRoutePoint>[
+      startPoint,
+      ...route.polyline,
+    ];
+    action.nodeDistances = <double>[
+      0,
+      for (var j = 1; j < route.nodeDistances.length; j++)
+        offset + route.nodeDistances[j],
+    ];
+    action.totalDistance = offset + route.cost;
+    action.distance = 0;
+    action.x = startPoint.x;
+    action.y = startPoint.y;
+    action.z = startPoint.z;
+    action.currentNodeId = route.waypointIds.first;
     action.state = WorldActionState.moving;
     action.departedAt ??= now;
     action.motion = PresenceMotion.walk;

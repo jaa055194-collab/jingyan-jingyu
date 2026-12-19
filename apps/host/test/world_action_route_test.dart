@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/world/action_route.dart';
 import 'package:jingyu_host/src/world/activity_mapping.dart';
+import 'package:jingyu_host/src/world/door_occupancy.dart';
 import 'package:jingyu_host/src/world/doors.dart';
 import 'package:jingyu_host/src/world/interior_manifest.dart';
 import 'package:jingyu_host/src/world/layout_store.dart';
@@ -161,6 +162,17 @@ void main() {
       expect(closedStudy.status, ActionRouteStatus.waitAtDoor);
       expect(closedStudy.doorId, 'study');
       expect(closedStudy.waitNodeId, 'door:study:study');
+      // 门前等待点必须落在 W3 0.75m 门洞占用区外；门侧 0.6m 穿越锚点不能兼任等待点。
+      final waitPoint = closedStudy.waitPoint;
+      expect(waitPoint, isNotNull);
+      expect(
+        DoorOccupancyGeometry.thresholdFor('study')!
+            .contains(waitPoint!.x, waitPoint.z),
+        isFalse,
+      );
+      expect(waitPoint.z, greaterThan(3.1));
+      expect(closedStudy.polyline.last.x, waitPoint.x);
+      expect(closedStudy.polyline.last.z, waitPoint.z);
       expect(closedStudy.waypointIds, ['room:study', 'door:study:study']);
       expect(closedStudy.cost, greaterThan(0));
       expect(closedStudy.waypointIds, isNot(contains('door:study:corridor')));

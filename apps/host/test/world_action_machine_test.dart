@@ -3,6 +3,7 @@
 library;
 
 import 'package:jingyu_host/src/world/action_machine.dart';
+import 'package:jingyu_host/src/world/door_occupancy.dart';
 import 'package:jingyu_host/src/world/doors.dart';
 import 'package:jingyu_host/src/world/interior_manifest.dart';
 import 'package:jingyu_host/src/world/layout_store.dart';
@@ -120,8 +121,13 @@ void main() {
       expect(snap.waitDoorId, 'study');
       expect(snap.motion, PresenceMotion.idle);
       final doorSide = InteriorManifest.canonical.doors['study']!.sides['study']!;
+      // GPT 复查：等待必须停在门洞占用区外（不是 0.6m 门侧穿越锚点）。
+      expect(
+        DoorOccupancyGeometry.thresholdFor('study')!.contains(snap.x, snap.z),
+        isFalse,
+      );
+      expect(snap.z, greaterThan(doorSide.z));
       expect(snap.x, closeTo(doorSide.x, 1e-9));
-      expect(snap.z, closeTo(doorSide.z, 1e-9));
       expect(fixture.eventKinds('ai'), contains(WorldActionEventKind.waitAtDoor));
 
       // 门仍关：保持原地等待，不穿门。

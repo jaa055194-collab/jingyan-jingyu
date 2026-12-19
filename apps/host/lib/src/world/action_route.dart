@@ -18,6 +18,7 @@ import 'dart:math' as math;
 import 'package:jingyu_core/jingyu_core.dart';
 
 import 'activity_mapping.dart';
+import 'door_occupancy.dart';
 import 'doors.dart';
 import 'indoor_graph.dart';
 import 'interior_manifest.dart';
@@ -221,6 +222,7 @@ final class ActionRoutePlan {
     required this.status,
     this.doorId,
     this.waitNodeId,
+    this.waitPoint,
     this.failureReason,
   });
 
@@ -247,6 +249,10 @@ final class ActionRoutePlan {
   /// 门前等待锚点（本侧门锚点）；路径最后节点。
   final String? waitNodeId;
 
+  /// 等门时真正停留的门前等待点：在 W3 门洞占用区（半深 0.75m）之外，
+  /// 与 0.6m 门侧穿越锚点分开，避免等待中的居民挡住关门/延迟关门。
+  final ActionRoutePoint? waitPoint;
+
   /// `blocked` 时的稳定原因码。
   final String? failureReason;
 
@@ -264,6 +270,7 @@ final class ActionRoutePlan {
     'status': status.name,
     if (doorId != null) 'doorId': doorId,
     if (waitNodeId != null) 'waitNodeId': waitNodeId,
+    if (waitPoint != null) 'waitPoint': waitPoint!.toJson(),
     if (failureReason != null) 'failureReason': failureReason,
   };
 }
@@ -429,19 +436,57 @@ final class ActionRoutePlanner {
     final nodes = <Waypoint>[
       for (final id in waypointIds) graph.node(id)!,
     ];
+    // 门前等待：等待点取门洞占用区（0.75m）之外的门前点，而非 0.6m 门侧穿越锚点；
+    // 实际折线停在等待点，穿门由开门后的续算从该点经穿越锚点完成。
+    final waitPoint = status == ActionRouteStatus.waitAtDoor &&
+            doorId != null &&
+            waitNodeId != null
+        ? _waitPointOutsideDoor(doorId, waitNodeId)
+        : null;
     final polyline = <ActionRoutePoint>[
       ActionRoutePoint(nodes.first.x, nodes.first.y, nodes.first.z),
     ];
     final nodeDistances = <double>[0];
     var total = 0.0;
-    for (var i = 1; i < nodes.length; i++) {
-      final extra = _segmentTo(nodes[i - 1], nodes[i]);
+    void appendPoints(List<ActionRoutePoint> extra) {
       for (final point in extra) {
         final previous = polyline.last;
         total += _distance2D(previous.x, previous.z, point.x, point.z);
         polyline.add(point);
       }
-      nodeDistances.add(total);
+    }
+
+    if (waitPoint != null) {
+      if (nodes.length == 1) {
+        final waitWaypoint = Waypoint(
+          id: 'wait:$doorId:${catalog.roomOfNode(waitNodeId) ?? 'room'}',
+          spaceId: nodes.first.spaceId,
+          x: waitPoint.x,
+          y: waitPoint.y,
+          z: waitPoint.z,
+        );
+        appendPoints(_segmentTo(nodes.first, waitWaypoint));
+      } else {
+        for (var i = 1; i < nodes.length - 1; i++) {
+          appendPoints(_segmentTo(nodes[i - 1], nodes[i]));
+          nodeDistances.add(total);
+        }
+        final lastAnchor = nodes[nodes.length - 2];
+        final waitWaypoint = Waypoint(
+          id: 'wait:$doorId:${catalog.roomOfNode(waitNodeId) ?? 'room'}',
+          spaceId: lastAnchor.spaceId,
+          x: waitPoint.x,
+          y: waitPoint.y,
+          z: waitPoint.z,
+        );
+        appendPoints(_segmentTo(lastAnchor, waitWaypoint));
+        nodeDistances.add(total);
+      }
+    } else {
+      for (var i = 1; i < nodes.length; i++) {
+        appendPoints(_segmentTo(nodes[i - 1], nodes[i]));
+        nodeDistances.add(total);
+      }
     }
     return ActionRoutePlan(
       anchor: anchor,
@@ -453,15 +498,69 @@ final class ActionRoutePlanner {
       status: status,
       doorId: doorId,
       waitNodeId: waitNodeId,
+      waitPoint: waitPoint,
       failureReason: failureReason,
     );
+  }
+
+  /// 门侧 0.6m 锚点在 W3 门洞占用区（0.75m 半深）内；等待点沿门法线外移到
+  /// 1.2m（并在必要时更远），且必须在房间 bounds 内、不压家具、不在占用区。
+  ActionRoutePoint? _waitPointOutsideDoor(String doorId, String waitNodeId) {
+    final structural = catalog.structuralGraph;
+    final node = structural.graph.node(waitNodeId);
+    final door = catalog.manifest.doors[doorId];
+    if (node == null || door == null) return null;
+    final roomId = structural.roomOfNode(waitNodeId);
+    final room = roomId == null ? null : catalog.manifest.rooms[roomId];
+    if (room == null) return null;
+    final center = door.center;
+    final dx = node.x - center.x;
+    final dz = node.z - center.z;
+    final length = math.sqrt(dx * dx + dz * dz);
+    final obstacles = <_Rect>[
+      for (final furniture in catalog.manifest.furniture)
+        if (furniture.room == roomId)
+          _Rect(
+            furniture.minX,
+            furniture.maxX,
+            furniture.minZ,
+            furniture.maxZ,
+          ),
+    ];
+    final threshold = DoorOccupancyGeometry.thresholdFor(
+      doorId,
+      manifest: catalog.manifest,
+    );
+    if (length > 1e-9) {
+      for (final distance in const <double>[1.2, 1.5, 1.8, 2.4, 3.0]) {
+        final candidate = ActionRoutePoint(
+          center.x + dx / length * distance,
+          0,
+          center.z + dz / length * distance,
+        );
+        if (!room.contains(candidate.x, candidate.z)) continue;
+        if (_pointInObstacles(candidate, obstacles, actionBodyClearance)) {
+          continue;
+        }
+        if (threshold != null && threshold.contains(candidate.x, candidate.z)) {
+          continue;
+        }
+        return candidate;
+      }
+    }
+    final fallback = ActionRoutePoint(room.anchor.x, 0, room.anchor.z);
+    if (_pointInObstacles(fallback, obstacles, actionBodyClearance)) return null;
+    if (threshold != null && threshold.contains(fallback.x, fallback.z)) {
+      return null;
+    }
+    return fallback;
   }
 
   List<ActionRoutePoint> _segmentTo(Waypoint from, Waypoint to) {
     final end = ActionRoutePoint(to.x, to.y, to.z);
     final structural = catalog.structuralGraph;
     final roomId = structural.roomOfNode(from.id);
-    final toRoom = structural.roomOfNode(to.id);
+    final toRoom = structural.roomOfNode(to.id) ?? roomId;
     if (roomId == null || roomId != toRoom) return <ActionRoutePoint>[end];
     final room = catalog.manifest.rooms[roomId];
     if (room == null) return <ActionRoutePoint>[end];
@@ -665,6 +764,22 @@ final class _Rect {
   final double maxX;
   final double minZ;
   final double maxZ;
+}
+
+bool _pointInObstacles(
+  ActionRoutePoint point,
+  List<_Rect> obstacles,
+  double clearance,
+) {
+  for (final rect in obstacles) {
+    if (point.x >= rect.minX - clearance &&
+        point.x <= rect.maxX + clearance &&
+        point.z >= rect.minZ - clearance &&
+        point.z <= rect.maxZ + clearance) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool _segmentHitsAny(
