@@ -1,0 +1,848 @@
+{
+  "generator": "reference/malicious/generate_malicious.dart",
+  "description": "Malicious and attack-adjacent samples for the safe readers (R3/D1 PR2). reject/ samples must throw DocumentReadException with the listed category; accept/ samples must read back successfully.",
+  "counts": {
+    "reject": 96,
+    "accept": 10
+  },
+  "samples": [
+    {
+      "file": "reject/docx-activex.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "macro",
+      "threat": "macro",
+      "note": "word/activeX/ 活动控件部件。"
+    },
+    {
+      "file": "reject/docx-altchunk.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "w:altChunk 引用外部内容块。"
+    },
+    {
+      "file": "accept/docx-br-tab.docx",
+      "format": "docx",
+      "expect": "accept",
+      "threat": "accept-edge",
+      "note": "DOCX 段内 <w:br/> 与 <w:tab/> 读回为换行与制表符（PR1 新换行语义）。"
+    },
+    {
+      "file": "accept/docx-core-title-only.docx",
+      "format": "docx",
+      "expect": "accept",
+      "threat": "accept-edge",
+      "note": "无 Title 段时标题回退到 docProps/core.xml 的 dc:title。"
+    },
+    {
+      "file": "reject/docx-embedding-ole.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "word/embeddings/oleObject1.bin OLE嵌入对象。"
+    },
+    {
+      "file": "reject/docx-entity-unknown.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "xxe",
+      "threat": "xxe",
+      "note": "正文出现未声明的实体引用 &xxe;（无DTD）。"
+    },
+    {
+      "file": "reject/docx-external-hyperlink-rel.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "关系声明 TargetMode=\"External\"（超链接）。"
+    },
+    {
+      "file": "reject/docx-external-image-rel.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "图片关系声明 TargetMode=\"External\"。"
+    },
+    {
+      "file": "reject/docx-field-dde.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "DOCX域代码 DDEAUTO 外部调用。"
+    },
+    {
+      "file": "reject/docx-field-hyperlink.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "DOCX域代码 HYPERLINK 外部地址。"
+    },
+    {
+      "file": "reject/docx-heading2.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "unsupported-ooxml",
+      "note": "DOCX Heading2 段落（IR只有heading1）。"
+    },
+    {
+      "file": "reject/docx-macro-contenttype.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "macro",
+      "threat": "macro",
+      "note": "主部件内容类型改为 macroEnabled。"
+    },
+    {
+      "file": "reject/docx-macro-vba.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "macro",
+      "threat": "macro",
+      "note": "word/vbaProject.bin 宏工程部件。"
+    },
+    {
+      "file": "reject/docx-malformed-xml.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "xml",
+      "threat": "xml-malformed",
+      "note": "document.xml 截断未闭合。"
+    },
+    {
+      "file": "reject/docx-object-element.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "w:object OLE对象元素。"
+    },
+    {
+      "file": "reject/docx-table.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "unsupported-ooxml",
+      "note": "DOCX 表格（IR不表示表格）。"
+    },
+    {
+      "file": "reject/docx-xml-invalid-utf8.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "xml",
+      "threat": "xml-encoding",
+      "note": "XML部件为UTF-16 BOM/非UTF-8字节。"
+    },
+    {
+      "file": "reject/docx-xxe-doctype.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "xxe",
+      "threat": "xxe",
+      "note": "document.xml 含外部实体 DOCTYPE。"
+    },
+    {
+      "file": "reject/docx-xxe-param-entity.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "xxe",
+      "threat": "xxe",
+      "note": "DOCTYPE 声明参数实体并引用外部DTD。"
+    },
+    {
+      "file": "reject/docx-xxe-unused-part.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "xxe",
+      "threat": "xxe",
+      "note": "未被读取的 word/settings.xml 含 DOCTYPE：全XML部件DTD扫描仍拒绝。"
+    },
+    {
+      "file": "reject/html-anchor-external.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "external",
+      "threat": "html-external",
+      "note": "<a href=外部URL>。"
+    },
+    {
+      "file": "reject/html-base-href.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "external",
+      "threat": "html-active",
+      "note": "<base href=外部URL>。"
+    },
+    {
+      "file": "reject/html-csp-script-src.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "html-csp",
+      "note": "CSP 含 script-src 'unsafe-inline'（不在受限子集）。"
+    },
+    {
+      "file": "reject/html-csp-star.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "external",
+      "threat": "html-csp",
+      "note": "CSP default-src 允许 *（外部来源）。"
+    },
+    {
+      "file": "reject/html-css-import.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "external",
+      "threat": "html-css",
+      "note": "CSS @import 外部样式。"
+    },
+    {
+      "file": "reject/html-css-url.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "external",
+      "threat": "html-css",
+      "note": "CSS url() 外部资源。"
+    },
+    {
+      "file": "reject/html-doctype-subset.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "xxe",
+      "threat": "xxe",
+      "note": "HTML doctype 携带内部子集 ENTITY。"
+    },
+    {
+      "file": "reject/html-embed-src.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "external",
+      "threat": "html-active",
+      "note": "<embed src=外部URL>。"
+    },
+    {
+      "file": "reject/html-entity-unknown.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "html-subset",
+      "note": "未知命名实体 &xxe;（仅支持五个预定义实体与数字引用）。"
+    },
+    {
+      "file": "reject/html-event-handler.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "html-active",
+      "note": "事件处理属性 onclick。"
+    },
+    {
+      "file": "reject/html-form-action.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "external",
+      "threat": "html-active",
+      "note": "<form action=外部URL>。"
+    },
+    {
+      "file": "reject/html-iframe-src.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "external",
+      "threat": "html-active",
+      "note": "<iframe src=外部URL>。"
+    },
+    {
+      "file": "reject/html-img-external.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "external",
+      "threat": "html-external",
+      "note": "<p> 内 <img src=外部URL>。"
+    },
+    {
+      "file": "reject/html-invalid-utf8.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "xml",
+      "threat": "html-malformed",
+      "note": "HTML 末尾含非法UTF-8字节0xFF。"
+    },
+    {
+      "file": "reject/html-link-stylesheet.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "external",
+      "threat": "html-external",
+      "note": "<link href=外部样式表>。"
+    },
+    {
+      "file": "reject/html-malformed.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "xml",
+      "threat": "html-malformed",
+      "note": "<p> 未闭合（严格解析，不推断闭合）。"
+    },
+    {
+      "file": "reject/html-missing-csp.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "html-csp",
+      "note": "缺少 Content-Security-Policy meta。"
+    },
+    {
+      "file": "reject/html-missing-title.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "html-subset",
+      "note": "无 <title> 且无 header 标题。"
+    },
+    {
+      "file": "reject/html-object-data.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "external",
+      "threat": "html-active",
+      "note": "<object data=外部URL>。"
+    },
+    {
+      "file": "accept/html-restricted-valid.html",
+      "format": "html",
+      "expect": "accept",
+      "threat": "accept-edge",
+      "note": "手写受限HTML：CRLF、&#xD;字符引用、实体、有序列表与空列表项。"
+    },
+    {
+      "file": "reject/html-script-src.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "external",
+      "threat": "html-active",
+      "note": "<script src=外部URL>。"
+    },
+    {
+      "file": "reject/html-script.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "html-active",
+      "note": "内联 <script>（无外部URL）。"
+    },
+    {
+      "file": "reject/html-unknown-element.html",
+      "format": "html",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "html-subset",
+      "note": "不在受限子集的 <div>。"
+    },
+    {
+      "file": "accept/md-crlf-bom.md",
+      "format": "markdown",
+      "expect": "accept",
+      "threat": "accept-edge",
+      "note": "UTF-8 BOM 保留为 U+FEFF，CRLF 与行尾空格逐字节保留。"
+    },
+    {
+      "file": "accept/md-empty.md",
+      "format": "markdown",
+      "expect": "accept",
+      "threat": "accept-edge",
+      "note": "空 Markdown 源（显式 format: markdown）合法。"
+    },
+    {
+      "file": "reject/md-invalid-utf8.md",
+      "format": "markdown",
+      "expect": "reject",
+      "category": "xml",
+      "threat": "markdown-encoding",
+      "note": "非法UTF-8字节。"
+    },
+    {
+      "file": "reject/md-nul.md",
+      "format": "markdown",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "markdown-control",
+      "note": "NUL 控制字符（C0）。"
+    },
+    {
+      "file": "reject/pptx-external-rel.pptx",
+      "format": "pptx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "演示文稿关系声明 TargetMode=\"External\"。"
+    },
+    {
+      "file": "reject/pptx-macro-vba.pptx",
+      "format": "pptx",
+      "expect": "reject",
+      "category": "macro",
+      "threat": "macro",
+      "note": "ppt/vbaProject.bin 宏工程部件。"
+    },
+    {
+      "file": "reject/pptx-ole-object.pptx",
+      "format": "pptx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "ppt/embeddings/oleObject1.bin OLE嵌入对象。"
+    },
+    {
+      "file": "accept/pptx-placeholders.pptx",
+      "format": "pptx",
+      "expect": "accept",
+      "threat": "accept-edge",
+      "note": "PPTX 占位符：title 占位符为标题，body 为要点，页脚/页码占位符忽略。"
+    },
+    {
+      "file": "reject/pptx-table.pptx",
+      "format": "pptx",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "unsupported-ooxml",
+      "note": "PPTX graphicFrame（表格/图表/SmartArt）。"
+    },
+    {
+      "file": "reject/pptx-xxe-slide.pptx",
+      "format": "pptx",
+      "expect": "reject",
+      "category": "xxe",
+      "threat": "xxe",
+      "note": "slide1.xml 含 DOCTYPE。"
+    },
+    {
+      "file": "reject/xlsx-bool-cell.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "cell-bool",
+      "note": "t=\"b\" 布尔单元格（无 <f>）：IR无布尔类型，受控拒绝。"
+    },
+    {
+      "file": "reject/xlsx-cell-row-over-limit.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "budget",
+      "threat": "read-budget",
+      "note": "cell r=\"A5001\" 超过5000行上限。"
+    },
+    {
+      "file": "reject/xlsx-connections.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "xl/connections.xml 外部数据连接。"
+    },
+    {
+      "file": "reject/xlsx-date-cell.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "cell-date",
+      "note": "t=\"d\" ISO日期单元格：不转序列号也不转数字。"
+    },
+    {
+      "file": "reject/xlsx-dimension-oversize.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "budget",
+      "threat": "read-budget",
+      "note": "dimension A1:IV5000 → 1,280,000 格超过10万格预算。"
+    },
+    {
+      "file": "reject/xlsx-embedding-ole.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "xl/embeddings/oleObject1.bin OLE嵌入对象。"
+    },
+    {
+      "file": "reject/xlsx-error-cell.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "cell-error",
+      "note": "t=\"e\" 错误单元格（无 <f>）带数字错误码42：不得读成数字。"
+    },
+    {
+      "file": "reject/xlsx-external-link-part.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "xl/externalLinks/ 外部链接部件。"
+    },
+    {
+      "file": "reject/xlsx-external-reference-element.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "workbook.xml 包含 externalReferences/externalReference 元素。"
+    },
+    {
+      "file": "reject/xlsx-external-rel.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "external",
+      "threat": "external",
+      "note": "工作簿关系声明 externalLink 且 TargetMode=\"External\"。"
+    },
+    {
+      "file": "reject/xlsx-formula-array.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "formula",
+      "threat": "formula-unsupported",
+      "note": "数组公式 t=\"array\" 不受支持。"
+    },
+    {
+      "file": "reject/xlsx-formula-call.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "formula",
+      "threat": "formula-external",
+      "note": "公式含外部引用/外部调用：CALL(\"kernel32\";\"GetTickCount\")"
+    },
+    {
+      "file": "reject/xlsx-formula-dde.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "formula",
+      "threat": "formula-external",
+      "note": "公式含外部引用/外部调用：DDE(\"cmd\";\"/c calc\";\"A1\")"
+    },
+    {
+      "file": "reject/xlsx-formula-empty.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "formula",
+      "threat": "formula-unsupported",
+      "note": "显式 <f> 但公式文本为空白。"
+    },
+    {
+      "file": "accept/xlsx-formula-error-cache.xlsx",
+      "format": "xlsx",
+      "expect": "accept",
+      "threat": "formula-cache",
+      "note": "t=\"e\"/\"b\" 仅作为公式缓存结果出现时读为公式并丢弃缓存值；绝不会读到缓存数字/布尔。"
+    },
+    {
+      "file": "reject/xlsx-formula-external-book.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "formula",
+      "threat": "formula-external",
+      "note": "公式含外部引用/外部调用：'[Book1.xlsx]Sheet1'!A1"
+    },
+    {
+      "file": "reject/xlsx-formula-external-index.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "formula",
+      "threat": "formula-external",
+      "note": "公式含外部引用/外部调用：[1]Sheet1!A1"
+    },
+    {
+      "file": "accept/xlsx-formula-like-text.xlsx",
+      "format": "xlsx",
+      "expect": "accept",
+      "threat": "formula-injection",
+      "note": "公式注入尝试：所有以 = + - @ 制表符开头的文本单元格都保持文本，不变成公式。"
+    },
+    {
+      "file": "reject/xlsx-formula-rtd.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "formula",
+      "threat": "formula-external",
+      "note": "公式含外部引用/外部调用：RTD(\"progid\";\"server\";\"topic\")"
+    },
+    {
+      "file": "reject/xlsx-formula-shared.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "formula",
+      "threat": "formula-unsupported",
+      "note": "共享公式 t=\"shared\" 不受支持。"
+    },
+    {
+      "file": "reject/xlsx-formula-unc.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "formula",
+      "threat": "formula-external",
+      "note": "公式含外部引用/外部调用：'\\\\server\\share\\x.xlsx'!A1"
+    },
+    {
+      "file": "reject/xlsx-formula-webservice.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "formula",
+      "threat": "formula-external",
+      "note": "公式含外部引用/外部调用：WEBSERVICE(\"https://example.invalid/\")"
+    },
+    {
+      "file": "reject/xlsx-macro-bin-mapping.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "macro",
+      "threat": "macro",
+      "note": "Default Extension=\"bin\" 映射到macroEnabled且有实际 .bin 部件。"
+    },
+    {
+      "file": "reject/xlsx-macro-contenttype.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "macro",
+      "threat": "macro",
+      "note": "工作簿主内容类型改为 macroEnabled。"
+    },
+    {
+      "file": "reject/xlsx-macro-vba.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "macro",
+      "threat": "macro",
+      "note": "xl/vbaProject.bin 宏工程部件。"
+    },
+    {
+      "file": "accept/xlsx-shared-strings.xlsx",
+      "format": "xlsx",
+      "expect": "accept",
+      "threat": "accept-edge",
+      "note": "共享字符串(si/r/rPh)、行内富文本、t=\"str\"文本、数字。"
+    },
+    {
+      "file": "reject/xlsx-unknown-cell-type.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "unsupported",
+      "threat": "cell-unknown",
+      "note": "未知单元格类型 t=\"z\"。"
+    },
+    {
+      "file": "reject/xlsx-vba-data.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "macro",
+      "threat": "macro",
+      "note": "xl/vbaData.xml 宏数据部件。"
+    },
+    {
+      "file": "reject/xlsx-xxe-sharedstrings.xlsx",
+      "format": "xlsx",
+      "expect": "reject",
+      "category": "xxe",
+      "threat": "xxe",
+      "note": "未被引用的 xl/sharedStrings.xml 含 DOCTYPE。"
+    },
+    {
+      "file": "reject/zip-absolute.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-path",
+      "note": "额外条目使用不安全原始路径：/evil.txt"
+    },
+    {
+      "file": "reject/zip-backslash.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-path",
+      "note": "额外条目使用不安全原始路径：word\\evil.txt"
+    },
+    {
+      "file": "reject/zip-bad-crc.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-integrity",
+      "note": "docProps/core.xml 的中央目录CRC被篡改。"
+    },
+    {
+      "file": "reject/zip-bomb-ratio.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "budget",
+      "threat": "zip-bomb",
+      "note": "5 MiB零字节单条目：解压总量>4 MiB且总解压/输入>100。"
+    },
+    {
+      "file": "reject/zip-bomb-single-entry.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "budget",
+      "threat": "zip-bomb",
+      "note": "17 MiB单条目超过16 MiB单条解压上限。"
+    },
+    {
+      "file": "reject/zip-bomb-total.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "budget",
+      "threat": "zip-bomb",
+      "note": "5×14 MiB零字节条目：总解压70 MiB+超过64 MiB上限（先于压缩比检查）。"
+    },
+    {
+      "file": "reject/zip-declared-size-lie.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-bomb",
+      "note": "word/extra.xml 中央目录声明1000字节，实际DEFLATE输出1 MiB；流式限流在超过声明时拒绝。"
+    },
+    {
+      "file": "accept/zip-directory-entry.docx",
+      "format": "docx",
+      "expect": "accept",
+      "threat": "zip-edge",
+      "note": "合法包附带目录条目 word/（计条目、校验路径/重复，是0字节目录时忽略）。"
+    },
+    {
+      "file": "reject/zip-dot-segment.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-path",
+      "note": "额外条目使用不安全原始路径：word/./evil.txt"
+    },
+    {
+      "file": "reject/zip-drive.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-path",
+      "note": "额外条目使用不安全原始路径：C:evil.txt"
+    },
+    {
+      "file": "reject/zip-duplicate-case.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-duplicate",
+      "note": "word/document.xml 与 WORD/DOCUMENT.XML 大小写不敏感重名。"
+    },
+    {
+      "file": "reject/zip-duplicate.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-duplicate",
+      "note": "两个同名 word/document.xml 条目。"
+    },
+    {
+      "file": "reject/zip-empty-segment.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-path",
+      "note": "额外条目使用不安全原始路径：word//evil.txt"
+    },
+    {
+      "file": "reject/zip-empty.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-structure",
+      "note": "空字节；不是ZIP。"
+    },
+    {
+      "file": "reject/zip-encrypted.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-encrypted",
+      "note": "通用标志位0（加密）置位的条目。"
+    },
+    {
+      "file": "reject/zip-entry-count.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "budget",
+      "threat": "zip-budget",
+      "note": "515个条目（含目录计数）超过512条目上限。"
+    },
+    {
+      "file": "reject/zip-not-a-zip.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-structure",
+      "note": "非ZIP文本。"
+    },
+    {
+      "file": "reject/zip-slip-nested.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-path",
+      "note": "额外条目使用不安全原始路径：word/../../evil.txt"
+    },
+    {
+      "file": "reject/zip-slip.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-path",
+      "note": "额外条目使用不安全原始路径：../evil.txt"
+    },
+    {
+      "file": "reject/zip-truncated.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-structure",
+      "note": "截断的合法DOCX，缺少完整中央目录/EOCD。"
+    },
+    {
+      "file": "reject/zip-unc.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-path",
+      "note": "额外条目使用不安全原始路径：\\\\server\\share\\evil.txt"
+    },
+    {
+      "file": "reject/zip-unsupported-method.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip-structure",
+      "note": "条目使用压缩方法12（仅支持存储0与DEFLATE 8）。"
+    },
+    {
+      "file": "reject/zip64-eocd.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip64",
+      "note": "EOCD条目数0xFFFF/偏移0xFFFFFFFF，ZIP64哨兵。"
+    },
+    {
+      "file": "reject/zip64-extra.docx",
+      "format": "docx",
+      "expect": "reject",
+      "category": "zip",
+      "threat": "zip64",
+      "note": "中央目录条目带ZIP64扩展字段(0x0001)。"
+    }
+  ]
+}
