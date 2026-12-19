@@ -1,0 +1,161 @@
+{
+  "unit": "R3/D1",
+  "runtime": "vm",
+  "dartVersion": "3.14.0 (stable) (Wed Nov 4 16:28:39 2026 -0800) on \"windows_x64\"",
+  "os": "windows",
+  "budgets": {
+    "maxTotalCells": 100000,
+    "maxTotalTextCodeUnits": 2000000,
+    "maxOutputBytes": 16777216,
+    "maxUnpackedBytes": 67108864,
+    "maxEntryBytes": 16777216,
+    "writeTimeBudgetMs": 5000
+  },
+  "note": "elapsedMs includes consumer time; the writeTime budget itself pauses while the consumer processes a chunk. Rejections before any chunk prove the pre-check; partial bytes on abort must be discarded by the caller.",
+  "cases": [
+    {
+      "case": "docx-2000-paragraphs-accepted",
+      "expected": "accepted, bytes <= 16 MiB",
+      "observedBytes": 19623,
+      "observedChunks": 1,
+      "elapsedMs": 153,
+      "error": null,
+      "passed": true
+    },
+    {
+      "case": "xlsx-100000-cells-accepted",
+      "expected": "accepted",
+      "observedBytes": 355657,
+      "observedChunks": 6,
+      "elapsedMs": 296,
+      "error": null,
+      "passed": true
+    },
+    {
+      "case": "xlsx-100020-cells-rejected",
+      "expected": "DocumentBudgetException(totalCells) before any chunk",
+      "observedBytes": 0,
+      "observedChunks": 0,
+      "elapsedMs": 28,
+      "error": "DocumentBudgetException",
+      "budget": "totalCells",
+      "limit": 100000,
+      "actual": 100020,
+      "passed": true
+    },
+    {
+      "case": "pptx-100-slides-50-bullets-accepted",
+      "expected": "accepted, bytes <= 16 MiB",
+      "observedBytes": 158589,
+      "observedChunks": 3,
+      "elapsedMs": 126,
+      "error": null,
+      "passed": true
+    },
+    {
+      "case": "markdown-2000000-code-units-accepted",
+      "expected": "accepted (2,000,000 UTF-8 bytes)",
+      "observedBytes": 2000000,
+      "observedChunks": 31,
+      "elapsedMs": 19,
+      "error": null,
+      "passed": true
+    },
+    {
+      "case": "markdown-2000001-code-units-rejected",
+      "expected": "DocumentBudgetException(totalTextCodeUnits) before any chunk",
+      "observedBytes": 0,
+      "observedChunks": 0,
+      "elapsedMs": 0,
+      "error": "DocumentBudgetException",
+      "budget": "totalTextCodeUnits",
+      "limit": 2000000,
+      "actual": 2000001,
+      "passed": true
+    },
+    {
+      "case": "docx-over-2m-code-units-rejected",
+      "expected": "DocumentBudgetException(totalTextCodeUnits) before any chunk",
+      "observedBytes": 0,
+      "observedChunks": 0,
+      "elapsedMs": 0,
+      "error": "DocumentBudgetException",
+      "budget": "totalTextCodeUnits",
+      "limit": 2000000,
+      "actual": 2410892,
+      "passed": true
+    },
+    {
+      "case": "html-output-budget-exact-limit-accepted",
+      "expected": "accepted at exactly maxOutputBytes",
+      "observedBytes": 1630,
+      "observedChunks": 1,
+      "elapsedMs": 0,
+      "error": null,
+      "passed": true
+    },
+    {
+      "case": "html-output-budget-minus-one-rejected",
+      "expected": "DocumentBudgetException(outputBytes); consumer never exceeds the budget",
+      "observedBytes": 1600,
+      "observedChunks": 50,
+      "elapsedMs": 0,
+      "error": "DocumentBudgetException",
+      "budget": "outputBytes",
+      "limit": 1629,
+      "actual": 1630,
+      "passed": true
+    },
+    {
+      "case": "docx-small-output-cap-rejected",
+      "expected": "DocumentBudgetException(outputBytes); partial output only",
+      "observedBytes": 4096,
+      "observedChunks": 16,
+      "elapsedMs": 20,
+      "error": "DocumentBudgetException",
+      "budget": "outputBytes",
+      "limit": 4096,
+      "actual": 4352,
+      "passed": true
+    },
+    {
+      "case": "markdown-zero-time-budget-aborts",
+      "expected": "DocumentBudgetException(writeTime); partial output only",
+      "observedBytes": 0,
+      "observedChunks": 0,
+      "elapsedMs": 0,
+      "error": "DocumentBudgetException",
+      "budget": "writeTime",
+      "limit": 0,
+      "actual": 0,
+      "passed": true
+    },
+    {
+      "case": "xlsx-100000-cells-generous-time-budget",
+      "expected": "accepted",
+      "observedBytes": 355657,
+      "observedChunks": 6,
+      "elapsedMs": 232,
+      "error": null,
+      "passed": true
+    },
+    {
+      "case": "consumer-backpressure-not-charged",
+      "expected": "no writeTime error even though wall clock exceeds 50 ms",
+      "observedBytes": 1666,
+      "wallClockMs": 429,
+      "error": null,
+      "passed": true
+    },
+    {
+      "case": "markdown-cancel-after-first-chunk",
+      "expected": "DocumentCancelledException; partial output only",
+      "observedBytes": 512,
+      "observedChunks": 1,
+      "elapsedMs": 0,
+      "error": "DocumentCancelledException",
+      "passed": true
+    }
+  ],
+  "allPassed": true
+}
