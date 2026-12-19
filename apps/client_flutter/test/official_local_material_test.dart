@@ -761,49 +761,85 @@ void main() {
       expect(tail, contains('授权版本：local_agent_binding revision=1'));
     });
 
-    test('explicit offset (and IANA zone) is the only local-time source', () {
-      final profile = _profile();
-      final binding = bind(profile: profile);
-      final offsetOnly = captureLocalAgentRequestSnapshot(
-        profile: profile,
-        binding: binding,
-        clock: timeClock,
-        requestId: 'req-offset',
-        utcOffsetMinutes: 480,
-      );
-      expect(offsetOnly.time.localDate, '2026-12-18');
-      expect(offsetOnly.time.localTime, '08:30');
-      expect(offsetOnly.time.weekday, 5);
-      expect(offsetOnly.time.timeZoneEvidence, TimeZoneEvidence.legacyOffsetOnly);
-      expect(offsetOnly.time.utcOffsetMinutes, 480);
+    test(
+      'explicit offset wins; IANA-only derives local time from the pinned tzdb; unknown stays unknown',
+      () {
+        final profile = _profile();
+        final binding = bind(profile: profile);
+        final offsetOnly = captureLocalAgentRequestSnapshot(
+          profile: profile,
+          binding: binding,
+          clock: timeClock,
+          requestId: 'req-offset',
+          utcOffsetMinutes: 480,
+        );
+        expect(offsetOnly.time.localDate, '2026-12-18');
+        expect(offsetOnly.time.localTime, '08:30');
+        expect(offsetOnly.time.weekday, 5);
+        expect(
+          offsetOnly.time.timeZoneEvidence,
+          TimeZoneEvidence.legacyOffsetOnly,
+        );
+        expect(offsetOnly.time.utcOffsetMinutes, 480);
 
-      final ianaOnly = captureLocalAgentRequestSnapshot(
-        profile: profile,
-        binding: binding,
-        clock: timeClock,
-        requestId: 'req-iana',
-        ianaZone: 'Asia/Shanghai',
-      );
-      expect(ianaOnly.time.ianaZone, 'Asia/Shanghai');
-      expect(ianaOnly.time.localDate, isNull);
-      expect(ianaOnly.time.localTime, isNull);
-      expect(ianaOnly.time.timeZoneEvidence, TimeZoneEvidence.ianaOnly);
+        // R3/T3: an IANA-only snapshot resolves its offset and local time
+        // from the pinned tzdb (Asia/Shanghai, 2026-12-18T00:30Z → 08:30).
+        // The evidence stays `ianaOnly`: the offset was derived from zone
+        // rules, not reported by the caller.
+        final ianaOnly = captureLocalAgentRequestSnapshot(
+          profile: profile,
+          binding: binding,
+          clock: timeClock,
+          requestId: 'req-iana',
+          ianaZone: 'Asia/Shanghai',
+        );
+        expect(ianaOnly.time.ianaZone, 'Asia/Shanghai');
+        expect(ianaOnly.time.localDate, '2026-12-18');
+        expect(ianaOnly.time.localTime, '08:30');
+        expect(ianaOnly.time.weekday, 5);
+        expect(ianaOnly.time.utcOffsetMinutes, 480);
+        expect(ianaOnly.time.timeZoneEvidence, TimeZoneEvidence.ianaOnly);
 
-      final both = captureLocalAgentRequestSnapshot(
-        profile: profile,
-        binding: binding,
-        clock: timeClock,
-        requestId: 'req-both',
-        ianaZone: 'Asia/Shanghai',
-        utcOffsetMinutes: 480,
-      );
-      expect(both.time.localDate, '2026-12-18');
-      expect(both.time.timeZoneEvidence, TimeZoneEvidence.explicitIana);
+        // A structurally valid IANA id outside the pinned database stays
+        // explicitly unknown: no offset, no local time, nothing guessed.
+        final unknownIana = captureLocalAgentRequestSnapshot(
+          profile: profile,
+          binding: binding,
+          clock: timeClock,
+          requestId: 'req-iana-unknown',
+          ianaZone: 'Mars/Phobos',
+        );
+        expect(unknownIana.time.ianaZone, 'Mars/Phobos');
+        expect(unknownIana.time.localDate, isNull);
+        expect(unknownIana.time.localTime, isNull);
+        expect(unknownIana.time.utcOffsetMinutes, isNull);
+        expect(unknownIana.time.timeZoneEvidence, TimeZoneEvidence.ianaOnly);
+        expect(
+          unknownIana.timeTail(),
+          contains('时区：Mars/Phobos（IANA；当前偏移未知）'),
+        );
+        expect(
+          unknownIana.timeTail(),
+          contains('当前本地时间：未知（IANA 时区规则未覆盖，不推断）'),
+        );
 
-      // Explicit location is only what the caller supplied; the snapshot
-      // itself never carries or infers one.
-      expect(binding.toString(), isNot(contains('上海')));
-    });
+        // An explicit offset still wins when both are supplied (T1 compat).
+        final both = captureLocalAgentRequestSnapshot(
+          profile: profile,
+          binding: binding,
+          clock: timeClock,
+          requestId: 'req-both',
+          ianaZone: 'Asia/Shanghai',
+          utcOffsetMinutes: 480,
+        );
+        expect(both.time.localDate, '2026-12-18');
+        expect(both.time.timeZoneEvidence, TimeZoneEvidence.explicitIana);
+
+        // Explicit location is only what the caller supplied; the snapshot
+        // itself never carries or infers one.
+        expect(binding.toString(), isNot(contains('上海')));
+      },
+    );
 
     test('(scope, requestId) is idempotent: retries reuse the snapshot, new requests move on', () {
       final profile = _profile();
