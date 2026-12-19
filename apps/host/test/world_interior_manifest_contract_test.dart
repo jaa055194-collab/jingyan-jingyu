@@ -164,7 +164,8 @@ void main() {
       expect(resolveRoomForActivity('reading', rooms), 'study');
       expect(resolveRoomForActivity('cooking', rooms), 'ldk');
       expect(resolveRoomForActivity('waitingForYou', rooms), 'foyer');
-      expect(resolveRoomForActivity('wateringPlants', rooms), isNull);
+      // R3/W4：补齐 wateringPlants → ldk（此前 14 项映射遗漏该活动）。
+      expect(resolveRoomForActivity('wateringPlants', rooms), 'ldk');
       expect(resolveRoomForActivity('reading', rooms, preferredRoomId: 'attic'), isNull);
       expect(resolveRoomForActivity('reading', rooms, preferredRoomId: 'gallery'), 'gallery');
     });
