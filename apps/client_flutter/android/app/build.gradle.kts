@@ -447,6 +447,9 @@ dependencies {
     // RAR4/RAR5 reading for the device-local Live2D import (read-only; the UnRAR licence text
     // ships in THIRD_PARTY_NOTICES.md and assets/licenses/junrar.txt).
     implementation("com.github.junrar:junrar:8.1.2")
+    // R3/G5: system-scheduled compensation for on-device DSH task reminders. The
+    // worker only reads durable state; it never starts the DSH runtime.
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
     testImplementation("junit:junit:4.13.2")
 }
 

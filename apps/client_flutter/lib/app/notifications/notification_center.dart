@@ -228,6 +228,11 @@ class NotificationIntentCenter {
   List<NotificationEffect> onRead(String conversationId, int readSeq) =>
       _ledger.onRead(conversationId, readSeq);
 
+  /// R3/G5: cancels task-channel rows by row key (approval handled, resume
+  /// offer retired or a stale background row).
+  List<NotificationEffect> cancelTaskRows(Set<String> rowKeys) =>
+      _ledger.cancelTaskRows(rowKeys);
+
   /// Switches the active account; cancels every row of the old account.
   List<NotificationEffect> setAccount(String? accountId) =>
       _ledger.setAccount(accountId);

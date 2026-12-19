@@ -429,6 +429,15 @@ class _ShellHomeState extends State<_ShellHome> {
           bindingRevoker: (next) => bindingSync.revokeIfChanged(next),
           sessionTargetProvider: coordinatorRef.currentTarget,
           sessionTargetResolver: coordinatorRef.resolveTarget,
+          // R3/G5: enabling with unfinished work asks resume vs. a fresh
+          // generation. The second explicit confirmation only stores a
+          // single-use permit; it never enables DSH by itself.
+          resumeAdvisor: OfficialResumeAdvisor(
+            offer: () => model.agentTaskRecovery.gate.offer,
+            present: () => model.agentTaskRecovery.gate.present(),
+            accept: () => model.confirmAgentResume(),
+            decline: () => model.declineAgentResume(),
+          ),
         );
         _ownsOfficialAgent = true;
       }

@@ -899,6 +899,7 @@ class OfficialRuntimeCoordinator(
         installProgress = installProgress ?: lastSnapshot.installProgress,
         runningTasks = lastSnapshot.runningTasks,
         pendingApprovals = lastSnapshot.pendingApprovals,
+        pendingApprovalRefs = lastSnapshot.pendingApprovalRefs,
         queuedTasks = lastSnapshot.queuedTasks,
         updatedAtMs = scheduler.nowMs(),
     )

@@ -17,6 +17,9 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import com.jingyu.client_flutter.official.AgentTaskNotifications
+import com.jingyu.client_flutter.official.AgentTaskRecoveryChannel
+import com.jingyu.client_flutter.official.AgentTaskRecoveryScheduler
 import com.jingyu.client_flutter.official.OfficialRuntimeChannel
 import com.jingyu.client_flutter.official.OfficialWebViewPlugin
 import java.io.File
@@ -74,6 +77,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
     private lateinit var channel: MethodChannel
     private lateinit var voiceCallChannel: MethodChannel
     private var officialRuntimeChannel: OfficialRuntimeChannel? = null
+    private var agentTaskRecoveryChannel: AgentTaskRecoveryChannel? = null
     private var pendingRecordPermissionResult: MethodChannel.Result? = null
     private var pendingCameraPermissionResult: MethodChannel.Result? = null
     private val voiceCallMedia by lazy {
@@ -125,6 +129,14 @@ private const val REQUEST_RECORD_AUDIO = 1203
             flutterEngine.dartExecutor.binaryMessenger,
             applicationContext,
         ).also { it.attach() }
+        agentTaskRecoveryChannel?.detach()
+        agentTaskRecoveryChannel = AgentTaskRecoveryChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            applicationContext,
+        ).also { it.attach() }
+        // R3/G5: (re)ensure the periodic compensation work only when this device
+        // has G5 state; it never starts DSH.
+        AgentTaskRecoveryScheduler.syncIfNeeded(applicationContext)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jingyu/platform")
         channel.setMethodCallHandler { call, result ->
             try {
@@ -137,6 +149,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
                             "notificationPermission" to ShellNotifications.allowed(this),
                             "notificationConversationId" to pendingNotificationTarget?.get("conversationId"),
                             "notificationTarget" to pendingNotificationTarget,
+                            "notificationTargetKind" to pendingNotificationTarget?.get("targetKind"),
                             "biometricAvailable" to biometricAvailable(),
                             "pendingShare" to pendingShare
                         ))
@@ -679,6 +692,36 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
      */
     private fun readNotificationTarget(incoming: Intent?): Map<String, Any?>? {
         val intent = incoming ?: return null
+        // R3/G5 task-channel row: recall the same run/schedule, never a
+        // conversation. All task extras are consumed exactly once.
+        val taskRowKey = intent.getStringExtra(AgentTaskNotifications.EXTRA_ROW_KEY)
+        if (taskRowKey != null) {
+            intent.removeExtra(AgentTaskNotifications.EXTRA_ROW_KEY)
+            val rowKey = taskRowKey.takeIf { it.isNotBlank() && it.length <= 256 }
+            val intentKey = boundedExtra(intent, AgentTaskNotifications.EXTRA_INTENT_KEY)
+            val targetKind = boundedExtra(intent, AgentTaskNotifications.EXTRA_TARGET_KIND)
+            val runId = boundedExtra(intent, AgentTaskNotifications.EXTRA_RUN_ID)
+            val scheduleId = boundedExtra(intent, AgentTaskNotifications.EXTRA_SCHEDULE_ID)
+            val sessionId = boundedExtra(intent, AgentTaskNotifications.EXTRA_SESSION_ID)
+            val accountId = boundedExtra(intent, AgentTaskNotifications.EXTRA_ACCOUNT_ID)
+            val revision = intent.getIntExtra(AgentTaskNotifications.EXTRA_REVISION, 0).coerceAtLeast(0)
+            intent.removeExtra(AgentTaskNotifications.EXTRA_REVISION)
+            if (rowKey == null) return null
+            return mapOf(
+                "conversationId" to "",
+                "channel" to "task",
+                "accountId" to accountId,
+                "messageId" to "",
+                "seq" to 0,
+                "targetKind" to targetKind.ifEmpty { AgentTaskNotifications.TARGET_RUN },
+                "runId" to runId,
+                "scheduleId" to scheduleId,
+                "sessionId" to sessionId,
+                "rowKey" to rowKey,
+                "intentKey" to intentKey,
+                "revision" to revision,
+            )
+        }
         val conversationId = intent.getStringExtra(MessageNotifications.EXTRA_CONVERSATION_ID)
             ?: return null
         intent.removeExtra(MessageNotifications.EXTRA_CONVERSATION_ID)
@@ -737,6 +780,8 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
         voiceCallMedia.release()
         officialRuntimeChannel?.detach()
         officialRuntimeChannel = null
+        agentTaskRecoveryChannel?.detach()
+        agentTaskRecoveryChannel = null
         if (::channel.isInitialized) channel.setMethodCallHandler(null)
         if (::voiceCallChannel.isInitialized) voiceCallChannel.setMethodCallHandler(null)
         super.cleanUpFlutterEngine(flutterEngine)

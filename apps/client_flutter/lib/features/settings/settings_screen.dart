@@ -1108,7 +1108,9 @@ class _OfficialAgentSection extends StatelessWidget {
                     onChanged: controller.canToggle
                         ? (bool value) {
                             if (value) {
-                              unawaited(controller.setEnabled(true));
+                              // R3/G5: enabling asks resume vs. fresh generation
+                              // whenever a real original-session offer exists.
+                              unawaited(controller.requestEnable(context));
                             } else {
                               unawaited(controller.requestClose(context));
                             }
@@ -1244,7 +1246,8 @@ class _OfficialAgentSection extends StatelessWidget {
                           if (controller.canRetry)
                             TextButton(
                               key: OfficialAgentKeys.retry,
-                              onPressed: () => unawaited(controller.retry()),
+                              onPressed: () =>
+                                  unawaited(controller.requestRetry(context)),
                               child: const Text('重试'),
                             ),
                         ],

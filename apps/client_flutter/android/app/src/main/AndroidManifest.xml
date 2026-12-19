@@ -57,6 +57,8 @@
         <service android:name=".KeepAliveService" android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
         <receiver android:name=".CallTimeoutReceiver" android:exported="false" />
+        <!-- R3/G5：任务通知被划掉/清除时记录 dismissed 修订，避免 WorkManager 重复提示同一修订。 -->
+        <receiver android:name=".official.AgentTaskDismissReceiver" android:exported="false" />
         <!-- R3/G1：官方 DSH 运行时前台通知/退出核验壳；不自动复活（START_NOT_STICKY）。 -->
         <service
             android:name=".official.OfficialRuntimeService"
