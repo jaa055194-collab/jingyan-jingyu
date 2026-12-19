@@ -24,6 +24,7 @@ import '../model_center/local_model_settings_screen.dart';
 import '../search/search_screen.dart';
 import '../voice/voice_call_list_screen.dart';
 import '../voice/voice_workbench_launcher.dart';
+import '../world/street3d_perf_screen.dart';
 import '../world/world_status_screen.dart';
 import 'ai_config_route.dart';
 import 'model_hub_route.dart';
@@ -74,6 +75,18 @@ class DeveloperSettingsScreen extends StatelessWidget {
                       appBar: AppBar(title: const Text('模块测试与性能探针')),
                       body: const ModuleTestPanel(),
                     ),
+                  ),
+                ),
+              ),
+              _entry(
+                context,
+                key: const Key('open-street3d-perf'),
+                icon: Icons.speed_outlined,
+                title: '3D 性能诊断',
+                subtitle: '查看/开启 3D 每秒采集、当前画质档与最近窗口；仅导出脱敏计数（R3/W6）',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => Street3DPerfScreen(model: model),
                   ),
                 ),
               ),

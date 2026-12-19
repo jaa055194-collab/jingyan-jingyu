@@ -6,12 +6,12 @@
 
 | 路径 | 内容 |
 |---|---|
-| [PROTOCOL.md](PROTOCOL.md) | 宿主和页面之间的桥接协议（v1.6） |
+| [PROTOCOL.md](PROTOCOL.md) | 宿主和页面之间的桥接协议（v1.8；含 W6 画质档表与 1 Hz 遥测字段） |
 | `web/index.html`、`web/src/` | 页面入口和各模块（`vrm*.js` 是 VRM 居民，`interior.js`/`interior-build.js` 是室内 cell、门与碰撞） |
 | `web/vendor/` | three.js r160 与 three-vrm 3.4.3 的原样副本 |
 | `web/assets/vrm/` | 随包默认 VRM（`default.glb`，Seed-san by VirtualCast, Inc.，VRM Public License 1.0，见 CREDITS.md） |
 | `web/assets/interior/` | 室内 manifest 与真实 GLB cells（`cells/`，Poly Haven CC0 素材，Blender headless 减面/降纹理） |
-| `scripts/` | 本地静态服务 `serve.mjs`、冒烟截图 `smoke.mjs`、VRM 检查 `vrm-check.mjs`、室内取证 `interior-check.mjs`、资产构建/校验 `build-interior-glb.py`、`build-interior-manifest.mjs`、`verify-interior-assets.mjs` |
+| `scripts/` | 本地静态服务 `serve.mjs`、冒烟截图 `smoke.mjs`、VRM 检查 `vrm-check.mjs`、室内取证 `interior-check.mjs`、W6 画质/性能采样 `w6-perf-check.mjs`、资产构建/校验 `build-interior-glb.py`、`build-interior-manifest.mjs`、`verify-interior-assets.mjs` |
 | `test_node/` | node:test 测试 |
 | [CREDITS.md](CREDITS.md) | 代码来源、`web/vendor/` 与室内资产的哈希和许可证 |
 
@@ -29,7 +29,17 @@ node scripts/serve.mjs    # 或 npm run serve；端口默认 8765，可用参数
 
 然后在浏览器打开 <http://127.0.0.1:8765/web/index.html?demo=1>。普通浏览器里没有 `Street3DBridge`，`?demo=1` 让页面改用内置的 demo 宿主（`web/src/demo-host.js`），街区和居民都是合成数据；不带 `?demo=1` 时页面停在“等待宿主”提示。不能直接双击打开 HTML 文件，因为 ES 模块不能从 `file://` 加载。
 
-demo 参数：`&focus=<spaceId>` 飞到一栋别墅，`&focus=resident:<residentId>` 飞到某个居民（VRM 近景用），`&quality=`、`&adaptive=0`、`&theme=` 控制画质与主题，`&vrm=0` 关闭 VRM 以对比 chibi，`&vrm=<同源路径>` 模拟宿主下发本机模型引用，`&cell=<roomId>` 指定室内起始 cell（demo/取证用），`&assets=0` 强制程序化室内回退（真实 GLB 对照与回归用）。`&street=1`、`&home=1` 含义不变。
+demo 参数：`&focus=<spaceId>` 飞到一栋别墅，`&focus=resident:<residentId>` 飞到某个居民（VRM 近景用），`&quality=low|mid|high`、`&adaptive=0`、`&theme=` 控制画质与主题，`&stats=1000` 让 demo 宿主在 `hello-ack` 请求 1 Hz 遥测窗口（W6 取证用；默认 0），`&vrm=0` 关闭 VRM 以对比 chibi，`&vrm=<同源路径>` 模拟宿主下发本机模型引用，`&cell=<roomId>` 指定室内起始 cell（demo/取证用），`&assets=0` 强制程序化室内回退（真实 GLB 对照与回归用）。`&street=1`、`&home=1` 含义不变。
+
+W6 画质与性能采样（同机同画质 Before/After；只读 CDP 探针，不改页面代码；`--pkg` 可指向基线或改动后的包目录）：
+
+```sh
+node scripts/w6-perf-check.mjs --pkg=. --out=<证据目录> --prefix=after \
+  --scenario=street|home|home-walk|static-entry --quality=high --adaptive=0 --stats=1000 \
+  --gpu=swiftshader|d3d11 --warmup=8000 --sample=30000 [--delay-cell=foyer --delay-ms=1500]
+```
+
+输出 `<prefix>-<scenario>-<quality>.json`（实际绘制帧数/活跃窗、渲染 FPS 与 P50/P95/P99、1% low、首帧、JS 堆峰值、长任务、页面 v1.8 `window` 原值、`profile`/`assets`/`milestones`/`actions`、GLB 请求计数、错误）和 ready/end/static 截图。`--gpu=swiftshader` 标记 `edge-swiftshader`，`--gpu=d3d11` 标记 `edge-hardware`；两者都不是 Android 真机。
 
 ## 冒烟截图
 

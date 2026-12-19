@@ -22,7 +22,8 @@ import {
   validateDoorState, validateFocus, validateHelloAck, validateHome, validateHomeRoom, validateLayout, validatePlayer, validatePresence, validateTheme, validateVrmModel,
 } from './protocol.js';
 import { createStage } from './stage.js';
-import { adaptRenderScale } from './quality.js';
+import { adaptRenderScale, QUALITY_PROFILE_VERSION } from './quality.js';
+import { createWindowMeter, windowPayload } from './stats.js';
 import { buildStreet } from './street.js';
 import { buildVilla } from './villa.js';
 import { VrmRuntime } from './vrm.js';
@@ -99,7 +100,77 @@ const flags = { acked: false, laidOut: false, paused: false, readyPending: false
 const villas = new Map(); // spaceId -> { villa, space }; space is the applied layout entry with its slot
 const actors = new Map(); // residentId -> ResidentActor, only the residents on screen
 const interp = new SnapshotInterpolator();
-const perf = { frames: 0, cpuMs: 0, calls: 0, since: 0 };
+const perf = { frames: 0, cpuMs: 0, calls: 0, since: 0, cpuPeakMs: 0, callsSum: 0, callsPeak: 0 };
+// W6 telemetry: page epoch, render-interval meter, per-entry content milestones and action
+// round-trip diagnostics. All of it only records while statsIntervalMs >= 1000 was negotiated;
+// with stats off the meter holds no buffers and only cheap timestamp marks remain.
+const pageEpoch = performance.now();
+const frameMeter = createWindowMeter();
+let statsEnabled = false;
+let lastStats = null;
+let statsSegment = 0;
+let statsWindowSeq = 0;
+const milestones = {
+  pageReadyMs: null, homeReceivedMs: null, shellAttachedMs: null, cellAttachedMs: null,
+  firstContentSubmitMs: null, visualConfirmedMs: null, interactiveReadyMs: null,
+};
+let pendingCellMilestone = null;
+const actions = { submitted: 0, applied: 0, failed: 0, pending: new Map(), samples: [] };
+
+function markMilestone(name, at = performance.now()) {
+  if (milestones[name] === null) milestones[name] = Math.round((at - pageEpoch) * 10) / 10;
+}
+
+function resetHomeMilestones() {
+  for (const key of ['homeReceivedMs', 'shellAttachedMs', 'cellAttachedMs', 'firstContentSubmitMs', 'visualConfirmedMs', 'interactiveReadyMs']) {
+    milestones[key] = null;
+  }
+}
+
+// A new measurement segment starts on pause, hidden, reload/hello, quality change and home entry
+// so an interval or frame count never crosses a scene or lifecycle boundary.
+function startPerfSegment(at = performance.now()) {
+  statsSegment += 1;
+  if (statsEnabled) frameMeter.reset(at);
+}
+
+function noteActionSubmitted(kind, key = '') {
+  if (!statsEnabled) return;
+  actions.submitted += 1;
+  actions.pending.set(`${kind}:${key}`, performance.now());
+  if (actions.pending.size > 32) {
+    const oldest = actions.pending.keys().next().value;
+    actions.pending.delete(oldest);
+    actions.failed += 1;
+  }
+}
+
+function noteActionApplied(kind, key = '') {
+  if (!statsEnabled) return;
+  const exact = `${kind}:${key}`;
+  let startedAt;
+  if (actions.pending.has(exact)) {
+    startedAt = actions.pending.get(exact);
+    actions.pending.delete(exact);
+  } else {
+    for (const [k, t] of actions.pending) {
+      if (k.startsWith(`${kind}:`)) { startedAt = t; actions.pending.delete(k); break; }
+    }
+  }
+  if (startedAt === undefined) return;
+  actions.applied += 1;
+  actions.samples.push({ kind, ms: Math.round(Math.max(0, performance.now() - startedAt) * 10) / 10 });
+  if (actions.samples.length > 50) actions.samples.shift();
+}
+
+function onInteriorAssets(ev) {
+  if (!ev || typeof ev !== 'object') return;
+  if (ev.kind === 'shell') markMilestone('shellAttachedMs');
+  if (ev.kind === 'cell' && ev.cellId) {
+    if (ev.cellId === currentCell || ev.cellId === pendingCellMilestone) markMilestone('cellAttachedMs');
+    else if (currentCell === null) pendingCellMilestone = ev.cellId;
+  }
+}
 // Adaptive resolution: frame intervals of consecutive frames, evaluated every two seconds.
 const adaptive = { scale: { scale: 1, slow: 0, fast: 0 }, frames: 0, sumMs: 0, since: 0, last: 0 };
 const raycaster = new THREE.Raycaster();
@@ -178,10 +249,13 @@ function demoConfig() {
   const theme = params.get('theme');
   const quality = params.get('quality');
   const adaptive = params.get('adaptive');
+  const stats = params.get('stats');
   const vrm = params.get('vrm');
   if (theme === 'light' || theme === 'dark') c.theme = theme;
   if (quality === 'high' || quality === 'mid' || quality === 'low') c.quality = quality;
   if (adaptive === '0') c.adaptiveResolution = false;
+  // W6 evidence driver: ?stats=1000 turns on the demo host's 1 Hz stats capture.
+  if (stats === '1000' || stats === '0') c.statsIntervalMs = Number(stats);
   if (vrm === '0') c.vrm = { enabled: false };
   else if (vrm && vrm !== '1') c.vrm = { url: vrm, modelId: 'demo-local-model' };
   return c;
@@ -694,6 +768,10 @@ function onHome(p, ref) {
   reportErrors(r.errors, ref);
   if (!r.home) return;
   clearHome();
+  resetHomeMilestones();
+  markMilestone('homeReceivedMs');
+  startPerfSegment();
+  noteActionApplied('enter-home');
   homeSnapshot = r.home;
   sceneMode = 'home';
   setStreetVisible(false);
@@ -716,13 +794,17 @@ function onHome(p, ref) {
 function enterInterior() {
   doorStates = createDoorStates(interiorManifest);
   doorAuthority = createDoorAuthority();
-  interior = buildInterior(interiorManifest, doorStates, { theme: config.theme, useAssets: params.get('assets') !== '0' });
+  pendingCellMilestone = null;
+  interior = buildInterior(interiorManifest, doorStates, {
+    theme: config.theme, useAssets: params.get('assets') !== '0', onAssets: onInteriorAssets,
+  });
   stage.scene.add(interior.group);
   const entry = interiorManifest.doors.find((d) => d.connects.includes('outside')) ?? interiorManifest.doors[0];
   const defaultCell = entry.connects.find((c) => c !== 'outside') ?? interiorManifest.rooms[0].id;
   // Host-selected room first (re-entry), then ?cell=<id> (demo/evidence), then the entry cell.
   const requested = [homeSnapshot?.roomId, params.get('cell')].find((id) => interiorManifest.rooms.some((r) => r.id === id));
   currentCell = requested ?? defaultCell;
+  if (pendingCellMilestone === currentCell) markMilestone('cellAttachedMs');
   const startDoor = interiorManifest.doors.find((d) => d.openDeg !== null && d.connects.includes(currentCell) && !d.connects.includes('outside'))
     ?? interiorManifest.doors.find((d) => d.connects.includes(currentCell));
   const spawn = startDoor ? spawnInside(interiorManifest, startDoor, currentCell) : spawnInside(interiorManifest, entry, currentCell);
@@ -927,6 +1009,7 @@ function onDoorState(p, ref) {
   }
   reportErrors(r.errors, ref);
   if (!applyDoorState(r.door)) return;
+  noteActionApplied('door', r.door.doorId);
   interior?.applyDoorAngles();
   updateHint();
   requestRender();
@@ -959,6 +1042,7 @@ function onArrive({ mode, spaceId, quiet }) {
   syncButton();
   if (sceneMode === 'street') refreshResidents();
   if (quiet || mode === 'home') return;
+  noteActionApplied('tap');
   if (mode === 'overview') bridge.send('camera', cameraPayload('overview'));
   // camera knows only overview and villa: a resident focus reports the villa the resident is at.
   else if (spaceId) bridge.send('camera', cameraPayload('villa', spaceId));
@@ -1135,6 +1219,10 @@ function stopFrames() {
   raf = 0;
   adaptive.last = 0;
   input.clear('stopFrames');
+  if (statsEnabled) {
+    statsSegment += 1;
+    frameMeter.reset(null);
+  }
 }
 
 function drawFrame(now) {
@@ -1161,6 +1249,7 @@ function sendWalkInput(now, moveX, moveZ, x, z, { indoor = false, cellId = null 
   inputSeq += 1;
   rememberPending(pendingInputs, { seq: inputSeq, x, z });
   bridge.send('input', inputPayload({ seq: inputSeq, moveX, moveZ, x, z, indoor, cellId }));
+  noteActionSubmitted('input', inputSeq);
 }
 
 // Advances the camera and the residents, draws one frame and says whether another one is needed.
@@ -1268,15 +1357,31 @@ function step(now) {
   updateHint();
   stage.setViewDistance(sceneMode === 'home' ? 18 : rig.view.radius);
   perf.calls = stage.render();
+  const submittedAt = performance.now();
+  const stepMs = submittedAt - t0;
   perf.frames += 1;
-  perf.cpuMs += performance.now() - t0;
+  perf.cpuMs += stepMs;
+  if (stepMs > perf.cpuPeakMs) perf.cpuPeakMs = stepMs;
+  perf.callsSum += perf.calls;
+  if (perf.calls > perf.callsPeak) perf.callsPeak = perf.calls;
+  if (statsEnabled) frameMeter.mark(submittedAt);
   if (flags.readyPending) {
     flags.readyPending = false;
+    markMilestone('pageReadyMs', submittedAt);
     bridge.send('ready', readyPayload({ restored: false, spaces: sceneMode === 'home' ? 1 : villas.size, residents: sceneMode === 'home' ? homeActors.size : actors.size }));
   }
   if (flags.restoredPending) {
     flags.restoredPending = false;
+    markMilestone('pageReadyMs', submittedAt);
     bridge.send('ready', readyPayload({ restored: true, spaces: sceneMode === 'home' ? 1 : villas.size, residents: sceneMode === 'home' ? homeActors.size : actors.size }));
+  }
+  // W6 content-ready milestone: the first submitted frame that includes the real shell and the
+  // current room cell (never the old single-room placeholder while the manifest is still loading).
+  if (sceneMode === 'home' && milestones.firstContentSubmitMs === null && currentCell
+    && milestones.shellAttachedMs !== null && milestones.cellAttachedMs !== null) {
+    markMilestone('firstContentSubmitMs', submittedAt);
+    markMilestone('interactiveReadyMs', submittedAt);
+    requestAnimationFrame(() => markMilestone('visualConfirmedMs'));
   }
   return busy;
 }
@@ -1432,6 +1537,7 @@ function onPlayer(p, ref) {
         motion: interiorPlayer.moving ? 'walk' : 'idle',
       }, 0);
     }
+    noteActionApplied('input', correction.seq);
     if (result.distance > 0 || result.snapped || correction.cellId) {
       requestRender();
       updateHint();
@@ -1442,6 +1548,7 @@ function onPlayer(p, ref) {
   lastStreetPlayerSeq = correction.seq;
   inputSeq = Math.max(inputSeq, correction.seq);
   const result = reconcilePlayer(player, correction, pendingInputs);
+  noteActionApplied('input', correction.seq);
   if (result.distance > 0 || result.snapped) {
     requestRender();
     updateHint();
@@ -1567,7 +1674,10 @@ function toggleDoorFromPage(doorId) {
   interior.applyDoorAngles();
   doorHintOverride = null;
   selectedTarget = { kind: 'door', id: doorId };
-  if (bridge && !bridge.dead) bridge.send('door-interact', doorInteractPayload({ doorId, open }));
+  if (bridge && !bridge.dead) {
+    bridge.send('door-interact', doorInteractPayload({ doorId, open }));
+    noteActionSubmitted('door', doorId);
+  }
   updateHint();
   requestRender();
 }
@@ -1589,11 +1699,14 @@ function onInteract() {
     const rec = villas.get(t.id);
     if (rec?.space.relation === 'self') {
       bridge.send('enter-home', enterHomePayload({ spaceId: t.id, doorId: 'entry' }));
+      noteActionSubmitted('enter-home', t.id);
     } else {
       bridge.send('tap', tapPayload('villa', t.id));
+      noteActionSubmitted('tap', t.id);
     }
   } else {
     bridge.send('tap', tapPayload('resident', t.id, actors.get(t.id).group.userData.spaceId));
+    noteActionSubmitted('tap', t.id);
   }
 }
 
@@ -1761,27 +1874,50 @@ function tapAt(clientX, clientY) {
     updateHint();
     if (resident) {
       bridge.send('tap', tapPayload('resident', resident.id, resident.group.userData.spaceId));
+      noteActionSubmitted('tap', resident.id);
     }
     return;
   }
   selectedTarget = null;
   if (hit.target.kind === 'resident') {
     bridge.send('tap', tapPayload('resident', hit.target.id, actors.get(hit.target.id).group.userData.spaceId));
+    noteActionSubmitted('tap', hit.target.id);
     return;
   }
   bridge.send('tap', tapPayload('villa', hit.target.id));
+  noteActionSubmitted('tap', hit.target.id);
   flyVilla(hit.target.id);
 }
 
 // ---- stats ----
 
+function resetPerfWindow(now) {
+  perf.frames = 0;
+  perf.cpuMs = 0;
+  perf.cpuPeakMs = 0;
+  perf.callsSum = 0;
+  perf.callsPeak = 0;
+  perf.since = now;
+}
+
 function startStats(ms) {
   if (statsTimer !== null) clearInterval(statsTimer);
   statsTimer = null;
-  perf.frames = 0;
-  perf.cpuMs = 0;
-  perf.since = performance.now();
-  if (ms >= 1000) statsTimer = setInterval(sendStats, ms);
+  const now = performance.now();
+  const enabled = Number.isFinite(ms) && ms >= 1000;
+  resetPerfWindow(now);
+  if (!enabled) {
+    statsEnabled = false;
+    frameMeter.release();
+    lastStats = null;
+    return;
+  }
+  statsEnabled = true;
+  lastStats = null;
+  statsSegment += 1;
+  statsWindowSeq = 0;
+  frameMeter.reset(now);
+  statsTimer = setInterval(sendStats, ms);
 }
 
 function sendStats() {
@@ -1790,21 +1926,82 @@ function sendStats() {
     return;
   }
   const now = performance.now();
-  const secs = Math.max(0.001, (now - perf.since) / 1000);
-  const mode = flags.paused ? 'paused' : document.hidden ? 'hidden' : raf !== 0 ? 'running' : 'idle';
-  bridge.send('stats', statsPayload({
-    fps: perf.frames / secs,
-    frameMs: perf.frames > 0 ? perf.cpuMs / perf.frames : 0,
+  const elapsedMs = now - perf.since;
+  const secs = Math.max(0.001, elapsedMs / 1000);
+  const frames = perf.frames;
+  // 30 fps acceptance uses drawn frames over the actual active window (tool/perf): a window with
+  // no drawn frames is idle/paused/hidden and never enters the active denominator.
+  const mode = flags.paused ? 'paused' : document.hidden ? 'hidden' : frames > 0 ? 'running' : 'idle';
+  const win = frameMeter.take();
+  const windowBlock = windowPayload(win.intervalsUs, win.dropped, elapsedMs, {
+    windowSeq: ++statsWindowSeq,
+    segment: statsSegment,
+    frames,
+    durationMs: Math.max(0, Math.round(elapsedMs)),
+    renderedFrames: frames,
+    cpuStepMeanMs: frames > 0 ? perf.cpuMs / frames : null,
+    cpuStepPeakMs: frames > 0 ? perf.cpuPeakMs : null,
+    callsMean: frames > 0 ? perf.callsSum / frames : null,
+    callsPeak: perf.callsPeak,
+    triangles: stage.renderer.info.render.triangles,
+    geometries: stage.renderer.info.memory.geometries,
+    textures: stage.renderer.info.memory.textures,
+    programs: stage.renderer.info.programs?.length ?? 0,
+  });
+  const eff = stage.effective();
+  const vrm = vrmRuntime ? vrmRuntime.stats() : null;
+  const info = interior?.info?.();
+  const heapUsedMb = typeof performance !== 'undefined' && performance.memory
+    ? performance.memory.usedJSHeapSize / (1024 * 1024)
+    : undefined;
+  const payload = statsPayload({
+    fps: frames / secs,
+    frameMs: frames > 0 ? perf.cpuMs / frames : 0,
     calls: perf.calls,
     mode,
-    pixelRatio: stage.renderer.getPixelRatio(),
-    renderScale: stage.renderScale,
-    vrm: vrmRuntime ? vrmRuntime.stats() : null,
+    pixelRatio: eff.pixelRatio,
+    renderScale: eff.renderScale,
+    vrm,
     ...counts,
-  }));
-  perf.frames = 0;
-  perf.cpuMs = 0;
-  perf.since = now;
+    heapUsedMb,
+    window: windowBlock,
+    profile: {
+      quality: eff.quality,
+      profileVersion: QUALITY_PROFILE_VERSION,
+      adaptiveResolution: config.adaptiveResolution === true,
+      pixelRatio: eff.pixelRatio,
+      renderScale: eff.renderScale,
+      bufferWidth: eff.bufferWidth,
+      bufferHeight: eff.bufferHeight,
+      antialias: eff.antialias,
+      shadowMapSize: eff.profile.shadowMapSize,
+      pageEpochMs: pageEpoch,
+    },
+    assets: {
+      mode: sceneMode === 'home' ? (info?.mode === 'glb' || info?.mode === 'procedural' ? info.mode : 'legacy') : 'none',
+      shellReady: !!info?.shell,
+      currentCellReady: !!(currentCell && info?.cells?.some((c) => c.id === currentCell)),
+      loadedCells: info?.cells?.length ?? 0,
+      doorLeaves: Array.isArray(info?.doorLeaves) ? info.doorLeaves.length : 0,
+      loadedVrm: !!vrmRuntime?.available?.(),
+      visibleActors: sceneMode === 'home' ? homeActors.size : actors.size,
+      vrmInstances: vrm?.instances ?? vrmState?.instances ?? 0,
+    },
+    milestones: { ...milestones },
+    actions: {
+      submitted: actions.submitted,
+      applied: actions.applied,
+      failed: actions.failed,
+      pending: actions.pending.size,
+      samples: actions.samples.splice(0),
+    },
+  });
+  lastStats = payload;
+  bridge.send('stats', payload);
+  actions.submitted = 0;
+  actions.applied = 0;
+  actions.failed = 0;
+  resetPerfWindow(now);
 }
 
 // Read-only diagnostics for the local smoke/evidence scripts (not part of the bridge protocol).
@@ -1843,6 +2040,13 @@ globalThis.__street3d = {
     id: s.id, target: s.target, open: s.open, revision: doorAuthority.revisions.get(s.id) ?? null,
   })) : null),
   selected: () => (selectedTarget ? { ...selectedTarget } : null),
+  // W6 diagnostics: the effective render profile, capture state, content milestones and the
+  // last stats envelope that was actually sent to the host.
+  profile: () => (stage ? stage.effective() : null),
+  telemetry: () => ({
+    enabled: statsEnabled, segment: statsSegment, windowSeq: statsWindowSeq,
+    milestones: { ...milestones }, lastStats,
+  }),
   interiorGraph: () => {
     if (!interior) return null;
     return { ...(interior.info?.() ?? {}), visible: interior.group.visible, cells: interior.cells };

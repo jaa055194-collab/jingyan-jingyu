@@ -100,6 +100,7 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
     }
     group.add(g);
     cellGroups.set(room.id, g);
+    try { onAssets({ kind: 'cell', cellId: room.id, mode: 'procedural' }); } catch { /* listener */ }
   }
 
   function buildDoor(door) {
@@ -151,7 +152,7 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
     shellScene = null;
     leafNodes.clear();
     if (typeof console !== 'undefined') console.warn(`[interior] falling back to the procedural interior: ${reason}`);
-    try { onAssets({ mode: 'procedural', reason }); } catch { /* ignore */ }
+    try { onAssets({ kind: 'fallback', mode: 'procedural', reason }); } catch { /* ignore */ }
     for (const id of cells) if (!cellGroups.has(id)) buildCell(manifest.rooms.find((r) => r.id === id));
     const wantDoors = new Set(manifest.doors.filter((d) => d.connects.some((c) => cells.includes(c))).map((d) => d.id));
     for (const id of wantDoors) if (!doorNodes.has(id)) {
@@ -174,7 +175,7 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
         if (node) leafNodes.set(doorId, { node, bakedY: node.rotation.y });
       }
       applyDoorAngles();
-      try { onAssets({ mode: 'glb', doors: leafNodes.size }); } catch { /* ignore */ }
+      try { onAssets({ kind: 'shell', mode: 'glb', doors: leafNodes.size }); } catch { /* ignore */ }
     } catch (e) {
       fallBack(`shell: ${e?.message ?? e}`);
     }
@@ -192,6 +193,7 @@ export function buildInterior(manifest, states, { theme = 'light', assetBase = '
       g.userData = { kind: 'cell', roomId: id, asset: url };
       group.add(g);
       cellGroups.set(id, g);
+      try { onAssets({ kind: 'cell', cellId: id, mode: 'glb' }); } catch { /* listener */ }
     } catch (e) {
       if (assetsMode && cells.includes(id)) buildCell(manifest.rooms.find((r) => r.id === id));
     }

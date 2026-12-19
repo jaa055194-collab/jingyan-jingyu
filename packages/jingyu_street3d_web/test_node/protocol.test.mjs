@@ -80,8 +80,9 @@ describe('protocol.js agrees with PROTOCOL.md', () => {
       assert.equal(r.ok, true, e.type);
       return r.msg;
     };
+    // The v1.8 example shows the W6 App policy: explicit adaptiveResolution:false at high.
     assert.deepEqual(P.validateHelloAck(parsed(ex['hello-ack']).payload),
-      { major: 1, compatible: true, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false, vrm: { enabled: true, url: null, modelId: null } }, errors: [] });
+      { major: 1, compatible: true, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: false, walk: false, vrm: { enabled: true, url: null, modelId: null } }, errors: [] });
     assert.deepEqual(P.validateLayout(parsed(ex.layout).payload), {
       spaces: [{ spaceId: 'demo-home-1', version: 3, style: 'seaside', mainColor: '#4f8fbf', slot: 0, label: ex.layout.payload.spaces[0].label, relation: 'self', roomCount: 0, index: 0 }],
       errors: [],
@@ -222,9 +223,9 @@ describe('page -> host builders', () => {
     assert.deepEqual(JSON.parse(s), { v: 1, type: 'camera', ts: 9, payload: { mode: 'overview' } });
   });
 
-  test('helloPayload advertises v1.7, all caps, the limits and the renderer', () => {
+  test('helloPayload advertises v1.8, all caps, the limits and the renderer', () => {
     assert.deepEqual(P.helloPayload(), {
-      v: '1.7',
+      v: '1.8',
       caps: ['tap', 'camera', 'stats', 'focus', 'theme', 'home', 'vrm', 'interior'],
       limits: { maxSpaces: 12, maxResidents: 8, maxResidentsPerMessage: 32 },
       renderer: { three: 'r160', vrm: '3.4.3', webgl: 2 },
@@ -265,6 +266,53 @@ describe('page -> host builders', () => {
       { fps: 0, frameMs: 0, calls: 0, mode: 'idle', residents: { shown: 0, culled: 0, unplaced: 0 }, pixelRatio: 1.5, renderScale: 0.85 });
     assert.equal('pixelRatio' in P.statsPayload({ pixelRatio: 'x' }), false);
     assert.equal('renderScale' in P.statsPayload({ renderScale: NaN }), false);
+  });
+
+  test('statsPayload v1.8 window/profile/assets/milestones/actions are optional and bounded', () => {
+    const base = { fps: 30, frameMs: 2, calls: 40, mode: 'running', shown: 7, culled: 1, unplaced: 0 };
+    const plain = P.statsPayload(base);
+    for (const key of ['window', 'profile', 'assets', 'milestones', 'actions', 'heapUsedMb']) {
+      assert.equal(key in plain, false, key);
+    }
+    const p = P.statsPayload({
+      ...base,
+      heapUsedMb: 48.236,
+      window: {
+        frames: 30, durationMs: 1000, windowSeq: 4, segment: 2, dropped: 0,
+        intervalCount: 3, intervalsUs: [33400, 33100, 34200, -5, 'x', 99_999_999],
+        fps: 29.7891, p50Ms: 33.41, p99Ms: 34.2, low1Fps: null, low1Unavailable: 'sample_below_100',
+        cpuStepMeanMs: 3.14159, callsPeak: 44, triangles: 4210, textures: 9,
+      },
+      profile: {
+        quality: 'mid', profileVersion: 1, adaptiveResolution: false,
+        pixelRatio: 1.5, renderScale: 1, bufferWidth: 780, bufferHeight: 1688,
+        antialias: true, shadowMapSize: 2048, pageEpochMs: 0,
+      },
+      assets: { mode: 'glb', shellReady: true, currentCellReady: false, loadedCells: 2, doorLeaves: 11, loadedVrm: true, visibleActors: 2, vrmInstances: 2 },
+      milestones: { pageReadyMs: 100, homeReceivedMs: null, shellAttachedMs: 250.44, bogus: 5 },
+      actions: {
+        submitted: 3, applied: 2, failed: 1, pending: 1,
+        samples: [{ kind: 'door', ms: 12.34 }, { kind: 'bogus', ms: 1 }, { kind: 'input', ms: -1 }, { kind: 'tap', ms: 8 }],
+      },
+    });
+    assert.equal(p.heapUsedMb, 48.24);
+    assert.deepEqual(p.window.intervalsUs, [33400, 33100, 34200]);
+    assert.equal(p.window.frames, 30);
+    assert.equal(p.window.durationMs, 1000);
+    assert.equal(p.window.fps, 29.789);
+    assert.equal(p.window.low1Fps, null);
+    assert.equal(p.window.low1Unavailable, 'sample_below_100');
+    assert.equal(p.window.cpuStepMeanMs, 3.14);
+    assert.equal(p.profile.quality, 'mid');
+    assert.equal(p.profile.adaptiveResolution, false);
+    assert.equal(p.profile.bufferWidth, 780);
+    assert.deepEqual(p.assets, { mode: 'glb', shellReady: true, currentCellReady: false, loadedCells: 2, doorLeaves: 11, loadedVrm: true, visibleActors: 2, vrmInstances: 2 });
+    assert.deepEqual(p.milestones, { pageReadyMs: 100, shellAttachedMs: 250.4 });
+    assert.deepEqual(p.actions.samples, [{ kind: 'door', ms: 12.3 }, { kind: 'tap', ms: 8 }]);
+    assert.equal(p.actions.submitted, 3);
+    // Unknown quality falls back to high; invalid asset mode to none.
+    assert.equal(P.statsPayload({ profile: { quality: 'ultra' } }).profile.quality, 'high');
+    assert.equal(P.statsPayload({ assets: { mode: 'x' } }).assets.mode, 'none');
   });
 
   test('inputPayload rounds the move vector and adds pos only for finite numbers', () => {
@@ -535,7 +583,7 @@ describe('v1.7 interior / door messages (all optional)', () => {
 
   test('the new types are listed in PROTOCOL.md sections 4 and 5', () => {
     const spec = readFileSync(new URL('../PROTOCOL.md', import.meta.url), 'utf8');
-    assert.ok(spec.includes('# jingyu_street3d_web 桥接协议 v1.7'));
+    assert.ok(spec.includes('# jingyu_street3d_web 桥接协议 v1.8'));
     const s4 = spec.split(/^## /m).find((part) => part.startsWith('4.'));
     for (const t of ['enter-home', 'door-interact', 'room-change']) assert.ok(s4.includes('`' + t + '`'), t);
     const s5 = spec.split(/^## /m).find((part) => part.startsWith('5.'));

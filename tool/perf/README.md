@@ -46,6 +46,13 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tool/perf/android_captur
 - `gfx-framestats.txt` 的每个 `PROFILEDATA` 段独立计算帧间隔后再汇总，不跨段拼接，也不静默丢弃后续段。
 - 只有原始 `fps`、没有帧数/窗口时长的旧协议快照不足以做 30fps 判定，保持 `CHECK`。
 
+### R3/W6 页面窗口来源
+
+- 页面（协议 1.8，`hello-ack.config.statsIntervalMs=1000`）每秒发一个 `stats` 窗口；`stats.window` 带精确 `frames`、`durationMs`、`windowSeq`、`segment`，以及 `intervalsUs`（相邻两次成功渲染提交的原始整数微秒间隔，最多 600 个）。**30 fps 验收只用 `frames`/`durationMs`**，间隔数组只做卡顿诊断（P50/P95/P99、1% low）。
+- Flutter 侧 `Street3DTelemetryController`（`apps/client_flutter/lib/features/world/street3d_telemetry.dart`）在内存保留最近 120 个窗口；`toWebStatsJson()` 直接产出上面格式的 `web_stats.json`，`toFrameIntervalsJsonl()` 产出逐窗口原始间隔，`toExportJson()` 产出脱敏导出（只有计数与档位）。
+- 60,000 ms 内 1,799 帧是 FAIL（约 29.983 fps，一位小数显示为 30.0），1,800 帧是 PASS；单测 `test_w6_thirty_fps_boundary_uses_raw_frames_not_rounded_fps` 固定这个边界。
+- 桌面 Edge（SwiftShader 或本机 GPU）只用于同机 Before/After 对照，报告里必须标 `edge-swiftshader` / `edge-hardware`；Android 实体设备、PSS/温升和双机动作 P95 仍需按本节采集。
+
 重新解析：
 
 ```powershell

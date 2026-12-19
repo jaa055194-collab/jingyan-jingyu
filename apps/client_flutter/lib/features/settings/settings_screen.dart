@@ -36,6 +36,7 @@ import '../agent/agent_api_client.dart';
 import '../agent/agent_switch_center_screen.dart';
 import '../official_agent/official_web_entry.dart';
 import '../profile/profile_avatar.dart';
+import '../world/street3d_quality.dart';
 import '../voice/voice_workbench_launcher.dart';
 import 'ai_config_route.dart';
 import 'connection_security_notice.dart';
@@ -54,9 +55,18 @@ class SettingsScreen extends StatelessWidget {
     this.onOpenProfile,
     this.plugins,
     this.officialAgent,
+    this.street3dQuality,
+    this.onStreet3DQualityChanged,
   });
   final ShellViewModel model;
   final VoidCallback onBack;
+
+  /// R3/W6 explicit 3D street quality tier. When omitted the screen reads the
+  /// runtime preference; tests pass it together with [onStreet3DQualityChanged].
+  final Street3DQuality? street3dQuality;
+
+  /// Persists a picked tier. Null keeps the selector read-only (no runtime).
+  final Future<void> Function(Street3DQuality)? onStreet3DQualityChanged;
 
   /// Opens the account's profile page. The shell wires this when the profile
   /// surface is available; a null callback keeps the card inert.
@@ -686,6 +696,19 @@ class SettingsScreen extends StatelessWidget {
             ],
             const JySectionHeader(title: '外观'),
             _appearance(context),
+            const JySectionHeader(title: '3D 街区'),
+            _Street3DQualityTile(
+              quality:
+                  street3dQuality ??
+                  (model is ClientRuntime
+                      ? (model as ClientRuntime).street3dQuality
+                      : street3dDefaultQuality),
+              onChanged:
+                  onStreet3DQualityChanged ??
+                  (model is ClientRuntime
+                      ? (model as ClientRuntime).setStreet3DQuality
+                      : null),
+            ),
             const JySectionHeader(title: '通知'),
             JyGroup(
               children: [
@@ -1546,5 +1569,113 @@ class _UnlockScreenState extends State<UnlockScreen> {
         ),
       ),
     ),
+  );
+}
+
+/// R3/W6 "3D 街区画质": shows the current explicit tier and opens a small
+/// single-choice sheet (高清 / 均衡 / 低耗). Picking a tier persists it through
+/// the runtime preference; both 3D entries pick it up on their next handshake.
+class _Street3DQualityTile extends StatefulWidget {
+  const _Street3DQualityTile({required this.quality, required this.onChanged});
+
+  final Street3DQuality quality;
+  final Future<void> Function(Street3DQuality)? onChanged;
+
+  @override
+  State<_Street3DQualityTile> createState() => _Street3DQualityTileState();
+}
+
+class _Street3DQualityTileState extends State<_Street3DQualityTile> {
+  late Street3DQuality _quality = widget.quality;
+
+  @override
+  void didUpdateWidget(covariant _Street3DQualityTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.quality != oldWidget.quality) _quality = widget.quality;
+  }
+
+  Future<void> _pick() async {
+    final canChange = widget.onChanged != null;
+    final picked = await showModalBottomSheet<Street3DQuality>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: JySpace.md),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  JySpace.lg,
+                  JySpace.xs,
+                  JySpace.lg,
+                  JySpace.sm,
+                ),
+                child: Text(
+                  '3D 街区画质',
+                  style: Theme.of(sheetContext).textTheme.titleMedium,
+                ),
+              ),
+              RadioGroup<Street3DQuality>(
+                groupValue: _quality,
+                onChanged: (value) {
+                  if (canChange) Navigator.of(sheetContext).pop(value);
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final tier in const [
+                      Street3DQuality.high,
+                      Street3DQuality.mid,
+                      Street3DQuality.low,
+                    ])
+                      RadioListTile<Street3DQuality>(
+                        key: Key('street3d-quality-${tier.wire}'),
+                        value: tier,
+                        enabled: canChange,
+                        title: Text(tier.label),
+                        subtitle: Text(tier.detail),
+                      ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  JySpace.lg,
+                  JySpace.xs,
+                  JySpace.lg,
+                  0,
+                ),
+                child: Text(
+                  '固定渲染比例，不自动降低分辨率；三档都保留真实室内贴图、抗锯齿与同屏人数。切换后下次进入 3D 街区生效。',
+                  style: Theme.of(sheetContext).textTheme.bodySmall
+                      ?.copyWith(color: JyPalette.of(sheetContext).text3),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    await widget.onChanged?.call(picked);
+    if (mounted) setState(() => _quality = picked);
+  }
+
+  @override
+  Widget build(BuildContext context) => JyGroup(
+    children: [
+      ListTile(
+        key: const Key('settings-street3d-quality'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: JySpace.lg),
+        leading: const JyIconTile(icon: Icons.view_in_ar_outlined),
+        title: const Text('3D 街区画质'),
+        subtitle: Text('${_quality.detail}；固定渲染比例'),
+        trailing: Text(_quality.label),
+        onTap: _pick,
+      ),
+    ],
   );
 }

@@ -2,7 +2,7 @@
 // sRGB output, PCF soft shadows that are re-rendered only after a change) and the hemisphere +
 // sun rig follow feiyu-room-template public/room/app.js and world.js (MIT, see CREDITS.md).
 import * as THREE from 'three';
-import { clampRenderScale, normalizeQuality, pixelRatioFor } from './quality.js';
+import { clampRenderScale, normalizeQuality, pixelRatioFor, qualityProfile, shadowMapSizeFor } from './quality.js';
 
 export const THEMES = Object.freeze({
   light: Object.freeze({ sky: 0xcfe6f2, hemiSky: 0xdcefff, hemiGround: 0x8a7a66, hemi: 1.15, sun: 0xfff0d8, sunIntensity: 2.4, exposure: 1.04 }),
@@ -48,16 +48,19 @@ export function createStage(container, { onContextLost = () => {}, onContextRest
     renderScale: 1,
     theme: 'light',
 
-    // low: pixel ratio 1 and a 1024 shadow map; mid: pixel ratio up to 1.5; high: up to 2 and 2048.
+    // Explicit quality profile table (quality.js): pixel ratio cap and shadow-map edge per tier.
+    // Re-sending the same profile with renderScale already 1 changes nothing (no shadow rebuild).
     setQuality(q) {
-      stage.quality = normalizeQuality(q);
+      const next = normalizeQuality(q);
+      const size = shadowMapSizeFor(next);
+      const same = stage.quality === next && stage.renderScale === 1 && sun.shadow.mapSize.x === size;
+      stage.quality = next;
       stage.renderScale = 1;
-      const size = stage.quality === 'low' ? 1024 : 2048;
       if (sun.shadow.mapSize.x !== size) {
         sun.shadow.mapSize.set(size, size);
         if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
       }
-      renderer.shadowMap.needsUpdate = true;
+      if (!same) renderer.shadowMap.needsUpdate = true;
       return stage.resize();
     },
 
@@ -122,6 +125,20 @@ export function createStage(container, { onContextLost = () => {}, onContextRest
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       return { width, height };
+    },
+
+    // Effective render state for diagnostics/stats (what the GPU really uses, not the request).
+    effective() {
+      const attributes = renderer.getContext().getContextAttributes?.() ?? {};
+      return {
+        quality: stage.quality,
+        profile: qualityProfile(stage.quality),
+        renderScale: stage.renderScale,
+        pixelRatio: renderer.getPixelRatio(),
+        bufferWidth: canvas.width,
+        bufferHeight: canvas.height,
+        antialias: attributes.antialias === true,
+      };
     },
 
     // Returns the draw calls of this frame (shadow pass included).

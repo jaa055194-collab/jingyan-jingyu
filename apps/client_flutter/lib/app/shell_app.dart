@@ -42,6 +42,7 @@ import '../features/profile/profile_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/world/offline_home.dart';
 import '../features/world/street3d_android_surface.dart';
+import '../features/world/street3d_quality.dart';
 import '../features/world/street3d_screen.dart';
 import '../features/world/street3d_source.dart';
 import '../features/world/world_screen.dart';
@@ -757,6 +758,11 @@ class _ShellHomeState extends State<_ShellHome> {
               surfaceBuilder: defaultTargetPlatform == TargetPlatform.android
                   ? Street3DAndroidSurface.build
                   : null,
+              // W6: the same explicit tier and capture switch for both 3D
+              // entries; changing the tier in Settings applies on the next
+              // entry (a fresh page handshake, never a forged hello).
+              quality: runtime?.street3dQuality ?? street3dDefaultQuality,
+              captureStats: runtime?.street3dPerfCapture ?? false,
             );
           },
         ),
@@ -1248,6 +1254,12 @@ class _ShellHomeState extends State<_ShellHome> {
               model: model,
               plugins: plugins,
               officialAgent: _officialAgent,
+              street3dQuality: model is ClientRuntime
+                  ? model.street3dQuality
+                  : street3dDefaultQuality,
+              onStreet3DQualityChanged: model is ClientRuntime
+                  ? model.setStreet3DQuality
+                  : null,
               onBack: () => setState(() {
                 widget.navigation.advance();
                 settings = false;

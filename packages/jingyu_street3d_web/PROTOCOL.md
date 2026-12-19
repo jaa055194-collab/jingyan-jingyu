@@ -1,6 +1,6 @@
-# jingyu_street3d_web 桥接协议 v1.7
+# jingyu_street3d_web 桥接协议 v1.8
 
-状态：v1.7，2026-12-18。
+状态：v1.8，2026-12-20。
 
 本协议的两端：
 - 宿主：Flutter 客户端里的 3D 街区页面（Dart 侧）。
@@ -32,7 +32,7 @@
 | `ts` | int | 发送方墙钟时间，Unix 毫秒。只用于日志，页面不用它插值。 |
 | `payload` | object | 缺省时按 `{}` 处理。 |
 
-完整版本号是 `"1.0"`（major.minor）。minor 升级只增加可选字段或可选消息类型，双方都忽略不认识的字段。
+完整版本号是 `"1.8"`（major.minor）。minor 升级只增加可选字段或可选消息类型，双方都忽略不认识的字段。
 
 ## 3. 握手与生命周期
 
@@ -48,12 +48,24 @@
 
 | type | payload | 说明 |
 |---|---|---|
-| `hello` | `{v:"1.7", caps:[...], limits:{maxSpaces:12, maxResidents:8, maxResidentsPerMessage:32}, renderer:{three:"r160", vrm:"3.4.3", webgl:1或2}}` | `caps` 列出页面支持的可选能力：`tap`、`camera`、`stats`、`focus`、`theme`、`home`、`vrm`、`interior`。`renderer.vrm` 是页面内置的 three-vrm 版本。 |
+| `hello` | `{v:"1.8", caps:[...], limits:{maxSpaces:12, maxResidents:8, maxResidentsPerMessage:32}, renderer:{three:"r160", vrm:"3.4.3", webgl:1或2}}` | `caps` 列出页面支持的可选能力：`tap`、`camera`、`stats`、`focus`、`theme`、`home`、`vrm`、`interior`。`renderer.vrm` 是页面内置的 three-vrm 版本。 |
 | `ready` | `{restored:bool, spaces:int, residents:int}` | 发送时机见第 3 节。 |
 | `tap` | `{kind:"villa"或"resident", id, spaceId?}` | 点别墅时 `id` 是 spaceId；点居民时 `id` 是 residentId，`spaceId` 是居民所在的空间。单指、移动小于 10 px、按下到抬起不到 300 ms 才算点击，其余都算拖动镜头。点地面不上报。 |
 | `camera` | `{mode:"overview"或"villa", spaceId?}` | 可选。镜头飞到一栋别墅或回到全景后报一次，拖动过程中不报。 |
 | `error` | `{code, message, fatal:bool, ref?}` | code 见下表。 |
-| `stats` | `{fps, frameMs, calls, mode, residents:{shown, culled, unplaced}, pixelRatio?, renderScale?, vrm?}` | 可选。`mode` 取 `running`、`idle`、`paused`、`hidden`。只有 `hello-ack.config.statsIntervalMs` 不小于 1000 时才按该间隔发送。`pixelRatio` 与 `renderScale`（1.3 新增，可选）是渲染器当前像素比与自适应渲染比例；`vrm`（1.5 新增，可选）是 `{state, instances}`，VRM 关闭时不带该字段。 |
+| `stats` | `{fps, frameMs, calls, mode, residents:{shown, culled, unplaced}, pixelRatio?, renderScale?, vrm?, heapUsedMb?, window?, profile?, assets?, milestones?, actions?}` | 可选。`mode` 取 `running`、`idle`、`paused`、`hidden`。只有 `hello-ack.config.statsIntervalMs` 不小于 1000 时才按该间隔发送。`pixelRatio` 与 `renderScale`（1.3 新增，可选）是渲染器当前像素比与自适应渲染比例；`vrm`（1.5 新增，可选）是 `{state, instances}`，VRM 关闭时不带该字段。`heapUsedMb`（1.8 新增，可选）是 Chromium `performance.memory` 的 JS 堆占用，不提供时省略。`window`（1.8 新增，可选）见下；`profile`/`assets`/`milestones`/`actions`（1.8 新增，可选）见第 7 节遥测口径。旧宿主只读旧字段，旧页面不发送 1.8 块。 |
+
+`stats.window`（1.8，W6 遥测；每秒一批，全部可选）：
+
+| 字段 | 含义 |
+|---|---|
+| `frames`, `durationMs` | 本窗口实际绘制的帧数（整数）和真实墙钟毫秒数。**30 fps 验收**用 `1000 × Σframes / ΣdurationMs`（只统计 `mode=running` 的窗口）；无绘制帧的窗口记 `frames=0`，不算进分母。 |
+| `windowSeq`, `segment`, `dropped` | 窗口序号、采集段号（暂停/隐藏/重载/换档/入室等边界递增）和超过 600 个间隔上限而丢弃的计数。 |
+| `intervalsUs` | 本窗口内相邻两次成功 `stage.render()` 提交的毫秒间隔（整数微秒，按时间顺序，最多 600 个；保留 >250 ms 的真实卡顿）。旧页面/旧宿主可忽略。 |
+| `fps`, `p50Ms`, `p95Ms`, `p99Ms`, `worstMs`, `meanMs`, `slow1MeanMs`, `low1Fps`, `low1Unavailable` | 由 `intervalsUs` 推导的节奏诊断：`fps = 1000 × N / ΣΔt`；P50/P95/P99 用最近秩（第 `ceil(p×N)` 个）；`slow1MeanMs` 为最慢 `ceil(0.01×N)` 个间隔的均值（毫秒）；`low1Fps = 1000 / slow1MeanMs`，仅当 `N ≥ 100` 时给出，否则为 `null` 且 `low1Unavailable="sample_below_100"`。 |
+| `cpuStepMeanMs`, `cpuStepPeakMs`, `callsMean`, `callsPeak`, `triangles`, `geometries`, `textures`, `programs` | 本窗口 `step()` 的 CPU 耗时均值/峰值、draw call 均值/峰值，以及提交后的 three.js 计数。 |
+
+`stats.profile` = `{quality, profileVersion, adaptiveResolution, pixelRatio, renderScale, bufferWidth, bufferHeight, antialias, shadowMapSize, pageEpochMs}`，记录**实际生效**画质档与渲染缓冲；`stats.assets` = `{mode, shellReady, currentCellReady, loadedCells, doorLeaves, loadedVrm, visibleActors, vrmInstances}`；`stats.milestones` 记录页面纪元起的毫秒数 `{pageReadyMs, homeReceivedMs, shellAttachedMs, cellAttachedMs, firstContentSubmitMs, visualConfirmedMs, interactiveReadyMs}`：`firstContentSubmitMs` 是首个包含真实 shell 与当前 cell 的提交帧（旧单间占位不计），`visualConfirmedMs` 是其后下一帧 rAF 的代理时间（物理显示需外部同框录像核对），`interactiveReadyMs` 为可操作帧；`stats.actions` = `{submitted, applied, failed, pending, samples:[{kind, ms}]}` 是页面侧动作往返诊断（`kind` 取 `input`、`door`、`tap`、`enter-home`、`room-change`；`ms` 为页面发起至收到对应权威回执/状态应用的时间；双机主指标仍以发起端操作到另一端可见为准，本字段不替代）。
 | `input` | `{seq, move:{x,z}, pos?:{x,z}, indoor?:true, cellId?}` | 1.4 新增，可选。轮盘走动时最多每秒 5 条，且只在 `hello-ack.config.walk` 为 true 时发送。`move` 是长度 0–1 的地面向量，`pos` 是页面预测位置；页面不把它当权威坐标。1.7 起室内输入带 `indoor:true` 与当前 `cellId`，坐标为房间局部坐标。 |
 | `vrm` | `{state, source, modelId, instances, reason?}` | 1.5 新增，可选。VRM 加载状态变化时发送（最多几次，不随每帧/居民变化发送）。`state` 取 `loading`、`ready`、`fallback`、`disabled`；`source` 取 `"default"`（随包默认模型）、`"host"`（宿主下发的本机模型引用）或 `null`；`modelId` 是宿主下发的引用 id 或 `null`；`instances` 是当前 VRM 居民实例数；`reason` 只在回退时出现，不超过 160 字符，不含模型 URL 或字节。 |
 | `enter-home` | `{spaceId?, doorId?}` | 1.6 新增，可选。玩家在自家正门/院门请求进入室内；权限由宿主判定，宿主同意后回现有 `home` 消息。不认识该类型的旧宿主忽略它（页面保持在街区）。 |
@@ -82,6 +94,7 @@
 - `statsIntervalMs`：0（默认，不发 stats）或不小于 1000 的毫秒数。
 - `adaptiveResolution`（1.3 新增）：`true`（默认）时页面按连续帧间隔自适应降低/恢复渲染比例；`false` 时固定为档位像素比。
 - `walk`（1.4 新增）：`true` 时页面把轮盘输入作为 `input` 上报并接受 `player` 校正；`false`（默认）时不发送 `input`，轮盘只在页面本地移动玩家。
+- `adaptiveResolution`（1.3 新增）与 W6 策略（1.8）：R3/W6 起，本 App 的在线与离线两个 3D 入口都显式发送 `adaptiveResolution:false`（含正式包），画质只由显式 `quality` 档位决定，固定 `renderScale=1`；测量模式两入口发送 `statsIntervalMs:1000`，正式包默认 `0`、按需开启。旧宿主不传这些字段时页面沿用原默认值（`quality:"high"`、`adaptiveResolution:true`、`statsIntervalMs:0`）；旧页面忽略未知字段，宿主无法确认固定渲染比例时应在证据里标“固定档未核实”。档位表集中在页面 `web/src/quality.js`（`profileVersion=1`）：low/mid/high 分别对应像素比上限 1/1.5/2、阴影贴图 1024²/2048²/2048²；抗锯齿、真实室内 GLB、同屏人数与动作三档一致（画质优先）。有效值见 `stats.profile`。
 - `vrm`（1.5 新增，可选）：`{enabled?:bool, url?:string, modelId?:string}`。缺省时等同 `{enabled:true}`：居民默认用随包 VRM（`web/assets/vrm/default.glb`），加载失败回退程序化 chibi。
   - `enabled:false` 时页面不加载 VRM，居民保持现有 chibi；可用于宿主开关或 A/B 对比。
   - `url` 必须是**与页面同源**的 http(s) 地址（`appassets.androidplatform.net` 下的本机文件），页面只接受 1–512 字符、不得带账号密码；跨域、`file:`、`data:` 一律报 `bad_payload` 并保持默认模型。宿主从未导入本机模型时不要下发。
@@ -178,6 +191,7 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 - 没有更新的快照时，按最后的速度外推，最多 250 ms，之后原地停住。单步位移超过 8 m 或 `spaceId` 改变时直接瞬移。`motion` 在快照时刻切换。
 - 同屏人数不超过 `maxResidents`。超出时按以下优先级保留：`role` 为 `self`，其次 `own_ai`，其次镜头所在别墅里的居民，其次 `updatedAt` 较新的，最后按 `residentId` 字典序。其余的计入 `culled`。
 - 按需渲染：镜头静止且没有人移动时不出帧；有动画时不超过 30 fps；像素比按 `quality` 档位（low 1 / mid ≤1.5 / high ≤2），并可在连续帧平均间隔超过约 40 ms 时按 1 → 0.85 → 0.7 → 0.6 逐级降低渲染比例，恢复后再逐级升回。收到 `pause`、`document.hidden` 或上下文丢失时停止渲染循环。
+- W6 遥测（1.8）：仅在 `hello-ack.config.statsIntervalMs ≥ 1000` 时启用秒级采样，关闭时释放原始间隔缓冲。统计模块 `web/src/stats.js` 为纯函数：`summarizeIntervalsUs`（最近秩百分位、最慢 1% 均值、`low1Fps`）与 `createWindowMeter`（原始整数微秒间隔的定长环形采样，上限 600）。`stats.window` 每秒给出实际绘制帧数/墙钟时长（30 fps 验收）、提交间隔原始数组与节奏摘要；对照用例：990×33,333 µs + 9×50,000 µs + 1×500,000 µs → `fps=29.455`、`p99Ms=33.333`、`slow1MeanMs=95`、`low1Fps=10.526`。`main.js` 在 `stage.render()` 返回后打戳；自适应关闭时 `trackFrameInterval` 的提前返回与 ≥250 ms 过滤不影响遥测。测量边界（暂停、隐藏、重载、换档、入室）递增 `segment` 并重置间隔基准，跨段间隔不计；`stats.mode` 在窗口无绘制帧时记为 `idle`/`paused`/`hidden`，不进入活动窗口分母。
 - 本地玩家（1.4）：页面在首个 `layout` 后生成一个本地玩家（默认在自家前院），用左下轮盘以 2.0 m/s 行走（与宿主行走权威默认速度一致），被别墅占地块推出、限制在街区矩形内；镜头保持当前视角跟随玩家。玩家存在时，页面不再绘制 presence 中 `role` 为 `self` 的居民（计入 `culled`）。右下「互动」键对 2.2 m 内最近的别墅正门或 2 m 内的居民发送 `tap`，含义仍由宿主决定。
 - VRM 居民（1.5）：有可用 VRM 时，`self`、`own_ai`、好友、访客和他人居民都用 VRM 实例替换 chibi（同屏上限仍为 `maxResidents`）。随包默认模型只解析一次，其余实例共享几何/材质/纹理；远端角色关 MToon 描边与实时阴影、不做 springbone 模拟、离屏时完全暂停姿态与骨架更新；`self`/`own_ai` 的 springbone 跟随页面上限 30 fps，远端最多 15 Hz。`idle`/`sit` 是静止姿态（没有新数据时不出帧），`walk`/`wave` 才持续出帧，仍不超过 30 fps。VRM 解析失败、模型引用非法或 `vrm.enabled=false` 时回退现有 chibi，不阻塞场景。
 - 室内与门（1.6）：进入自家室内后按房间 cell 加载（当前 cell + 门相连的邻居），其余 cell 不建几何；玩家用轮盘在室内行走，被墙/家具/关闭的门推出碰撞体，穿过敞开门洞触发 `room-change` 并切换 cell。门有 `doorId`、开/关缓动动画（约 0.6 s）与碰撞；自家门可本地开关并发 `door-interact`，好友门权限由宿主 `door-state` 决定。室内同样遵守 30 fps 上限与按需渲染（门动画/玩家移动才出帧）。
@@ -187,8 +201,9 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 以下 id 均为合成数据。
 
 ```json
-{"v":1,"type":"hello","ts":1764057600000,"payload":{"v":"1.7","caps":["tap","camera","stats","focus","theme","home","vrm","interior"],"limits":{"maxSpaces":12,"maxResidents":8,"maxResidentsPerMessage":32},"renderer":{"three":"r160","vrm":"3.4.3","webgl":2}}}
-{"v":1,"type":"hello-ack","ts":1764057600050,"payload":{"v":"1.7","config":{"theme":"light","quality":"high","maxResidents":8,"statsIntervalMs":0,"vrm":{"enabled":true}}}}
+{"v":1,"type":"hello","ts":1764057600000,"payload":{"v":"1.8","caps":["tap","camera","stats","focus","theme","home","vrm","interior"],"limits":{"maxSpaces":12,"maxResidents":8,"maxResidentsPerMessage":32},"renderer":{"three":"r160","vrm":"3.4.3","webgl":2}}}
+{"v":1,"type":"hello-ack","ts":1764057600050,"payload":{"v":"1.8","config":{"theme":"light","quality":"high","maxResidents":8,"statsIntervalMs":0,"adaptiveResolution":false,"vrm":{"enabled":true}}}}
+{"v":1,"type":"stats","ts":1764057601050,"payload":{"fps":29.9,"frameMs":3.2,"calls":71,"mode":"running","residents":{"shown":7,"culled":3,"unplaced":1},"pixelRatio":2,"renderScale":1,"heapUsedMb":48.2,"window":{"frames":30,"durationMs":1000,"windowSeq":1,"segment":1,"dropped":0,"intervalsUs":[33400,33100,34200],"intervalCount":3,"fps":29.79,"p50Ms":33.4,"p95Ms":34.2,"p99Ms":34.2,"worstMs":34.2,"meanMs":33.567,"slow1MeanMs":34.2,"low1Fps":null,"low1Unavailable":"sample_below_100","elapsedMs":1000,"renderedFrames":30,"cpuStepMeanMs":3.2,"cpuStepPeakMs":5.1,"callsMean":71,"callsPeak":74,"triangles":4210,"geometries":18,"textures":9,"programs":6},"profile":{"quality":"high","profileVersion":1,"adaptiveResolution":false,"pixelRatio":2,"renderScale":1,"bufferWidth":780,"bufferHeight":1688,"antialias":true,"shadowMapSize":2048,"pageEpochMs":0},"assets":{"mode":"none","shellReady":false,"currentCellReady":false,"loadedCells":0,"doorLeaves":0,"loadedVrm":false,"visibleActors":7,"vrmInstances":0},"milestones":{"pageReadyMs":1022},"actions":{"submitted":0,"applied":0,"failed":0,"pending":0,"samples":[]}}}
 {"v":1,"type":"layout","ts":1764057600060,"payload":{"spaces":[{"spaceId":"demo-home-1","version":3,"style":"seaside","mainColor":"#4F8FBF","rooms":[],"slot":0,"label":"我的别墅","relation":"self"}]}}
 {"v":1,"type":"presence","id":"p-42","ts":1764057600300,"payload":{"t":125000,"residents":[{"residentId":"demo-resident-1","spaceId":"demo-home-1","x":-1.5,"y":0,"z":-3,"motion":"walk","updatedAt":"2026-11-25T08:00:00Z","role":"self"}]}}
 {"v":1,"type":"vrm","ts":1764057600350,"payload":{"state":"ready","source":"default","modelId":null,"instances":8}}
@@ -210,3 +225,4 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 - 1.5（2026-12-10）：居民形象升级为 VRM（方案 v2.1 §9）——`hello.caps` 增加 `vrm`、`hello.renderer` 增加 `vrm` 版本；`hello-ack.config.vrm` 与新增可选消息 `vrm-model` 允许宿主下发**同源本机模型引用**（桥上仍不传模型字节）；页面新增可选 `vrm` 状态消息与 `stats.vrm` 字段。VRM 不可用时回退现有 chibi。旧宿主不认识的字段/消息被忽略（旧页面回 `unknown_type` 非致命），旧页面不认识的字段被忽略；主版本保持 1。
 - 1.6（2026-12-11）：室内可进入与门实体（方案 v2.1 §4）——`hello.caps` 增加 `interior`；新增可选页面消息 `enter-home`、`door-interact`、`room-change` 与可选宿主消息 `door-state`。室内按房间 cell 加载，门有 doorId/开合动画/碰撞，穿门触发切房；权限仍由宿主判定。均为向后兼容可选项，旧端忽略未知字段/消息；主版本保持 1。
 - 1.7（2026-12-18）：R3/W3 宿主权威室内与门对象版本——`input`/`player` 增加可选 `indoor`、`cellId`；`door-state` 增加可选 `revision`、`pendingClose`；`home` 增加可选 `doors`；新增可选宿主消息 `home-presence`。均为向后兼容字段/消息，旧端忽略未知内容；主版本保持 1。
+- 1.8（2026-12-20）：R3/W6 画质、资源与性能——`stats` 增加可选 `window`（实际绘制帧数/墙钟时长、原始提交间隔微秒、节奏摘要、CPU/draw call/资源计数）、`profile`、`assets`、`milestones`、`actions`、`heapUsedMb`；明确画质档表（low/mid/high 的像素比与阴影贴图，抗锯齿/真实 GLB/同屏人数一致）与 App 显式握手策略（两入口 `adaptiveResolution:false`，测量模式 `statsIntervalMs:1000`，默认 high）。页面 `PROTOCOL_VERSION` 升为 1.8；均为向后兼容可选项，旧端忽略未知字段，主版本保持 1。

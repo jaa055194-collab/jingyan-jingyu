@@ -17,6 +17,13 @@ const street3dMaxMessageBytes = 256 * 1024;
 /// The page cuts longer name tags, so they are cut here first.
 const street3dMaxLabelLength = 32;
 
+/// W6 capture mode: both 3D entries send `statsIntervalMs = 1000` while
+/// telemetry capture is enabled; the release default is 0 (no stats frames).
+const street3dTelemetryIntervalMs = 1000;
+
+/// Newest performance window kept by the in-memory telemetry buffer.
+const street3dTelemetryWindowLimit = 120;
+
 /// Plots on the street. A space without a slot in 0..11 gets one from the page.
 const street3dSlotCount = 12;
 
@@ -174,21 +181,33 @@ class Street3DHostMessages {
   /// [walk] turns on PROTOCOL.md v1.4's optional local-player reporting: the
   /// page then sends `input` intents and accepts `player` corrections. Old
   /// pages ignore the unknown key; old hosts never set it (defaults to false).
+  ///
+  /// W6 (protocol 1.8): [quality] accepts the explicit `low` / `mid` / `high`
+  /// tiers and maps unknown values to `high`. [adaptiveResolution] is always
+  /// sent; W6 hosts pass false so the tier alone decides the pixel ratio and
+  /// the adaptive render-scale ladder is never entered. [statsIntervalMs]
+  /// stays 0 (no stats) or >= 1000; capture mode passes 1000.
   String helloAck({
     String theme = 'light',
     String quality = 'high',
     int maxResidents = street3dMaxResidents,
     int statsIntervalMs = 0,
     bool walk = false,
+    bool adaptiveResolution = false,
   }) => _encode('hello-ack', {
     'v': street3dProtocolVersion,
     'config': {
       'theme': _mode(theme),
-      'quality': quality == 'low' ? 'low' : 'high',
+      'quality': switch (quality) {
+        'low' => 'low',
+        'mid' => 'mid',
+        _ => 'high',
+      },
       'maxResidents': math.min(math.max(maxResidents, 1), street3dMaxResidents),
       'statsIntervalMs': statsIntervalMs <= 0
           ? 0
-          : math.max(statsIntervalMs, 1000),
+          : math.max(statsIntervalMs, street3dTelemetryIntervalMs),
+      'adaptiveResolution': adaptiveResolution,
       if (walk) 'walk': true,
     },
   });
@@ -816,7 +835,337 @@ final class Street3DPageError extends Street3DPageMessage {
   final String? ref;
 }
 
+/// One page-side action round trip sample (`kind`: input, door, tap,
+/// enter-home or room-change; `ms`: page submission to authoritative state
+/// applied). Diagnostic only; the dual-device P95 is measured across both ends.
+final class Street3DActionSample {
+  const Street3DActionSample({required this.kind, required this.ms});
+
+  final String kind;
+  final double ms;
+
+  Map<String, Object?> toJson() => {'kind': kind, 'ms': ms};
+}
+
+/// One W6 stats window (PROTOCOL.md v1.8 `stats.window`).
+///
+/// [frames] and [durationMs] give the 30 fps acceptance ratio
+/// (`1000 * sum(frames) / sum(durationMs)` over running windows); the
+/// interval fields are the stutter diagnostic (P50/P95/P99, slowest 1% mean,
+/// 1% low). [intervalsUs] keeps the raw integer-microsecond submit intervals
+/// so an archived sample can be recomputed offline.
+final class Street3DStatsWindow {
+  const Street3DStatsWindow({
+    required this.frames,
+    required this.durationMs,
+    required this.windowSeq,
+    required this.segment,
+    required this.dropped,
+    required this.intervalCount,
+    required this.intervalsUs,
+    this.fps,
+    this.p50Ms,
+    this.p95Ms,
+    this.p99Ms,
+    this.worstMs,
+    this.meanMs,
+    this.slow1MeanMs,
+    this.low1Fps,
+    this.low1Unavailable,
+    this.cpuStepMeanMs,
+    this.cpuStepPeakMs,
+    this.callsMean,
+    this.callsPeak = 0,
+    this.triangles = 0,
+    this.geometries = 0,
+    this.textures = 0,
+    this.programs = 0,
+  });
+
+  factory Street3DStatsWindow._from(Object? raw) {
+    final m = _optMap(raw);
+    if (m == null) {
+      return const Street3DStatsWindow(
+        frames: 0, durationMs: 0, windowSeq: 0, segment: 0, dropped: 0,
+        intervalCount: 0, intervalsUs: <int>[],
+      );
+    }
+    final intervals = <int>[];
+    final rawIntervals = m['intervalsUs'];
+    if (rawIntervals is List) {
+      for (final v in rawIntervals) {
+        if (v is int && v > 0 && v <= 10000000 && intervals.length < 600) {
+          intervals.add(v);
+        }
+      }
+    }
+    return Street3DStatsWindow(
+      frames: _optCount(m, 'frames') ?? 0,
+      durationMs: _optCount(m, 'durationMs') ?? 0,
+      windowSeq: _optCount(m, 'windowSeq') ?? 0,
+      segment: _optCount(m, 'segment') ?? 0,
+      dropped: _optCount(m, 'dropped') ?? 0,
+      intervalCount: _optCount(m, 'intervalCount') ?? intervals.length,
+      intervalsUs: List<int>.unmodifiable(intervals),
+      fps: _optNumber(m, 'fps'),
+      p50Ms: _optNumber(m, 'p50Ms'),
+      p95Ms: _optNumber(m, 'p95Ms'),
+      p99Ms: _optNumber(m, 'p99Ms'),
+      worstMs: _optNumber(m, 'worstMs'),
+      meanMs: _optNumber(m, 'meanMs'),
+      slow1MeanMs: _optNumber(m, 'slow1MeanMs'),
+      low1Fps: _optNumber(m, 'low1Fps'),
+      low1Unavailable: _optString(m, 'low1Unavailable'),
+      cpuStepMeanMs: _optNumber(m, 'cpuStepMeanMs'),
+      cpuStepPeakMs: _optNumber(m, 'cpuStepPeakMs'),
+      callsMean: _optNumber(m, 'callsMean'),
+      callsPeak: _optCount(m, 'callsPeak') ?? 0,
+      triangles: _optCount(m, 'triangles') ?? 0,
+      geometries: _optCount(m, 'geometries') ?? 0,
+      textures: _optCount(m, 'textures') ?? 0,
+      programs: _optCount(m, 'programs') ?? 0,
+    );
+  }
+
+  final int frames;
+  final int durationMs;
+  final int windowSeq;
+  final int segment;
+  final int dropped;
+  final int intervalCount;
+  final List<int> intervalsUs;
+  final double? fps;
+  final double? p50Ms;
+  final double? p95Ms;
+  final double? p99Ms;
+  final double? worstMs;
+  final double? meanMs;
+  final double? slow1MeanMs;
+  final double? low1Fps;
+  final String? low1Unavailable;
+  final double? cpuStepMeanMs;
+  final double? cpuStepPeakMs;
+  final double? callsMean;
+  final int callsPeak;
+  final int triangles;
+  final int geometries;
+  final int textures;
+  final int programs;
+
+  Map<String, Object?> toJson() => {
+    'frames': frames,
+    'durationMs': durationMs,
+    'windowSeq': windowSeq,
+    'segment': segment,
+    'dropped': dropped,
+    'intervalCount': intervalCount,
+    'intervalsUs': intervalsUs,
+    'fps': ?fps,
+    'p50Ms': ?p50Ms,
+    'p95Ms': ?p95Ms,
+    'p99Ms': ?p99Ms,
+    'worstMs': ?worstMs,
+    'meanMs': ?meanMs,
+    'slow1MeanMs': ?slow1MeanMs,
+    'low1Fps': ?low1Fps,
+    'low1Unavailable': ?low1Unavailable,
+    'cpuStepMeanMs': ?cpuStepMeanMs,
+    'cpuStepPeakMs': ?cpuStepPeakMs,
+    'callsMean': ?callsMean,
+    'callsPeak': callsPeak,
+    'triangles': triangles,
+    'geometries': geometries,
+    'textures': textures,
+    'programs': programs,
+  };
+}
+
+/// Effective render profile reported by the page (`stats.profile`).
+final class Street3DStatsProfile {
+  const Street3DStatsProfile({
+    required this.quality,
+    required this.profileVersion,
+    required this.adaptiveResolution,
+    required this.pixelRatio,
+    required this.renderScale,
+    required this.bufferWidth,
+    required this.bufferHeight,
+    required this.antialias,
+    required this.shadowMapSize,
+    this.pageEpochMs,
+  });
+
+  factory Street3DStatsProfile._from(Object? raw) {
+    final m = _optMap(raw);
+    if (m == null) {
+      return const Street3DStatsProfile(
+        quality: 'high', profileVersion: 1, adaptiveResolution: false,
+        pixelRatio: 1, renderScale: 1, bufferWidth: 0, bufferHeight: 0,
+        antialias: false, shadowMapSize: 2048,
+      );
+    }
+    final quality = _optString(m, 'quality');
+    return Street3DStatsProfile(
+      quality: quality == 'low' || quality == 'mid' ? quality! : 'high',
+      profileVersion: _optCount(m, 'profileVersion') ?? 1,
+      adaptiveResolution: _optBool(m, 'adaptiveResolution') ?? false,
+      pixelRatio: _optNumber(m, 'pixelRatio') ?? 1,
+      renderScale: _optNumber(m, 'renderScale') ?? 1,
+      bufferWidth: _optCount(m, 'bufferWidth') ?? 0,
+      bufferHeight: _optCount(m, 'bufferHeight') ?? 0,
+      antialias: _optBool(m, 'antialias') ?? false,
+      shadowMapSize: _optCount(m, 'shadowMapSize') ?? 0,
+      pageEpochMs: _optNumber(m, 'pageEpochMs'),
+    );
+  }
+
+  final String quality;
+  final int profileVersion;
+  final bool adaptiveResolution;
+  final double pixelRatio;
+  final double renderScale;
+  final int bufferWidth;
+  final int bufferHeight;
+  final bool antialias;
+  final int shadowMapSize;
+  final double? pageEpochMs;
+
+  Map<String, Object?> toJson() => {
+    'quality': quality,
+    'profileVersion': profileVersion,
+    'adaptiveResolution': adaptiveResolution,
+    'pixelRatio': pixelRatio,
+    'renderScale': renderScale,
+    'bufferWidth': bufferWidth,
+    'bufferHeight': bufferHeight,
+    'antialias': antialias,
+    'shadowMapSize': shadowMapSize,
+    'pageEpochMs': ?pageEpochMs,
+  };
+}
+
+/// Interior asset/loading facts reported by the page (`stats.assets`).
+final class Street3DStatsAssets {
+  const Street3DStatsAssets({
+    required this.mode,
+    required this.shellReady,
+    required this.currentCellReady,
+    required this.loadedCells,
+    required this.doorLeaves,
+    required this.loadedVrm,
+    required this.visibleActors,
+    required this.vrmInstances,
+  });
+
+  factory Street3DStatsAssets._from(Object? raw) {
+    final m = _optMap(raw);
+    if (m == null) {
+      return const Street3DStatsAssets(
+        mode: 'none', shellReady: false, currentCellReady: false,
+        loadedCells: 0, doorLeaves: 0, loadedVrm: false,
+        visibleActors: 0, vrmInstances: 0,
+      );
+    }
+    final mode = _optString(m, 'mode');
+    return Street3DStatsAssets(
+      mode: const {'glb', 'procedural', 'legacy', 'none'}.contains(mode)
+          ? mode!
+          : 'none',
+      shellReady: _optBool(m, 'shellReady') ?? false,
+      currentCellReady: _optBool(m, 'currentCellReady') ?? false,
+      loadedCells: _optCount(m, 'loadedCells') ?? 0,
+      doorLeaves: _optCount(m, 'doorLeaves') ?? 0,
+      loadedVrm: _optBool(m, 'loadedVrm') ?? false,
+      visibleActors: _optCount(m, 'visibleActors') ?? 0,
+      vrmInstances: _optCount(m, 'vrmInstances') ?? 0,
+    );
+  }
+
+  final String mode;
+  final bool shellReady;
+  final bool currentCellReady;
+  final int loadedCells;
+  final int doorLeaves;
+  final bool loadedVrm;
+  final int visibleActors;
+  final int vrmInstances;
+
+  Map<String, Object?> toJson() => {
+    'mode': mode,
+    'shellReady': shellReady,
+    'currentCellReady': currentCellReady,
+    'loadedCells': loadedCells,
+    'doorLeaves': doorLeaves,
+    'loadedVrm': loadedVrm,
+    'visibleActors': visibleActors,
+    'vrmInstances': vrmInstances,
+  };
+}
+
+/// Page-side action round-trip diagnostics (`stats.actions`).
+final class Street3DStatsActions {
+  const Street3DStatsActions({
+    required this.submitted,
+    required this.applied,
+    required this.failed,
+    required this.pending,
+    required this.samples,
+  });
+
+  factory Street3DStatsActions._from(Object? raw) {
+    final m = _optMap(raw);
+    if (m == null) {
+      return const Street3DStatsActions(
+        submitted: 0, applied: 0, failed: 0, pending: 0,
+        samples: <Street3DActionSample>[],
+      );
+    }
+    final samples = <Street3DActionSample>[];
+    final rawSamples = m['samples'];
+    if (rawSamples is List) {
+      for (final item in rawSamples) {
+        final s = _optMap(item);
+        if (s == null || samples.length >= 50) continue;
+        final kind = _optString(s, 'kind');
+        final ms = _optNumber(s, 'ms');
+        if (kind == null || ms == null || ms < 0) continue;
+        if (!const {'input', 'door', 'tap', 'enter-home', 'room-change'}
+            .contains(kind)) {
+          continue;
+        }
+        samples.add(Street3DActionSample(kind: kind, ms: ms));
+      }
+    }
+    return Street3DStatsActions(
+      submitted: _optCount(m, 'submitted') ?? 0,
+      applied: _optCount(m, 'applied') ?? 0,
+      failed: _optCount(m, 'failed') ?? 0,
+      pending: _optCount(m, 'pending') ?? 0,
+      samples: List<Street3DActionSample>.unmodifiable(samples),
+    );
+  }
+
+  final int submitted;
+  final int applied;
+  final int failed;
+  final int pending;
+  final List<Street3DActionSample> samples;
+
+  Map<String, Object?> toJson() => {
+    'submitted': submitted,
+    'applied': applied,
+    'failed': failed,
+    'pending': pending,
+    'samples': [for (final s in samples) s.toJson()],
+  };
+}
+
 /// Rendering statistics, sent when hello-ack asked for them.
+///
+/// The v1.3/v1.5 core fields ([fps], [frameMs], [calls], [mode], residents)
+/// stay required; the v1.8 W6 blocks ([window], [profile], [assets],
+/// [milestones], [actions], [heapUsedMb]) are optional and invalid optional
+/// values are dropped instead of rejecting the whole message.
 final class Street3DStats extends Street3DPageMessage {
   const Street3DStats({
     required this.fps,
@@ -826,10 +1175,31 @@ final class Street3DStats extends Street3DPageMessage {
     required this.shown,
     required this.culled,
     required this.unplaced,
+    this.pixelRatio,
+    this.renderScale,
+    this.heapUsedMb,
+    this.window,
+    this.profile,
+    this.assets,
+    this.milestones = const <String, double>{},
+    this.actions,
   });
 
   factory Street3DStats._fromPayload(Map<String, Object?> payload) {
     final residents = _field<Map<String, Object?>>(payload, 'residents');
+    final milestones = <String, double>{};
+    final rawMilestones = payload['milestones'];
+    if (rawMilestones is Map) {
+      for (final key in const [
+        'pageReadyMs', 'homeReceivedMs', 'shellAttachedMs', 'cellAttachedMs',
+        'firstContentSubmitMs', 'visualConfirmedMs', 'interactiveReadyMs',
+      ]) {
+        final value = rawMilestones[key];
+        if (value is num && value.isFinite && value >= 0) {
+          milestones[key] = value.toDouble();
+        }
+      }
+    }
     return Street3DStats(
       fps: _numberField(payload, 'fps'),
       frameMs: _numberField(payload, 'frameMs'),
@@ -838,6 +1208,22 @@ final class Street3DStats extends Street3DPageMessage {
       shown: _countField(residents, 'shown'),
       culled: _countField(residents, 'culled'),
       unplaced: _countField(residents, 'unplaced'),
+      pixelRatio: _optNumber(payload, 'pixelRatio'),
+      renderScale: _optNumber(payload, 'renderScale'),
+      heapUsedMb: _optNumber(payload, 'heapUsedMb'),
+      window: payload['window'] == null
+          ? null
+          : Street3DStatsWindow._from(payload['window']),
+      profile: payload['profile'] == null
+          ? null
+          : Street3DStatsProfile._from(payload['profile']),
+      assets: payload['assets'] == null
+          ? null
+          : Street3DStatsAssets._from(payload['assets']),
+      milestones: Map<String, double>.unmodifiable(milestones),
+      actions: payload['actions'] == null
+          ? null
+          : Street3DStatsActions._from(payload['actions']),
     );
   }
 
@@ -850,6 +1236,43 @@ final class Street3DStats extends Street3DPageMessage {
   final int shown;
   final int culled;
   final int unplaced;
+
+  /// v1.3 optional renderer fields; null when an old page did not send them.
+  final double? pixelRatio;
+  final double? renderScale;
+
+  /// v1.8 optional Chromium JS heap sample in MiB.
+  final double? heapUsedMb;
+
+  /// v1.8 optional window block (frames/durationMs + raw submit intervals).
+  final Street3DStatsWindow? window;
+
+  /// v1.8 optional effective render profile.
+  final Street3DStatsProfile? profile;
+
+  /// v1.8 optional interior asset facts.
+  final Street3DStatsAssets? assets;
+
+  /// v1.8 page-epoch-relative content milestones (ms), known keys only.
+  final Map<String, double> milestones;
+
+  /// v1.8 action round-trip diagnostics.
+  final Street3DStatsActions? actions;
+
+  /// One `web_stats.json` sample (tool/perf format) for this window, or null
+  /// for old pages without a window block. `mode` stays the page's wire mode
+  /// (`running` counts toward the 30 fps target; idle/paused/hidden do not).
+  Map<String, Object?>? toWebStatsSample() {
+    final w = window;
+    if (w == null) return null;
+    return <String, Object?>{
+      'frames': w.frames,
+      'durationMs': w.durationMs,
+      'mode': mode,
+      'shown': shown,
+      'culled': culled,
+    };
+  }
 }
 
 /// A message that could not be used; [reason] says why.
@@ -892,4 +1315,34 @@ int _countField(Map<String, Object?> payload, String field) {
     return value.toInt();
   }
   throw _BadField(field);
+}
+
+// v1.8 optional stats fields: an invalid or absent optional value is dropped
+// (null) rather than rejecting the whole stats message, so old pages and
+// partially written fields stay readable.
+Map<String, Object?>? _optMap(Object? value) =>
+    value is Map ? value.cast<String, Object?>() : null;
+
+double? _optNumber(Map<String, Object?> map, String field) {
+  final value = map[field];
+  if (value is num && value.isFinite && value >= 0) return value.toDouble();
+  return null;
+}
+
+int? _optCount(Map<String, Object?> map, String field) {
+  final value = map[field];
+  if (value is num && value.isFinite && value >= 0 && value == value.floor()) {
+    return value.toInt();
+  }
+  return null;
+}
+
+bool? _optBool(Map<String, Object?> map, String field) {
+  final value = map[field];
+  return value is bool ? value : null;
+}
+
+String? _optString(Map<String, Object?> map, String field) {
+  final value = map[field];
+  return value is String && value.isNotEmpty ? value : null;
 }

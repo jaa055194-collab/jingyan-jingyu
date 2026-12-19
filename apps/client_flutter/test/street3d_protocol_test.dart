@@ -105,6 +105,7 @@ void main() {
             'quality': 'high',
             'maxResidents': 8,
             'statsIntervalMs': 0,
+            'adaptiveResolution': false,
           },
         },
       });
@@ -122,6 +123,7 @@ void main() {
         'quality': 'low',
         'maxResidents': 8,
         'statsIntervalMs': 1000,
+        'adaptiveResolution': false,
       });
       final fallback = _decode(
         host.helloAck(theme: 'sepia', quality: 'ultra', maxResidents: 0),
@@ -131,7 +133,49 @@ void main() {
         'quality': 'high',
         'maxResidents': 1,
         'statsIntervalMs': 0,
+        'adaptiveResolution': false,
       });
+    });
+
+    test('W6 hello-ack: mid tier, explicit fixed resolution and capture mode', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      // W6 host policy: explicit tier + adaptiveResolution:false + stats 1000.
+      final mid = _decode(
+        host.helloAck(quality: 'mid', statsIntervalMs: 1000, walk: true),
+      );
+      expect((mid['payload'] as Map)['config'], {
+        'theme': 'light',
+        'quality': 'mid',
+        'maxResidents': 8,
+        'statsIntervalMs': 1000,
+        'adaptiveResolution': false,
+        'walk': true,
+      });
+      // Old hosts that omit the flag keep the page's old default: the flag is
+      // always written so a W6 host never silently enters the adaptive ladder.
+      final adaptive = _decode(
+        host.helloAck(quality: 'mid', adaptiveResolution: true),
+      );
+      expect(
+        ((adaptive['payload'] as Map)['config'] as Map)['adaptiveResolution'],
+        isTrue,
+      );
+      expect(
+        ((_decode(host.helloAck(quality: 'mid'))['payload'] as Map)['config']
+            as Map)['quality'],
+        'mid',
+      );
+      // statsIntervalMs below 1000 clamps up to 1000; 0 stays 0.
+      expect(
+        ((_decode(host.helloAck(statsIntervalMs: 1))['payload'] as Map)['config']
+            as Map)['statsIntervalMs'],
+        1000,
+      );
+      expect(
+        ((_decode(host.helloAck(statsIntervalMs: 0))['payload'] as Map)['config']
+            as Map)['statsIntervalMs'],
+        0,
+      );
     });
 
     test('a space is its host layout plus the street fields', () {
@@ -565,6 +609,156 @@ void main() {
           (29.5, 4.25, 41, 'running', 3, 1, 0),
         ),
       );
+    });
+
+    test('W6 v1.8 stats blocks parse with bounds and drop bad optional values', () {
+      final full = _parse('stats', {
+        'fps': 29.9,
+        'frameMs': 3.2,
+        'calls': 71,
+        'mode': 'running',
+        'residents': {'shown': 7, 'culled': 3, 'unplaced': 1},
+        'pixelRatio': 2,
+        'renderScale': 1,
+        'heapUsedMb': 48.2,
+        'window': {
+          'frames': 30,
+          'durationMs': 1000,
+          'windowSeq': 4,
+          'segment': 2,
+          'dropped': 1,
+          'intervalCount': 3,
+          'intervalsUs': [33400, 33100, 34200, -5, 'x', 20000000],
+          'fps': 29.789,
+          'p50Ms': 33.41,
+          'p95Ms': 34.2,
+          'p99Ms': 34.2,
+          'worstMs': 34.2,
+          'meanMs': 33.567,
+          'slow1MeanMs': 34.2,
+          'low1Fps': null,
+          'low1Unavailable': 'sample_below_100',
+          'cpuStepMeanMs': 3.2,
+          'cpuStepPeakMs': 5.1,
+          'callsMean': 71.5,
+          'callsPeak': 74,
+          'triangles': 4210,
+          'geometries': 18,
+          'textures': 9,
+          'programs': 6,
+        },
+        'profile': {
+          'quality': 'mid',
+          'profileVersion': 1,
+          'adaptiveResolution': false,
+          'pixelRatio': 1.5,
+          'renderScale': 1,
+          'bufferWidth': 780,
+          'bufferHeight': 1688,
+          'antialias': true,
+          'shadowMapSize': 2048,
+          'pageEpochMs': 0,
+        },
+        'assets': {
+          'mode': 'glb',
+          'shellReady': true,
+          'currentCellReady': false,
+          'loadedCells': 2,
+          'doorLeaves': 11,
+          'loadedVrm': true,
+          'visibleActors': 2,
+          'vrmInstances': 2,
+        },
+        'milestones': {
+          'pageReadyMs': 100,
+          'homeReceivedMs': 150,
+          'shellAttachedMs': 250.4,
+          'cellAttachedMs': 300,
+          'firstContentSubmitMs': 316,
+          'visualConfirmedMs': 333,
+          'interactiveReadyMs': 316,
+          'unknownKey': 1,
+          'bad': -3,
+        },
+        'actions': {
+          'submitted': 3,
+          'applied': 2,
+          'failed': 1,
+          'pending': 1,
+          'samples': [
+            {'kind': 'door', 'ms': 12.3},
+            {'kind': 'bogus', 'ms': 1},
+            {'kind': 'input', 'ms': -1},
+            {'kind': 'tap', 'ms': 8},
+          ],
+        },
+      });
+      expect(full, isA<Street3DStats>());
+      final s = full as Street3DStats;
+      expect((s.pixelRatio, s.renderScale, s.heapUsedMb), (2.0, 1.0, 48.2));
+      final w = s.window!;
+      expect((w.frames, w.durationMs, w.windowSeq, w.segment, w.dropped), (30, 1000, 4, 2, 1));
+      expect(w.intervalsUs, [33400, 33100, 34200]);
+      expect(w.low1Fps, isNull);
+      expect(w.low1Unavailable, 'sample_below_100');
+      expect(w.cpuStepMeanMs, 3.2);
+      expect(w.triangles, 4210);
+      final p = s.profile!;
+      expect((p.quality, p.profileVersion, p.adaptiveResolution), ('mid', 1, false));
+      expect((p.pixelRatio, p.renderScale, p.bufferWidth, p.bufferHeight), (1.5, 1.0, 780, 1688));
+      expect((p.antialias, p.shadowMapSize), (true, 2048));
+      final a = s.assets!;
+      expect((a.mode, a.shellReady, a.currentCellReady, a.loadedCells, a.doorLeaves), ('glb', true, false, 2, 11));
+      expect((a.loadedVrm, a.visibleActors, a.vrmInstances), (true, 2, 2));
+      expect(s.milestones, {
+        'pageReadyMs': 100.0,
+        'homeReceivedMs': 150.0,
+        'shellAttachedMs': 250.4,
+        'cellAttachedMs': 300.0,
+        'firstContentSubmitMs': 316.0,
+        'visualConfirmedMs': 333.0,
+        'interactiveReadyMs': 316.0,
+      });
+      expect(s.actions!.submitted, 3);
+      expect(s.actions!.samples.map((x) => (x.kind, x.ms)), [('door', 12.3), ('tap', 8.0)]);
+      expect(s.toWebStatsSample(), {
+        'frames': 30,
+        'durationMs': 1000,
+        'mode': 'running',
+        'shown': 7,
+        'culled': 3,
+      });
+      // Old pages (no v1.8 blocks) still parse; unknown quality falls back to high.
+      final old = _parse('stats', {
+        'fps': 30,
+        'frameMs': 1,
+        'calls': 2,
+        'mode': 'idle',
+        'residents': {'shown': 0, 'culled': 0, 'unplaced': 0},
+      }) as Street3DStats;
+      expect((old.window, old.profile, old.assets, old.actions), (null, null, null, null));
+      expect(old.milestones, isEmpty);
+      expect(old.toWebStatsSample(), isNull);
+      final badOptional = _parse('stats', {
+        'fps': 30,
+        'frameMs': 1,
+        'calls': 2,
+        'mode': 'running',
+        'residents': {'shown': 1, 'culled': 0, 'unplaced': 0},
+        'pixelRatio': 'x',
+        'heapUsedMb': -1,
+        'window': 'bad',
+        'profile': {'quality': 'ultra'},
+        'assets': {'mode': 'x'},
+        'milestones': 'bad',
+        'actions': {'samples': 'bad'},
+      }) as Street3DStats;
+      expect((badOptional.pixelRatio, badOptional.heapUsedMb), (null, null));
+      expect(badOptional.window!.frames, 0);
+      expect(badOptional.profile!.quality, 'high');
+      expect(badOptional.assets!.mode, 'none');
+      expect(badOptional.milestones, isEmpty);
+      expect(badOptional.actions!.samples, isEmpty);
     });
 
     test('a missing or null payload is read as {}, as PROTOCOL.md says', () {
