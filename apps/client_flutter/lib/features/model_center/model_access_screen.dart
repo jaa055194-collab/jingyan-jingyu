@@ -7,7 +7,9 @@ import '../../app/status_panel.dart';
 import '../../net/ai_config_write_api.dart';
 import '../../net/host_connection.dart';
 import '../../net/model_access_api.dart';
+import '../../net/usage_attempts_api.dart';
 import '../../ui/ui.dart';
+import 'usage_reconciliation_screen.dart';
 
 enum ModelAccessTab {
   overview,
@@ -51,6 +53,7 @@ class ModelAccessScreen extends StatefulWidget {
     super.key,
     required this.api,
     this.budgetWriter,
+    this.usageAttemptsApi,
     this.isSessionCurrent,
   });
 
@@ -62,6 +65,11 @@ class ModelAccessScreen extends StatefulWidget {
   /// editor. Callers that already fence this route inject
   /// `AiConfigWriteApi(connection, retryAuthentication: false)`.
   final AiConfigWriter? budgetWriter;
+
+  /// Optional read-only usage attempt reader (R3/T4 用量与对账). Null leaves
+  /// the entry visible but honestly inert; a fenced caller injects
+  /// `UsageAttemptsClient(connection)`.
+  final UsageAttemptsApi? usageAttemptsApi;
 
   /// Optional session fence. A write started after lock/logout/account switch
   /// must not continue; the wiring owner can supply the runtime's current check.
@@ -940,7 +948,48 @@ class _ModelAccessScreenState extends State<ModelAccessScreen> {
                   child: const Text('配置预算'),
                 ),
               ),
+            // The read-only 用量与对账 entry stays visible even when the
+            // budget/usage card above could not be read: that page owns its own
+            // honest states instead of hiding behind this card's summary.
+            Padding(
+              padding: const EdgeInsets.only(top: JySpace.xs),
+              child: TextButton(
+                key: Key('usage-reconciliation-${profile.profileId}'),
+                onPressed: _refreshing
+                    ? null
+                    : () => _openUsageReconciliation(profile),
+                child: const Text('用量与对账'),
+              ),
+            ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Opens the owner-scoped, read-only 用量与对账 page for one AI profile.
+  ///
+  /// It is guarded like the model-access route itself: a lock, logout or
+  /// account switch after the tap invalidates the page's reads through the
+  /// pinned session fence, and a caller that wired no reader gets an honest
+  /// notice instead of a page that could only guess.
+  void _openUsageReconciliation(AiProfileTarget profile) {
+    if (!_canWrite) {
+      _notice('登录、解锁或账号状态已变更，请重新打开此页。');
+      return;
+    }
+    final attempts = widget.usageAttemptsApi;
+    if (attempts == null) {
+      _notice('连接宿主并解锁后才能查看用量与对账。');
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => UsageReconciliationScreen(
+          api: attempts,
+          aiId: profile.profileId,
+          aiLabel: profile.displayName,
+          isSessionCurrent: widget.isSessionCurrent,
         ),
       ),
     );
