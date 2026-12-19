@@ -341,6 +341,7 @@ List<HostModule> defaultModules(
     messages: conversation.messages,
     presence: conversation.presence,
     journeys: conversation.journeys,
+    actions: conversation.actionService,
   ));
   final creative = composeCreative((
     storage: platform.storage,

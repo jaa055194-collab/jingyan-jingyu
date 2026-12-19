@@ -23,14 +23,35 @@ String buildWorldContext(
   buffer.writeln(
     '事实：你现在在空间 ${snapshot.selfSpaceId}$selfRoom，动作 ${snapshot.selfMotion}。',
   );
-  if (snapshot.activity != null) {
-    buffer.writeln('事实：当前活动 ${snapshot.activity}。');
-  }
-  if (snapshot.journeyStatus != null) {
-    final dest = snapshot.journeyDestinationRoomId == null
-        ? ''
-        : '（目的地房间 ${snapshot.journeyDestinationRoomId}）';
-    buffer.writeln('事实：行程 ${snapshot.journeyStatus}$dest。');
+  if (snapshot.action != null) {
+    final action = snapshot.action!;
+    // 同一只读投影同时回答出发前/途中/到位后：目标与计划活动一致，当前活动
+    // 只在真正开始/完成后才可作为事实陈述；意图不得写成已经发生。
+    buffer.writeln('动作只读投影（${action.phase}）：${action.statement}');
+    if (action.currentActivity != null) {
+      buffer.writeln('事实：当前活动 ${action.currentActivity}。');
+    } else if (action.plannedActivity != null) {
+      final target = action.targetRoomId == null
+          ? ''
+          : '，目的地房间 ${action.targetRoomId}';
+      buffer.writeln('意向（不是事实）：计划活动 ${action.plannedActivity}$target。');
+    }
+    final evidence = action.evidence.entries
+        .map((entry) => '${entry.key}=${entry.value}')
+        .join('，');
+    if (evidence.isNotEmpty) {
+      buffer.writeln('动作证据：$evidence。');
+    }
+  } else {
+    if (snapshot.activity != null) {
+      buffer.writeln('事实：当前活动 ${snapshot.activity}。');
+    }
+    if (snapshot.journeyStatus != null) {
+      final dest = snapshot.journeyDestinationRoomId == null
+          ? ''
+          : '（目的地房间 ${snapshot.journeyDestinationRoomId}）';
+      buffer.writeln('事实：行程 ${snapshot.journeyStatus}$dest。');
+    }
   }
   if (snapshot.rooms.isNotEmpty) {
     final names = snapshot.rooms

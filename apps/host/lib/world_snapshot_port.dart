@@ -32,6 +32,31 @@ abstract final class WorldSnapshotLimits {
   static const int maxUnknownEntries = 8;
 }
 
+/// R3/W4 私密动作集合与公开标签（中立共享常量；世界映射表与生活展示同口径）。
+const Set<String> privateLifeActivities = <String>{
+  'sleeping',
+  'waking',
+  'washing',
+  'bathing',
+  'writingDiary',
+};
+
+const Map<String, String> lifeActivityPublicLabels = <String, String>{
+  'sleeping': '休息',
+  'waking': '休息',
+  'washing': '私人时间',
+  'bathing': '私人时间',
+  'writingDiary': '私人时间',
+};
+
+/// 非特权/公开展示用活动标签：私密动作只返回通用标签，不泄露真实动作。
+String publicLifeActivityLabel(String activity, {String? actualLabel}) {
+  if (privateLifeActivities.contains(activity)) {
+    return lifeActivityPublicLabels[activity] ?? '私人时间';
+  }
+  return actualLabel ?? activity;
+}
+
 /// 一件家具（fact；assetId 是不透明素材引用，语义缺失进 unknown）。
 class WorldSnapshotFurniture {
   const WorldSnapshotFurniture({required this.itemId, required this.assetId});
@@ -90,6 +115,58 @@ class WorldSnapshotOccupant {
       };
 }
 
+/// 宿主动作实例的只读事实投影（中立 DTO，world-type-free）。
+///
+/// 出发前/途中/到位后同一问题只读同一投影：目标与计划活动一致；当前活动只在
+/// 真正 `acting`/`completed` 后非空且证据为 fact；私密动作对非特权视图脱敏。
+class WorldSnapshotAction {
+  const WorldSnapshotAction({
+    required this.actionId,
+    required this.state,
+    required this.phase,
+    required this.currentRoomId,
+    required this.targetRoomId,
+    required this.plannedActivity,
+    required this.currentActivity,
+    required this.arrived,
+    required this.performing,
+    required this.redacted,
+    required this.publicLabel,
+    required this.evidence,
+    required this.statement,
+  });
+
+  final String? actionId;
+  final String state;
+  final String phase;
+  final String? currentRoomId;
+  final String? targetRoomId;
+  final String? plannedActivity;
+  final String? currentActivity;
+  final bool arrived;
+  final bool performing;
+  final bool redacted;
+  final String? publicLabel;
+  final Map<String, String> evidence;
+  final String statement;
+
+  Map<String, Object?> toJson() => {
+        'actionId': actionId,
+        'state': state,
+        'phase': phase,
+        if (currentRoomId != null) 'currentRoomId': currentRoomId,
+        if (targetRoomId != null) 'targetRoomId': targetRoomId,
+        if (plannedActivity != null) 'plannedActivity': plannedActivity,
+        if (currentActivity != null) 'currentActivity': currentActivity,
+        'arrived': arrived,
+        'performing': performing,
+        'redacted': redacted,
+        if (publicLabel != null) 'publicLabel': publicLabel,
+        'evidence': evidence,
+        'statement': statement,
+      };
+}
+
 /// AI 可读世界快照（只读投影，world-type-free）。
 class WorldSnapshot {
   const WorldSnapshot({
@@ -109,6 +186,7 @@ class WorldSnapshot {
     this.layoutVersion,
     this.lastTimeInRoom,
     this.intent,
+    this.action,
     this.unknown = const <Map<String, Object?>>[],
   });
 
@@ -128,6 +206,7 @@ class WorldSnapshot {
   final int visitCapacity;
   final List<String> reachableRooms;
   final Map<String, Object?>? intent;
+  final WorldSnapshotAction? action;
   final List<Map<String, Object?>> unknown;
 
   Map<String, Object?> toJson() => {
@@ -158,6 +237,7 @@ class WorldSnapshot {
         },
         'reachable': {'rooms': reachableRooms},
         if (intent != null) 'intent': intent,
+        if (action != null) 'action': action!.toJson(),
         'unknown': unknown,
         'evidence': {
           'self': WorldEvidence.fact.wire,
@@ -165,6 +245,7 @@ class WorldSnapshot {
           'occupants': WorldEvidence.fact.wire,
           'reachable': WorldEvidence.derived.wire,
           'intent': WorldEvidence.intent.wire,
+          'action': WorldEvidence.fact.wire,
           'unknown': WorldEvidence.unknown.wire,
         },
       };

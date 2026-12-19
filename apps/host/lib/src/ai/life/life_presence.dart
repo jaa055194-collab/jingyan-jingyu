@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../../../world_snapshot_port.dart';
 import '../../storage/database.dart';
 import '../../world/presence.dart';
 import 'life_engine.dart';
@@ -65,12 +66,23 @@ final class LifePresenceBridge {
     required this.presence,
     required this.clock,
     this.journeys,
+    this.actions,
   });
 
   final Database database;
   final PresenceService presence;
   final Clock clock;
   final AiLifeJourneyService? journeys;
+
+  /// R3/W4 动作服务：存在时心跳只提交活动意向/取消并读取公开动作相位来写标签；
+  /// 位置权威完全交给动作状态机，心跳不直接写 world_presence 位置。
+  final AiLifeActionService? actions;
+
+  final Map<String, String> _lastIntentKeys = <String, String>{};
+  final Map<String, ({String activity, DateTime start, DateTime end})>
+  _fallbackWindows = <String, ({String activity, DateTime start, DateTime end})>{};
+
+  static const Duration _fallbackWindowDuration = Duration(minutes: 20);
 
   static LifePlace placeFor(LifeLocation location, String owner) =>
       switch (location) {
@@ -103,36 +115,103 @@ final class LifePresenceBridge {
     required AiId ai,
     required String aiAccountId,
     required LifeState state,
+    DateTime? windowStart,
+    DateTime? windowEnd,
   }) async {
     final place = placeFor(state.location, owner);
     final statusLabel = _statusLabel(state, place);
-    final shortLabel = _shortLabel(state, place);
     final now = clock.now().toUtc();
-    try {
-      await database.execute(
-        '''INSERT INTO life_presence
-(owner_id,ai_profile_id,ai_account_id,place_kind,space_id,status_label,updated_at)
-VALUES(?,?,?,?,?,?,?)
-ON CONFLICT(owner_id,ai_profile_id) DO UPDATE SET
-ai_account_id=excluded.ai_account_id,place_kind=excluded.place_kind,
-space_id=excluded.space_id,status_label=excluded.status_label,updated_at=excluded.updated_at''',
-        [
-          owner,
-          ai.value,
-          aiAccountId,
-          place.kind,
-          place.spaceId,
-          jsonEncode({
-            'label': shortLabel,
-            'status': statusLabel,
-            'presence': state.presence.name,
-          }),
-          now.toIso8601String(),
-        ],
+    final actionService = actions;
+    final homeAwake =
+        state.location == LifeLocation.home &&
+        state.presence != LifePresence.offline &&
+        state.presence != LifePresence.away;
+
+    // W4：家中清醒时只提交“活动意向”，动作位置由宿主动作服务唯一写入；
+    // 标签按真实动作相位输出（途中只显示“准备…”，开始动作后才显示当前活动）。
+    if (actionService != null && homeAwake) {
+      final window = _windowFor(
+        aiAccountId,
+        state.activity,
+        now,
+        windowStart,
+        windowEnd,
       );
-    } catch (_) {
+      final actionId =
+          'life:$aiAccountId:${state.activity.name}:${window.start.millisecondsSinceEpoch}';
+      final key =
+          '${state.activity.name}|${window.start.millisecondsSinceEpoch}|${window.end.millisecondsSinceEpoch}';
+      if (_lastIntentKeys[aiAccountId] != key) {
+        String? fromRoom;
+        try {
+          final current = await presence.record(aiAccountId);
+          if (current.isOk &&
+              current.value.spaceId == owner &&
+              current.value.cellId != null) {
+            fromRoom = current.value.cellId;
+          }
+        } catch (_) {
+          // 读取当前位置失败不编造起点；动作服务从既有位置或入口开始。
+        }
+        try {
+          await actionService.submitIntent(
+            AiLifeActivityIntent(
+              actionId: actionId,
+              residentId: aiAccountId,
+              ownerId: owner,
+              homeSpaceId: owner,
+              activity: state.activity.name,
+              windowStart: window.start,
+              windowEnd: window.end,
+              fromRoomId: fromRoom,
+            ),
+          );
+          _lastIntentKeys[aiAccountId] = key;
+        } catch (_) {
+          // World presence is a display mirror; the life state stays authoritative.
+        }
+      }
+      AiLifeActionView? actionView;
+      try {
+        actionView = await actionService.actionView(aiAccountId);
+      } catch (_) {
+        actionView = null;
+      }
+      final label = _shortLabel(state, place, actionView: actionView);
+      await _writeLifePresenceRow(
+        owner: owner,
+        ai: ai,
+        aiAccountId: aiAccountId,
+        place: place,
+        shortLabel: label,
+        statusLabel: statusLabel,
+        state: state,
+        now: now,
+      );
       return;
     }
+
+    if (actionService != null) {
+      _lastIntentKeys.remove(aiAccountId);
+      _fallbackWindows.remove(aiAccountId);
+      try {
+        await actionService.cancelAction(aiAccountId, reason: 'life_not_home');
+      } catch (_) {
+        // Best effort; leaving home/offline must not break the heartbeat.
+      }
+    }
+
+    final written = await _writeLifePresenceRow(
+      owner: owner,
+      ai: ai,
+      aiAccountId: aiAccountId,
+      place: place,
+      shortLabel: _shortLabel(state, place),
+      statusLabel: statusLabel,
+      state: state,
+      now: now,
+    );
+    if (!written) return;
     final journeyService = journeys;
     // A heartbeat may refresh persisted life metadata, but must never overwrite
     // an in-flight manual visit or stroll with its location projection.
@@ -284,16 +363,92 @@ space_id=excluded.space_id,status_label=excluded.status_label,updated_at=exclude
     }
   }
 
+  ({DateTime start, DateTime end}) _windowFor(
+    String residentId,
+    LifeActivity activity,
+    DateTime now,
+    DateTime? windowStart,
+    DateTime? windowEnd,
+  ) {
+    if (windowStart != null &&
+        windowEnd != null &&
+        windowEnd.isAfter(windowStart)) {
+      return (start: windowStart.toUtc(), end: windowEnd.toUtc());
+    }
+    final existing = _fallbackWindows[residentId];
+    if (existing != null &&
+        existing.activity == activity.name &&
+        now.isBefore(existing.end)) {
+      return (start: existing.start, end: existing.end);
+    }
+    final start = now;
+    final end = now.add(_fallbackWindowDuration);
+    _fallbackWindows[residentId] = (
+      activity: activity.name,
+      start: start,
+      end: end,
+    );
+    return (start: start, end: end);
+  }
+
+  Future<bool> _writeLifePresenceRow({
+    required String owner,
+    required AiId ai,
+    required String aiAccountId,
+    required LifePlace place,
+    required String shortLabel,
+    required String statusLabel,
+    required LifeState state,
+    required DateTime now,
+  }) async {
+    try {
+      await database.execute(
+        '''INSERT INTO life_presence
+(owner_id,ai_profile_id,ai_account_id,place_kind,space_id,status_label,updated_at)
+VALUES(?,?,?,?,?,?,?)
+ON CONFLICT(owner_id,ai_profile_id) DO UPDATE SET
+ai_account_id=excluded.ai_account_id,place_kind=excluded.place_kind,
+space_id=excluded.space_id,status_label=excluded.status_label,updated_at=excluded.updated_at''',
+        [
+          owner,
+          ai.value,
+          aiAccountId,
+          place.kind,
+          place.spaceId,
+          jsonEncode({
+            'label': shortLabel,
+            'status': statusLabel,
+            'presence': state.presence.name,
+          }),
+          now.toIso8601String(),
+        ],
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   String _statusLabel(LifeState state, LifePlace place) {
     if (state.presence == LifePresence.offline ||
         state.presence == LifePresence.away) {
       return '离开';
     }
-    return '${lifePresenceLabels[state.presence]} · ${lifeActivityLabels[state.activity]} · ${place.label}';
+    final publicLabel = publicLifeActivityLabel(
+      state.activity.name,
+      actualLabel: lifeActivityLabels[state.activity] ?? state.activity.name,
+    );
+    return '${lifePresenceLabels[state.presence]} · $publicLabel · ${place.label}';
   }
 
-  /// ≤32-character street label, e.g. "在家看书".
-  String _shortLabel(LifeState state, LifePlace place) {
+  /// ≤32-character street label, e.g. "在家看书"; private actions use the public
+  /// generic label only. With a live W4 action, in-flight phases say "准备…" and
+  /// only `acting`/`completed` claim the actual activity.
+  String _shortLabel(
+    LifeState state,
+    LifePlace place, {
+    AiLifeActionView? actionView,
+  }) {
     if (state.presence == LifePresence.offline ||
         state.presence == LifePresence.away) {
       return '离开';
@@ -305,7 +460,39 @@ space_id=excluded.space_id,status_label=excluded.status_label,updated_at=exclude
       'villa' => '在别墅',
       _ => '在',
     };
-    return '$prefix${lifeActivityLabels[state.activity]!}';
+    final actual = lifeActivityLabels[state.activity] ?? state.activity.name;
+    final publicLabel = publicLifeActivityLabel(
+      state.activity.name,
+      actualLabel: actual,
+    );
+    if (place.kind == 'home' && actionView != null) {
+      final label = actionView.redacted
+          ? publicLabel
+          : (actionView.publicLabel.isEmpty
+                ? publicLabel
+                : publicLifeActivityLabel(
+                    state.activity.name,
+                    actualLabel: actionView.publicLabel,
+                  ));
+      switch (actionView.phase) {
+        case 'acting':
+        case 'completed':
+          return '$prefix$label';
+        case 'beforeDeparture':
+        case 'enRoute':
+        case 'waitingAtDoor':
+        case 'aligning':
+          return actionView.redacted ? '$prefix$label' : '$prefix准备$label';
+        case 'failed':
+        case 'cancelled':
+        case 'replaced':
+        case 'idle':
+          return prefix;
+        default:
+          return '$prefix$label';
+      }
+    }
+    return '$prefix$publicLabel';
   }
 
   String _wireStatus(LifePresence presence) => switch (presence) {
