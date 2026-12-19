@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../../app/notifications/notification_tap.dart';
 import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../app/status_panel.dart';
@@ -779,6 +780,20 @@ class _ChatPaneState extends State<ChatPane> {
   bool _revealAfterOwnSend = false;
   bool _ownSendFinished = false;
 
+  /// R3/N1 locate bookkeeping: each published notification open request is
+  /// consumed once; [_locateTargetId] is the row that may carry a key for
+  /// `ensureVisible` while locating; [_locatedMessageId] is the row that stays
+  /// highlighted for a moment after a real locate. A locate that cannot reach
+  /// the target falls back to the newest edge and never fakes a position.
+  static const int _maxLocateAttempts = 200;
+  static const Duration _locateHighlight = Duration(milliseconds: 1600);
+  int _consumedLocateRevision = 0;
+  String? _locateTargetId;
+  String? _locatedMessageId;
+  Timer? _locateHighlightTimer;
+  bool _locateInFlight = false;
+  final Map<String, GlobalKey> _locateKeys = <String, GlobalKey>{};
+
   ModalRoute<dynamic>? _voiceRoute;
   bool _paneActive = true;
   late bool _paneVisible = widget.visible;
@@ -850,6 +865,112 @@ class _ChatPaneState extends State<ChatPane> {
   void _onMessageScroll() {
     if (!messageScroll.hasClients) return;
     _messageListAtNewest = messageScroll.offset <= _newestEdgeTolerance;
+    if (_messageListAtNewest) _reportNewestEdge();
+  }
+
+  /// R3/N1：聊天回到最新边时释放点击定位的已读上界（运行时才知道是否真有上界）。
+  void _reportNewestEdge() {
+    final conversationId = widget.model.selectedConversationId;
+    if (conversationId == null) return;
+    widget.model.chatReachedNewestEdge(conversationId);
+  }
+
+  void _scheduleLocate(NotificationOpenRequest request) {
+    _locateInFlight = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        _locateInFlight = false;
+        return;
+      }
+      unawaited(_runLocate(request));
+    });
+  }
+
+  /// Reveals the tapped message. The list is reversed and lazily built, so an
+  /// older target is approached by jumping one viewport at a time until its row
+  /// is built, then aligned with `ensureVisible`. A target that is not loaded
+  /// or cannot be reached falls back to the newest edge without inventing a
+  /// position.
+  Future<void> _runLocate(NotificationOpenRequest request) async {
+    if (!mounted) {
+      _locateInFlight = false;
+      return;
+    }
+    bool stillOwnsPane() =>
+        mounted &&
+        widget.model.selectedConversationId == request.conversationId;
+    if (!stillOwnsPane()) {
+      _locateInFlight = false;
+      _clearLocateState();
+      return;
+    }
+    final messages = widget.model.messages;
+    final index = messages.indexWhere(
+      (message) => message.id == request.messageId,
+    );
+    if (index < 0 || index == messages.length - 1) {
+      _locateInFlight = false;
+      _revealNewestEdge();
+      _reportNewestEdge();
+      return;
+    }
+    // The target row only carries its locate key after a rebuild.
+    setState(() => _locateTargetId = request.messageId);
+    for (var attempt = 0; attempt < _maxLocateAttempts; attempt++) {
+      await WidgetsBinding.instance.endOfFrame;
+      // The pane may have moved to another conversation while locating.
+      if (!stillOwnsPane()) break;
+      // The list may not be attached yet while the shell is still navigating.
+      if (!messageScroll.hasClients) continue;
+      final target = _locateKeys[request.messageId]?.currentContext;
+      if (target != null) {
+        if (!target.mounted) break;
+        await Scrollable.ensureVisible(target, alignment: 0.5);
+        _locateInFlight = false;
+        if (!mounted) return;
+        _highlightLocated(request.messageId);
+        return;
+      }
+      final position = messageScroll.position;
+      if (position.pixels >= position.maxScrollExtent) break;
+      // Step by most of a viewport so the next frame keeps an overlap and never
+      // skips the row it is looking for.
+      final step = math.max(position.viewportDimension * 0.8, 120.0);
+      position.jumpTo(
+        math.min(position.pixels + step, position.maxScrollExtent),
+      );
+    }
+    _locateInFlight = false;
+    if (!stillOwnsPane()) {
+      _clearLocateState();
+      return;
+    }
+    if (mounted) setState(() => _locateTargetId = null);
+    _locateKeys.remove(request.messageId);
+    _revealNewestEdge();
+    _reportNewestEdge();
+  }
+
+  void _highlightLocated(String messageId) {
+    _locateHighlightTimer?.cancel();
+    setState(() => _locatedMessageId = messageId);
+    _locateHighlightTimer = Timer(_locateHighlight, () {
+      if (!mounted) return;
+      setState(() {
+        _locatedMessageId = null;
+        _locateTargetId = null;
+      });
+      _locateKeys.remove(messageId);
+    });
+  }
+
+  void _clearLocateState() {
+    _locateHighlightTimer?.cancel();
+    _locateHighlightTimer = null;
+    _locateInFlight = false;
+    _locateTargetId = null;
+    _locatedMessageId = null;
+    _locateKeys.clear();
   }
 
   /// Sending from this pane always reveals the appended row once it is built.
@@ -994,6 +1115,9 @@ class _ChatPaneState extends State<ChatPane> {
       _knownMessageCount = messages.length;
       _knownNewestMessageId = newestId;
       _messageListAtNewest = true;
+      // R3/N1：打开请求触发的列表重建（shell 会推进 openRevision）不得清掉正在
+      // 进行中的定位；只有确实换了会话/账号时才重置。
+      if (!_locateInFlight) _clearLocateState();
       _revealAfterOwnSend = false;
       _ownSendFinished = false;
       _enteredMessageIds.clear();
@@ -1277,6 +1401,7 @@ class _ChatPaneState extends State<ChatPane> {
   void dispose() {
     _removeNavigationListeners();
     _stopVoice();
+    _clearLocateState();
     _imageStore.dispose();
     composer.dispose();
     composerFocus.dispose();
@@ -1508,6 +1633,17 @@ class _ChatPaneState extends State<ChatPane> {
       conversationId,
       widget.openRevision,
     ), messages);
+    // R3/N1：每个通知打开请求只消费一次；定位只属于被点开的那个会话，并且只有
+    // 聊天表面真正可见时才消费（shell 的导航把面板变为可见后才定位）。
+    final openRequest = model.notificationOpenRequest;
+    if (openRequest != null &&
+        widget.visible &&
+        openRequest.hasLocate &&
+        openRequest.conversationId == conversationId &&
+        openRequest.revision != _consumedLocateRevision) {
+      _consumedLocateRevision = openRequest.revision;
+      _scheduleLocate(openRequest);
+    }
     bool favoriteViewIsCurrent() =>
         mounted &&
         _paneActive &&
@@ -1893,19 +2029,35 @@ class _ChatPaneState extends State<ChatPane> {
                     final message = messages[messageIndex];
                     final (bool animate, int staggerIndex) =
                         _takeMessageEntrance(message.id);
-                    return KeyedSubtree(
-                      key: ValueKey(message.id),
-                      child: _buildMessageRow(
-                        context,
-                        messageEnv,
-                        message: message,
-                        joinedAbove: joinedAbove[messageIndex],
-                        joinedBelow: joinedBelow[messageIndex],
-                        timeCapsule: timeCapsules[messageIndex],
-                        animate: animate,
-                        staggerIndex: staggerIndex,
-                      ),
+                    Widget row = _buildMessageRow(
+                      context,
+                      messageEnv,
+                      message: message,
+                      joinedAbove: joinedAbove[messageIndex],
+                      joinedBelow: joinedBelow[messageIndex],
+                      timeCapsule: timeCapsules[messageIndex],
+                      animate: animate,
+                      staggerIndex: staggerIndex,
                     );
+                    if (_locatedMessageId == message.id) {
+                      row = Container(
+                        key: Key('message-locate-${message.id}'),
+                        color: JyPalette.of(
+                          context,
+                        ).signal.withValues(alpha: 0.12),
+                        child: row,
+                      );
+                    }
+                    if (_locateTargetId == message.id) {
+                      row = KeyedSubtree(
+                        key: _locateKeys.putIfAbsent(
+                          message.id,
+                          GlobalKey.new,
+                        ),
+                        child: row,
+                      );
+                    }
+                    return KeyedSubtree(key: ValueKey(message.id), child: row);
                   },
                 ),
         ),

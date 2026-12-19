@@ -66,6 +66,7 @@ import '../platform/native_platform.dart';
 import 'android_private_ai_chat_port.dart';
 import 'conversation_mapping.dart';
 import 'message_notifications.dart';
+import 'notifications/notification_tap.dart';
 import 'shell_view_model.dart';
 
 class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
@@ -228,12 +229,19 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// R3/N1 unified notification intents: the pure center owns dedupe keys,
   /// maximum revisions, channels, the active account and the Agent task-page
   /// route. [_syncNotificationCandidates] holds the rows a sync batch accepted
-  /// (one latest row per conversation); [_pendingNotificationConversationId]
-  /// is a tap that arrived while the shell was not ready to select it yet.
+  /// (one latest row per conversation); [_pendingNotificationTarget] is a tap
+  /// that arrived while the shell was not ready to open it yet.
   final NotificationIntentCenter _notificationCenter =
       NotificationIntentCenter();
   final Map<String, MessageEventFrame> _syncNotificationCandidates = {};
-  String? _pendingNotificationConversationId;
+  NotificationTapTarget? _pendingNotificationTarget;
+
+  /// The last published open request; the shell and chat pane consume each
+  /// revision once. [_notificationLocate] is the read ceiling that keeps a
+  /// located message from marking newer rows read before they were seen.
+  NotificationOpenRequest? _notificationOpenRequest;
+  int _notificationOpenRevision = 0;
+  ({String conversationId, int seq})? _notificationLocate;
 
   bool _voiceNativeResumed = false;
   int? _voiceForegroundEpoch;
@@ -1208,10 +1216,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           case 'voicePlaybackFinished':
             _finishNativeVoice(arguments['requestId'], arguments['failed']);
           case 'notificationConversation':
-            final conversationId = arguments['conversationId'];
-            if (conversationId is String && conversationId.isNotEmpty) {
-              _pendingNotificationConversationId = conversationId;
-              unawaited(_applyPendingNotificationConversation());
+            final target = NotificationTapTarget.fromPlatformPayload(
+              arguments,
+            );
+            if (target != null) {
+              _pendingNotificationTarget = target;
+              unawaited(_applyPendingNotificationTarget());
             }
         }
       }
@@ -2966,6 +2976,23 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   List<NotificationIntent> get taskPageNotifications =>
       _notificationCenter.taskPageIntents;
 
+  /// R3/N1: the last published notification open request (a consumed tap).
+  /// The shell navigates to the tapped conversation and the chat pane locates
+  /// the tapped message; each revision is consumed once.
+  @override
+  NotificationOpenRequest? get notificationOpenRequest =>
+      _notificationOpenRequest;
+
+  /// R3/N1: the chat pane reached the newest edge, so a read ceiling set while
+  /// locating a tapped message is released and the read may advance to head.
+  @override
+  void chatReachedNewestEdge(String conversationId) {
+    final locate = _notificationLocate;
+    if (locate == null || locate.conversationId != conversationId) return;
+    _notificationLocate = null;
+    unawaited(_advanceVisibleRead(conversationId));
+  }
+
   /// The last Android notification permission this process observed. `null`
   /// until the platform reports it; an explicit `false` suppresses local posts.
   bool? get notificationPermission => _notificationPermission;
@@ -3040,11 +3067,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         if (notificationPermission is bool) {
           _notificationPermission = notificationPermission;
         }
-        final notificationConversation =
-            nativeState['notificationConversationId'];
-        if (notificationConversation is String &&
-            notificationConversation.isNotEmpty) {
-          _pendingNotificationConversationId = notificationConversation;
+        final notificationTarget = NotificationTapTarget.fromPlatformPayload(
+          nativeState['notificationTarget'] ??
+              nativeState['notificationConversationId'],
+        );
+        if (notificationTarget != null) {
+          _pendingNotificationTarget = notificationTarget;
         }
         if (_androidVoicePlayback) {
           _setNativeVoiceForeground(
@@ -3161,7 +3189,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _ready = true;
       if (connection != null && !locked) unawaited(_refresh());
       _startEventStream();
-      unawaited(_applyPendingNotificationConversation());
+      unawaited(_applyPendingNotificationTarget());
       reconnect = Timer.periodic(const Duration(seconds: 15), (_) {
         if (!locked && connection != null && !_busy) unawaited(_refresh());
         // A stream that failed while the app was locked or backgrounded is
@@ -3795,6 +3823,19 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (notificationCancels.isNotEmpty) {
       unawaited(_cancelAllMessageNotifications());
     }
+    // Applied navigation state never crosses a published session; a tap that
+    // belongs to another account is stale. A pending tap without an account id
+    // (older rows) or a tap that arrived before the session was restored (the
+    // cold-start guest snapshot) survives and is applied when the shell is ready.
+    _notificationOpenRequest = null;
+    _notificationLocate = null;
+    final pendingTarget = _pendingNotificationTarget;
+    if (pendingTarget != null &&
+        notificationAccount != null &&
+        pendingTarget.accountId.isNotEmpty &&
+        pendingTarget.accountId != notificationAccount) {
+      _pendingNotificationTarget = null;
+    }
   }
 
   /// A host call may only leave the device for the live, unlocked, accepted
@@ -4002,7 +4043,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _draft = '';
     _foregroundServiceStarted = false;
     _syncNotificationCandidates.clear();
-    _pendingNotificationConversationId = null;
+    _pendingNotificationTarget = null;
+    _notificationOpenRequest = null;
+    _notificationLocate = null;
     appLock.lock();
     notifyListeners();
     final clear = _secureOperation(() => native.invoke<void>('clearSession'));
@@ -4186,9 +4229,26 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             _reconcileOptimisticSends(message.conversationId, sessionShell);
             // 通知只看最终有效行：pending/本页修订可能已经把它变成撤回墓碑，
             // 撤回的消息绝不以旧正文进入通知预览。
-            if (message.body['recalled'] != true) {
+            if (message.body['recalled'] == true) {
+              // R3/N1：新入缓存的行已是撤回墓碑，先登记终态。
+              await _applyNotificationRecall(
+                message.conversationId,
+                message.seq,
+                message.revision,
+              );
+            } else {
               _recordSyncNotificationCandidate(message);
             }
+          }
+          // R3/N1 撤回/已读联动：本页修订与账号合并已读上界同样作用于通知行。
+          for (final revision in page.revisions) {
+            await _applyNotificationRevision(sessionShell, revision);
+          }
+          if (page.accountReadSeq != null) {
+            await _applyNotificationRead(
+              frame.conversationId,
+              page.accountReadSeq!,
+            );
           }
         },
         revisionAfter: sessionShell.revisionFor(frame.conversationId),
@@ -4318,7 +4378,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       }
       _conversationsLoaded = true;
       _online = true;
-      unawaited(_applyPendingNotificationConversation());
+      unawaited(_applyPendingNotificationTarget());
       await _flushPendingAttachments(
         sessionConnection,
         sessionShell,
@@ -5734,7 +5794,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   Future<void> _advanceVisibleRead(String? conversationId) async {
     if (conversationId == null || conversationId.isEmpty) return;
     if (!_chatOnScreen(conversationId)) return;
-    await _markConversationRead(conversationId);
+    // R3/N1：点击定位期间只把已读推进到被定位的消息，回到最新边才推进到头部，
+    // 这样更晚到达的消息不会因为定位旧消息而被提前记为已读。
+    final locate = _notificationLocate;
+    final ceiling = locate != null &&
+            locate.conversationId == conversationId &&
+            locate.seq > 0
+        ? locate.seq
+        : null;
+    await _markConversationRead(conversationId, throughSeq: ceiling);
   }
 
   @override
@@ -5747,10 +5815,17 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _invalidateSharedTextContext();
       unawaited(_clearAttachmentSelection());
     }
+    // R3/N1: a read ceiling from a located notification message belongs to its
+    // own conversation only.
+    final locate = _notificationLocate;
+    if (locate != null && locate.conversationId != id) {
+      _notificationLocate = null;
+    }
     _selected = id;
     _draft = shell.draftFor(id);
     notifyListeners();
-    unawaited(_cancelMessageNotification(id));
+    // R3/N1: selecting alone no longer clears the notification row; only a real
+    // read (chat actually on screen) or a recall/read bound clears it.
     // Selection stays synchronous: the durable mark and its receipt run off the
     // shell serial queue (a flush can hold it across network IO) and are guarded
     // so a stale result never publishes. M2：选中本身不是阅读——只有聊天表面
@@ -5767,7 +5842,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// M2：入口与每个检查点都要求 [_chatOnScreen]，因此后台、被覆盖、锁定或
   /// 未真正显示的选中不会推进本机读位点，也不会登记回执；可见打开期间到达
   /// 的新消息由同步/流式路径在本函数中推进，并按最大值合并回执。
-  Future<void> _markConversationRead(String id) async {
+  ///
+  /// R3/N1：[throughSeq] 是点击定位期间的已读上界（不会超过会话头部）；真实
+  /// 推进后按本机读位点清除被覆盖的通知行（已读联动）。
+  Future<void> _markConversationRead(String id, {int? throughSeq}) async {
     final generation = _generation;
     final sessionShell = shell;
     final sessionConnection = connection;
@@ -5780,13 +5858,14 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         identical(connection, sessionConnection);
     if (sessionConnection == null || !current()) return;
     final head = sessionShell.lastSeqFor(id);
-    if (head < 1 && sessionShell.pendingReadReceiptFor(id) < 1) return;
+    final target = throughSeq == null || throughSeq > head ? head : throughSeq;
+    if (target < 1 && sessionShell.pendingReadReceiptFor(id) < 1) return;
     final beforeRead = sessionShell.readSeqFor(id);
-    if (head >= 1 && beforeRead < head) {
+    if (target >= 1 && beforeRead < target) {
       try {
         await sessionShell.markRead(
           id,
-          head,
+          target,
           queueReceipt: true,
           checkActive: () {
             if (!current()) throw const _ReadInterrupted();
@@ -5808,6 +5887,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         epoch,
         conversationId: id,
       );
+    }
+    if (!current()) return;
+    // R3/N1 已读联动：只有真实阅读（聊天在屏）才推进通知读下界并清掉被覆盖
+    // 的行；只选中、后台或锁定都不清。
+    final cancels = _notificationCenter.onRead(id, sessionShell.readSeqFor(id));
+    for (final cancel in cancels) {
+      await _applyNotificationEffect(cancel);
     }
   }
 
@@ -6464,6 +6550,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       return;
     }
     if (!_current(generation)) return;
+    // R3/N1 撤回/编辑联动：通知行按合并后的有效行收敛。
+    await _applyNotificationRevision(sessionShell, row);
     notifyListeners();
   }
 
@@ -6508,6 +6596,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       return;
     }
     if (!_current(generation)) return;
+    // R3/N1 已读联动：另一台设备的账号已读上界同样清掉被覆盖的通知行。
+    await _applyNotificationRead(conversationId, accountReadSeq);
     notifyListeners();
   }
 
@@ -6653,14 +6743,65 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _cancelMessageNotification(String conversationId) async {
-    if (!_androidNative) return;
-    try {
-      await native.invoke<void>('cancelMessageNotifications', {
-        'conversationId': conversationId,
-      });
-    } catch (_) {
-      // Clearing a vanished notification is not an error.
+  /// R3/N1 撤回/编辑联动：按合并后的有效行处理一条修订。撤回是终态，直接登记
+  /// 并取消被展示的行；编辑只在该消息正是当前展示行时原地静默更新。编辑早于
+  /// 原文（行尚未入缓存）时不产生任何行，也不占用去重修订。
+  Future<void> _applyNotificationRevision(
+    ClientShellController sessionShell,
+    MessageEventFrame row,
+  ) async {
+    final stored = sessionShell
+        .messagesFor(row.conversationId)
+        .where((entry) => entry.seq == row.seq)
+        .firstOrNull;
+    final effective = stored ?? row;
+    if (effective.body['recalled'] == true) {
+      await _applyNotificationRecall(
+        row.conversationId,
+        row.seq,
+        effective.revision,
+      );
+      return;
+    }
+    if (stored == null) return;
+    final effect = _notificationCenter.onEditMessage(
+      conversationId: stored.conversationId,
+      seq: stored.seq,
+      messageId: stored.messageId,
+      revision: stored.revision,
+      senderId: stored.senderId,
+      selfAccountId: connectedAccountId ?? '',
+      kindWire: stored.kind.wire,
+      body: stored.body,
+      conversationTitle: _conversationTitleFor(stored.conversationId),
+      locked: locked,
+      hideNotificationBody: appLock.hideNotificationBody,
+      unread: _unreadFor(stored.conversationId),
+      inCurrentConversation: _chatOnScreen(stored.conversationId),
+    );
+    if (effect != null) await _applyNotificationEffect(effect);
+  }
+
+  Future<void> _applyNotificationRecall(
+    String conversationId,
+    int seq,
+    int revision,
+  ) async {
+    final cancel = _notificationCenter.onRecall(
+      conversationId: conversationId,
+      seq: seq,
+      revision: revision,
+    );
+    if (cancel != null) await _applyNotificationEffect(cancel);
+  }
+
+  /// R3/N1 已读联动：读上界（本机真实阅读或跨设备账号已读）推进后清掉被覆盖
+  /// 的通知行，并让之后到达的被覆盖消息保持抑制。
+  Future<void> _applyNotificationRead(String conversationId, int readSeq) async {
+    if (readSeq < 1) return;
+    final cancels = _notificationCenter.onRead(conversationId, readSeq);
+    for (final cancel in cancels) {
+      await _applyNotificationEffect(cancel);
     }
   }
 
@@ -6671,19 +6812,45 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     return '新消息';
   }
 
-  Future<void> _applyPendingNotificationConversation() async {
-    final conversationId = _pendingNotificationConversationId;
-    if (conversationId == null) return;
+  /// Opens a consumed notification tap once the session can show it.
+  ///
+  /// A tap belongs to the account that owned the row: a non-empty account id
+  /// that does not match the current session is stale and dropped. While the
+  /// app is locked, unauthenticated or the conversation is not known yet the
+  /// tap stays pending (a cold start or unlock applies it). Applying publishes
+  /// a [NotificationOpenRequest] so the shell performs the same navigation as
+  /// a normal select and the chat pane locates the tapped message; it never
+  /// marks anything read by itself.
+  Future<void> _applyPendingNotificationTarget() async {
+    final target = _pendingNotificationTarget;
+    if (target == null) return;
     if (!_controllersReady || !authenticated || locked || _sessionRejected) {
       return;
     }
+    final account = connectedAccountId;
+    if (account == null) return;
+    if (target.accountId.isNotEmpty && target.accountId != account) {
+      _pendingNotificationTarget = null;
+      return;
+    }
     if (!_conversations.any(
-      (conversation) => conversation.id == conversationId,
+      (conversation) => conversation.id == target.conversationId,
     )) {
       return;
     }
-    _pendingNotificationConversationId = null;
-    await selectConversation(conversationId);
+    _pendingNotificationTarget = null;
+    _notificationLocate = target.hasLocate
+        ? (conversationId: target.conversationId, seq: target.seq)
+        : null;
+    _notificationOpenRevision++;
+    _notificationOpenRequest = NotificationOpenRequest(
+      conversationId: target.conversationId,
+      revision: _notificationOpenRevision,
+      messageId: target.messageId,
+      seq: target.seq,
+    );
+    await selectConversation(target.conversationId);
+    notifyListeners();
   }
 
   /// Applies one streamed AI reply frame to its preview bubble.
@@ -7623,7 +7790,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     // The lock epoch dropped the decrypted offline caches; restore them for the
     // still-published session before the post-unlock refresh.
     _rebuildOfflineSessions();
-    await _applyPendingNotificationConversation();
+    await _applyPendingNotificationTarget();
     // M2：解锁后聊天重新可见时，用户此刻才看到锁屏期间同步/缓存的消息；
     // 锁屏期间不推进已读，解锁且聊天可见才推进并合并回执。
     unawaited(_advanceVisibleRead(_selected));

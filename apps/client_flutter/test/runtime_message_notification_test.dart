@@ -100,18 +100,29 @@ void main() {
     }
   });
 
-  test('notification taps select the conversation and clear its notification',
+  test('notification taps open the conversation and read it once visible',
       () async {
     final host = await _Host.start();
     final runtime = await host.open();
     try {
+      runtime.didChangeAppLifecycleState(AppLifecycleState.paused);
+      host.appendText(seq: 1, text: '后台消息');
+      await runtime.refreshConversations();
+      expect(host.callsOf('showMessageNotification'), hasLength(1));
+
       await _sendPlatform('notificationConversation', {
         'conversationId': _direct,
       });
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(runtime.selectedConversationId, _direct);
+      expect(runtime.notificationOpenRequest?.conversationId, _direct);
+      // R3/N1：选中本身不是阅读；聊天表面不可见时不清通知行。
+      expect(host.callsOf('cancelMessageNotifications'), isEmpty);
+
+      runtime.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      runtime.setChatVisible(true);
+      await _waitFor(() => host.callsOf('cancelMessageNotifications').isNotEmpty);
       final cancelled = host.callsOf('cancelMessageNotifications');
-      expect(cancelled, isNotEmpty);
       expect((cancelled.last.arguments as Map)['conversationId'], _direct);
     } finally {
       runtime.dispose();
