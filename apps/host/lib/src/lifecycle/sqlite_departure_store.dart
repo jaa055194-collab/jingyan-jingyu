@@ -582,6 +582,15 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
     await tx.execute('DELETE FROM usage_budget WHERE owner_id = ?', [
       accountId,
     ]);
+    // R3/T4: child rows (usage_items / usage_allocations / usage_receipts)
+    // reference usage_attempts with ON DELETE CASCADE, so the guarded attempt
+    // delete removes the whole accounting history in one statement. Older
+    // databases opened without migration 1320 simply have no such table.
+    if (await _tableExists(tx, 'usage_attempts')) {
+      await tx.execute('DELETE FROM usage_attempts WHERE owner_id = ?', [
+        accountId,
+      ]);
+    }
     if (aiIds.isNotEmpty) {
       await _deleteWhereInIfPresent(
         tx,
@@ -855,6 +864,30 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
       'usageRecords',
       'usage_ledger',
       'owner_id = ?',
+      [accountId],
+    );
+    await put(
+      'usageAttempts',
+      'usage_attempts',
+      'owner_id = ?',
+      [accountId],
+    );
+    await put(
+      'usageItems',
+      'usage_items',
+      'attempt_pk IN (SELECT attempt_pk FROM usage_attempts WHERE owner_id = ?)',
+      [accountId],
+    );
+    await put(
+      'usageAllocations',
+      'usage_allocations',
+      'attempt_pk IN (SELECT attempt_pk FROM usage_attempts WHERE owner_id = ?)',
+      [accountId],
+    );
+    await put(
+      'usageReceipts',
+      'usage_receipts',
+      'attempt_pk IN (SELECT attempt_pk FROM usage_attempts WHERE owner_id = ?)',
       [accountId],
     );
     await put(

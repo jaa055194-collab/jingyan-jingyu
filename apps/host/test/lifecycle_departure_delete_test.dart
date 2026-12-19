@@ -138,6 +138,42 @@ seedDepartureFixture(
                '3', 0)''',
     [userId, aiProfileId],
   );
+  // R3/T4 accounting history for the departing owner (attempt + child rows).
+  await database.execute(
+    '''INSERT INTO usage_attempts
+       (owner_id, ai_id, request_id, request_digest, digest_version, capability,
+        budget_layer, origin, executor, backend, started_at_utc, budget_day,
+        offset_minutes, dispatch_state, state, revision)
+       VALUES (?, ?, 'req-attempt', 'digest', 'v1', 'chat', 'b2DeepChat',
+               'owner', 'host', 'cloud', '2026-12-04T01:00:00.000Z',
+               '2026-12-04', 480, 'finished', 'settled', 1)''',
+    [userId, aiProfileId],
+  );
+  final attemptPk = (await database.query(
+    "SELECT attempt_pk FROM usage_attempts WHERE owner_id=? AND request_id='req-attempt'",
+    [userId],
+  )).single['attempt_pk'];
+  await database.execute(
+    '''INSERT INTO usage_items(attempt_pk, item_key, metric, unit, actual, status)
+       VALUES (?, 'total_tokens', 'tokens', 'token', '3', 'known')''',
+    [attemptPk],
+  );
+  await database.execute(
+    '''INSERT INTO usage_allocations
+       (attempt_pk, bucket_id, bucket_kind, scope, period, initial_bound,
+        remaining_hold, charged, proof_kind, proof_version, state)
+       VALUES (?, 'dailyTokens|2026-12-04', 'dailyTokens', ?, '2026-12-04',
+               '3', '0', '3', 'provider_cap', 'v1', 'settled')''',
+    [attemptPk, aiProfileId],
+  );
+  await database.execute(
+    '''INSERT INTO usage_receipts
+       (attempt_pk, evidence_source, event_id, revision, payload_digest, kind,
+        received_at, actor, prior_revision)
+       VALUES (?, 'adapter', 'evt-1', 1, 'digest', 'settle',
+               '2026-12-04T01:00:00.000Z', 'adapter', NULL)''',
+    [attemptPk],
+  );
   await database.execute(
     '''INSERT INTO life_state
        (owner_id, ai_profile_id, last_heartbeat_at, last_activity_at, activity,
@@ -289,6 +325,12 @@ void main() {
       await expectZero('providers', 'owner_id = ?', [userId.value]);
       await expectZero('model_bindings', 'owner_id = ?', [userId.value]);
       await expectZero('usage_ledger', 'owner_id = ?', [userId.value]);
+      // R3/T4: attempts are owner-scoped and their item/allocation/receipt
+      // children cascade, so no accounting row may survive a departure.
+      await expectZero('usage_attempts', 'owner_id = ?', [userId.value]);
+      await expectZero('usage_items', '1 = 1', const []);
+      await expectZero('usage_allocations', '1 = 1', const []);
+      await expectZero('usage_receipts', '1 = 1', const []);
       await expectZero('life_state', 'owner_id = ?', [userId.value]);
       await expectZero('voice_profiles', 'ai_id = ?', [seeded.aiAccountId]);
       await expectZero('voice_calls', 'peer_account_id = ?', [userId.value]);

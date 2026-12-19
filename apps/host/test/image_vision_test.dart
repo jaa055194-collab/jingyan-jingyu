@@ -216,6 +216,85 @@ void main() {
     expect(dump, isNot(contains('一张猫的照片')));
   });
 
+  test(
+    'budget denial maps to ImageVisionStatus.budget with the od task id',
+    () async {
+      await enable();
+      await stamp();
+      ImageVisionUsage? captured;
+      final metered = ImageVisionService(
+        database: db,
+        clock: clock,
+        readBytes: ports.readBytes,
+        recipient: ports.recipient,
+        describe: ports.describe,
+        describeWithUsage:
+            ({
+              required ownerId,
+              required aiProfileId,
+              required bytes,
+              required mime,
+              required allowRemote,
+              required remoteRecipient,
+              required usage,
+            }) async {
+              captured = usage;
+              return err<String>(FailureCode.budgetExhausted, 'budget');
+            },
+      );
+      final outcome = await metered.describe(
+        ownerId: _owner,
+        aiProfileId: _profile,
+        conversationId: _conversation,
+        sourceMessageId: _message,
+      );
+      expect(outcome.status, ImageVisionStatus.budget);
+      expect(outcome.isOk, isFalse);
+      expect(ports.describeCalls, 0, reason: 'the metered callback is used');
+      final expectedTask =
+          'od_${sha256.convert(utf8.encode(jsonEncode([_message, _profile]))).toString().substring(0, 56)}';
+      expect(captured, isNotNull);
+      expect(captured!.taskId, expectedTask);
+      expect(captured!.requestId, '${expectedTask}_vision');
+      expect(captured!.origin, 'owner');
+      expect(captured!.budgetLayer, 'b2DeepChat');
+      expect(captured!.allowDegradedLayer, isTrue);
+
+      // A pending-unknown / unprovable-bound refusal is also a budget block,
+      // while an ordinary model failure remains modelFailed.
+      final pending = ImageVisionService(
+        database: db,
+        clock: clock,
+        readBytes: ports.readBytes,
+        recipient: ports.recipient,
+        describe: ports.describe,
+        describeWithUsage:
+            ({
+              required ownerId,
+              required aiProfileId,
+              required bytes,
+              required mime,
+              required allowRemote,
+              required remoteRecipient,
+              required usage,
+            }) async => err<String>(
+              FailureCode.unavailable,
+              'pending usage',
+              {'reason': 'boundUnavailable'},
+            ),
+      );
+      expect(
+        (await pending.describe(
+          ownerId: _owner,
+          aiProfileId: _profile,
+          conversationId: _conversation,
+          sourceMessageId: _message,
+        )).status,
+        ImageVisionStatus.budget,
+      );
+    },
+  );
+
   test('without a grant nothing is read or sent', () async {
     final outcome = await service.describe(
       ownerId: _owner,

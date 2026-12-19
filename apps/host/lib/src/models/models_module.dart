@@ -40,6 +40,7 @@ class ModelsModule extends HostModule {
     this.imageFriendConversation,
     this.imageDelivery,
     this.references,
+    this.imageUsageRecorderFor,
   });
 
   final Database db;
@@ -54,6 +55,10 @@ class ModelsModule extends HostModule {
   final ImageGenerationFriendConversationResolver? imageFriendConversation;
   final GeneratedImageDeliveryHandler? imageDelivery;
   final ContentReferenceService? references;
+
+  /// R3/T4 image-generation usage recorder factory (lazy; `usageNotMeteredReason`
+  /// when the owner/AI has no complete budget configuration).
+  final ImageUsageRecorderFor? imageUsageRecorderFor;
   late AuditLog _audit;
   AccountsDomain? _accounts;
 
@@ -134,6 +139,7 @@ class ModelsModule extends HostModule {
           friendConversation: imageFriendConversation,
           delivery: imageDelivery,
           references: references,
+          usageRecorderFor: imageUsageRecorderFor,
         );
       }
     }

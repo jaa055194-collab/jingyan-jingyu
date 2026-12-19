@@ -17,6 +17,7 @@ import '../voice/voice_rooms.dart';
 import '../voice/voice_sessions_module.dart';
 import 'composition_inputs.dart';
 import 'media_ports.dart';
+import 'usage_recording.dart';
 
 typedef VoiceVendorComposition = ({
   TtsAdapter? tts,
@@ -78,12 +79,25 @@ VoiceComposition composeVoice(VoiceInputs inputs) {
     database: storage.database,
     clock: clock,
   );
+  // T4: owner/AI-scoped recorder resolver. The factory is lazy: installations
+  // without a complete budget configuration get NoopUsageRecorder (legacy
+  // unmetered behavior); a complete budget makes the ledger own admission.
+  recorder({required String ownerId, required AiId ai}) => usageRecorderFor(
+    db: storage.database,
+    clock: clock,
+    ownerId: ownerId,
+    ai: ai,
+  );
   final voiceGateway = VoiceGateway(
     profiles: voiceProfiles,
     tts: inputs.vendor.tts ?? const UnavailableTtsAdapter(),
     asr: inputs.vendor.asr ?? const UnavailableAsrAdapter(),
     clock: clock,
     defaultBinding: inputs.vendor.defaultVoice,
+    // T4 media metering (TTS/ASR): reserve/claim at the adapter outbound
+    // boundary, then settle/uncertain using the trusted task ids from callers.
+    usageRecorderFor: recorder,
+    defaultVendorProvider: inputs.vendor.status.provider,
     // 模型接入页写入的 per-AI tts/asr 绑定：有绑定即走 Provider 真适配器；
     // 未绑定保持本机厂商/音色档案旧路径；失败不跨厂商 fallback。
     ttsBindingResolver: ttsBindingResolverFor(
@@ -153,6 +167,7 @@ VoiceComposition composeVoice(VoiceInputs inputs) {
       cipher: storage.cipher,
       urlGuard: storage.urlGuard,
       clock: clock,
+      usageRecorderFor: recorder,
     ),
   );
   Future<String?> voiceRoomDisplayName(String accountId) async {

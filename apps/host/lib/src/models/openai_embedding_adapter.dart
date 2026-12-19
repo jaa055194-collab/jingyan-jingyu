@@ -9,6 +9,15 @@ import 'dart:convert';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../security/guarded_http.dart';
+import '../storage/usage_recorder.dart';
+import 'openai_vision_adapter.dart'
+    show
+        MediaCallMeter,
+        MediaUsagePermit,
+        acquireMediaUsage,
+        applyMediaReceipt,
+        markMediaUsageUncertain,
+        mediaProviderRequestRef;
 
 /// 与 [GuardedHttpTransport.request] 完全同形的受控传输回调。
 typedef GuardedEmbeddingRequest =
@@ -46,6 +55,7 @@ final class OpenAiCompatibleEmbeddingAdapter {
     required String apiKey,
     required String model,
     required List<String> texts,
+    MediaCallMeter? usage,
   }) async {
     if (model.isEmpty ||
         model.trim() != model ||
@@ -70,38 +80,153 @@ final class OpenAiCompatibleEmbeddingAdapter {
     if (endpoint == null) {
       return err<List<List<double>>>(FailureCode.forbidden, '嵌入接入点无效');
     }
-    final response = await _request(
-      'POST',
-      endpoint,
-      headers: <String, String>{
-        'content-type': 'application/json',
-        'authorization': 'Bearer $apiKey',
-      },
-      body: utf8.encode(
-        jsonEncode(<String, Object?>{'model': model, 'input': texts}),
-      ),
-    );
-    if (response.isErr) {
-      final code = response.failureOrNull!.code == FailureCode.forbidden
-          ? FailureCode.forbidden
-          : FailureCode.modelUnavailable;
-      return err<List<List<double>>>(code, '嵌入请求失败');
+    // T4: local validation and endpoint checks are complete. Reserve + claim
+    // immediately before the outbound request; a refused claim never sends.
+    var submitted = false;
+    final plan = usage;
+    if (plan != null) {
+      final acquired = await acquireMediaUsage(plan);
+      if (acquired case Err<MediaUsagePermit>(:final failure)) {
+        return Err<List<List<double>>>(failure);
+      }
+      // `notMetered` means: send without recording; never claim receipts.
+      submitted = acquired.value.metered;
     }
-    final value = response.value;
-    if (value.statusCode == 401 || value.statusCode == 403) {
-      return err<List<List<double>>>(FailureCode.forbidden, '嵌入厂商授权失败');
+    Future<void> failUncertain(String reason) async {
+      if (submitted && plan != null) {
+        await markMediaUsageUncertain(plan, reason);
+      }
     }
-    if (value.statusCode == 429) {
-      return err<List<List<double>>>(FailureCode.rateLimited, '嵌入厂商限流');
+
+    try {
+      final response = await _request(
+        'POST',
+        endpoint,
+        headers: <String, String>{
+          'content-type': 'application/json',
+          'authorization': 'Bearer $apiKey',
+        },
+        body: utf8.encode(
+          jsonEncode(<String, Object?>{'model': model, 'input': texts}),
+        ),
+      );
+      if (response.isErr) {
+        await failUncertain('transportFailure');
+        final code = response.failureOrNull!.code == FailureCode.forbidden
+            ? FailureCode.forbidden
+            : FailureCode.modelUnavailable;
+        return err<List<List<double>>>(code, '嵌入请求失败');
+      }
+      final value = response.value;
+      if (value.statusCode == 401 || value.statusCode == 403) {
+        await failUncertain('providerAuthFailure');
+        return err<List<List<double>>>(FailureCode.forbidden, '嵌入厂商授权失败');
+      }
+      if (value.statusCode == 429) {
+        await failUncertain('providerRateLimited');
+        return err<List<List<double>>>(FailureCode.rateLimited, '嵌入厂商限流');
+      }
+      if (value.statusCode != 200) {
+        await failUncertain('providerHttp${value.statusCode}');
+        return err<List<List<double>>>(FailureCode.modelUnavailable, '嵌入厂商不可用');
+      }
+      final parsed = _vectorsOf(value.body, texts.length);
+      if (parsed == null) {
+        await failUncertain('malformedResponse');
+        return err<List<List<double>>>(FailureCode.modelUnavailable, '嵌入响应无效');
+      }
+      if (plan != null && submitted) {
+        final providerRef = mediaProviderRequestRef(value.headers);
+        final tokens = _usageTokensOf(value.body);
+        await applyMediaReceipt(
+          plan,
+          UsageEvidence(
+            items: <UsageMeasuredItem>[
+              // The real batch/input count is always known from the request.
+              UsageMeasuredItem(
+                itemKey: 'inputs',
+                metric: 'inputs',
+                unit: 'input',
+                actual: BigInt.from(texts.length),
+                source: 'request_fact',
+                confidence: 'exact',
+                status: 'known',
+              ),
+              // Provider token usage when reported. If only `total_tokens` is
+              // available, record exactly that; never fill missing input/output
+              // with zero.
+              if (tokens.input != null)
+                UsageMeasuredItem(
+                  itemKey: 'input_tokens',
+                  metric: 'tokens',
+                  unit: 'token',
+                  actual: BigInt.from(tokens.input!),
+                  source: 'provider_receipt',
+                  confidence: 'exact',
+                  status: 'known',
+                ),
+              if (tokens.output != null)
+                UsageMeasuredItem(
+                  itemKey: 'output_tokens',
+                  metric: 'tokens',
+                  unit: 'token',
+                  actual: BigInt.from(tokens.output!),
+                  source: 'provider_receipt',
+                  confidence: 'exact',
+                  status: 'known',
+                ),
+              if (tokens.input == null &&
+                  tokens.output == null &&
+                  tokens.total != null)
+                UsageMeasuredItem(
+                  itemKey: 'total_tokens',
+                  metric: 'tokens',
+                  unit: 'token',
+                  actual: BigInt.from(tokens.total!),
+                  source: 'provider_receipt',
+                  confidence: 'exact',
+                  status: 'known',
+                ),
+            ],
+            finality: 'final',
+            evidenceSource: 'adapter',
+            eventId: providerRef ?? 'adapter-final',
+            providerRequestRef: providerRef,
+          ),
+        );
+      }
+      return Ok<List<List<double>>>(parsed);
+    } catch (_) {
+      await failUncertain('adapterException');
+      rethrow;
     }
-    if (value.statusCode != 200) {
-      return err<List<List<double>>>(FailureCode.modelUnavailable, '嵌入厂商不可用');
+  }
+
+  /// Provider-reported token usage, when the compatible endpoint includes it.
+  /// Returns all-null when absent or malformed (never invents a value).
+  ({int? input, int? output, int? total}) _usageTokensOf(List<int> body) {
+    const none = (input: null, output: null, total: null);
+    try {
+      final decoded = jsonDecode(utf8.decode(body));
+      if (decoded is! Map) return none;
+      final usage = decoded['usage'];
+      if (usage is! Map) return none;
+      int? read(List<String> keys) {
+        for (final key in keys) {
+          final value = usage[key];
+          if (value is int && value >= 0) return value;
+        }
+        return null;
+      }
+
+      return (
+        input: read(const ['prompt_tokens', 'input_tokens']),
+        output: read(const ['completion_tokens', 'output_tokens']),
+        total: read(const ['total_tokens']),
+      );
+    } on FormatException {
+      return none;
     }
-    final parsed = _vectorsOf(value.body, texts.length);
-    if (parsed == null) {
-      return err<List<List<double>>>(FailureCode.modelUnavailable, '嵌入响应无效');
-    }
-    return Ok<List<List<double>>>(parsed);
   }
 
   /// 严格解析 `data[{index, embedding[]}]`，返回按输入顺序排列的向量。

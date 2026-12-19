@@ -17,6 +17,7 @@ import '../references/content_references.dart';
 import '../security/url_guard.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
+import '../storage/usage_recorder.dart';
 import 'budget_configuration.dart';
 import 'openai_image_adapter.dart';
 import 'provider_registry.dart';
@@ -330,6 +331,18 @@ final class _Reservation {
   final String model;
 }
 
+/// Resolves the usage recorder for one owner/AI pair. The composition root
+/// injects `usageRecorderOrNullFor`: `null` means no complete budget
+/// configuration exists, so the service keeps its legacy image behaviour
+/// (including legacy replay) and creates no usage attempt. Any injected
+/// recorder that later answers [usageNotMeteredReason] is also treated as "not
+/// metered" at reserve time as a safety net.
+typedef ImageUsageRecorderFor =
+    Future<UsageRecorder?> Function({
+      required String ownerId,
+      required AiId ai,
+    });
+
 /// Owner-scoped M05 image-generation control plane. Construct only from the
 /// authenticated principal; an AI id in a body can never choose another owner.
 final class ImageGenerationService {
@@ -345,6 +358,8 @@ final class ImageGenerationService {
     String Function()? newId,
     Future<void> Function(Tx tx, AuditEntry entry)? writeAudit,
     this.references,
+    UsageRecorder? usageRecorder,
+    ImageUsageRecorderFor? usageRecorderFor,
   }) : _ownerId = validateId(ownerId, kind: 'owner'),
        _db = db,
        _cipher = cipher,
@@ -352,7 +367,9 @@ final class ImageGenerationService {
        _clock = clock,
        _attachments = attachments,
        _newId = newId ?? _randomId,
-       _writeAudit = writeAudit;
+       _writeAudit = writeAudit,
+       _usageRecorder = usageRecorder,
+       _usageRecorderFor = usageRecorderFor;
 
   final String _ownerId;
   final Database _db;
@@ -368,6 +385,41 @@ final class ImageGenerationService {
   /// R3/A1 reference index. When wired, a completed generation indexes its
   /// owner-visible image reference in the same transaction as completion.
   final ContentReferenceService? references;
+
+  /// Trusted T4 usage-recording port. Absent/no-op keeps the legacy imageGen
+  /// path (including the old same-id replay behaviour) exactly.
+  final UsageRecorder? _usageRecorder;
+  final ImageUsageRecorderFor? _usageRecorderFor;
+
+  /// Per-call recorder: a fixed injection wins; otherwise the resolver is
+  /// asked for this owner/AI. `null` (no complete budget configuration) means
+  /// "not metered": the service keeps the legacy unmetered path and legacy
+  /// replay behaviour. An injected recorder that returns
+  /// [usageNotMeteredReason] from reserve is handled as not metered as well.
+  Future<UsageRecorder> _recorderFor(AiId ai) async {
+    final fixed = _usageRecorder;
+    if (fixed != null) return fixed;
+    final resolved = await _usageRecorderFor?.call(ownerId: _ownerId, ai: ai);
+    return resolved ?? const NoopUsageRecorder();
+  }
+
+  /// Frozen-request digest/evidence rule versions for image generation.
+  static const imageDigestVersion = 't4-imagegen-request-v1';
+  static const imageBoundProofVersion = 't4-imagegen-1';
+  static const imageItemKey = 'images';
+
+  /// The OpenAI-compatible images endpoint always generates exactly one image
+  /// per request (`n: 1`), which is the provider-capped upper bound.
+  static final _imageBounds = <UsageBound>[
+    UsageBound(
+      itemKey: imageItemKey,
+      metric: 'images',
+      unit: 'image',
+      maxQuantity: BigInt.one,
+      proofKind: 'provider_cap',
+      proofVersion: imageBoundProofVersion,
+    ),
+  ];
 
   static const maxPromptLength = 4000;
   static const maxOptionalTextLength = 4000;
@@ -789,19 +841,83 @@ VALUES(?,?,?,?,?,?,'generating',?,?,?,?,?,?,?,NULL)''',
       seed: seed,
     );
     // Completed replay is checked outside the reservation transaction so a
-    // later request id/body cannot alter an already durable result.
+    // later request id/body cannot alter an already durable result. With a real
+    // usage recorder the replay is digest-checked: the same request id may
+    // replay only byte-identical frozen content; different content conflicts.
+    final recorder = await _recorderFor(ai);
+    final metered = recorder is! NoopUsageRecorder;
     final previous = await getGenerationByRequestId(ai, requestId);
     if (previous.isOk) {
-      return previous.value.status == 'completed'
-          ? Ok(previous.value)
-          : err(FailureCode.conflict, 'Image request is not completed');
+      if (previous.value.status != 'completed') {
+        return err(FailureCode.conflict, 'Image request is not completed');
+      }
+      if (metered &&
+          !await _matchesStoredRequest(previous.value, request, scene)) {
+        return err(FailureCode.conflict, 'Image request payload conflict');
+      }
+      return Ok(previous.value);
     }
     final reservation = await _begin(ai, request, scene);
     if (reservation case Err<_Reservation>()) {
       return Err(reservation.failureOrNull);
     }
-    return _dispatch(ai, request, reservation.value, scene);
+    return metered
+        ? _dispatchMetered(ai, request, reservation.value, scene, recorder)
+        : _dispatch(ai, request, reservation.value, scene);
   }
+
+  /// Digest-checked replay for the metered path: compares the decrypted,
+  /// canonical frozen request plus the scene/layer of the stored generation.
+  Future<bool> _matchesStoredRequest(
+    GeneratedImageRecord previous,
+    ImageGenerationRequest request,
+    ImageGenerationScene scene,
+  ) async {
+    if (previous.scene != scene) return false;
+    final rows = await _db.query(
+      'SELECT request_payload FROM image_generations WHERE id=? AND owner_id=? AND ai_profile_id=?',
+      [previous.id, _ownerId, previous.aiProfileId],
+    );
+    if (rows.length != 1) return false;
+    final decrypted = _cipher.decrypt(
+      rows.single['request_payload']! as String,
+      aad: _requestAad(previous.requestId),
+    );
+    return decrypted.isOk && decrypted.value == request.canonicalJson();
+  }
+
+  /// Frozen-request digest for one image generation attempt. It covers the
+  /// resolved receiver/model, scene/layer, canonical business request and the
+  /// provider-fixed batch size; credentials and URLs are excluded.
+  static String imageRequestDigest({
+    required String generationId,
+    required ImageGenerationRequest request,
+    required ImageGenerationScene scene,
+    required String providerId,
+    required String model,
+  }) {
+    final canonical = jsonEncode({
+      'generation_id': generationId,
+      'scene': scene.wireName,
+      'layer': budgetLayerForScene(scene).name,
+      'provider_id': providerId,
+      'model': model,
+      'request': request.canonicalJson(),
+      'n': 1,
+    });
+    return sha256.convert(utf8.encode(canonical)).toString();
+  }
+
+  /// Trusted request origin for the usage attempt, derived from the scene.
+  static String originForScene(ImageGenerationScene scene) => switch (scene) {
+    ImageGenerationScene.userRequest ||
+    ImageGenerationScene.diaryIllustration => 'owner',
+    ImageGenerationScene.chatUnprompted ||
+    ImageGenerationScene.proactiveToOwner ||
+    ImageGenerationScene.selfieShare ||
+    ImageGenerationScene.stickerGeneration ||
+    ImageGenerationScene.momentIllustration => 'proactive',
+  };
 
   Future<Result<GeneratedImageRecord>> getGenerationByRequestId(
     AiId ai,
@@ -1063,6 +1179,345 @@ WHERE id=? AND status='generating' ''',
       );
       return err(FailureCode.modelUnavailable, 'Image generation failed');
     }
+  }
+
+  /// T4 metered dispatch. The injected [UsageRecorder] owns usage admission,
+  /// the legacy token projection and receipt state; the business daily cap
+  /// stays a separate `image_generations` slot. Provider evidence settles the
+  /// charge as soon as it exists, before attachment/disable/binding follow-up:
+  /// later business failures only fail the generation slot and never release a
+  /// charge the provider already incurred.
+  Future<Result<GeneratedImageRecord>> _dispatchMetered(
+    AiId ai,
+    ImageGenerationRequest request,
+    _Reservation reservation,
+    ImageGenerationScene scene,
+    UsageRecorder recorder,
+  ) async {
+    String? pendingUploadId;
+    String? createdAttachmentId;
+    var committed = false;
+    final usageLayer = budgetLayerForScene(scene);
+    var usageConfigured = false;
+    var reserved = false;
+    var handedOff = false;
+    var evidenceSettled = false;
+    try {
+      final imageAdapter = adapter;
+      if (imageAdapter == null) {
+        return await _markFailedAndReturn(
+          reservation,
+          'Image adapter unavailable',
+        );
+      }
+      final providers = ProviderRegistry.forOwner(
+        ownerId: _ownerId,
+        db: _db,
+        cipher: _cipher,
+        urlGuard: _guard,
+        clock: _clock,
+      );
+      final credential = await providers.credentialForGateway(
+        reservation.providerId,
+      );
+      if (credential case Err<ProviderGatewayConfig>(:final failure)) {
+        return await _markFailedAndReturn(reservation, failure.message);
+      }
+      final recipient = credential.value;
+      if (recipient.kind != ProviderKind.cloud) {
+        // A separate narrow local-image exception is not authorized by this
+        // slice; fail closed rather than widening the loopback allowlist.
+        return await _markFailedAndReturn(
+          reservation,
+          'Local images unavailable',
+        );
+      }
+      final endpoint = await _guard.check(recipient.baseUrl);
+      if (endpoint case Err<Uri>(:final failure)) {
+        return await _markFailedAndReturn(reservation, failure.message);
+      }
+      // Reserve before the provider call. Safety net: an injected recorder that
+      // still answers with [usageNotMeteredReason] when no complete budget
+      // configuration exists is "not metered" (never an acquired reservation);
+      // production composition already resolves `null` and takes the legacy
+      // path above, so the business then behaves exactly like legacy.
+      final attempt = UsageAttemptContext(
+        requestId: reservation.id,
+        requestDigest: imageRequestDigest(
+          generationId: reservation.id,
+          request: request,
+          scene: scene,
+          providerId: reservation.providerId,
+          model: reservation.model,
+        ),
+        digestVersion: imageDigestVersion,
+        capability: usageCapability.name,
+        budgetLayer: usageLayer.name,
+        origin: originForScene(scene),
+        executor: 'host',
+        backend: 'cloud',
+        startedAtUtc: _clock.now().toUtc().toIso8601String(),
+        // B2 degraded still permits the owner's direct request; daily and
+        // capability hard stops inside reserve always remain effective.
+        allowDegradedLayer: scene == ImageGenerationScene.userRequest,
+        providerRef: reservation.providerId,
+        modelRef: reservation.model,
+      );
+      final reservedResult = await recorder.reserve(attempt, _imageBounds);
+      if (reservedResult case Err<UsageReservation>(:final failure)) {
+        await _markFailed(reservation);
+        return Err(failure);
+      }
+      final reservationView = reservedResult.value;
+      if (reservationView.reason == usageNotMeteredReason) {
+        // Not metered: no attempt, no hold and no claim. The provider call,
+        // attachment and business daily-cap behaviour stay exactly as before.
+        usageConfigured = false;
+      } else if (!reservationView.acquired) {
+        await _markFailed(reservation);
+        return err(FailureCode.conflict, 'Image usage request already began');
+      } else {
+        usageConfigured = true;
+        reserved = true;
+        final claim = await recorder.claimDispatch(
+          reservation.id,
+          expectedRevision: reservationView.revision,
+        );
+        if (claim case Err<UsageReservation>(:final failure)) {
+          await _releaseUnsentMetered(recorder, reservation);
+          return Err(failure);
+        }
+        if (!claim.value.acquired) {
+          await _releaseUnsentMetered(recorder, reservation);
+          return err(FailureCode.conflict, 'Image usage request already began');
+        }
+      }
+
+      handedOff = true;
+      final response = await imageAdapter.generate(
+        baseUrl: endpoint.value,
+        apiKey: recipient.apiKey,
+        model: reservation.model,
+        prompt: request.prompt,
+        negativePrompt: request.negativePrompt,
+        style: request.style,
+        aspectRatio: request.aspectRatio,
+        seed: request.seed,
+      );
+      if (response case Err<GeneratedImage>(:final failure)) {
+        // The request was handed to the provider: timeout/5xx/transport
+        // failures never prove no charge, so freeze the unverified remainder.
+        if (usageConfigured) {
+          await recorder.markUncertain(
+            reservation.id,
+            reason: 'providerFailure',
+          );
+        }
+        await _markFailed(reservation);
+        return err(FailureCode.modelUnavailable, failure.message);
+      }
+      final image = response.value;
+      // Provider evidence exists (one image was generated): settle the charge
+      // immediately. Every later failure is business-only and must not release
+      // or erase this receipt.
+      if (usageConfigured && !evidenceSettled) {
+        final applied = await recorder.applyReceipt(
+          reservation.id,
+          UsageEvidence(
+            items: [
+              UsageMeasuredItem(
+                itemKey: imageItemKey,
+                metric: 'images',
+                unit: 'image',
+                actual: BigInt.one,
+                source: 'provider_receipt',
+                confidence: 'exact',
+                status: 'known',
+              ),
+            ],
+            finality: 'final',
+            evidenceSource: 'adapter',
+            eventId: 'image:generated',
+            payloadDigest: sha256
+                .convert(utf8.encode('image:1:${reservation.id}'))
+                .toString(),
+          ),
+        );
+        if (applied case Err<void>(:final failure)) {
+          // The provider delivered an image but the receipt was not accepted:
+          // freeze the unverified remainder so the attempt never stays
+          // silently classified as a plain reservation.
+          try {
+            await recorder.markUncertain(
+              reservation.id,
+              reason: 'receiptApplyFailed',
+            );
+          } catch (_) {}
+          await _markFailed(reservation);
+          return Err(failure);
+        }
+        evidenceSettled = true;
+      }
+      if (image.bytes.isEmpty ||
+          image.bytes.length > 8 * 1024 * 1024 ||
+          !_isAllowedImage(image.mime, image.bytes)) {
+        return await _markFailedAndReturn(
+          reservation,
+          'Generated image invalid',
+        );
+      }
+      final uploadId = (await _attachments.initiateUpload(
+        ownerAccountId: _ownerId,
+        mime: image.mime,
+        size: image.bytes.length,
+        kind: 'image',
+      ));
+      if (uploadId case Err<Map<String, Object?>>()) {
+        return await _markFailedAndReturn(
+          reservation,
+          'Generated image storage failed',
+        );
+      }
+      final id = pendingUploadId = uploadId.value['uploadId']! as String;
+      final uploaded = await _attachments.uploadChunk(
+        ownerAccountId: _ownerId,
+        uploadId: id,
+        index: 0,
+        bytes: image.bytes,
+      );
+      if (uploaded.isErr) {
+        await _attachments.abortUpload(ownerAccountId: _ownerId, uploadId: id);
+        return await _markFailedAndReturn(
+          reservation,
+          'Generated image storage failed',
+        );
+      }
+      final digest = sha256.convert(image.bytes).toString();
+      final completed = await _attachments.completeUpload(
+        ownerAccountId: _ownerId,
+        uploadId: id,
+        expectedSha256: digest,
+      );
+      if (completed.isErr) {
+        await _attachments.abortUpload(ownerAccountId: _ownerId, uploadId: id);
+        return await _markFailedAndReturn(
+          reservation,
+          'Generated image storage failed',
+        );
+      }
+      final attachmentId = createdAttachmentId =
+          completed.value['id']! as String;
+      final finish = await _withAi(ai, (tx, _) async {
+        final current = await tx.query(
+          '''
+SELECT * FROM image_generations WHERE id=? AND status='generating' ''',
+          [reservation.id],
+        );
+        if (current.isEmpty) {
+          return err<void>(FailureCode.conflict, 'Image generation changed');
+        }
+        final settings = await _settingsInTx(tx, ai);
+        final binding = await _bindingInTx(tx, ai);
+        if (!settings.imageEnabled ||
+            !_sceneEnabled(settings, scene) ||
+            binding.isErr ||
+            binding.value.providerId != reservation.providerId ||
+            binding.value.model != reservation.model) {
+          return err<void>(FailureCode.conflict, 'Image generation disabled');
+        }
+        final now = _clock.now().toUtc().toIso8601String();
+        await tx.execute(
+          '''
+UPDATE image_generations SET status='completed',attachment_id=?,completed_at=?
+WHERE id=? AND status='generating' ''',
+          [attachmentId, now, reservation.id],
+        );
+        await references?.putRefInTransaction(
+          tx,
+          sourceKind: ContentRefKind.generatedImage,
+          sourceId: reservation.id,
+          slot: 'content',
+          attachmentId: attachmentId,
+          scopeId: _ownerId,
+          createdAt: DateTime.parse(now),
+        );
+        await _audit(
+          tx,
+          actorId: _ownerId,
+          action: 'image_generation.completed',
+          targetId: reservation.id,
+          meta: {'attachmentId': attachmentId},
+        );
+        return const Ok(null);
+      });
+      if (finish.isErr) {
+        await _attachments.deleteAttachment(
+          ownerAccountId: _ownerId,
+          attachmentId: attachmentId,
+        );
+        await _markFailed(reservation);
+        return Err(finish.failureOrNull!);
+      }
+      committed = true;
+      final stored = await getGeneration(ai, reservation.id);
+      if (stored.isErr) {
+        return err(FailureCode.internal, 'Completed image cannot be read');
+      }
+      return stored;
+    } catch (_) {
+      if (committed) {
+        return err(FailureCode.internal, 'Completed image cannot be read');
+      }
+      final uploadId = pendingUploadId;
+      final attachmentId = createdAttachmentId;
+      if (uploadId != null) {
+        try {
+          await _attachments.abortUpload(
+            ownerAccountId: _ownerId,
+            uploadId: uploadId,
+          );
+        } catch (_) {}
+      }
+      if (attachmentId != null) {
+        try {
+          await _attachments.deleteAttachment(
+            ownerAccountId: _ownerId,
+            attachmentId: attachmentId,
+          );
+        } catch (_) {}
+      }
+      if (usageConfigured) {
+        try {
+          if (handedOff && !evidenceSettled) {
+            await recorder.markUncertain(
+              reservation.id,
+              reason: 'providerFailure',
+            );
+          } else if (reserved && !handedOff) {
+            await recorder.confirmNoCharge(
+              reservation.id,
+              reason: 'imagePreSendRefused',
+            );
+          }
+        } catch (_) {}
+      }
+      await _markFailed(reservation);
+      return err(FailureCode.modelUnavailable, 'Image generation failed');
+    }
+  }
+
+  /// Releases a reservation whose dispatch claim was refused before any
+  /// provider hand-off (the provider was never called).
+  Future<void> _releaseUnsentMetered(
+    UsageRecorder recorder,
+    _Reservation reservation,
+  ) async {
+    try {
+      await recorder.confirmNoCharge(
+        reservation.id,
+        reason: 'dispatchClaimRejected',
+      );
+    } catch (_) {}
   }
 
   Future<Result<GeneratedImageRecord>> _markFailedAndReturn(

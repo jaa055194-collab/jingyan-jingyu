@@ -53,6 +53,7 @@ import '../models/ai_identity.dart';
 import '../models/binding_migrations.dart';
 import '../models/budget_timezone_migration.dart';
 import '../models/models_migrations.dart';
+import '../models/usage_accounting_migrations.dart';
 import '../models/usage_migrations.dart';
 import '../moments/moments_migration.dart';
 import '../references/reference_migrations.dart';
@@ -159,4 +160,5 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   ownerAiTimeZoneMigration,
   proactiveOccurrenceMigration,
   agentScheduleGenerationMigration,
+  usageAccountingMigration,
 ];

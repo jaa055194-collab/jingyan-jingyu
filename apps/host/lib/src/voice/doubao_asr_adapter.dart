@@ -14,6 +14,7 @@ import 'dart:typed_data';
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../storage/usage_recorder.dart';
 import 'doubao_voice_config.dart';
 import 'doubao_ws_protocol.dart';
 import 'doubao_ws_transport.dart';
@@ -21,7 +22,7 @@ import 'voice_audio.dart';
 import 'voice_gateway.dart';
 
 /// 豆包流式 ASR 适配器。
-class DoubaoWebSocketAsrAdapter implements AsrAdapter {
+class DoubaoWebSocketAsrAdapter implements AsrAdapter, MeteredAsrAdapter {
   DoubaoWebSocketAsrAdapter({
     required this.config,
     DoubaoWsConnector? connect,
@@ -40,7 +41,19 @@ class DoubaoWebSocketAsrAdapter implements AsrAdapter {
   static const int _chunkBytes = 3200;
 
   @override
-  Future<Result<Transcript>> transcribe({required List<int> audio}) async {
+  Future<Result<Transcript>> transcribe({required List<int> audio}) =>
+      _transcribe(audio: audio);
+
+  @override
+  Future<Result<Transcript>> transcribeMetered({
+    required List<int> audio,
+    required VoiceUsagePlan usage,
+  }) => _transcribe(audio: audio, usage: usage);
+
+  Future<Result<Transcript>> _transcribe({
+    required List<int> audio,
+    VoiceUsagePlan? usage,
+  }) async {
     if (!config.asrConfigured) {
       return err<Transcript>(FailureCode.unavailable, '豆包 ASR 未配置');
     }
@@ -71,17 +84,67 @@ class DoubaoWebSocketAsrAdapter implements AsrAdapter {
       'X-Api-Request-Id': requestId,
       'X-Api-Connect-Id': doubaoRandomUuid(),
     };
+    // T4: local decoding/validation/endpoint checks are complete. Reserve and
+    // claim immediately before opening the outbound connection.
+    var submitted = false;
+    final plan = usage;
+    if (plan != null) {
+      final acquired = await acquireVoiceUsage(plan);
+      if (acquired case Err<VoiceUsagePermit>(:final failure)) {
+        return Err<Transcript>(failure);
+      }
+      // `notMetered` means: send without recording; never claim receipts.
+      submitted = acquired.value.metered;
+    }
+    Future<void> failUncertain(String reason) async {
+      if (submitted && plan != null) {
+        await markVoiceUsageUncertain(plan, reason);
+      }
+    }
+
     final WebSocket socket;
     try {
       socket = await _connect(endpoint, headers: headers).timeout(_timeout);
     } catch (_) {
+      await failUncertain('connectFailure');
       return err<Transcript>(FailureCode.unavailable, '豆包 ASR 连接失败');
     }
     try {
-      return await _exchange(socket, pcm).timeout(_timeout);
+      final result = await _exchange(socket, pcm).timeout(_timeout);
+      if (result.isErr) {
+        await failUncertain('providerFailure');
+        return result;
+      }
+      if (plan != null && submitted) {
+        // `pcm` was decoded by this adapter; its duration is the trusted
+        // audio_ms measure. No byte-size guessing.
+        await applyVoiceReceipt(
+          plan,
+          UsageEvidence(
+            items: <UsageMeasuredItem>[
+              UsageMeasuredItem(
+                itemKey: 'audio_ms',
+                metric: 'audio_ms',
+                unit: 'audio_ms',
+                actual: BigInt.from(pcm.duration.inMilliseconds),
+                source: 'request_fact',
+                confidence: 'exact',
+                status: 'known',
+              ),
+            ],
+            finality: 'final',
+            evidenceSource: 'adapter',
+            eventId: requestId,
+            providerRequestRef: requestId,
+          ),
+        );
+      }
+      return result;
     } on TimeoutException {
+      await failUncertain('timeout');
       return err<Transcript>(FailureCode.unavailable, '豆包 ASR 超时');
     } catch (_) {
+      await failUncertain('adapterException');
       return err<Transcript>(FailureCode.unavailable, '豆包 ASR 失败');
     } finally {
       try {

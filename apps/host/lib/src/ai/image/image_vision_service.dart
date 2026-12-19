@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
@@ -17,7 +19,8 @@ enum ImageVisionStatus {
   modelFailed,
   rateLimited,
 
-  /// Reserved for the reply-chain budget wiring (P5 follow-up).
+  /// Budget/unknown-usage denial (T4): the image was not processed; nothing
+  /// was sent when the ledger refused the reservation.
   budget,
 }
 
@@ -33,6 +36,37 @@ final class ImageVisionOutcome {
   bool get isOk => status == ImageVisionStatus.ok;
 }
 
+/// T4 metering identity for one reply-chain image-vision attempt. Derived from
+/// trusted host context (owner/AI/source message), never from message text.
+final class ImageVisionUsage {
+  const ImageVisionUsage({
+    required this.requestId,
+    required this.taskId,
+    this.origin = 'owner',
+    this.budgetLayer = 'b2DeepChat',
+    this.allowDegradedLayer = true,
+  });
+
+  final String requestId;
+  final String taskId;
+  final String origin;
+  final String budgetLayer;
+  final bool allowDegradedLayer;
+}
+
+/// Metered describe callback supplied by composition; tests keep using the
+/// legacy [ImageDescribePort] only.
+typedef ImageDescribeUsageCall =
+    Future<Result<String>> Function({
+      required String ownerId,
+      required String aiProfileId,
+      required List<int> bytes,
+      required String mime,
+      required bool allowRemote,
+      required String? remoteRecipient,
+      required ImageVisionUsage usage,
+    });
+
 /// Host-side image visual understanding (P5 first slice).
 ///
 /// Scope: authorization, accept-time provenance stamp, bounded and verified
@@ -46,17 +80,20 @@ final class ImageVisionService {
     required ImageBytesReader readBytes,
     required ImageRecipientResolver recipient,
     required ImageDescribePort describe,
+    ImageDescribeUsageCall? describeWithUsage,
   }) : _database = database,
        _clock = clock,
        _readBytes = readBytes,
        _recipient = recipient,
-       _describe = describe;
+       _describe = describe,
+       _describeWithUsage = describeWithUsage;
 
   final Database _database;
   final Clock _clock;
   final ImageBytesReader _readBytes;
   final ImageRecipientResolver _recipient;
   final ImageDescribePort _describe;
+  final ImageDescribeUsageCall? _describeWithUsage;
 
   static const int maxBytes = 2 * 1024 * 1024;
   static const Set<String> allowedMimes = {'image/jpeg', 'image/png'};
@@ -302,20 +339,50 @@ final class ImageVisionService {
     if (current.remote && (!pre.allowRemote || pre.remoteRecipient != current.label)) {
       return const ImageVisionOutcome(status: ImageVisionStatus.notAuthorized);
     }
-    final described = await _describe(
-      ownerId: ownerId,
-      aiProfileId: aiProfileId,
-      bytes: bytes.bytes,
-      mime: bytes.mime,
-      allowRemote: current.remote && pre.allowRemote,
-      remoteRecipient: current.remote ? pre.remoteRecipient : null,
+    // T4: derive the trusted task id from the source image message + AI profile
+    // (the same `od_<hash>` shape as the reply claim request id) so the
+    // provider attempt is attributed to this message's vision task. One image
+    // message is described at most once per reply turn.
+    final taskId =
+        'od_${sha256.convert(utf8.encode(jsonEncode([sourceMessageId, aiProfileId]))).toString().substring(0, 56)}';
+    final usage = ImageVisionUsage(
+      requestId: '${taskId}_vision',
+      taskId: taskId,
     );
-    if (described.isErr) {
-      return ImageVisionOutcome(
-        status: described.failureOrNull!.code == FailureCode.rateLimited
-            ? ImageVisionStatus.rateLimited
-            : ImageVisionStatus.modelFailed,
+    final allowRemote = current.remote && pre.allowRemote;
+    final remoteRecipient = current.remote ? pre.remoteRecipient : null;
+    final metered = _describeWithUsage;
+    final Result<String> described;
+    if (metered == null) {
+      described = await _describe(
+        ownerId: ownerId,
+        aiProfileId: aiProfileId,
+        bytes: bytes.bytes,
+        mime: bytes.mime,
+        allowRemote: allowRemote,
+        remoteRecipient: remoteRecipient,
       );
+    } else {
+      described = await metered(
+        ownerId: ownerId,
+        aiProfileId: aiProfileId,
+        bytes: bytes.bytes,
+        mime: bytes.mime,
+        allowRemote: allowRemote,
+        remoteRecipient: remoteRecipient,
+        usage: usage,
+      );
+    }
+    if (described.isErr) {
+      final failure = described.failureOrNull!;
+      final status = failure.code == FailureCode.rateLimited
+          ? ImageVisionStatus.rateLimited
+          : failure.code == FailureCode.budgetExhausted ||
+                failure.details['reason'] == 'boundUnavailable' ||
+                failure.details['sourceUsageUnknown'] == true
+          ? ImageVisionStatus.budget
+          : ImageVisionStatus.modelFailed;
+      return ImageVisionOutcome(status: status);
     }
     final summary = described.value.trim();
     if (summary.isEmpty) {

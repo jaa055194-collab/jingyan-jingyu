@@ -18,12 +18,31 @@ typedef EmbedTexts =
       required List<String> texts,
     });
 
+/// Task-aware embedding callback for T4 usage metering. The trusted task and
+/// attempt ids come from host context; they are passed through to the metered
+/// provider call and never derived from message text.
+typedef EmbedTextsWithTask =
+    Future<Result<List<List<double>>>> Function({
+      required String owner,
+      required AiId ai,
+      required List<String> texts,
+      String? taskId,
+      String? requestId,
+    });
+
 /// 按余弦相似度对候选排序。返回候选下标（最相关在前）。
 final class EmbeddingMemoryRanker {
-  EmbeddingMemoryRanker({required this.embedTexts, this.maxCandidates = 64})
-    : assert(maxCandidates > 0);
+  EmbeddingMemoryRanker({
+    required this.embedTexts,
+    this.embedTextsWithTask,
+    this.maxCandidates = 64,
+  }) : assert(maxCandidates > 0);
 
   final EmbedTexts embedTexts;
+
+  /// Optional metered sibling; when present it is used instead of [embedTexts]
+  /// so the provider attempt receives its trusted task/attempt ids.
+  final EmbedTextsWithTask? embedTextsWithTask;
 
   /// 单次参与排序的候选上限；其余候选由上层按原顺序追加。
   final int maxCandidates;
@@ -32,19 +51,27 @@ final class EmbeddingMemoryRanker {
     String owner,
     AiId ai,
     String query,
-    List<String> candidates,
-  ) async {
+    List<String> candidates, {
+    String? taskId,
+    String? requestId,
+  }) async {
     if (query.trim().isEmpty || candidates.isEmpty) {
       throw StateError('embedding unavailable');
     }
     final bounded = candidates.length > maxCandidates
         ? candidates.sublist(0, maxCandidates)
         : List<String>.of(candidates);
-    final embedded = await embedTexts(
-      owner: owner,
-      ai: ai,
-      texts: <String>[query, ...bounded],
-    );
+    final texts = <String>[query, ...bounded];
+    final withTask = embedTextsWithTask;
+    final embedded = withTask != null
+        ? await withTask(
+            owner: owner,
+            ai: ai,
+            texts: texts,
+            taskId: taskId,
+            requestId: requestId,
+          )
+        : await embedTexts(owner: owner, ai: ai, texts: texts);
     if (embedded.isErr) throw StateError('embedding unavailable');
     final vectors = embedded.value;
     if (vectors.length != bounded.length + 1) {

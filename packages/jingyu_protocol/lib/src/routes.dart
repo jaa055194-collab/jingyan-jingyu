@@ -490,6 +490,12 @@ abstract final class Routes {
   static const String aiUsage = '$prefix/ai-profiles/{aiId}/usage';
   static const String aiUsageTrend = '$prefix/ai-profiles/{aiId}/usage/trend';
 
+  /// R3/T4 owner-scoped capability usage attempts and reconciliation detail.
+  static const String aiUsageAttempts =
+      '$prefix/ai-profiles/{aiId}/usage/attempts';
+  static const String aiUsageAttempt =
+      '$prefix/ai-profiles/{aiId}/usage/attempts/{publicId}';
+
   /// Current operator's explicit L0-L4 configuration, not reply authorization.
   static const String aiSocialLevel = '$prefix/ai-profiles/{aiId}/social-level';
 

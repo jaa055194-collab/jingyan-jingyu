@@ -247,6 +247,55 @@ void main() {
   });
 
   test(
+    'task-aware ranker receives the trusted od task and embedding attempt ids',
+    () async {
+      await f.enable();
+      await f.consent();
+      final source = await f.accept('q-context-task', '你还记得我喜欢什么花吗');
+      await f.addMemory('m-flower', '记住我喜欢桂花', tier: 't0', status: 'active');
+      await f.addMemory(
+        'm-cat',
+        '记住我的猫叫年糕',
+        tier: 't0',
+        status: 'active',
+        at: 1,
+      );
+
+      final calls =
+          <({String? taskId, String? requestId, List<String> candidates})>[];
+      final contextual = OwnerSemanticMemory(
+        database: f.db,
+        cipher: f.cipher,
+        clock: f.clock,
+        contextualRanker: (owner, ai, query, candidates) async =>
+            throw StateError('legacy contextual ranker must not run'),
+        contextualTaskRanker:
+            (owner, ai, query, candidates, {String? taskId, String? requestId}) async {
+              calls.add((
+                taskId: taskId,
+                requestId: requestId,
+                candidates: List<String>.of(candidates),
+              ));
+              return [for (var i = 0; i < candidates.length; i++) i];
+            },
+      );
+      final result = await contextual.rank(
+        owner: _owner,
+        ai: AiId.parse(_profile),
+        sourceMessageId: source.messageId,
+      );
+      expect(result, isNotNull);
+      final expectedTask =
+          'od_${sha256.convert(utf8.encode(jsonEncode([source.messageId, _profile]))).toString().substring(0, 56)}';
+      final call = calls.single;
+      expect(call.taskId, expectedTask);
+      expect(call.requestId, '${expectedTask}_embedding');
+      expect(call.candidates, ['记住我的猫叫年糕', '记住我喜欢桂花']);
+      expect(result!.entries, ['记住我的猫叫年糕', '记住我喜欢桂花']);
+    },
+  );
+
+  test(
     'contextual ranker precedes the legacy ranker; absent keeps legacy',
     () async {
       await f.enable();

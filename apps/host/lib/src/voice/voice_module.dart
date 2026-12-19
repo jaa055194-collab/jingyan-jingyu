@@ -181,6 +181,15 @@ class VoiceModule extends HostModule {
   final Duration _sweepInterval;
   Timer? _sweepTimer;
   final SingleFlightTick _sweepTick = SingleFlightTick('voice.sweepMissed');
+  int _usageRequestSeq = 0;
+
+  /// Host-generated attempt id for TTS paths with no client/business task id
+  /// (owner read-aloud and workbench preview). Unique per process; the ledger
+  /// owns the budget day and the gateway clock owns `startedAtUtc`.
+  String _nextUsageRequestId(String prefix) {
+    final micros = DateTime.now().toUtc().microsecondsSinceEpoch;
+    return '${prefix}_${micros}_${++_usageRequestSeq}';
+  }
 
   @override
   String get name => 'voice';
@@ -500,7 +509,23 @@ class VoiceModule extends HostModule {
       conversationId: conversationId,
     );
     if (ai == null) return _hidden();
-    final spoken = await gateway.speak(ai: ai, text: text.trim());
+    // T4: read-aloud is an owner-private media call. No client task id exists
+    // on this route, so the host mints a unique attempt id; the business task
+    // is this read-aloud request.
+    final usageId = _nextUsageRequestId('tts_conversation');
+    final spoken = await gateway.speak(
+      ai: ai,
+      text: text.trim(),
+      usage: VoiceUsageRequest(
+        ownerId: owner.value,
+        ai: ai,
+        requestId: usageId,
+        taskId: usageId,
+        origin: 'owner',
+        budgetLayer: BudgetLayer.b2DeepChat,
+        allowDegradedLayer: true,
+      ),
+    );
     if (spoken.isErr) {
       final failure = spoken.failureOrNull!;
       // 没有音色档案/默认绑定时不算"服务器错误"，按语音未配置回复。
@@ -777,6 +802,19 @@ class VoiceModule extends HostModule {
     if (text.isErr) return HostResponse.failure(text.failureOrNull!);
     final pending = parsePreviewRevision(json['revision']);
     if (pending.isErr) return HostResponse.failure(pending.failureOrNull!);
+    // T4: preview is an owner settings/maintenance media call (B4). Resolve
+    // the owner again for trusted metering attribution.
+    final principal = await _principal(request);
+    if (principal == null) return _unauthenticated();
+    final usageId = _nextUsageRequestId('tts_preview');
+    final usage = VoiceUsageRequest(
+      ownerId: principal.accountId,
+      ai: authorized.value,
+      requestId: usageId,
+      taskId: usageId,
+      origin: 'preview',
+      budgetLayer: BudgetLayer.b4Maintenance,
+    );
 
     final bool usePending = pending.value;
     final int revision;
@@ -794,9 +832,14 @@ class VoiceModule extends HostModule {
       spoken = await gateway.speakWithProfile(
         profile: profile.copyWith(params: pendingParams),
         text: text.value,
+        usage: usage,
       );
     } else {
-      spoken = await gateway.speak(ai: authorized.value, text: text.value);
+      spoken = await gateway.speak(
+        ai: authorized.value,
+        text: text.value,
+        usage: usage,
+      );
       if (spoken.isErr) {
         return _voiceUnavailable(spoken.failureOrNull!);
       }

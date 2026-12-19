@@ -15,6 +15,7 @@ import '../security/url_guard.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
 import '../storage/sqlite_audit_log.dart';
+import 'usage_recording.dart';
 
 typedef ModelsInputs = ({
   String? workerExecutable,
@@ -74,6 +75,17 @@ ModelsComposition composeModels(
       maxResponseBytes: 12 * 1024 * 1024,
     ),
   );
+  // R3/T4: image generation stays on the reservation path (one provider-capped
+  // image is provable). `usageRecorderOrNullFor` returns null when the owner/AI
+  // has no complete budget configuration, so unconfigured installs keep 100%
+  // legacy image behaviour (including legacy replay and no usage attempt).
+  ImageUsageRecorderFor imageRecorderFor() =>
+      ({required String ownerId, required AiId ai}) => usageRecorderOrNullFor(
+        db: inputs.database,
+        clock: inputs.clock,
+        ownerId: ownerId,
+        ai: ai,
+      );
   return (
     runtime: runtime,
     statelessChat: runtime == null
@@ -99,6 +111,7 @@ ModelsComposition composeModels(
       imageFriendConversation: imageFriendConversation,
       imageDelivery: imageDelivery,
       references: inputs.references,
+      imageUsageRecorderFor: imageRecorderFor(),
     ),
     imageGenerationForOwner: inputs.imageAttachments == null
         ? null
@@ -112,6 +125,7 @@ ModelsComposition composeModels(
             adapter: imageAdapter,
             writeAudit: SqliteAuditLog.recordInTransaction,
             references: inputs.references,
+            usageRecorderFor: imageRecorderFor(),
           ),
   );
 }

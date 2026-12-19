@@ -10,6 +10,8 @@ import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/accounts/accounts_sql_store.dart';
 import 'package:jingyu_host/src/accounts/db_authenticator.dart';
 import 'package:jingyu_host/src/accounts/password_hasher.dart';
+import 'package:jingyu_host/src/ai/life/proactive_timezone_migrations.dart';
+import 'package:jingyu_host/src/composition/usage_recording.dart';
 import 'package:jingyu_host/src/messages/attachments.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
@@ -22,6 +24,7 @@ import 'package:jingyu_host/src/models/image_generation_routes.dart';
 import 'package:jingyu_host/src/models/models_migrations.dart';
 import 'package:jingyu_host/src/models/openai_image_adapter.dart';
 import 'package:jingyu_host/src/models/provider_registry.dart';
+import 'package:jingyu_host/src/models/usage_accounting_migrations.dart';
 import 'package:jingyu_host/src/models/usage_meter.dart';
 import 'package:jingyu_host/src/models/usage_migrations.dart';
 import 'package:jingyu_host/src/security/guarded_http.dart';
@@ -102,6 +105,8 @@ void main() {
         ...modelsMigrations,
         ...usageMigrations,
         budgetTimezoneMigration,
+        ownerAiTimeZoneMigration,
+        usageAccountingMigration,
         aiIdentityMigration,
         bindingMigration,
       ],
@@ -205,6 +210,16 @@ void main() {
       clock: const SystemClock(),
       attachments: attachmentStore(attachmentService),
       adapter: adapter,
+      // Production wiring: `usageRecorderOrNullFor` returns null when the
+      // owner/AI has no complete budget configuration (legacy path), and the
+      // real recorder otherwise.
+      usageRecorderFor: ({required ownerId, required ai}) async =>
+          usageRecorderOrNullFor(
+            db: db,
+            clock: const SystemClock(),
+            ownerId: ownerId,
+            ai: ai,
+          ),
     );
     pipeline = Pipeline(
       router: router,
@@ -384,17 +399,26 @@ void main() {
       expect(jsonOf(first)['generatedLabel'], '生成');
       expect(jsonOf(first)['scene'], 'user_request');
       expect(jsonOf(first)['attachmentId'], isNotEmpty);
-      final replay = await call(
+      // Identical content under the same request id replays the stored result.
+      final replay = await call('POST', generationsPath, body: body);
+      expect(replay.status, 200);
+      expect(jsonOf(replay)['id'], jsonOf(first)['id']);
+      expect(calls, 1);
+      // No complete budget configuration: `usageRecorderOrNullFor` resolves
+      // null, so the route keeps 100% legacy replay behaviour (same id with
+      // changed content still returns the stored row, no digest conflict).
+      final legacyReplay = await call(
         'POST',
         generationsPath,
         body: {
           ...body,
-          'prompt': 'different payload must not create another row',
+          'prompt': 'changed content still replays without a budget',
         },
       );
-      expect(replay.status, 200);
-      expect(jsonOf(replay)['id'], jsonOf(first)['id']);
+      expect(legacyReplay.status, 200);
+      expect(jsonOf(legacyReplay)['id'], jsonOf(first)['id']);
       expect(calls, 1);
+      expect(await db.query('SELECT * FROM usage_attempts'), isEmpty);
 
       final record = await call(
         'GET',
@@ -405,6 +429,92 @@ void main() {
       expect(record.status, 200);
       expect(jsonOf(record)['requestId'], 'http-1');
       expect(jsonOf(record).containsKey('prompt'), isFalse);
+    },
+  );
+
+  test(
+    'configured budget: HTTP generation settles through the recorder',
+    () async {
+      await bind();
+      final settingsPath = Routes.aiImageGenerationSettings.replaceFirst(
+        '{aiId}',
+        ai.value,
+      );
+      await call('PUT', settingsPath, body: {'image_enabled': true});
+      final configured =
+          await BudgetConfiguration.forOwner(
+            ownerId: ownerId,
+            db: db,
+            clock: const SystemClock(),
+          ).configure(
+            ai,
+            UsageBudget(
+              dailyTokens: 5,
+              layerLimits: {
+                for (final layer in BudgetLayer.values)
+                  layer: layer == BudgetLayer.b2DeepChat ? 5 : 0,
+              },
+              capabilityLimits: {
+                for (final capability in ProviderCapability.values)
+                  capability: capability == ProviderCapability.imageGen
+                      ? 5
+                      : 0,
+              },
+            ),
+            offsetMinutes: 0,
+          );
+      expect(configured.isOk, isTrue, reason: '${configured.failureOrNull}');
+      final generationsPath = Routes.aiImageGenerations.replaceFirst(
+        '{aiId}',
+        ai.value,
+      );
+      final generated = await call(
+        'POST',
+        generationsPath,
+        body: {'requestId': 'budget-settled-http', 'prompt': 'safe blue whale'},
+      );
+      expect(generated.status, 200, reason: '${generated.json}');
+      final generationId = jsonOf(generated)['id']! as String;
+      final attempts = await db.query('SELECT * FROM usage_attempts');
+      expect(attempts, hasLength(1));
+      expect(attempts.single['request_id'], generationId);
+      expect(attempts.single['capability'], 'imageGen');
+      expect(attempts.single['state'], 'settled');
+      final row = (await db.query('SELECT * FROM usage_ledger')).single;
+      expect(row['request_id'], generationId);
+      expect(row['source_usage_unknown'], 0);
+      expect(row['input_tokens'], '0');
+      expect(row['output_tokens'], '1');
+      expect(row['total_tokens'], '1');
+      final items = await db.query('SELECT * FROM usage_items');
+      expect(items.single['item_key'], 'images');
+      expect(items.single['unit'], 'image');
+      expect(items.single['actual'], '1');
+      expect(calls, 1);
+
+      // With a complete budget the recorder is real: identical content replays
+      // the stored row, while changed content under the same request id is a
+      // digest conflict (no second provider call, no second attempt or row).
+      final replay = await call(
+        'POST',
+        generationsPath,
+        body: {'requestId': 'budget-settled-http', 'prompt': 'safe blue whale'},
+      );
+      expect(replay.status, 200);
+      expect(jsonOf(replay)['id'], generationId);
+      final conflict = await call(
+        'POST',
+        generationsPath,
+        body: {
+          'requestId': 'budget-settled-http',
+          'prompt': 'changed content must conflict with a budget',
+        },
+      );
+      expect(conflict.status, 409);
+      expect(jsonOf(conflict), {'error': 'conflict'});
+      expect(calls, 1);
+      expect(await db.query('SELECT * FROM usage_attempts'), hasLength(1));
+      expect(await db.query('SELECT * FROM usage_ledger'), hasLength(1));
     },
   );
 
