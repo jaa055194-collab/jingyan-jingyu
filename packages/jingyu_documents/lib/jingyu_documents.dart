@@ -32,3 +32,16 @@ export 'src/ir.dart';
 export 'src/preview.dart' show buildPreviewModel;
 export 'src/validation.dart' show validateDocumentIr;
 export 'src/write.dart' show DocumentCancelToken, writeDocument;
+// R3/D1 read side: safe bytes → IR readers. See docs/r3/d1/reader.md.
+export 'src/read.dart'
+    show
+        DocumentReadCategory,
+        DocumentReadException,
+        DocumentReadFormat,
+        DocumentReadLimits,
+        readDocx,
+        readDocument,
+        readHtml,
+        readMarkdown,
+        readPptx,
+        readXlsx;
