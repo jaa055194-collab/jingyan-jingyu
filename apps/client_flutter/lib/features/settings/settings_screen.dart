@@ -695,6 +695,15 @@ class SettingsScreen extends StatelessWidget {
                   value: model.hideNotificationBody,
                   onChanged: model.busy ? null : model.setHideNotificationBody,
                 ),
+                SwitchListTile(
+                  key: const Key('settings-agent-notifications'),
+                  title: const Text('Agent 通知'),
+                  subtitle: const Text('Agent 定时任务与运行结果提醒；关闭后只在任务页显示'),
+                  value: model.agentNotificationsEnabled,
+                  onChanged: model.busy
+                      ? null
+                      : model.setAgentNotificationsEnabled,
+                ),
               ],
             ),
             const JySectionHeader(title: '隐私与安全'),
