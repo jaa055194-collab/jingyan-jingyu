@@ -61,7 +61,7 @@ T2 语义对齐：一个 occurrence 的窗口是 `dueAtMs <= now < validUntilMs`
   - 授权失效/原会话不可用 → 只提供「开始新任务」并如实说明无法续办。
 - 完整链路：确认只产生 permit 并记为 pending → `setEnabled(true)` → 收到**新代次 RUNNING**（`activeGeneration != permit.fromGeneration`、同账号、授权仍有效）时协调器调用 `confirmSlotResume(slotId, sessionId, phase=running, authorizationValid, expectedRevision)` 把确认持久化到新 runtimeGeneration → 随后 `plan` 才可能 hand-off。旧代次仍 running、账号切换、授权撤销、revision 变化都会丢弃 permit，不调用原生确认、不续办。`ClientRuntime.resumePermit` 保留授予的 permit 供私有 DSH 会话层续跑原会话（私有层未接入，不伪造续跑结果）。
 - 关闭：沿用 G1 既有 `requestClose` 对话框（默认「保存进度并停止」，可「取消任务并停止」），关闭不唤醒。
-- UI 变更证据：`apps/client_flutter/evidence/r3/g5/`（同 390×844、浅色、同 fixture/状态；Before 为基线无提示直接开启的同一状态页，After 为新增续办提示）。说明见该目录 `README.md`。
+- UI 变更证据：`apps/client_flutter/evidence/r3/g5/`。Before 由**基线 revision `origin/main@ab06e9d8` 的独立 worktree** 真实捕获（`test/official_agent_resume_baseline_capture_test.dart`，只用基线 API，非基线 revision 自动 skip），After 由本分支 `test/official_agent_resume_evidence_test.dart` 捕获；两者同 fixture、390×844、浅色、同状态、执行同一「点击本机 Agent 开关」动作并截取点击后的同一时刻（基线：真实发出开启请求且无续办提示；本分支：弹出续办提示且 `setEnabledCalls` 为空）。命令、worktree 与 SHA 见该目录 `README.md`。
 
 ## 6. 自动化测试
 
@@ -73,13 +73,15 @@ T2 语义对齐：一个 occurrence 的窗口是 `dueAtMs <= now < validUntilMs`
 | `.../OfficialApprovalRefsTest.kt`（3 项） | 原生 snapshot 的真实 `pendingApprovalRefs` 经 coordinator status 与 `toMap()` 投影到桥；旧 driver 只有计数时投影空列表、不编造 id；planner 只召回 revision>=1 的真实引用、计数归入 unidentified。 |
 | `test/official_task_recovery_test.dart`（42 项） | 续办门双次确认/通知点击不算确认/原会话显式绑定/授权失效/换代/切号/decline；task tap 解析；协调器审批 taskRun 召回、前台抑制、通知关→任务页、原生拒绝不成幽灵行、处理清行、关闭清行且不唤醒、关闭点击不打开不确认、运行中点击仅开页面、错账号丢弃、保存引用跨代次拒绝、未识别审批仅计数；真实 `pendingApprovalRefs` 贯通 snapshot/行/点击/清零取消，计数状态不发布引用；登出清 task 行并写无账号快照；通知关且无状态时清 Worker 快照；撤权贯穿 snapshot/plan；permit 仅在新代次 RUNNING 确认一次且 confirm 先于 plan；撤权/切号/decline 丢弃 permit 并取消原生槽；N1 `cancelTaskRows` 与同修订去重；`OfficialRuntimeStatus.fromMap` 解析可选引用并失败关闭。 |
 | `test/official_resume_enable_test.dart`（8 项） | 无 offer 直接开启（回归）；offer 本身不弹窗不开启；取消不开启不确认；「续办」为第二次确认后开启；「开始新任务」放弃并开启；不可续办仅提供新任务；确认被拒不发开启并诚实报错；错误行「重试」也先询问。 |
-| `test/official_agent_resume_evidence_test.dart` | Before/After 真实 Flutter 截图（`--dart-define=G5_CAPTURE=true` + `--update-goldens`，默认 skip）。 |
+| `test/official_agent_resume_evidence_test.dart` / `test/official_agent_resume_baseline_capture_test.dart` | After/Before 真实 Flutter 截图：After 在本分支（`G5_CAPTURE`），Before 只在基线 `ab06e9d8` 的独立 worktree 运行（`G5_BASELINE_CAPTURE` 且 HEAD 为基线，否则 skip）；两者均默认 skip，详见 `apps/client_flutter/evidence/r3/g5/README.md`。 |
 
 命令（工作目录 `client/apps/client_flutter`）：
 
 ```powershell
 flutter test test/official_task_recovery_test.dart test/official_resume_enable_test.dart
 flutter test test/official_agent_resume_evidence_test.dart --update-goldens --dart-define=G5_CAPTURE=true
+# Before 只能在基线 worktree（ab06e9d8）运行：
+#   flutter test test/official_agent_resume_baseline_capture_test.dart --update-goldens --dart-define=G5_BASELINE_CAPTURE=true
 cd android; .\gradlew.bat :app:testDebugUnitTest --tests "com.jingyu.client_flutter.official.AgentLocalSlotEngineTest" --tests "com.jingyu.client_flutter.official.AgentTaskRecoveryTest" --tests "com.jingyu.client_flutter.official.AgentRecoveryPassTest"
 ```
 

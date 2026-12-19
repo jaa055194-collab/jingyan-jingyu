@@ -1,14 +1,17 @@
-// R3/G5 「重新开启询问续办」 Before/After evidence capture.
+// R3/G5 「重新开启询问续办」 AFTER capture (this branch).
 //
-// Same fixture, same 390x844 light viewport and theme, same runtime state
-// (interrupted Agent with a resumable original session):
-// - before: the pre-G5 settings entry — tapping the switch sends an enable
-//   request directly, there is no resume prompt;
-// - after: the G5 entry — tapping the switch opens the explicit 「续办上次 Agent
-//   任务？」 prompt (resume / start fresh / cancel) before any enable request.
+// The BEFORE image is captured by `official_agent_resume_baseline_capture_test.dart`
+// in an independent worktree checked out at the baseline revision
+// `origin/main@ab06e9d8`; this file never produces a "before" image.
+//
+// Same fixture, same 390x844 light viewport/theme and same runtime state
+// (interrupted Agent with a resumable original session), same action (tap the
+// 「本机 Agent」 switch) and the same moment: right after that tap. Here the tap
+// opens the explicit 「续办上次 Agent 任务？」 prompt and no enable request is
+// sent; on the baseline the same tap enables directly and no prompt exists.
 //
 // Run only for evidence:
-//   flutter test --update-goldens --dart-define=G5_CAPTURE=true test/official_agent_resume_evidence_test.dart
+//   flutter test test/official_agent_resume_evidence_test.dart --update-goldens --dart-define=G5_CAPTURE=true
 import 'dart:io';
 
 import 'package:client_flutter/app/app_theme.dart';
@@ -86,7 +89,7 @@ class _EvidenceAdvisor {
 }
 
 class _EvidenceRig {
-  _EvidenceRig({required bool withResumeAdvisor}) : model = EntryModel() {
+  _EvidenceRig() : model = EntryModel() {
     runtime = FakeOfficialRuntime();
     runtime.emit(
       fakeRuntimeStatus(
@@ -100,19 +103,19 @@ class _EvidenceRig {
       ),
     );
     scheduler = ManualScheduler();
-    advisor = withResumeAdvisor ? _EvidenceAdvisor() : null;
+    advisor = _EvidenceAdvisor();
     entry = OfficialAgentController(
       model: model,
       runtime: runtime,
       scheduler: scheduler,
-      resumeAdvisor: advisor?.advisor,
+      resumeAdvisor: advisor.advisor,
     );
   }
 
   final EntryModel model;
   late final FakeOfficialRuntime runtime;
   late final ManualScheduler scheduler;
-  _EvidenceAdvisor? advisor;
+  late final _EvidenceAdvisor advisor;
   late final OfficialAgentController entry;
 
   void dispose() {
@@ -121,16 +124,13 @@ class _EvidenceRig {
   }
 }
 
-Future<_EvidenceRig> _pump(
-  WidgetTester tester, {
-  required bool withResumeAdvisor,
-}) async {
+Future<_EvidenceRig> _pump(WidgetTester tester) async {
   await _loadFont();
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final rig = _EvidenceRig(withResumeAdvisor: withResumeAdvisor);
+  final rig = _EvidenceRig();
   addTearDown(() async {
     rig.dispose();
     await rig.runtime.close();
@@ -176,69 +176,19 @@ Future<_EvidenceRig> _pump(
 void main() {
   const capture = bool.fromEnvironment('G5_CAPTURE');
 
-  testWidgets('before: interrupted Agent settings entry without a resume prompt', (
+  testWidgets('after: the same switch tap opens the resume prompt and sends no enable request', (
     tester,
   ) async {
-    final rig = await _pump(tester, withResumeAdvisor: false);
+    final rig = await _pump(tester);
     expect(find.byKey(OfficialAgentKeys.sectionSwitch), findsOneWidget);
     expect(find.byKey(OfficialAgentKeys.resumeDialog), findsNothing);
     expect(
       tester.widget<Text>(find.byKey(OfficialAgentKeys.status)).data,
       'Agent 已中断',
     );
-    // Pre-G5 behaviour: the switch enables directly, no prompt exists.
-    await tester.tap(find.byKey(OfficialAgentKeys.sectionSwitch));
-    await pumpFrames(tester, count: 6);
-    expect(find.byKey(OfficialAgentKeys.resumeDialog), findsNothing);
-    expect(rig.runtime.setEnabledCalls, hasLength(1));
-    expect(tester.takeException(), isNull);
+    expect(rig.runtime.setEnabledCalls, isEmpty);
 
-    // Capture the same state as the after shot: before any tap, the settings
-    // page showing the interrupted Agent with a resumable saved session.
-    final before = _EvidenceRig(withResumeAdvisor: false);
-    addTearDown(() async {
-      before.dispose();
-      await before.runtime.close();
-    });
-    await before.entry.initialize();
-    await tester.pumpWidget(
-      RepaintBoundary(
-        key: const Key('g5-resume-evidence'),
-        child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: _evidenceTheme(),
-          home: Builder(
-            builder: (BuildContext context) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(disableAnimations: true),
-              child: Scaffold(
-                body: SettingsScreen(
-                  model: before.model,
-                  onBack: () {},
-                  officialAgent: before.entry,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await pumpFrames(tester, count: 4);
-    expect(tester.takeException(), isNull);
-    await expectLater(
-      find.byKey(const Key('g5-resume-evidence')),
-      matchesGoldenFile(
-        '../evidence/r3/g5/before/official-agent-resume-before-390x844-light.png',
-      ),
-    );
-  }, skip: !capture);
-
-  testWidgets('after: enabling with a resumable session shows the resume prompt', (
-    tester,
-  ) async {
-    final rig = await _pump(tester, withResumeAdvisor: true);
-    expect(find.byKey(OfficialAgentKeys.sectionSwitch), findsOneWidget);
-    expect(find.byKey(OfficialAgentKeys.resumeDialog), findsNothing);
-
+    // Same action as the baseline capture: tap the 「本机 Agent」 switch.
     await tester.tap(find.byKey(OfficialAgentKeys.sectionSwitch));
     await tester.pumpAndSettle();
 
