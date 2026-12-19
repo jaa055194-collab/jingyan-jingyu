@@ -158,4 +158,5 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   proactiveUnblockMigration,
   ownerAiTimeZoneMigration,
   proactiveOccurrenceMigration,
+  agentScheduleGenerationMigration,
 ];

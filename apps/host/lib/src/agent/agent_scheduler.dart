@@ -174,6 +174,7 @@ final class AgentScheduler {
           id: schedule.id,
           occurrence: occurrence,
           nextDue: nextDue,
+          generation: schedule.generation,
         );
         continue;
       }
@@ -189,6 +190,7 @@ final class AgentScheduler {
             id: schedule.id,
             occurrence: occurrence,
             nextDue: nextDue,
+            generation: schedule.generation,
           );
         case AgentScheduledLaunchState.started:
           started++;
@@ -196,6 +198,7 @@ final class AgentScheduler {
             id: schedule.id,
             occurrence: occurrence,
             nextDue: nextDue,
+            generation: schedule.generation,
           );
         case AgentScheduledLaunchState.queued:
           queued++;
@@ -203,6 +206,7 @@ final class AgentScheduler {
             id: schedule.id,
             occurrence: occurrence,
             nextDue: nextDue,
+            generation: schedule.generation,
           );
         case AgentScheduledLaunchState.skipped:
           // The schedule was disabled, re-armed to another instant or deleted
@@ -223,6 +227,7 @@ final class AgentScheduler {
             id: schedule.id,
             occurrence: occurrence,
             nextDue: nextDue,
+            generation: schedule.generation,
           );
       }
     }

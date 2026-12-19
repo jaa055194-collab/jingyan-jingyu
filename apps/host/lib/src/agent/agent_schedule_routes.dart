@@ -15,12 +15,19 @@ import 'agent_schedules.dart';
 ///   per-schedule opt-in (`{"enabled":true|false}`).
 /// * `POST   /api/v1/agent-schedules/{scheduleId}/delivery` — the explicit
 ///   per-schedule answer-delivery opt-in (`{"deliverToChat":true|false}`).
+/// * `POST   /api/v1/agent-schedules/{scheduleId}/reschedule` — the explicit
+///   owner 改期 entry (`{"dueAt": "<ISO-8601>"}`). Keeps the enabled state and
+///   increments the schedule generation so an occurrence queued under the old
+///   instant can never run; the same instant is an idempotent no-op.
 /// * `DELETE /api/v1/agent-schedules/{scheduleId}` — delete.
 const agentSchedulesRoute = '/api/v1/agent-schedules';
 const agentScheduleRoute = '/api/v1/agent-schedules/{scheduleId}';
-const agentScheduleEnabledRoute = '/api/v1/agent-schedules/{scheduleId}/enabled';
+const agentScheduleEnabledRoute =
+    '/api/v1/agent-schedules/{scheduleId}/enabled';
 const agentScheduleDeliveryRoute =
     '/api/v1/agent-schedules/{scheduleId}/delivery';
+const agentScheduleRescheduleRoute =
+    '/api/v1/agent-schedules/{scheduleId}/reschedule';
 
 final _scheduleIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
 final _aiIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
@@ -69,9 +76,7 @@ void mountAgentScheduleRoutes(
     final aiId = request.query['aiId'];
     // R3/T3: optional display-only zone suggestion; unknown ids are rejected.
     final timeZoneId = request.query['timeZoneId'];
-    if (request.query.keys.any(
-          (key) => key != 'aiId' && key != 'timeZoneId',
-        ) ||
+    if (request.query.keys.any((key) => key != 'aiId' && key != 'timeZoneId') ||
         !bodyless(request) ||
         (aiId != null && !_aiIdPattern.hasMatch(aiId)) ||
         (timeZoneId != null &&
@@ -135,10 +140,7 @@ void mountAgentScheduleRoutes(
     // The owner always comes from the authenticated principal; the body cannot
     // name one, and a new schedule is never born enabled.
     return HostResponse.fromResult(
-      await store.create(
-        ownerId: request.principal!.accountId,
-        draft: draft,
-      ),
+      await store.create(ownerId: request.principal!.accountId, draft: draft),
       (schedule) => {'schedule': schedule.toJson()},
     );
   });
@@ -183,8 +185,35 @@ void mountAgentScheduleRoutes(
       await store.setDelivery(
         ownerId: request.principal!.accountId,
         id: id,
-        deliverToChat:
-            body[AgentScheduleDraft.deliverToChatKey] as bool,
+        deliverToChat: body[AgentScheduleDraft.deliverToChatKey] as bool,
+      ),
+      (schedule) => {'schedule': schedule.toJson()},
+    );
+  });
+
+  router.post(agentScheduleRescheduleRoute, (request) async {
+    final failure = await recheck(request);
+    if (failure != null) return failure;
+    final id = scheduleId(request);
+    final body = request.body;
+    if (id == null ||
+        request.query.isNotEmpty ||
+        body is! Map ||
+        body.length != 1 ||
+        body['dueAt'] is! String) {
+      return invalid();
+    }
+    final DateTime dueAt;
+    try {
+      dueAt = parseAgentScheduleDueAt(body['dueAt'], now: clock.now());
+    } on FormatException {
+      return invalid();
+    }
+    return HostResponse.fromResult(
+      await store.reschedule(
+        ownerId: request.principal!.accountId,
+        id: id,
+        dueAt: dueAt,
       ),
       (schedule) => {'schedule': schedule.toJson()},
     );

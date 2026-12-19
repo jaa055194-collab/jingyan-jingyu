@@ -278,6 +278,63 @@ void main() {
     expect(store.deliveryCalls, hasLength(2));
   });
 
+  test('R3/G5 reschedule is a strict owner-scoped dueAt-only route', () async {
+    final movedAt = now.add(const Duration(hours: 3));
+    final moved = await call(
+      'POST',
+      '/api/v1/agent-schedules/sch-1/reschedule',
+      body: {'dueAt': movedAt.toIso8601String()},
+    );
+    expect(moved.status, 200);
+    expect(store.lastOwnerId, 'owner');
+    expect(store.rescheduleCalls, [('sch-1', movedAt.toUtc())]);
+    final schedule = (moved.json! as Map)['schedule']! as Map;
+    expect(schedule['dueAt'], movedAt.toUtc().toIso8601String());
+    expect(schedule.containsKey('generation'), isFalse);
+    // The internal generation is a fence, never a new T3 wire field.
+    expect(schedule['enabled'], isFalse);
+
+    // Strict body: exactly one real ISO dueAt, no query, no owner field.
+    final invalid = <Object?>[
+      const <String, Object?>{},
+      const {'dueAt': 123},
+      const {'dueAt': null},
+      const {'dueAt': 'not-a-date'},
+      const {'dueAt': '', 'enabled': true},
+      {'dueAt': movedAt.toIso8601String(), 'ownerId': 'other'},
+      {'dueAt': now.subtract(const Duration(days: 3)).toIso8601String()},
+      {'dueAt': now.add(const Duration(days: 400)).toIso8601String()},
+    ];
+    for (final body in invalid) {
+      final response = await call(
+        'POST',
+        '/api/v1/agent-schedules/sch-1/reschedule',
+        body: body,
+      );
+      expect(response.status, 400, reason: '$body');
+    }
+    expect(
+      (await call(
+        'POST',
+        '/api/v1/agent-schedules/sch-1/reschedule',
+        body: {'dueAt': movedAt.toIso8601String()},
+        query: {'owner': 'other'},
+      )).status,
+      400,
+    );
+    revoked = true;
+    expect(
+      (await call(
+        'POST',
+        '/api/v1/agent-schedules/sch-1/reschedule',
+        body: {'dueAt': movedAt.toIso8601String()},
+      )).status,
+      401,
+    );
+    // Only the first valid call reached the store.
+    expect(store.rescheduleCalls, hasLength(1));
+  });
+
   test('list is owner scoped and only narrows by aiId', () async {
     final response = await call('GET', agentSchedulesRoute, query: {'aiId': 'agent-ai'});
     expect(response.status, 200);
@@ -379,6 +436,7 @@ final class _ScheduleStore implements AgentScheduleStore {
   AgentScheduleDraft? lastDraft;
   final List<(String, bool)> enabledCalls = [];
   final List<(String, bool)> deliveryCalls = [];
+  final List<(String, DateTime)> rescheduleCalls = [];
   final List<String> deleted = [];
 
   /// R3/T3 projection tests toggle whether the listed schedule is enabled.
@@ -461,6 +519,17 @@ final class _ScheduleStore implements AgentScheduleStore {
   }
 
   @override
+  Future<Result<AgentSchedule>> reschedule({
+    required String ownerId,
+    required String id,
+    required DateTime dueAt,
+  }) async {
+    lastOwnerId = ownerId;
+    rescheduleCalls.add((id, dueAt.toUtc()));
+    return Ok(_schedule(id: id, dueAt: dueAt, enabled: listEnabled));
+  }
+
+  @override
   Future<Result<void>> delete({
     required String ownerId,
     required String id,
@@ -488,6 +557,7 @@ final class _ScheduleStore implements AgentScheduleStore {
     required String id,
     required DateTime occurrence,
     required DateTime? nextDue,
+    int? generation,
   }) async => true;
 
   @override
@@ -495,6 +565,7 @@ final class _ScheduleStore implements AgentScheduleStore {
     required String id,
     required DateTime occurrence,
     required DateTime? nextDue,
+    int? generation,
   }) async => true;
 
   @override

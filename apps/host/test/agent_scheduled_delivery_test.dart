@@ -80,6 +80,7 @@ void main() {
         ownerAiDirectMigration,
         aiIdentityMigration,
         ...agentMigrations,
+        agentScheduleGenerationMigration,
       ],
     );
     cipher = AesGcmColumnCipher(List<int>.generate(32, (index) => index));

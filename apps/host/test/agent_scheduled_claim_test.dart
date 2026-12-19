@@ -51,6 +51,7 @@ void main() {
         ...accountsMigrations,
         ...messagesMigrations,
         ...agentMigrations,
+        agentScheduleGenerationMigration,
         aiIdentityMigration,
       ],
     );
