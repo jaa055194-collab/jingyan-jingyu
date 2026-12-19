@@ -265,6 +265,7 @@ List<HostModule> defaultModules(
     workerPath: config.modelWorkerPath,
     mcpAllowlist: agentMcpAllowlist,
     mcpHttp: GuardedHttpTransport().request,
+    executionEnabled: config.agentExecutionEnabled,
     kurolaceRuntime: kurolaceRuntime,
   ));
   final companion = composeCompanion((

@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../storage/database.dart';
+import '../storage/usage_reservation.dart';
 import 'provider_registry.dart';
 
 /// Cumulative known tokens from all currently retained ledger rows.
@@ -63,9 +64,17 @@ FROM usage_ledger
         for (final row in rows) {
           final layer = row['layer'];
           final capability = row['capability'];
-          if (!layers.containsKey(layer) ||
+          final isAgentLayer = layer == agentUsageLayer;
+          if ((!layers.containsKey(layer) && !isAgentLayer) ||
               !capabilities.containsKey(capability)) {
             throw const FormatException('Invalid recorded category');
+          }
+          // The global projection covers every retained ledger row. Agent usage
+          // has its own policy budget, but it is still recorded usage and must
+          // remain visible here as a distinct category instead of making the
+          // whole aggregate unreadable.
+          if (isAgentLayer) {
+            layers.putIfAbsent(agentUsageLayer, () => BigInt.zero);
           }
           if (row['source_usage_unknown'] == 1) {
             if (row['input_tokens'] != null ||

@@ -14,6 +14,7 @@
 | [implementation-status.md](implementation-status.md) | 已交付切片、明确未完成项与接续边界 |
 | [next-stage-plan.md](next-stage-plan.md) | 用户已拍板的后续产品功能缺口与依赖顺序 |
 | [agent-roadmap.md](agent-roadmap.md) | Agent 轨道实际选型（进程内嵌 harness）、P0–P4 交付、安全闸门与验证边界 |
+| [agent-retirement-cutover.md](agent-retirement-cutover.md) | 嵌入 DSH 可用后停用宿主 Agent 的影响、切换门槛、分阶段顺序与回滚约束 |
 | [architecture/01-layering.md](architecture/01-layering.md) | 分层、依赖方向、硬性规则 |
 | [architecture/02-decisions.md](architecture/02-decisions.md) | 需求方 2026-11-13 答复口径与框架方提议规则；与 v4.2 冲突时以它为准 |
 | [modules/README.md](modules/README.md) | 给实现模型的逐模块编写指令（M01–M13） |

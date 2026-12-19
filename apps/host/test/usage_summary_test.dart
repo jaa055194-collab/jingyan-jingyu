@@ -285,6 +285,37 @@ void main() {
   );
 
   test(
+    'agent-layer rows stay in the separate agent ledger without breaking normal summary',
+    () async {
+      await configure();
+      await ledger('chat');
+      await ledger(
+        'agent-settled',
+        layer: 'agent',
+        input: '4',
+        output: '3',
+        total: '7',
+      );
+      await ledger('agent-pending', layer: 'agent', unknown: true);
+
+      final result = json(await read());
+
+      expect(result['recordedTokens'], '5');
+      expect(result['byLayer'], {
+        'b0Life': '0',
+        'b1FastBrain': '0',
+        'b2DeepChat': '5',
+        'b3Proactive': '0',
+        'b4Maintenance': '0',
+      });
+      expect(
+        (result['sourceUsageUnknown'] as Map).values.every((v) => v == false),
+        isTrue,
+      );
+    },
+  );
+
+  test(
     'pending usage from older days is flagged without pretending it is settled zero',
     () async {
       await configure();
