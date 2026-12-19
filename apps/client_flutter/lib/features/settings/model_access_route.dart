@@ -4,6 +4,7 @@ import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../net/ai_config_write_api.dart';
 import '../../net/model_access_api.dart';
+import '../../net/usage_attempts_api.dart';
 import '../model_center/model_access_screen.dart';
 
 /// Opens the owner-facing model-access page (FR-57/58) for [model]'s session.
@@ -40,6 +41,9 @@ void openModelAccess(BuildContext context, ShellViewModel model) {
       builder: (_) => ModelAccessScreen(
         api: ModelAccessApi(connection),
         budgetWriter: AiConfigWriteApi(connection, retryAuthentication: false),
+        // Read-only R3/T4 用量与对账 reader; the same pinned fence drops a
+        // response that arrives after lock, logout or an account switch.
+        usageAttemptsApi: UsageAttemptsClient(connection),
         isSessionCurrent: isCurrent,
       ),
     ),
