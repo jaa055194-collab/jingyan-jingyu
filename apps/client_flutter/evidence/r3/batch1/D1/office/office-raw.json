@@ -1,0 +1,1672 @@
+{
+    "unit":  "R3/D1",
+    "scope":  "Real Microsoft Office (Word/Excel/PowerPoint) open + modify + resave evidence for D1 samples.",
+    "startedAt":  "2026-12-19T20:17:51.5185128+08:00",
+    "finishedAt":  "2026-12-19T20:20:05.6948642+08:00",
+    "host":  {
+                 "os":  "Microsoft Windows 11 Pro",
+                 "osVersion":  "Microsoft Windows NT 10.0.26200.0",
+                 "user":  "hu888",
+                 "powershell":  "5.1.26100.9818",
+                 "shell":  "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+             },
+    "commands":  [
+                     "powershell -NoProfile -ExecutionPolicy Bypass -File tool/interop/office_interop.ps1",
+                     "powershell -NoProfile -ExecutionPolicy Bypass -File tool/interop/office_app.ps1 -App \u003cword|excel|powerpoint\u003e -Phase \u003copen|reopen\u003e -RepoRoot \u003crepo\u003e -TempDir \u003ctmp\u003e -OutJson \u003cjson\u003e",
+                     "powershell -NoProfile -ExecutionPolicy Bypass -File tool/interop/office_save.ps1 -App \u003cword|excel|powerpoint\u003e -SourceSample \u003csample\u003e -Target \u003cfile\u003e -TempDir \u003ctmp\u003e -OutJson \u003cjson\u003e",
+                     "powershell -NoProfile -ExecutionPolicy Bypass -File tool/interop/office_dialog_probe.ps1 -Format \u003cword|excel|powerpoint\u003e -Path \u003ctemp copy\u003e -OutJson \u003cjson\u003e",
+                     "powershell -NoProfile -ExecutionPolicy Bypass -File tool/interop/office_export_pdf.ps1 -Format \u003cword|excel|powerpoint\u003e -Path \u003ctemp copy\u003e -OutPdf \u003cpdf\u003e -OutJson \u003cjson\u003e"
+                 ],
+    "sampleSha256":  {
+                         "sample.docx":  "969d0e0552da2069987728e995ac50e87b8954399099bcca668156b36ba2155b",
+                         "sample.xlsx":  "f38e36fe84f921b85eb84a02c3c8dd2dcfdd75fc24cc72c3863867b2785808d4",
+                         "sample.pptx":  "7aa84adb9f0e6cb10284643fd834c4cda04bd192b25243af9263d55d36728494",
+                         "sample.html":  "4c427e0ed71e201357a30a0f13f98abfbe854c1d996a834b352a4eb0113db042",
+                         "sample.md":  "9d0c669886dc483a500667d79cf622bc1594a1ab7b3321ed967ad36dbb1a6658"
+                     },
+    "word":  {
+                 "app":  {
+                             "name":  "Microsoft Word",
+                             "version":  "16.0",
+                             "build":  "16.0.20625",
+                             "exe":  {
+                                         "path":  "C:\\Program Files\\Microsoft Office\\Root\\Office16\\WINWORD.EXE",
+                                         "productVersion":  "16.0.20625.20232",
+                                         "fileVersion":  "16.0.20625.20232"
+                                     },
+                             "pid":  9376,
+                             "language":  2052
+                         },
+                 "open":  {
+                              "documentName":  "word-open-20261219201756-7670.docx",
+                              "documentPath":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\word-open-20261219201756-7670.docx",
+                              "readOnly":  false,
+                              "paragraphCount":  9,
+                              "sectionCount":  1,
+                              "wordCount":  203,
+                              "contentLength":  894,
+                              "paragraphs":  [
+                                                 {
+                                                     "index":  1,
+                                                     "styleNameLocal":  "标题",
+                                                     "outlineLevel":  10,
+                                                     "listType":  0,
+                                                     "listString":  "",
+                                                     "length":  28,
+                                                     "verticalTabCount":  0,
+                                                     "textEscaped":  "鲸言鲸语 R3 D1 文档引擎样件 \u003c复核\u003e \u0026 互开\u003cCR\u003e"
+                                                 },
+                                                 {
+                                                     "index":  2,
+                                                     "styleNameLocal":  "标题 1",
+                                                     "outlineLevel":  1,
+                                                     "listType":  0,
+                                                     "listString":  "",
+                                                     "length":  8,
+                                                     "verticalTabCount":  0,
+                                                     "textEscaped":  "一、生成与预算\u003cCR\u003e"
+                                                 },
+                                                 {
+                                                     "index":  3,
+                                                     "styleNameLocal":  "正文",
+                                                     "outlineLevel":  10,
+                                                     "listType":  0,
+                                                     "listString":  "",
+                                                     "length":  79,
+                                                     "verticalTabCount":  0,
+                                                     "textEscaped":  "D1 在 D0 的 IR、流式 ZIP 与最小 OOXML 写入器之上加入总量预算：总单元格、总文本、输出字节与写时间；超限以受控异常拒绝，不产出完整文件。\u003cCR\u003e"
+                                                 },
+                                                 {
+                                                     "index":  4,
+                                                     "styleNameLocal":  "正文",
+                                                     "outlineLevel":  10,
+                                                     "listType":  0,
+                                                     "listString":  "",
+                                                     "length":  78,
+                                                     "verticalTabCount":  1,
+                                                     "textEscaped":  "第一行：段内换行现在写成 \u003cw:br/\u003e，Word 与 LibreOffice 均可见。\u003cVT\u003e第二行：中文长段落、特殊字符 \u003c\u0026\u003e 与前后空格  按原文保留。\u003cCR\u003e"
+                                                 },
+                                                 {
+                                                     "index":  5,
+                                                     "styleNameLocal":  "正文",
+                                                     "outlineLevel":  10,
+                                                     "listType":  0,
+                                                     "listString":  "",
+                                                     "length":  598,
+                                                     "verticalTabCount":  0,
+                                                     "textEscaped":  "本段用于跨页与长中文检查：鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。\u003cCR\u003e"
+                                                 },
+                                                 {
+                                                     "index":  6,
+                                                     "styleNameLocal":  "列表段落",
+                                                     "outlineLevel":  10,
+                                                     "listType":  2,
+                                                     "listString":  "•",
+                                                     "length":  21,
+                                                     "verticalTabCount":  0,
+                                                     "textEscaped":  "标题与一级标题使用真实 Word 样式。\u003cCR\u003e"
+                                                 },
+                                                 {
+                                                     "index":  7,
+                                                     "styleNameLocal":  "列表段落",
+                                                     "outlineLevel":  10,
+                                                     "listType":  2,
+                                                     "listString":  "•",
+                                                     "length":  34,
+                                                     "verticalTabCount":  0,
+                                                     "textEscaped":  "列表项可在 Office / LibreOffice 中继续增删。\u003cCR\u003e"
+                                                 },
+                                                 {
+                                                     "index":  8,
+                                                     "styleNameLocal":  "标题 1",
+                                                     "outlineLevel":  1,
+                                                     "listType":  0,
+                                                     "listString":  "",
+                                                     "length":  7,
+                                                     "verticalTabCount":  0,
+                                                     "textEscaped":  "二、互开要求\u003cCR\u003e"
+                                                 },
+                                                 {
+                                                     "index":  9,
+                                                     "styleNameLocal":  "正文",
+                                                     "outlineLevel":  10,
+                                                     "listType":  0,
+                                                     "listString":  "",
+                                                     "length":  41,
+                                                     "verticalTabCount":  0,
+                                                     "textEscaped":  "Office 与 LibreOffice 打开、修改再保存后，语义读回保持一致。\u003cCR\u003e"
+                                                 }
+                                             ],
+                              "dialogsVisible":  [
+
+                                                 ],
+                              "screenshot":  {
+                                                 "file":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\screenshots\\office-word-open.png",
+                                                 "method":  "PrintWindow(PW_RENDERFULLCONTENT=2)",
+                                                 "ok":  true,
+                                                 "width":  1500,
+                                                 "height":  950,
+                                                 "rect":  "40,30,1540,980",
+                                                 "bytes":  104146,
+                                                 "timestamp":  "2026-12-19T20:18:21.3375863+08:00"
+                                             }
+                          },
+                 "openRun":  {
+                                 "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_app.ps1 -App word -Phase open -RepoRoot \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\" -TempDir \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\app-word-open.json\"",
+                                 "exitCode":  null,
+                                 "timedOut":  false,
+                                 "timeoutSec":  420,
+                                 "stdout":  [
+
+                                            ],
+                                 "stderr":  [
+
+                                            ]
+                             },
+                 "openError":  null,
+                 "pdf":  {
+                             "run":  {
+                                         "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_export_pdf.ps1 -Format word -Path \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\pdf-word-20261219201822.docx\" -OutPdf \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\word-open.pdf\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\pdf-word.json\"",
+                                         "exitCode":  null,
+                                         "timedOut":  false,
+                                         "timeoutSec":  120,
+                                         "stdout":  [
+
+                                                    ],
+                                         "stderr":  [
+
+                                                    ]
+                                     },
+                             "outPdf":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\word-open.pdf",
+                             "exists":  true,
+                             "bytes":  252325,
+                             "result":  {
+                                            "format":  "word",
+                                            "path":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\pdf-word-20261219201822.docx",
+                                            "outPdf":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\word-open.pdf",
+                                            "ok":  true,
+                                            "error":  null,
+                                            "bytes":  252325,
+                                            "method":  "Word ExportAsFixedFormat(wdExportFormatPDF=17)",
+                                            "timestamp":  "2026-12-19T20:18:26.6115471+08:00"
+                                        }
+                         },
+                 "save":  {
+                              "run":  {
+                                          "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_save.ps1 -App word -SourceSample \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.docx\" -Target \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\word-mod.docx\" -TempDir \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\save-word.json\"",
+                                          "exitCode":  null,
+                                          "timedOut":  false,
+                                          "timeoutSec":  240,
+                                          "stdout":  [
+
+                                                     ],
+                                          "stderr":  [
+
+                                                     ]
+                                      },
+                              "target":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\word-mod.docx",
+                              "exists":  true,
+                              "bytes":  16966,
+                              "result":  {
+                                             "app":  "word",
+                                             "sourceSample":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.docx",
+                                             "target":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\word-mod.docx",
+                                             "changes":  [
+                                                             {
+                                                                 "op":  "append paragraph",
+                                                                 "text":  "【Word 互开修改】本段由 Microsoft Word 追加，用于验证修改再保存。"
+                                                             }
+                                                         ],
+                                             "appVersion":  "16.0",
+                                             "appBuild":  "16.0.20625",
+                                             "error":  null,
+                                             "startedAt":  "2026-12-19T20:18:46.5020403+08:00",
+                                             "targetExists":  true,
+                                             "targetBytes":  16966,
+                                             "finishedAt":  "2026-12-19T20:19:06.0272537+08:00"
+                                         }
+                          },
+                 "reopen":  {
+                                "documentName":  "word-mod.docx",
+                                "documentPath":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\word-mod.docx",
+                                "readOnly":  true,
+                                "paragraphCount":  10,
+                                "sectionCount":  1,
+                                "wordCount":  215,
+                                "contentLength":  938,
+                                "paragraphs":  [
+                                                   {
+                                                       "index":  1,
+                                                       "styleNameLocal":  "标题",
+                                                       "outlineLevel":  10,
+                                                       "listType":  0,
+                                                       "listString":  "",
+                                                       "length":  28,
+                                                       "verticalTabCount":  0,
+                                                       "textEscaped":  "鲸言鲸语 R3 D1 文档引擎样件 \u003c复核\u003e \u0026 互开\u003cCR\u003e"
+                                                   },
+                                                   {
+                                                       "index":  2,
+                                                       "styleNameLocal":  "标题 1",
+                                                       "outlineLevel":  1,
+                                                       "listType":  0,
+                                                       "listString":  "",
+                                                       "length":  8,
+                                                       "verticalTabCount":  0,
+                                                       "textEscaped":  "一、生成与预算\u003cCR\u003e"
+                                                   },
+                                                   {
+                                                       "index":  3,
+                                                       "styleNameLocal":  "正文",
+                                                       "outlineLevel":  10,
+                                                       "listType":  0,
+                                                       "listString":  "",
+                                                       "length":  79,
+                                                       "verticalTabCount":  0,
+                                                       "textEscaped":  "D1 在 D0 的 IR、流式 ZIP 与最小 OOXML 写入器之上加入总量预算：总单元格、总文本、输出字节与写时间；超限以受控异常拒绝，不产出完整文件。\u003cCR\u003e"
+                                                   },
+                                                   {
+                                                       "index":  4,
+                                                       "styleNameLocal":  "正文",
+                                                       "outlineLevel":  10,
+                                                       "listType":  0,
+                                                       "listString":  "",
+                                                       "length":  78,
+                                                       "verticalTabCount":  1,
+                                                       "textEscaped":  "第一行：段内换行现在写成 \u003cw:br/\u003e，Word 与 LibreOffice 均可见。\u003cVT\u003e第二行：中文长段落、特殊字符 \u003c\u0026\u003e 与前后空格  按原文保留。\u003cCR\u003e"
+                                                   },
+                                                   {
+                                                       "index":  5,
+                                                       "styleNameLocal":  "正文",
+                                                       "outlineLevel":  10,
+                                                       "listType":  0,
+                                                       "listString":  "",
+                                                       "length":  598,
+                                                       "verticalTabCount":  0,
+                                                       "textEscaped":  "本段用于跨页与长中文检查：鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。鲸言鲸语的本地文档引擎以同一份 Dart 代码在 Windows 与 Android 运行，标题、编号列表、正文在修改再保存之后仍保持可编辑结构。\u003cCR\u003e"
+                                                   },
+                                                   {
+                                                       "index":  6,
+                                                       "styleNameLocal":  "列表段落",
+                                                       "outlineLevel":  10,
+                                                       "listType":  2,
+                                                       "listString":  "•",
+                                                       "length":  21,
+                                                       "verticalTabCount":  0,
+                                                       "textEscaped":  "标题与一级标题使用真实 Word 样式。\u003cCR\u003e"
+                                                   },
+                                                   {
+                                                       "index":  7,
+                                                       "styleNameLocal":  "列表段落",
+                                                       "outlineLevel":  10,
+                                                       "listType":  2,
+                                                       "listString":  "•",
+                                                       "length":  34,
+                                                       "verticalTabCount":  0,
+                                                       "textEscaped":  "列表项可在 Office / LibreOffice 中继续增删。\u003cCR\u003e"
+                                                   },
+                                                   {
+                                                       "index":  8,
+                                                       "styleNameLocal":  "标题 1",
+                                                       "outlineLevel":  1,
+                                                       "listType":  0,
+                                                       "listString":  "",
+                                                       "length":  7,
+                                                       "verticalTabCount":  0,
+                                                       "textEscaped":  "二、互开要求\u003cCR\u003e"
+                                                   },
+                                                   {
+                                                       "index":  9,
+                                                       "styleNameLocal":  "正文",
+                                                       "outlineLevel":  10,
+                                                       "listType":  0,
+                                                       "listString":  "",
+                                                       "length":  41,
+                                                       "verticalTabCount":  0,
+                                                       "textEscaped":  "Office 与 LibreOffice 打开、修改再保存后，语义读回保持一致。\u003cCR\u003e"
+                                                   },
+                                                   {
+                                                       "index":  10,
+                                                       "styleNameLocal":  "正文",
+                                                       "outlineLevel":  10,
+                                                       "listType":  0,
+                                                       "listString":  "",
+                                                       "length":  44,
+                                                       "verticalTabCount":  0,
+                                                       "textEscaped":  "【Word 互开修改】本段由 Microsoft Word 追加，用于验证修改再保存。\u003cCR\u003e"
+                                                   }
+                                               ],
+                                "dialogsVisible":  [
+
+                                                   ],
+                                "screenshot":  {
+                                                   "file":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\screenshots\\office-word-modified.png",
+                                                   "method":  "PrintWindow(PW_RENDERFULLCONTENT=2)",
+                                                   "ok":  true,
+                                                   "width":  1500,
+                                                   "height":  950,
+                                                   "rect":  "40,30,1540,980",
+                                                   "bytes":  101784,
+                                                   "timestamp":  "2026-12-19T20:19:31.5404988+08:00"
+                                               }
+                            },
+                 "reopenRun":  {
+                                   "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_app.ps1 -App word -Phase reopen -RepoRoot \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\" -TempDir \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\app-word-reopen.json\"",
+                                   "exitCode":  null,
+                                   "timedOut":  false,
+                                   "timeoutSec":  420,
+                                   "stdout":  [
+
+                                              ],
+                                   "stderr":  [
+
+                                              ]
+                               },
+                 "reopenError":  null,
+                 "dialogProbe":  {
+                                     "run":  {
+                                                 "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_dialog_probe.ps1 -Format word -Path \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\probe-word-20261219201932.docx\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\dialog-word.json\" -Seconds 12",
+                                                 "exitCode":  null,
+                                                 "timedOut":  false,
+                                                 "timeoutSec":  75,
+                                                 "stdout":  [
+
+                                                            ],
+                                                 "stderr":  [
+
+                                                            ]
+                                             },
+                                     "state":  "done",
+                                     "appPid":  2948,
+                                     "appVersion":  "16.0",
+                                     "dialogCount":  0,
+                                     "dialogs":  [
+
+                                                 ],
+                                     "openError":  null,
+                                     "documentName":  "probe-word-20261219201932.docx",
+                                     "openedOk":  true,
+                                     "blockedByModalDialog":  false
+                                 }
+             },
+    "excel":  {
+                  "app":  {
+                              "name":  "Microsoft Excel",
+                              "version":  "16.0",
+                              "build":  20625,
+                              "exe":  {
+                                          "path":  "C:\\Program Files\\Microsoft Office\\Root\\Office16\\EXCEL.EXE",
+                                          "productVersion":  "16.0.20625.20232",
+                                          "fileVersion":  "16.0.20625.20232"
+                                      },
+                              "pid":  12720
+                          },
+                  "open":  {
+                               "workbookName":  "excel-open-20261219200136-29969.xlsx",
+                               "workbookPath":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\excel-open-20261219200136-29969.xlsx",
+                               "readOnly":  false,
+                               "sheetCount":  3,
+                               "calculation":  -4105,
+                               "sheets":  [
+                                              {
+                                                  "name":  "周报",
+                                                  "usedRange":  "A1:D5",
+                                                  "rows":  5,
+                                                  "columns":  4,
+                                                  "cells":  [
+                                                                {
+                                                                    "address":  "A1",
+                                                                    "text":  "事项",
+                                                                    "value2":  "事项",
+                                                                    "formula":  "事项",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "B1",
+                                                                    "text":  "负责人",
+                                                                    "value2":  "负责人",
+                                                                    "formula":  "负责人",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "C1",
+                                                                    "text":  "进度",
+                                                                    "value2":  "进度",
+                                                                    "formula":  "进度",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "D1",
+                                                                    "text":  "备注",
+                                                                    "value2":  "备注",
+                                                                    "formula":  "备注",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "A2",
+                                                                    "text":  "文档 IR 与样件",
+                                                                    "value2":  "文档 IR 与样件",
+                                                                    "formula":  "文档 IR 与样件",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "B2",
+                                                                    "text":  "小明",
+                                                                    "value2":  "小明",
+                                                                    "formula":  "小明",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "C2",
+                                                                    "text":  "0.8",
+                                                                    "value2":  "0.8",
+                                                                    "formula":  "0.8",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "D2",
+                                                                    "text":  "001",
+                                                                    "value2":  "001",
+                                                                    "formula":  "001",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "A3",
+                                                                    "text":  "特殊字符 \u003c\u0026\u003e",
+                                                                    "value2":  "特殊字符 \u003c\u0026\u003e",
+                                                                    "formula":  "特殊字符 \u003c\u0026\u003e",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "B3",
+                                                                    "text":  "小红",
+                                                                    "value2":  "小红",
+                                                                    "formula":  "小红",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "C3",
+                                                                    "text":  "1",
+                                                                    "value2":  "1",
+                                                                    "formula":  "1",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "D3",
+                                                                    "text":  "=保持文本",
+                                                                    "value2":  "=保持文本",
+                                                                    "formula":  "=保持文本",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "A4",
+                                                                    "text":  "前导符号文本",
+                                                                    "value2":  "前导符号文本",
+                                                                    "formula":  "前导符号文本",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "B4",
+                                                                    "text":  "小刚",
+                                                                    "value2":  "小刚",
+                                                                    "formula":  "小刚",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "C4",
+                                                                    "text":  "0.5",
+                                                                    "value2":  "0.5",
+                                                                    "formula":  "0.5",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "D4",
+                                                                    "text":  "+7 与 -9 与 @文本",
+                                                                    "value2":  "+7 与 -9 与 @文本",
+                                                                    "formula":  "+7 与 -9 与 @文本",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "A5",
+                                                                    "text":  "合计",
+                                                                    "value2":  "合计",
+                                                                    "formula":  "合计",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "B5",
+                                                                    "text":  "",
+                                                                    "value2":  null,
+                                                                    "formula":  "",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "C5",
+                                                                    "text":  "2.3",
+                                                                    "value2":  "2.3",
+                                                                    "formula":  "=SUM(C2:C4)",
+                                                                    "hasFormula":  true,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "D5",
+                                                                    "text":  "",
+                                                                    "value2":  null,
+                                                                    "formula":  "",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                }
+                                                            ]
+                                              },
+                                              {
+                                                  "name":  "明细",
+                                                  "usedRange":  "A1:D4",
+                                                  "rows":  4,
+                                                  "columns":  4,
+                                                  "cells":  [
+                                                                {
+                                                                    "address":  "A1",
+                                                                    "text":  "编号",
+                                                                    "value2":  "编号",
+                                                                    "formula":  "编号",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "B1",
+                                                                    "text":  "数量",
+                                                                    "value2":  "数量",
+                                                                    "formula":  "数量",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "C1",
+                                                                    "text":  "单价",
+                                                                    "value2":  "单价",
+                                                                    "formula":  "单价",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "D1",
+                                                                    "text":  "金额",
+                                                                    "value2":  "金额",
+                                                                    "formula":  "金额",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "A2",
+                                                                    "text":  "1",
+                                                                    "value2":  "1",
+                                                                    "formula":  "1",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "B2",
+                                                                    "text":  "3",
+                                                                    "value2":  "3",
+                                                                    "formula":  "3",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "C2",
+                                                                    "text":  "12.5",
+                                                                    "value2":  "12.5",
+                                                                    "formula":  "12.5",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "D2",
+                                                                    "text":  "37.5",
+                                                                    "value2":  "37.5",
+                                                                    "formula":  "=B2*C2",
+                                                                    "hasFormula":  true,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "A3",
+                                                                    "text":  "2",
+                                                                    "value2":  "2",
+                                                                    "formula":  "2",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "B3",
+                                                                    "text":  "2",
+                                                                    "value2":  "2",
+                                                                    "formula":  "2",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "C3",
+                                                                    "text":  "8",
+                                                                    "value2":  "8",
+                                                                    "formula":  "8",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "D3",
+                                                                    "text":  "16",
+                                                                    "value2":  "16",
+                                                                    "formula":  "=B3*C3",
+                                                                    "hasFormula":  true,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "A4",
+                                                                    "text":  "3",
+                                                                    "value2":  "3",
+                                                                    "formula":  "3",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "B4",
+                                                                    "text":  "10",
+                                                                    "value2":  "10",
+                                                                    "formula":  "10",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "C4",
+                                                                    "text":  "4.25",
+                                                                    "value2":  "4.25",
+                                                                    "formula":  "4.25",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "D4",
+                                                                    "text":  "42.5",
+                                                                    "value2":  "42.5",
+                                                                    "formula":  "=B4*C4",
+                                                                    "hasFormula":  true,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                }
+                                                            ]
+                                              },
+                                              {
+                                                  "name":  "只读说明",
+                                                  "usedRange":  "A1:B4",
+                                                  "rows":  4,
+                                                  "columns":  2,
+                                                  "cells":  [
+                                                                {
+                                                                    "address":  "A1",
+                                                                    "text":  "类型",
+                                                                    "value2":  "类型",
+                                                                    "formula":  "类型",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "B1",
+                                                                    "text":  "含义",
+                                                                    "value2":  "含义",
+                                                                    "formula":  "含义",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "A2",
+                                                                    "text":  "001",
+                                                                    "value2":  "001",
+                                                                    "formula":  "001",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "B2",
+                                                                    "text":  "前导零保持字符串",
+                                                                    "value2":  "前导零保持字符串",
+                                                                    "formula":  "前导零保持字符串",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "A3",
+                                                                    "text":  "=1+1",
+                                                                    "value2":  "=1+1",
+                                                                    "formula":  "=1+1",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "B3",
+                                                                    "text":  "等号开头仍是字符串",
+                                                                    "value2":  "等号开头仍是字符串",
+                                                                    "formula":  "等号开头仍是字符串",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "A4",
+                                                                    "text":  "显式公式",
+                                                                    "value2":  "显式公式",
+                                                                    "formula":  "显式公式",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                },
+                                                                {
+                                                                    "address":  "B4",
+                                                                    "text":  "只有 formula 对象才写成 \u003cf\u003e",
+                                                                    "value2":  "只有 formula 对象才写成 \u003cf\u003e",
+                                                                    "formula":  "只有 formula 对象才写成 \u003cf\u003e",
+                                                                    "hasFormula":  false,
+                                                                    "numberFormat":  "G/通用格式"
+                                                                }
+                                                            ]
+                                              }
+                                          ],
+                               "dialogsVisible":  [
+
+                                                  ],
+                               "screenshot":  {
+                                                  "file":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\screenshots\\office-excel-open.png",
+                                                  "method":  "PrintWindow(PW_RENDERFULLCONTENT=2)",
+                                                  "ok":  true,
+                                                  "width":  1500,
+                                                  "height":  950,
+                                                  "rect":  "40,30,1540,980",
+                                                  "bytes":  96602,
+                                                  "timestamp":  "2026-12-19T20:01:48.6808638+08:00"
+                                              }
+                           },
+                  "openRun":  {
+                                  "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_app.ps1 -App excel -Phase open -RepoRoot \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\" -TempDir \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\app-excel-open.json\"",
+                                  "exitCode":  null,
+                                  "timedOut":  false,
+                                  "timeoutSec":  420,
+                                  "stdout":  [
+
+                                             ],
+                                  "stderr":  [
+
+                                             ]
+                              },
+                  "openError":  null,
+                  "pdf":  {
+                              "run":  {
+                                          "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_export_pdf.ps1 -Format excel -Path \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\pdf-excel-20261219200149.xlsx\" -OutPdf \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\excel-open.pdf\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\pdf-excel.json\"",
+                                          "exitCode":  null,
+                                          "timedOut":  false,
+                                          "timeoutSec":  120,
+                                          "stdout":  [
+
+                                                     ],
+                                          "stderr":  [
+
+                                                     ]
+                                      },
+                              "outPdf":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\excel-open.pdf",
+                              "exists":  true,
+                              "bytes":  130209,
+                              "result":  {
+                                             "format":  "excel",
+                                             "path":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\pdf-excel-20261219200149.xlsx",
+                                             "outPdf":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\excel-open.pdf",
+                                             "ok":  true,
+                                             "error":  null,
+                                             "bytes":  130209,
+                                             "method":  "Excel ExportAsFixedFormat(xlTypePDF=0)",
+                                             "timestamp":  "2026-12-19T20:01:53.2503568+08:00"
+                                         }
+                          },
+                  "save":  {
+                               "run":  {
+                                           "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_save.ps1 -App excel -SourceSample \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.xlsx\" -Target \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\excel-mod.xlsx\" -TempDir \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\save-excel.json\"",
+                                           "exitCode":  null,
+                                           "timedOut":  false,
+                                           "timeoutSec":  240,
+                                           "stdout":  [
+
+                                                      ],
+                                           "stderr":  [
+
+                                                      ]
+                                       },
+                               "target":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\excel-mod.xlsx",
+                               "exists":  true,
+                               "bytes":  11155,
+                               "result":  {
+                                              "app":  "excel",
+                                              "sourceSample":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.xlsx",
+                                              "target":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\excel-mod.xlsx",
+                                              "changes":  [
+                                                              {
+                                                                  "op":  "set value",
+                                                                  "sheet":  "明细",
+                                                                  "address":  "B2",
+                                                                  "before":  "3",
+                                                                  "after":  "4",
+                                                                  "dependent":  "D2=B2*C2",
+                                                                  "dependentBefore":  "37.5",
+                                                                  "dependentAfter":  "50"
+                                                              },
+                                                              {
+                                                                  "op":  "set value",
+                                                                  "sheet":  "周报",
+                                                                  "address":  "C2",
+                                                                  "before":  "0.8",
+                                                                  "after":  "0.9",
+                                                                  "dependent":  "C5=SUM(C2:C4)",
+                                                                  "dependentBefore":  "2.3",
+                                                                  "dependentAfter":  "2.4"
+                                                              }
+                                                          ],
+                                              "appVersion":  "16.0",
+                                              "appBuild":  20625,
+                                              "error":  null,
+                                              "startedAt":  "2026-12-19T20:02:03.7566721+08:00",
+                                              "targetExists":  true,
+                                              "targetBytes":  11155,
+                                              "finishedAt":  "2026-12-19T20:02:10.9329866+08:00"
+                                          }
+                           },
+                  "reopen":  {
+                                 "workbookName":  "excel-mod.xlsx",
+                                 "workbookPath":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\excel-mod.xlsx",
+                                 "readOnly":  true,
+                                 "sheetCount":  3,
+                                 "calculation":  -4105,
+                                 "sheets":  [
+                                                {
+                                                    "name":  "周报",
+                                                    "usedRange":  "A1:D5",
+                                                    "rows":  5,
+                                                    "columns":  4,
+                                                    "cells":  [
+                                                                  {
+                                                                      "address":  "A1",
+                                                                      "text":  "事项",
+                                                                      "value2":  "事项",
+                                                                      "formula":  "事项",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "B1",
+                                                                      "text":  "负责人",
+                                                                      "value2":  "负责人",
+                                                                      "formula":  "负责人",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "C1",
+                                                                      "text":  "进度",
+                                                                      "value2":  "进度",
+                                                                      "formula":  "进度",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "D1",
+                                                                      "text":  "备注",
+                                                                      "value2":  "备注",
+                                                                      "formula":  "备注",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "A2",
+                                                                      "text":  "文档 IR 与样件",
+                                                                      "value2":  "文档 IR 与样件",
+                                                                      "formula":  "文档 IR 与样件",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "B2",
+                                                                      "text":  "小明",
+                                                                      "value2":  "小明",
+                                                                      "formula":  "小明",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "C2",
+                                                                      "text":  "0.9",
+                                                                      "value2":  "0.9",
+                                                                      "formula":  "0.9",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "D2",
+                                                                      "text":  "001",
+                                                                      "value2":  "001",
+                                                                      "formula":  "001",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "A3",
+                                                                      "text":  "特殊字符 \u003c\u0026\u003e",
+                                                                      "value2":  "特殊字符 \u003c\u0026\u003e",
+                                                                      "formula":  "特殊字符 \u003c\u0026\u003e",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "B3",
+                                                                      "text":  "小红",
+                                                                      "value2":  "小红",
+                                                                      "formula":  "小红",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "C3",
+                                                                      "text":  "1",
+                                                                      "value2":  "1",
+                                                                      "formula":  "1",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "D3",
+                                                                      "text":  "=保持文本",
+                                                                      "value2":  "=保持文本",
+                                                                      "formula":  "=保持文本",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "A4",
+                                                                      "text":  "前导符号文本",
+                                                                      "value2":  "前导符号文本",
+                                                                      "formula":  "前导符号文本",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "B4",
+                                                                      "text":  "小刚",
+                                                                      "value2":  "小刚",
+                                                                      "formula":  "小刚",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "C4",
+                                                                      "text":  "0.5",
+                                                                      "value2":  "0.5",
+                                                                      "formula":  "0.5",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "D4",
+                                                                      "text":  "+7 与 -9 与 @文本",
+                                                                      "value2":  "+7 与 -9 与 @文本",
+                                                                      "formula":  "+7 与 -9 与 @文本",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "A5",
+                                                                      "text":  "合计",
+                                                                      "value2":  "合计",
+                                                                      "formula":  "合计",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "B5",
+                                                                      "text":  "",
+                                                                      "value2":  null,
+                                                                      "formula":  "",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "C5",
+                                                                      "text":  "2.4",
+                                                                      "value2":  "2.4",
+                                                                      "formula":  "=SUM(C2:C4)",
+                                                                      "hasFormula":  true,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "D5",
+                                                                      "text":  "",
+                                                                      "value2":  null,
+                                                                      "formula":  "",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  }
+                                                              ]
+                                                },
+                                                {
+                                                    "name":  "明细",
+                                                    "usedRange":  "A1:D4",
+                                                    "rows":  4,
+                                                    "columns":  4,
+                                                    "cells":  [
+                                                                  {
+                                                                      "address":  "A1",
+                                                                      "text":  "编号",
+                                                                      "value2":  "编号",
+                                                                      "formula":  "编号",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "B1",
+                                                                      "text":  "数量",
+                                                                      "value2":  "数量",
+                                                                      "formula":  "数量",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "C1",
+                                                                      "text":  "单价",
+                                                                      "value2":  "单价",
+                                                                      "formula":  "单价",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "D1",
+                                                                      "text":  "金额",
+                                                                      "value2":  "金额",
+                                                                      "formula":  "金额",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "A2",
+                                                                      "text":  "1",
+                                                                      "value2":  "1",
+                                                                      "formula":  "1",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "B2",
+                                                                      "text":  "4",
+                                                                      "value2":  "4",
+                                                                      "formula":  "4",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "C2",
+                                                                      "text":  "12.5",
+                                                                      "value2":  "12.5",
+                                                                      "formula":  "12.5",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "D2",
+                                                                      "text":  "50",
+                                                                      "value2":  "50",
+                                                                      "formula":  "=B2*C2",
+                                                                      "hasFormula":  true,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "A3",
+                                                                      "text":  "2",
+                                                                      "value2":  "2",
+                                                                      "formula":  "2",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "B3",
+                                                                      "text":  "2",
+                                                                      "value2":  "2",
+                                                                      "formula":  "2",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "C3",
+                                                                      "text":  "8",
+                                                                      "value2":  "8",
+                                                                      "formula":  "8",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "D3",
+                                                                      "text":  "16",
+                                                                      "value2":  "16",
+                                                                      "formula":  "=B3*C3",
+                                                                      "hasFormula":  true,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "A4",
+                                                                      "text":  "3",
+                                                                      "value2":  "3",
+                                                                      "formula":  "3",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "B4",
+                                                                      "text":  "10",
+                                                                      "value2":  "10",
+                                                                      "formula":  "10",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "C4",
+                                                                      "text":  "4.25",
+                                                                      "value2":  "4.25",
+                                                                      "formula":  "4.25",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "D4",
+                                                                      "text":  "42.5",
+                                                                      "value2":  "42.5",
+                                                                      "formula":  "=B4*C4",
+                                                                      "hasFormula":  true,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  }
+                                                              ]
+                                                },
+                                                {
+                                                    "name":  "只读说明",
+                                                    "usedRange":  "A1:B4",
+                                                    "rows":  4,
+                                                    "columns":  2,
+                                                    "cells":  [
+                                                                  {
+                                                                      "address":  "A1",
+                                                                      "text":  "类型",
+                                                                      "value2":  "类型",
+                                                                      "formula":  "类型",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "B1",
+                                                                      "text":  "含义",
+                                                                      "value2":  "含义",
+                                                                      "formula":  "含义",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "A2",
+                                                                      "text":  "001",
+                                                                      "value2":  "001",
+                                                                      "formula":  "001",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "B2",
+                                                                      "text":  "前导零保持字符串",
+                                                                      "value2":  "前导零保持字符串",
+                                                                      "formula":  "前导零保持字符串",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "A3",
+                                                                      "text":  "=1+1",
+                                                                      "value2":  "=1+1",
+                                                                      "formula":  "=1+1",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "B3",
+                                                                      "text":  "等号开头仍是字符串",
+                                                                      "value2":  "等号开头仍是字符串",
+                                                                      "formula":  "等号开头仍是字符串",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "A4",
+                                                                      "text":  "显式公式",
+                                                                      "value2":  "显式公式",
+                                                                      "formula":  "显式公式",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  },
+                                                                  {
+                                                                      "address":  "B4",
+                                                                      "text":  "只有 formula 对象才写成 \u003cf\u003e",
+                                                                      "value2":  "只有 formula 对象才写成 \u003cf\u003e",
+                                                                      "formula":  "只有 formula 对象才写成 \u003cf\u003e",
+                                                                      "hasFormula":  false,
+                                                                      "numberFormat":  "G/通用格式"
+                                                                  }
+                                                              ]
+                                                }
+                                            ],
+                                 "dialogsVisible":  [
+
+                                                    ],
+                                 "screenshot":  {
+                                                    "file":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\screenshots\\office-excel-modified.png",
+                                                    "method":  "PrintWindow(PW_RENDERFULLCONTENT=2)",
+                                                    "ok":  true,
+                                                    "width":  1500,
+                                                    "height":  950,
+                                                    "rect":  "40,30,1540,980",
+                                                    "bytes":  94624,
+                                                    "timestamp":  "2026-12-19T20:02:24.7106368+08:00"
+                                                }
+                             },
+                  "reopenRun":  {
+                                    "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_app.ps1 -App excel -Phase reopen -RepoRoot \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\" -TempDir \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\app-excel-reopen.json\"",
+                                    "exitCode":  null,
+                                    "timedOut":  false,
+                                    "timeoutSec":  420,
+                                    "stdout":  [
+
+                                               ],
+                                    "stderr":  [
+
+                                               ]
+                                },
+                  "reopenError":  null,
+                  "dialogProbe":  {
+                                      "run":  {
+                                                  "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_dialog_probe.ps1 -Format excel -Path \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\probe-excel-20261219200225.xlsx\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\dialog-excel.json\" -Seconds 12",
+                                                  "exitCode":  null,
+                                                  "timedOut":  false,
+                                                  "timeoutSec":  75,
+                                                  "stdout":  [
+
+                                                             ],
+                                                  "stderr":  [
+
+                                                             ]
+                                              },
+                                      "state":  "done",
+                                      "appPid":  3016,
+                                      "appVersion":  "16.0",
+                                      "dialogCount":  0,
+                                      "dialogs":  [
+
+                                                  ],
+                                      "openError":  null,
+                                      "documentName":  "probe-excel-20261219200225.xlsx",
+                                      "openedOk":  true,
+                                      "blockedByModalDialog":  false
+                                  }
+              },
+    "powerpoint":  {
+                       "app":  {
+                                   "name":  "Microsoft PowerPoint",
+                                   "version":  "16.0",
+                                   "exe":  {
+                                               "path":  "C:\\Program Files\\Microsoft Office\\Root\\Office16\\POWERPNT.EXE",
+                                               "productVersion":  "16.0.20625.20232",
+                                               "fileVersion":  "16.0.20625.20232"
+                                           },
+                                   "pid":  12748,
+                                   "build":  "20625"
+                               },
+                       "open":  {
+                                    "slideCount":  4,
+                                    "slideWidth":  960,
+                                    "slideHeight":  540,
+                                    "slides":  [
+                                                   {
+                                                       "index":  1,
+                                                       "shapeCount":  2,
+                                                       "shapes":  [
+                                                                      {
+                                                                          "index":  1,
+                                                                          "name":  "Title 1",
+                                                                          "type":  17,
+                                                                          "hasTextFrame":  true,
+                                                                          "textEscaped":  "鲸言鲸语 R3 D1 文档引擎样件"
+                                                                      },
+                                                                      {
+                                                                          "index":  2,
+                                                                          "name":  "Content 2",
+                                                                          "type":  17,
+                                                                          "hasTextFrame":  true,
+                                                                          "textEscaped":  "五格式：DOCX / XLSX / PPTX / HTML / Markdown\u003cCR\u003e共享纯 Dart 实现，VM 与 Windows AOT 同源\u003cCR\u003e样件可重复生成并校验 SHA-256"
+                                                                      }
+                                                                  ]
+                                                   },
+                                                   {
+                                                       "index":  2,
+                                                       "shapeCount":  2,
+                                                       "shapes":  [
+                                                                      {
+                                                                          "index":  1,
+                                                                          "name":  "Title 1",
+                                                                          "type":  17,
+                                                                          "hasTextFrame":  true,
+                                                                          "textEscaped":  "预算与安全边界"
+                                                                      },
+                                                                      {
+                                                                          "index":  2,
+                                                                          "name":  "Content 2",
+                                                                          "type":  17,
+                                                                          "hasTextFrame":  true,
+                                                                          "textEscaped":  "总单元格 ≤ 100,000；总文本 ≤ 2,000,000 code units\u003cCR\u003e输出 ≤ 16 MiB；写时间默认 5 s 软预算\u003cCR\u003eHTML 仅受限块结构，不执行脚本或外链"
+                                                                      }
+                                                                  ]
+                                                   },
+                                                   {
+                                                       "index":  3,
+                                                       "shapeCount":  2,
+                                                       "shapes":  [
+                                                                      {
+                                                                          "index":  1,
+                                                                          "name":  "Title 1",
+                                                                          "type":  17,
+                                                                          "hasTextFrame":  true,
+                                                                          "textEscaped":  "互开检查"
+                                                                      },
+                                                                      {
+                                                                          "index":  2,
+                                                                          "name":  "Content 2",
+                                                                          "type":  17,
+                                                                          "hasTextFrame":  true,
+                                                                          "textEscaped":  "Word / Excel / PowerPoint 打开、修改再保存\u003cCR\u003eWriter / Calc / Impress 打开、修改再保存\u003cCR\u003e公式、前导零、等号文本与多表语义保持一致"
+                                                                      }
+                                                                  ]
+                                                   },
+                                                   {
+                                                       "index":  4,
+                                                       "shapeCount":  2,
+                                                       "shapes":  [
+                                                                      {
+                                                                          "index":  1,
+                                                                          "name":  "Title 1",
+                                                                          "type":  17,
+                                                                          "hasTextFrame":  true,
+                                                                          "textEscaped":  "下一步"
+                                                                      },
+                                                                      {
+                                                                          "index":  2,
+                                                                          "name":  "Content 2",
+                                                                          "type":  17,
+                                                                          "hasTextFrame":  true,
+                                                                          "textEscaped":  "D2 文档申请、审批、落库与事务发布\u003cCR\u003eAndroid 设备实测后收紧时间与内存预算"
+                                                                      }
+                                                                  ]
+                                                   }
+                                               ],
+                                    "presentationName":  "powerpoint-open-20261219200250-90759.pptx",
+                                    "presentationPath":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\powerpoint-open-20261219200250-90759.pptx",
+                                    "readOnly":  false,
+                                    "dialogsVisible":  [
+
+                                                       ],
+                                    "screenshot":  {
+                                                       "file":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\screenshots\\office-powerpoint-open.png",
+                                                       "method":  "PrintWindow(PW_RENDERFULLCONTENT=2)",
+                                                       "ok":  true,
+                                                       "width":  1500,
+                                                       "height":  950,
+                                                       "rect":  "40,30,1540,980",
+                                                       "bytes":  125002,
+                                                       "timestamp":  "2026-12-19T20:03:03.0080227+08:00"
+                                                   }
+                                },
+                       "openRun":  {
+                                       "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_app.ps1 -App powerpoint -Phase open -RepoRoot \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\" -TempDir \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\app-powerpoint-open.json\"",
+                                       "exitCode":  null,
+                                       "timedOut":  false,
+                                       "timeoutSec":  420,
+                                       "stdout":  [
+
+                                                  ],
+                                       "stderr":  [
+
+                                                  ]
+                                   },
+                       "openError":  null,
+                       "pdf":  {
+                                   "run":  {
+                                               "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_export_pdf.ps1 -Format powerpoint -Path \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\pdf-powerpoint-20261219200303.pptx\" -OutPdf \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\powerpoint-open.pdf\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\pdf-powerpoint.json\"",
+                                               "exitCode":  null,
+                                               "timedOut":  false,
+                                               "timeoutSec":  120,
+                                               "stdout":  [
+
+                                                          ],
+                                               "stderr":  [
+
+                                                          ]
+                                           },
+                                   "outPdf":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\powerpoint-open.pdf",
+                                   "exists":  true,
+                                   "bytes":  110188,
+                                   "result":  {
+                                                  "format":  "powerpoint",
+                                                  "path":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\pdf-powerpoint-20261219200303.pptx",
+                                                  "outPdf":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\powerpoint-open.pdf",
+                                                  "ok":  true,
+                                                  "error":  null,
+                                                  "bytes":  110188,
+                                                  "method":  "PowerPoint SaveAs(ppSaveAsPDF=32)",
+                                                  "timestamp":  "2026-12-19T20:03:07.4916374+08:00"
+                                              }
+                               },
+                       "save":  {
+                                    "run":  {
+                                                "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_save.ps1 -App powerpoint -SourceSample \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.pptx\" -Target \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\powerpoint-mod.pptx\" -TempDir \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\save-powerpoint.json\"",
+                                                "exitCode":  null,
+                                                "timedOut":  false,
+                                                "timeoutSec":  240,
+                                                "stdout":  [
+
+                                                           ],
+                                                "stderr":  [
+
+                                                           ]
+                                            },
+                                    "target":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\powerpoint-mod.pptx",
+                                    "exists":  true,
+                                    "bytes":  14533,
+                                    "result":  {
+                                                   "app":  "powerpoint",
+                                                   "sourceSample":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.pptx",
+                                                   "target":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\powerpoint-mod.pptx",
+                                                   "changes":  [
+                                                                   {
+                                                                       "op":  "set title text",
+                                                                       "shape":  "Title 1",
+                                                                       "before":  "鲸言鲸语 R3 D1 文档引擎样件",
+                                                                       "after":  "鲸言鲸语 R3 D1 文档引擎样件（PowerPoint 互开修改）"
+                                                                   }
+                                                               ],
+                                                   "appVersion":  "16.0",
+                                                   "appBuild":  "20625",
+                                                   "error":  null,
+                                                   "startedAt":  "2026-12-19T20:03:21.6500213+08:00",
+                                                   "targetExists":  true,
+                                                   "targetBytes":  14533,
+                                                   "finishedAt":  "2026-12-19T20:03:30.6384747+08:00"
+                                               }
+                                },
+                       "reopen":  {
+                                      "slideCount":  4,
+                                      "slideWidth":  960,
+                                      "slideHeight":  540,
+                                      "slides":  [
+                                                     {
+                                                         "index":  1,
+                                                         "shapeCount":  2,
+                                                         "shapes":  [
+                                                                        {
+                                                                            "index":  1,
+                                                                            "name":  "Title 1",
+                                                                            "type":  17,
+                                                                            "hasTextFrame":  true,
+                                                                            "textEscaped":  "鲸言鲸语 R3 D1 文档引擎样件（PowerPoint 互开修改）"
+                                                                        },
+                                                                        {
+                                                                            "index":  2,
+                                                                            "name":  "Content 2",
+                                                                            "type":  17,
+                                                                            "hasTextFrame":  true,
+                                                                            "textEscaped":  "五格式：DOCX / XLSX / PPTX / HTML / Markdown\u003cCR\u003e共享纯 Dart 实现，VM 与 Windows AOT 同源\u003cCR\u003e样件可重复生成并校验 SHA-256"
+                                                                        }
+                                                                    ]
+                                                     },
+                                                     {
+                                                         "index":  2,
+                                                         "shapeCount":  2,
+                                                         "shapes":  [
+                                                                        {
+                                                                            "index":  1,
+                                                                            "name":  "Title 1",
+                                                                            "type":  17,
+                                                                            "hasTextFrame":  true,
+                                                                            "textEscaped":  "预算与安全边界"
+                                                                        },
+                                                                        {
+                                                                            "index":  2,
+                                                                            "name":  "Content 2",
+                                                                            "type":  17,
+                                                                            "hasTextFrame":  true,
+                                                                            "textEscaped":  "总单元格 ≤ 100,000；总文本 ≤ 2,000,000 code units\u003cCR\u003e输出 ≤ 16 MiB；写时间默认 5 s 软预算\u003cCR\u003eHTML 仅受限块结构，不执行脚本或外链"
+                                                                        }
+                                                                    ]
+                                                     },
+                                                     {
+                                                         "index":  3,
+                                                         "shapeCount":  2,
+                                                         "shapes":  [
+                                                                        {
+                                                                            "index":  1,
+                                                                            "name":  "Title 1",
+                                                                            "type":  17,
+                                                                            "hasTextFrame":  true,
+                                                                            "textEscaped":  "互开检查"
+                                                                        },
+                                                                        {
+                                                                            "index":  2,
+                                                                            "name":  "Content 2",
+                                                                            "type":  17,
+                                                                            "hasTextFrame":  true,
+                                                                            "textEscaped":  "Word / Excel / PowerPoint 打开、修改再保存\u003cCR\u003eWriter / Calc / Impress 打开、修改再保存\u003cCR\u003e公式、前导零、等号文本与多表语义保持一致"
+                                                                        }
+                                                                    ]
+                                                     },
+                                                     {
+                                                         "index":  4,
+                                                         "shapeCount":  2,
+                                                         "shapes":  [
+                                                                        {
+                                                                            "index":  1,
+                                                                            "name":  "Title 1",
+                                                                            "type":  17,
+                                                                            "hasTextFrame":  true,
+                                                                            "textEscaped":  "下一步"
+                                                                        },
+                                                                        {
+                                                                            "index":  2,
+                                                                            "name":  "Content 2",
+                                                                            "type":  17,
+                                                                            "hasTextFrame":  true,
+                                                                            "textEscaped":  "D2 文档申请、审批、落库与事务发布\u003cCR\u003eAndroid 设备实测后收紧时间与内存预算"
+                                                                        }
+                                                                    ]
+                                                     }
+                                                 ],
+                                      "presentationName":  "powerpoint-mod.pptx",
+                                      "presentationPath":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\office\\powerpoint-mod.pptx",
+                                      "readOnly":  true,
+                                      "dialogsVisible":  [
+
+                                                         ],
+                                      "screenshot":  {
+                                                         "file":  "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\screenshots\\office-powerpoint-modified.png",
+                                                         "method":  "PrintWindow(PW_RENDERFULLCONTENT=2)",
+                                                         "ok":  true,
+                                                         "width":  1500,
+                                                         "height":  950,
+                                                         "rect":  "40,30,1540,980",
+                                                         "bytes":  125075,
+                                                         "timestamp":  "2026-12-19T20:03:46.0582011+08:00"
+                                                     }
+                                  },
+                       "reopenRun":  {
+                                         "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_app.ps1 -App powerpoint -Phase reopen -RepoRoot \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\" -TempDir \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\app-powerpoint-reopen.json\"",
+                                         "exitCode":  null,
+                                         "timedOut":  false,
+                                         "timeoutSec":  420,
+                                         "stdout":  [
+
+                                                    ],
+                                         "stderr":  [
+
+                                                    ]
+                                     },
+                       "reopenError":  null,
+                       "dialogProbe":  {
+                                           "run":  {
+                                                       "command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File office_dialog_probe.ps1 -Format powerpoint -Path \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\probe-powerpoint-20261219200346.pptx\" -OutJson \"C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp\\dialog-powerpoint.json\" -Seconds 12",
+                                                       "exitCode":  null,
+                                                       "timedOut":  false,
+                                                       "timeoutSec":  75,
+                                                       "stdout":  [
+
+                                                                  ],
+                                                       "stderr":  [
+
+                                                                  ]
+                                                   },
+                                           "state":  "done",
+                                           "appPid":  18368,
+                                           "appVersion":  "16.0",
+                                           "dialogCount":  0,
+                                           "dialogs":  [
+
+                                                       ],
+                                           "openError":  null,
+                                           "documentName":  "probe-powerpoint-20261219200346.pptx",
+                                           "openedOk":  true,
+                                           "blockedByModalDialog":  false
+                                       }
+                   },
+    "sampleSha256After":  {
+                              "sample.docx":  "969d0e0552da2069987728e995ac50e87b8954399099bcca668156b36ba2155b",
+                              "sample.xlsx":  "f38e36fe84f921b85eb84a02c3c8dd2dcfdd75fc24cc72c3863867b2785808d4",
+                              "sample.pptx":  "7aa84adb9f0e6cb10284643fd834c4cda04bd192b25243af9263d55d36728494",
+                              "sample.html":  "4c427e0ed71e201357a30a0f13f98abfbe854c1d996a834b352a4eb0113db042",
+                              "sample.md":  "9d0c669886dc483a500667d79cf622bc1594a1ab7b3321ed967ad36dbb1a6658"
+                          },
+    "samplesUnchanged":  true
+}

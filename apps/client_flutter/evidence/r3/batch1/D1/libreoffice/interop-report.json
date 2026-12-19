@@ -1,0 +1,303 @@
+{
+  "unit": "R3/D1",
+  "suite": "libreoffice",
+  "scope": "独立读者校验 libreoffice 修改再保存产物；语义期望来自 inputs/*.json。",
+  "generatedBy": "python -X utf8 tool/interop/verify_interop.py --suite libreoffice",
+  "readers": {
+    "python": "3.12.10",
+    "python-docx": "1.2.0",
+    "openpyxl": "3.1.5",
+    "python-pptx": "1.0.2"
+  },
+  "samplesUnchanged": true,
+  "sampleDigests": {
+    "docx": {
+      "file": "sample.docx",
+      "expected": "969d0e0552da2069987728e995ac50e87b8954399099bcca668156b36ba2155b",
+      "actual": "969d0e0552da2069987728e995ac50e87b8954399099bcca668156b36ba2155b",
+      "match": true
+    },
+    "xlsx": {
+      "file": "sample.xlsx",
+      "expected": "f38e36fe84f921b85eb84a02c3c8dd2dcfdd75fc24cc72c3863867b2785808d4",
+      "actual": "f38e36fe84f921b85eb84a02c3c8dd2dcfdd75fc24cc72c3863867b2785808d4",
+      "match": true
+    },
+    "pptx": {
+      "file": "sample.pptx",
+      "expected": "7aa84adb9f0e6cb10284643fd834c4cda04bd192b25243af9263d55d36728494",
+      "actual": "7aa84adb9f0e6cb10284643fd834c4cda04bd192b25243af9263d55d36728494",
+      "match": true
+    },
+    "html": {
+      "file": "sample.html",
+      "expected": "4c427e0ed71e201357a30a0f13f98abfbe854c1d996a834b352a4eb0113db042",
+      "actual": "4c427e0ed71e201357a30a0f13f98abfbe854c1d996a834b352a4eb0113db042",
+      "match": true
+    },
+    "markdown": {
+      "file": "sample.md",
+      "expected": "9d0c669886dc483a500667d79cf622bc1594a1ab7b3321ed967ad36dbb1a6658",
+      "actual": "9d0c669886dc483a500667d79cf622bc1594a1ab7b3321ed967ad36dbb1a6658",
+      "match": true
+    }
+  },
+  "checks": {
+    "docx": {
+      "paragraphCountExpected": 10,
+      "paragraphCountActual": 10,
+      "paragraphCountMatch": true,
+      "textsMatch": true,
+      "stylesMatch": true,
+      "bulletsHaveNumbering": true,
+      "lineBreakVisible": true,
+      "mismatches": [],
+      "longestParagraphLength": 597,
+      "stylesSeen": [
+        "Heading 1",
+        "List Paragraph",
+        "Normal",
+        "Title"
+      ],
+      "brElementsTotal": 1,
+      "numberingParagraphs": 2,
+      "appendedText": "【LibreOffice 互开修改】本段由 LibreOffice Writer 追加，用于验证修改再保存。",
+      "appendedPresent": true,
+      "passed": true,
+      "file": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\libreoffice\\writer-mod.docx",
+      "label": "libreoffice 修改再保存"
+    },
+    "xlsx": {
+      "sheetNamesExpected": [
+        "周报",
+        "明细",
+        "只读说明"
+      ],
+      "sheetNamesActual": [
+        "周报",
+        "明细",
+        "只读说明"
+      ],
+      "sheetNamesMatch": true,
+      "cellsMatch": true,
+      "textCellsPreserved": true,
+      "formulasPreserved": true,
+      "mismatches": [],
+      "keyCells": {
+        "周报!D2": {
+          "value": "001",
+          "dataType": "s"
+        },
+        "周报!D3": {
+          "value": "=保持文本",
+          "dataType": "s"
+        },
+        "周报!D4": {
+          "value": "+7 与 -9 与 @文本",
+          "dataType": "s"
+        },
+        "只读说明!A2": {
+          "value": "001",
+          "dataType": "s"
+        },
+        "只读说明!A3": {
+          "value": "=1+1",
+          "dataType": "s"
+        }
+      },
+      "formulaCells": {
+        "周报!C5": {
+          "formula": "=SUM(C2:C4)",
+          "cached": 2.4,
+          "dataType": "f"
+        },
+        "明细!D2": {
+          "formula": "=B2*C2",
+          "cached": 50,
+          "dataType": "f"
+        },
+        "明细!D3": {
+          "formula": "=B3*C3",
+          "cached": 16,
+          "dataType": "f"
+        },
+        "明细!D4": {
+          "formula": "=B4*C4",
+          "cached": 42.5,
+          "dataType": "f"
+        }
+      },
+      "changesApplied": true,
+      "passed": true,
+      "file": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\libreoffice\\calc-mod.xlsx",
+      "label": "libreoffice 修改再保存"
+    },
+    "pptx": {
+      "slideCountExpected": 4,
+      "slideCountActual": 4,
+      "slideCountMatch": true,
+      "titlesMatch": true,
+      "bulletsPresent": true,
+      "mismatches": [],
+      "slides": [
+        {
+          "index": 0,
+          "shapeTexts": [
+            "鲸言鲸语 R3 D1 文档引擎样件（LibreOffice 互开修改）",
+            "五格式：DOCX / XLSX / PPTX / HTML / Markdown\n共享纯 Dart 实现，VM 与 Windows AOT 同源\n样件可重复生成并校验 SHA-256"
+          ]
+        },
+        {
+          "index": 1,
+          "shapeTexts": [
+            "预算与安全边界",
+            "总单元格 ≤ 100,000；总文本 ≤ 2,000,000 code units\n输出 ≤ 16 MiB；写时间默认 5 s 软预算\nHTML 仅受限块结构，不执行脚本或外链"
+          ]
+        },
+        {
+          "index": 2,
+          "shapeTexts": [
+            "互开检查",
+            "Word / Excel / PowerPoint 打开、修改再保存\nWriter / Calc / Impress 打开、修改再保存\n公式、前导零、等号文本与多表语义保持一致"
+          ]
+        },
+        {
+          "index": 3,
+          "shapeTexts": [
+            "下一步",
+            "D2 文档申请、审批、落库与事务发布\nAndroid 设备实测后收紧时间与内存预算"
+          ]
+        }
+      ],
+      "modifiedTitle": "鲸言鲸语 R3 D1 文档引擎样件（LibreOffice 互开修改）",
+      "modifiedTitlePresent": true,
+      "passed": true,
+      "file": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\libreoffice\\impress-mod.pptx",
+      "label": "libreoffice 修改再保存"
+    }
+  },
+  "rawEvidence": "apps/client_flutter/evidence/r3/batch1/D1/libreoffice/libreoffice-raw.json",
+  "app": {
+    "install": {
+      "kind": "官方 LibreOffice MSI 由 Lead 解包组装（未执行 msiexec 安装、未写注册表）",
+      "program": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program",
+      "soffice": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program\\soffice.exe",
+      "python": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program\\python.exe",
+      "versionCmd": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program\\soffice.com --headless --version",
+      "versionOutput": [
+        "LibreOffice 26.8.3.1 861effc5289d539f15c4c18d1ba8579ffd78728b",
+        ""
+      ],
+      "profileWarmup": {
+        "command": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program\\soffice.com -env:UserInstallation=<gui profile> --headless --terminate_after_init",
+        "exitCode": 0,
+        "output": []
+      }
+    },
+    "writer": {
+      "app": "LibreOffice Writer",
+      "sofficeCommand": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program\\soffice.exe -env:UserInstallation=file:///C:/Users/hu888/Documents/deepseek-harness/default-workspace/tools/lo_profile_interop --norestore --nologo --nodefault --nofirststartwizard --accept=socket,host=127.0.0.1,port=2002;urp;StarOffice.ServiceManager",
+      "window": {
+        "hwnd": 17303344,
+        "title": "lo-writer-source.docx — LibreOffice Writer",
+        "class": "SALFRAME"
+      },
+      "openWorkerExit": 0,
+      "modifyWorkerExit": 0
+    },
+    "calc": {
+      "app": "LibreOffice Calc",
+      "sofficeCommand": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program\\soffice.exe -env:UserInstallation=file:///C:/Users/hu888/Documents/deepseek-harness/default-workspace/tools/lo_profile_interop --norestore --nologo --nodefault --nofirststartwizard --accept=socket,host=127.0.0.1,port=2002;urp;StarOffice.ServiceManager",
+      "window": {
+        "hwnd": 14746194,
+        "title": "lo-calc-source.xlsx — LibreOffice Calc",
+        "class": "SALFRAME"
+      },
+      "openWorkerExit": 0,
+      "modifyWorkerExit": 0
+    },
+    "impress": {
+      "app": "LibreOffice Impress",
+      "sofficeCommand": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program\\soffice.exe -env:UserInstallation=file:///C:/Users/hu888/Documents/deepseek-harness/default-workspace/tools/lo_profile_interop --norestore --nologo --nodefault --nofirststartwizard --accept=socket,host=127.0.0.1,port=2002;urp;StarOffice.ServiceManager",
+      "window": {
+        "hwnd": 43911964,
+        "title": "lo-impress-source.pptx — LibreOffice Impress",
+        "class": "SALFRAME"
+      },
+      "openWorkerExit": 0,
+      "modifyWorkerExit": 0
+    },
+    "headlessConvert": {
+      "writer": {
+        "pdf": {
+          "command": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program\\soffice.com -env:UserInstallation=<cli profile> --headless --norestore --convert-to pdf --outdir <dir> C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.docx",
+          "exitCode": 1,
+          "output": [
+            "convert C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.docx as a Writer document -> C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp-lo\\lo-convert-writer-pdf\\sample.pdf using filter : writer_pdf_Export",
+            "Error: Please verify input parameters... (SfxBaseModel::impl_store <file:///C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/docs-d1-90634a5404e8/scratch/tmp-lo/lo-convert-writer-pdf/sample.pdf> failed: 0xc10(Error Area:Io Class:Write Code:16))"
+          ],
+          "produced": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp-lo\\lo-convert-writer-pdf\\sample.pdf",
+          "exists": false,
+          "bytes": 0
+        },
+        "docx": {
+          "command": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program\\soffice.com -env:UserInstallation=<cli profile> --headless --norestore --convert-to docx:MS Word 2007 XML --outdir <dir> C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.docx",
+          "exitCode": 0,
+          "output": [
+            "convert C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.docx as a Writer document -> C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp-lo\\lo-convert-writer-docx\\sample.docx using filter : MS Word 2007 XML"
+          ],
+          "produced": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp-lo\\lo-convert-writer-docx\\sample.docx",
+          "exists": true,
+          "bytes": 7392
+        }
+      },
+      "calc": {
+        "pdf": {
+          "command": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program\\soffice.com -env:UserInstallation=<cli profile> --headless --norestore --convert-to pdf --outdir <dir> C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.xlsx",
+          "exitCode": 1,
+          "output": [
+            "convert C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.xlsx as a Calc document -> C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp-lo\\lo-convert-calc-pdf\\sample.pdf using filter : calc_pdf_Export",
+            "Error: Please verify input parameters... (SfxBaseModel::impl_store <file:///C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/docs-d1-90634a5404e8/scratch/tmp-lo/lo-convert-calc-pdf/sample.pdf> failed: 0xc10(Error Area:Io Class:Write Code:16))"
+          ],
+          "produced": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp-lo\\lo-convert-calc-pdf\\sample.pdf",
+          "exists": false,
+          "bytes": 0
+        },
+        "xlsx": {
+          "command": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program\\soffice.com -env:UserInstallation=<cli profile> --headless --norestore --convert-to xlsx:Calc MS Excel 2007 XML --outdir <dir> C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.xlsx",
+          "exitCode": 0,
+          "output": [
+            "convert C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.xlsx as a Calc document -> C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp-lo\\lo-convert-calc-xlsx\\sample.xlsx using filter : Calc MS Excel 2007 XML"
+          ],
+          "produced": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp-lo\\lo-convert-calc-xlsx\\sample.xlsx",
+          "exists": true,
+          "bytes": 8800
+        }
+      },
+      "impress": {
+        "pdf": {
+          "command": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program\\soffice.com -env:UserInstallation=<cli profile> --headless --norestore --convert-to pdf --outdir <dir> C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.pptx",
+          "exitCode": 1,
+          "output": [
+            "convert C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.pptx as a Impress document -> C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp-lo\\lo-convert-impress-pdf\\sample.pdf using filter : impress_pdf_Export",
+            "Error: Please verify input parameters... (SfxBaseModel::impl_store <file:///C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/docs-d1-90634a5404e8/scratch/tmp-lo/lo-convert-impress-pdf/sample.pdf> failed: 0xc10(Error Area:Io Class:Write Code:16))"
+          ],
+          "produced": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp-lo\\lo-convert-impress-pdf\\sample.pdf",
+          "exists": false,
+          "bytes": 0
+        },
+        "pptx": {
+          "command": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\tools\\libreoffice\\LibreOffice\\program\\soffice.com -env:UserInstallation=<cli profile> --headless --norestore --convert-to pptx:Impress MS PowerPoint 2007 XML --outdir <dir> C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.pptx",
+          "exitCode": 0,
+          "output": [
+            "convert C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\repo-interop\\apps\\client_flutter\\evidence\\r3\\batch1\\D1\\samples\\sample.pptx as a Impress document -> C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp-lo\\lo-convert-impress-pptx\\sample.pptx using filter : Impress MS PowerPoint 2007 XML"
+          ],
+          "produced": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\docs-d1-90634a5404e8\\scratch\\tmp-lo\\lo-convert-impress-pptx\\sample.pptx",
+          "exists": true,
+          "bytes": 13575
+        }
+      }
+    }
+  },
+  "allPassed": true
+}
