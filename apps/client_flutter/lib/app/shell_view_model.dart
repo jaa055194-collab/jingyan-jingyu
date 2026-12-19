@@ -15,6 +15,7 @@ import '../net/message_reactions_api.dart';
 import '../net/mood_api.dart';
 import '../net/scheduled_messages_scope.dart';
 import 'android_private_ai_chat_port.dart';
+import 'notifications/notification_tap.dart';
 
 /// UI-only contract. The runtime owns persistence, network and platform access.
 abstract class ShellViewModel extends ChangeNotifier {
@@ -30,6 +31,16 @@ abstract class ShellViewModel extends ChangeNotifier {
   bool get locked;
   bool get online;
   String? get error;
+
+  /// R3/N1: the pending notification open request (a consumed tap), or null.
+  /// The shell turns it into the same navigation as a normal conversation
+  /// select; the chat pane uses it to locate the tapped message.
+  NotificationOpenRequest? get notificationOpenRequest => null;
+
+  /// R3/N1: the chat pane reports that it reached the newest edge, so a read
+  /// ceiling set while locating a tapped message can be released and the read
+  /// position may advance to the head.
+  void chatReachedNewestEdge(String conversationId) {}
 
   /// False until the first-launch film has been played once on this device.
   /// The default keeps older view-model doubles source-compatible and shows no

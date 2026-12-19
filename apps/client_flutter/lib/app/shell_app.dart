@@ -292,6 +292,7 @@ class _ShellHomeState extends State<_ShellHome> {
   bool mobileChat = false;
   int _chatOpenRevision = 0;
   int _avatarRevision = 0;
+  int _handledNotificationOpenRevision = 0;
 
   /// Host of the R3/G2 「本机 Agent」 entry and the official web overlay. It
   /// exists only for the real client runtime; UI-only doubles keep the shell
@@ -1103,6 +1104,24 @@ class _ShellHomeState extends State<_ShellHome> {
     builder: (context, constraints) {
       final wide = constraints.maxWidth >= 720;
       final model = widget.model;
+      // R3/N1: a consumed notification tap navigates exactly like `select()`:
+      // the tapped conversation opens and the chat surface becomes visible, so
+      // real reading (and therefore the notification clear) can happen. Each
+      // published revision is consumed once.
+      final openRequest = model.notificationOpenRequest;
+      if (openRequest != null &&
+          openRequest.revision != _handledNotificationOpenRevision) {
+        _handledNotificationOpenRevision = openRequest.revision;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() {
+            destination = 0;
+            settings = false;
+            mobileChat = true;
+            _chatOpenRevision++;
+          });
+        });
+      }
       final plugins = model is ClientRuntime && model.pluginControllerReady
           ? model.pluginController
           : null;

@@ -85,7 +85,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
     }
     private lateinit var pinStore: PinStore
     private var pendingShare: Map<String, Any?>? = null
-    private var pendingNotificationConversationId: String? = null
+    private var pendingNotificationTarget: Map<String, Any?>? = null
     private var pendingFileResult: MethodChannel.Result? = null
     private var pendingBackupResult: MethodChannel.Result? = null
     private var pendingBackupBytes: ByteArray? = null
@@ -119,7 +119,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
         flutterEngine.plugins.add(SplashVideoPlugin())
         pinStore = PinStore(this)
         pendingShare = readShare(intent)
-        pendingNotificationConversationId = readNotificationConversation(intent)
+        pendingNotificationTarget = readNotificationTarget(intent)
         officialRuntimeChannel?.detach()
         officialRuntimeChannel = OfficialRuntimeChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -135,12 +135,13 @@ private const val REQUEST_RECORD_AUDIO = 1203
                             "voicePlaybackEpoch" to voicePlayback.epoch,
                             "voicePlaybackResumed" to voicePlayback.resumed,
                             "notificationPermission" to ShellNotifications.allowed(this),
-                            "notificationConversationId" to pendingNotificationConversationId,
+                            "notificationConversationId" to pendingNotificationTarget?.get("conversationId"),
+                            "notificationTarget" to pendingNotificationTarget,
                             "biometricAvailable" to biometricAvailable(),
                             "pendingShare" to pendingShare
                         ))
                         pendingShare = null
-                        pendingNotificationConversationId = null
+                        pendingNotificationTarget = null
                         if (Build.VERSION.SDK_INT >= 33 && !ShellNotifications.allowed(this)) {
                             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1101)
                         }
@@ -655,11 +656,11 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        readNotificationConversation(intent)?.let { conversationId ->
+        readNotificationTarget(intent)?.let { target ->
             if (::channel.isInitialized) {
-                channel.invokeMethod("notificationConversation", mapOf("conversationId" to conversationId))
+                channel.invokeMethod("notificationConversation", target)
             } else {
-                pendingNotificationConversationId = conversationId
+                pendingNotificationTarget = target
             }
         }
         readShare(intent)?.let { share ->
@@ -668,12 +669,39 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
         }
     }
 
-    /** Consumes a message-notification tap exactly once; the extra is removed. */
-    private fun readNotificationConversation(incoming: Intent?): String? {
-        val conversationId = incoming?.getStringExtra(MessageNotifications.EXTRA_CONVERSATION_ID)
+    /**
+     * Consumes a message-notification tap exactly once; the extras are removed.
+     *
+     * R3/N1: besides the conversation the tap carries the product channel, the
+     * owning account and the message identity used for click-to-locate. Every
+     * optional field is bounded and fails closed; the conversation id is the
+     * only required one (older rows never carry more).
+     */
+    private fun readNotificationTarget(incoming: Intent?): Map<String, Any?>? {
+        val intent = incoming ?: return null
+        val conversationId = intent.getStringExtra(MessageNotifications.EXTRA_CONVERSATION_ID)
             ?: return null
-        incoming.removeExtra(MessageNotifications.EXTRA_CONVERSATION_ID)
-        return conversationId.takeIf(MessageNotificationWire::isValidConversationId)
+        intent.removeExtra(MessageNotifications.EXTRA_CONVERSATION_ID)
+        if (!MessageNotificationWire.isValidConversationId(conversationId)) return null
+        val channel = intent.getStringExtra(MessageNotifications.EXTRA_CHANNEL)
+        intent.removeExtra(MessageNotifications.EXTRA_CHANNEL)
+        val accountId = boundedExtra(intent, MessageNotifications.EXTRA_ACCOUNT_ID)
+        val messageId = boundedExtra(intent, MessageNotifications.EXTRA_MESSAGE_ID)
+        val seq = intent.getIntExtra(MessageNotifications.EXTRA_SEQ, 0).coerceAtLeast(0)
+        intent.removeExtra(MessageNotifications.EXTRA_SEQ)
+        return mapOf(
+            "conversationId" to conversationId,
+            "channel" to channel?.takeIf(MessageNotificationWire::isValidChannel),
+            "accountId" to accountId,
+            "messageId" to messageId,
+            "seq" to seq,
+        )
+    }
+
+    private fun boundedExtra(intent: Intent, key: String): String {
+        val value = intent.getStringExtra(key).orEmpty()
+        intent.removeExtra(key)
+        return if (value.length <= 256 && value.none { it.code < 0x20 || it.code == 0x7F }) value else ""
     }
 
     override fun onResume() {

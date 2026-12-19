@@ -66,12 +66,17 @@ void main() {
     print('S1_ACTIVE_BEFORE_OPEN=${await _activeConversationIds()}');
     await Future<void>.delayed(const Duration(seconds: 6));
 
+    // R3/N1：选中本身不是阅读；聊天表面真正可见且应用在前台时，本机已读才
+    // 推进并清掉通知行（设备集成测试里由调用方显式声明聊天可见）。
+    runtime.didChangeAppLifecycleState(AppLifecycleState.resumed);
     await runtime.selectConversation(_direct);
+    runtime.setChatVisible(true);
     await tester.pump(const Duration(milliseconds: 100));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(
       await _activeConversationIds(),
       isNot(contains(_direct)),
-      reason: 'opening the conversation clears its notification row',
+      reason: 'a real read clears its notification row',
     );
     // ignore: avoid_print
     print('S1_ACTIVE_AFTER_OPEN=${await _activeConversationIds()}');
