@@ -21,6 +21,9 @@ TimeZoneSource? readTimeZoneSource(StrictJsonObject fields, String key) =>
 bool isValidIanaTimeZoneId(String value) =>
     value.length <= 64 && _ianaPattern.hasMatch(value);
 
+/// 短代码形状（tzdb 版本等）。
+bool isValidShortCode(String value) => _shortCodePattern.hasMatch(value);
+
 String? readIanaTimeZoneId(StrictJsonObject fields, String key) {
   final value = fields.optionalString(key);
   if (value == null) return null;

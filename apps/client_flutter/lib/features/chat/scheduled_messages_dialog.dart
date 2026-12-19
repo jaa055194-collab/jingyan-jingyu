@@ -612,8 +612,37 @@ class _ScheduledMessagesScreenState extends State<ScheduledMessagesScreen> {
                     key: Key('schedule-row-${item.id}'),
                     child: ListTile(
                       title: Text(_formatLocal(item.at)),
-                      subtitle: Text(
-                        '${_statusLabel(item.status)} · ${item.at.toIso8601String()}',
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${_statusLabel(item.status)} · ${item.at.toIso8601String()}',
+                          ),
+                          // R3/T3：逐 ID 展示各自的下次计划与跳过原因；宿主没给时
+                          // 不显示推断值。
+                          if (item.nextDueLocal != null)
+                            Text(
+                              '下次计划（本地）：${item.nextDueLocal}',
+                              key: Key('schedule-next-${item.id}'),
+                            ),
+                          if (item.catchUpUntilUtc != null)
+                            Text(
+                              '补发截止：${item.catchUpUntilUtc!.toIso8601String()}（UTC）',
+                              key: Key('schedule-catch-up-${item.id}'),
+                            ),
+                          if (item.pendingState != null)
+                            Text(
+                              '待处理状态：${_pendingLabel(item.pendingState!)}',
+                              key: Key('schedule-pending-${item.id}'),
+                            ),
+                          if (item.lastSkipReason != null ||
+                              item.lastSkipDetail != null)
+                            Text(
+                              '上次跳过：${item.lastSkipReason == null ? '宿主未给原因码' : _skipLabel(item.lastSkipReason!)}'
+                              '${item.lastSkipDetail == null ? '' : '（宿主明细：${item.lastSkipDetail}）'}',
+                              key: Key('schedule-skip-${item.id}'),
+                            ),
+                        ],
                       ),
                       trailing:
                           item.status == ScheduleStatus.pending &&
@@ -655,6 +684,19 @@ class _ScheduledMessagesScreenState extends State<ScheduledMessagesScreen> {
     ScheduleStatus.delivered => '已发送',
     ScheduleStatus.cancelled => '已取消/未发送',
     ScheduleStatus.expired => '已过期',
+  };
+
+  static String _pendingLabel(ScheduledPendingState state) => switch (state) {
+    ScheduledPendingState.scheduled => '已排程',
+    ScheduledPendingState.due => '已到期，等待投递检查',
+    ScheduledPendingState.delivered => '已投递',
+    ScheduledPendingState.cancelled => '已取消',
+    ScheduledPendingState.expired => '已过期',
+  };
+
+  static String _skipLabel(ScheduledSkipReason reason) => switch (reason) {
+    ScheduledSkipReason.expired => '超过有效期未投递，不补发',
+    ScheduledSkipReason.cancelled => '已取消',
   };
 
   static String _defaultDate() {

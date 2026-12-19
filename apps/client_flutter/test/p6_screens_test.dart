@@ -144,6 +144,11 @@ void main() {
     expect(find.byKey(const Key('visibility-switch-recall')), findsOneWidget);
     expect(find.textContaining('未接入'), findsWidgets);
     expect(find.byKey(const Key('visibility-unanswered')), findsOneWidget);
+    // R3/T3：待回应只作信息展示，不再把未回复呈现为计划状态或自动暂停。
+    expect(find.textContaining('待回应计数：1 条（仅信息，不影响计划与停发）'), findsOneWidget);
+    expect(find.textContaining('历史/手动暂停 1 条'), findsOneWidget);
+    expect(find.textContaining('未回复计数'), findsNothing);
+    expect(find.textContaining('已按条暂停'), findsNothing);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     expect(connection.calls.every((call) => call.method == 'GET'), isTrue);
   });
@@ -183,7 +188,8 @@ void main() {
 
     expect(find.byKey(const Key('agent-schedules-body')), findsOneWidget);
     expect(find.byKey(const Key('agent-schedules-item-s-1')), findsOneWidget);
-    expect(find.textContaining('定时投递不计入未回复计数'), findsOneWidget);
+    expect(find.textContaining('定时投递按各自计划执行'), findsOneWidget);
+    expect(find.textContaining('未回复计数'), findsNothing);
     expect(connection.calls.every((call) => call.method == 'GET'), isTrue);
 
     await tester.tap(find.byKey(const Key('agent-schedules-toggle-s-1')));

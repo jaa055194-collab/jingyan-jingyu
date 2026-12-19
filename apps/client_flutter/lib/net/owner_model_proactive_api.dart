@@ -405,7 +405,10 @@ class OwnerModelProactiveApi {
         (enabled &&
             (!current.prerequisitesReady ||
                 !current.budgetReady ||
-                offsetMinutes == null))) {
+                // R3/T3：本次请求、已存 IANA 或显式偏移任一可用即可（宿主口径）。
+                (offsetMinutes == null &&
+                    current.plan.timeZoneId == null &&
+                    timeZone is! ProactiveTimeZoneSet)))) {
       return const ProactiveUnavailable(ProactiveProblem.refused);
     }
     final String path;
