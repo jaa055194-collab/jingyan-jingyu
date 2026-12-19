@@ -9,6 +9,7 @@ import 'package:jingyu_host/src/ai/life/life_plan.dart';
 import 'package:jingyu_host/src/ai/life/life_scheduler.dart';
 import 'package:jingyu_host/src/ai/world/world_context.dart';
 import 'package:jingyu_host/src/world/action_service.dart';
+import 'package:jingyu_host/src/world/door_occupancy.dart';
 import 'package:jingyu_host/src/world/doors.dart';
 import 'package:jingyu_host/src/world/interior_manifest.dart';
 import 'package:jingyu_host/src/world/layout_store.dart';
@@ -293,8 +294,16 @@ void main() {
       final waitRecord = (await presence.record(_ai)).value;
       final doorSide = InteriorManifest.canonical.doors['study']!.sides['study']!;
       expect(waitRecord.cellId, 'study');
+      // 等待点必须在门洞占用区外，避免等待中的 AI 挡住关门。
+      expect(
+        DoorOccupancyGeometry.thresholdFor('study')!.contains(
+          waitRecord.position.x,
+          waitRecord.position.z,
+        ),
+        isFalse,
+      );
+      expect(waitRecord.position.z, greaterThan(doorSide.z));
       expect(waitRecord.position.x, closeTo(doorSide.x, 1e-9));
-      expect(waitRecord.position.z, closeTo(doorSide.z, 1e-9));
       expect(waitRecord.motion, PresenceMotion.idle);
       final waiting = await snapshots.snapshotFor(
         ownerId: _owner,
