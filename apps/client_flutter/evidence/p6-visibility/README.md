@@ -53,3 +53,18 @@ Before 图由同一视口/主题/数据在基线 `a4e1f0f1` 的临时工作树�
 - 捕获测试默认 `skip`（需 `--dart-define=P6_CAPTURE=true`）。
 - 可见性页仍为只读：页面不产生写请求、不做本机缓存；计数与暂停由宿主显式记录/恢复入口驱动。
 - 通知文案保持中性，未改动 P0-C 已定规则。
+
+## R3/T3 修订（去「等回复」口径）
+
+R3/T2 起未回复不再停发或降频，也不再自动暂停普通主动计划；因此 T3 把两处旧口径改为纯信息展示，并用同一驱动、同一视口、同一数据重新落盘：
+
+- `visibility_screen.dart`：文案由「未回复计数：待回应 N 条 · 已按条暂停 M 条（定时投递不计入）。」改为「待回应计数：N 条（仅信息，不影响计划与停发）· 历史/手动暂停 M 条。」；`agent_schedules_screen.dart` 提示改为「定时投递按各自计划执行；跳过原因逐条列出。」
+- `test/p6_evidence_capture_test.dart` 同步补了对应断言（`待回应计数：1 条（仅信息，不影响计划与停发）`、`历史/手动暂停 1 条`、不再出现「已按条暂停」/「未回复计数」）。
+- 重新落盘后的文件与 SHA-256：
+
+| 文件 | 字节 | SHA-256 |
+|---|---:|---|
+| `after/visibility.png` | 69221 | `c57365b3f4842a81f2c910754c229f1815609b0ef0f50db7da5bb0359e3825b7` |
+| `after/agent-schedules.png` | 30909 | `90e6f43ec93f0689ec5ec7a3ff7435c51c7dd9156826378bc29e2f0acd413245` |
+
+`after/companion-home-entry.png` 未改动（该页不在 T3 范围内）。T3 自身的 Before/After 证据见 `evidence/r3/batch1/T3/`。

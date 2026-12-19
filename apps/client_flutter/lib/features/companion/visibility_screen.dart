@@ -218,10 +218,13 @@ class _VisibilityScreenState extends State<VisibilityScreen> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               Text(
+                // R3/T2 起，待回应计数只作信息展示：未回复不再停发或降频，
+                // 也不再自动暂停普通主动计划。这里绝不把它呈现为计划状态或
+                // 跳过原因；宿主仍返回的 paused 项只可能是历史/手动暂停。
                 health.unansweredAvailable
-                    ? '未回复计数：待回应 ${health.unansweredPending} 条 · '
-                          '已按条暂停 ${health.unansweredPaused} 条（定时投递不计入）。'
-                    : '未回复计数：未接入${health.unansweredReason == null ? '' : '（${health.unansweredReason}）'}',
+                    ? '待回应计数：${health.unansweredPending} 条（仅信息，不影响计划与停发）'
+                          '${health.unansweredPaused == 0 ? '' : ' · 历史/手动暂停 ${health.unansweredPaused} 条'}。'
+                    : '待回应计数：未接入${health.unansweredReason == null ? '' : '（${health.unansweredReason}）'}',
                 key: const Key('visibility-unanswered'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),

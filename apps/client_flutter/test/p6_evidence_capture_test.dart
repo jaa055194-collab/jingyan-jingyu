@@ -255,6 +255,10 @@ void main() {
       ),
     );
     expect(find.byKey(const Key('visibility-body')), findsOneWidget);
+    // R3/T3：待回应仅信息展示，不暗示未回自动停发。
+    expect(find.textContaining('待回应计数：1 条（仅信息，不影响计划与停发）'), findsOneWidget);
+    expect(find.textContaining('历史/手动暂停 1 条'), findsOneWidget);
+    expect(find.textContaining('已按条暂停'), findsNothing);
     expect(tester.takeException(), isNull);
     await expectLater(
       find.byKey(const Key('p6-evidence')),
@@ -274,6 +278,8 @@ void main() {
       ),
     );
     expect(find.byKey(const Key('agent-schedules-body')), findsOneWidget);
+    expect(find.textContaining('定时投递按各自计划执行'), findsOneWidget);
+    expect(find.textContaining('未回复计数'), findsNothing);
     expect(tester.takeException(), isNull);
     await expectLater(
       find.byKey(const Key('p6-evidence')),

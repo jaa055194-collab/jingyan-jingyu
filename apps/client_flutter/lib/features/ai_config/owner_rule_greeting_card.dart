@@ -2,10 +2,21 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../net/owner_rule_greeting_api.dart';
+import '../../net/proactive_plan_projection.dart';
+import '../../net/time_zone_fields.dart';
+import '../../net/time_zones_api.dart';
 import '../../ui/ui.dart';
 import 'ai_config_problem_line.dart';
+import 'proactive_plan_status.dart';
+import 'proactive_time_zone_field.dart';
 
-typedef _Schedule = ({int local, int? offset, int start, int end});
+typedef _Schedule = ({
+  int local,
+  int? offset,
+  int start,
+  int end,
+  String? zone,
+});
 typedef _Review = ({OwnerRuleGreetingSettings state, _Schedule schedule});
 
 /// A profile-scoped permission editor. The host alone can evaluate and send a
@@ -39,6 +50,7 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
     with AutomaticKeepAliveClientMixin<OwnerRuleGreetingCard> {
   final _local = TextEditingController();
   final _offset = TextEditingController();
+  final _zone = TextEditingController();
   final _start = TextEditingController();
   final _end = TextEditingController();
   OwnerRuleGreetingSettings? _state;
@@ -59,7 +71,7 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
 
   @override
   void dispose() {
-    for (final field in [_local, _offset, _start, _end]) {
+    for (final field in [_local, _offset, _zone, _start, _end]) {
       field.dispose();
     }
     super.dispose();
@@ -93,21 +105,51 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
     offset: state.offsetMinutes,
     start: state.quietStartMinute,
     end: state.quietEndMinute,
+    zone: state.plan.timeZoneId,
   );
+
+  /// 本次草稿相对已存设置的时区更新：不变 / 写入 IANA / 清除并回退显式偏移。
+  static ProactiveTimeZoneUpdate _zoneUpdate(
+    OwnerRuleGreetingSettings state,
+    _Schedule target,
+  ) {
+    final saved = state.plan.timeZoneId;
+    if (target.zone == saved) return const ProactiveTimeZoneUnchanged();
+    if (target.zone == null) return const ProactiveTimeZoneCleared();
+    return ProactiveTimeZoneSet(target.zone!);
+  }
+
+  static String _zoneLabel(_Schedule schedule) => switch (schedule) {
+    _ when schedule.zone != null => '${schedule.zone}（IANA）',
+    _ when schedule.offset != null => 'UTC${_signed(schedule.offset!)}',
+    _ => '未设置时区',
+  };
 
   _Schedule? get _draft {
     final local = _minute(_local.text);
-    final offset = _fixedOffset(_offset.text);
+    final offsetText = _offset.text.trim();
+    final offset = offsetText.isEmpty ? null : _fixedOffset(offsetText);
+    final zoneText = _zone.text.trim();
+    final zone = zoneText.isEmpty ? null : zoneText;
     final start = _minute(_start.text);
     final end = _minute(_end.text);
     if (local == null ||
-        offset == null ||
+        (offsetText.isNotEmpty && offset == null) ||
+        (zone != null && !isValidIanaTimeZoneId(zone)) ||
+        // 显式偏移与 IANA 时区至少要有一个，否则宿主无法判定计划。
+        (offset == null && zone == null) ||
         start == null ||
         end == null ||
         start == end) {
       return null;
     }
-    return (local: local, offset: offset, start: start, end: end);
+    return (
+      local: local,
+      offset: offset,
+      start: start,
+      end: end,
+      zone: zone,
+    );
   }
 
   void _remember(OwnerRuleGreetingSettings state) {
@@ -116,6 +158,7 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
     _offset.text = state.offsetMinutes == null
         ? ''
         : _signed(state.offsetMinutes!);
+    _zone.text = state.plan.timeZoneId ?? '';
     _start.text = _time(state.quietStartMinute);
     _end.text = _time(state.quietEndMinute);
     _writeProblem = null;
@@ -202,6 +245,7 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
       return;
     }
     final schedule = approval?.schedule ?? _saved(expected);
+    final zoneUpdate = _zoneUpdate(expected, schedule);
     setState(() {
       _busy = true;
       _state = null;
@@ -216,8 +260,35 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
       offsetMinutes: schedule.offset,
       quietStartMinute: schedule.start,
       quietEndMinute: schedule.end,
+      timeZone: zoneUpdate,
     );
     if (!_current) return;
+    // 旧宿主不支持带 timeZoneId 的 PUT（400）：回退到只提交 offsetMinutes，
+    // 并如实说明时区选择未生效；新宿主的 400 是真实拒绝，不回退。
+    if (result is GreetingUnavailable &&
+        result.problem == GreetingProblem.refused &&
+        zoneUpdate is! ProactiveTimeZoneUnchanged &&
+        !proactivePlanProjected(expected.plan)) {
+      final fallback = await widget.api.writeSettings(
+        widget.profileId,
+        current: expected,
+        enabled: enabled,
+        localMinute: schedule.local,
+        offsetMinutes: schedule.offset,
+        quietStartMinute: schedule.start,
+        quietEndMinute: schedule.end,
+      );
+      if (!_current) return;
+      if (fallback is GreetingSettingsWritten) {
+        setState(() {
+          _busy = false;
+          _remember(fallback.state);
+          _notice = '当前宿主不支持 IANA 时区，已保留固定偏移；时区选择未生效。';
+        });
+        _anchor();
+        return;
+      }
+    }
     setState(() {
       _busy = false;
       if (result is GreetingSettingsWritten) {
@@ -306,7 +377,7 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
             children: [
               Text('本人规则问候', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
-              const Text('默认关闭，仅允许该 AI 在本人私聊中使用固定问候。不使用模型或聊天历史，不保证发送。'),
+              const Text('默认关闭，仅允许该 AI 在本人私聊中使用固定问候。不使用模型或聊天历史，不保证发送；到期后 15 分钟内可补发，超过补发窗不追发。'),
               if (_busy)
                 const JyBusyIndicator(label: '正在读取或提交规则问候', linear: true),
               if (!widget.canContactHost() && !_busy)
@@ -349,6 +420,13 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
                     onPressed: widget.onOpenModelAccess,
                     child: const Text('去配置预算/模型'),
                   ),
+                ProactivePlanStatus(
+                  keyPrefix: 'owner-rule-greeting',
+                  plan: state.plan,
+                  enabled: state.enabled,
+                  globalBlocked: state.globalBlocked,
+                  legacyOffsetMinutes: state.offsetMinutes,
+                ),
                 const SizedBox(height: 8),
                 _field(
                   'local',
@@ -361,10 +439,26 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
                       : null,
                 ),
                 const SizedBox(height: 8),
+                ProactiveTimeZoneField(
+                  keyPrefix: 'owner-rule-greeting',
+                  controller: _zone,
+                  editable: canRequest,
+                  savedZoneId: state.plan.timeZoneId,
+                  zonesApi: TimeZonesApi(widget.api.connection),
+                  onChanged: () => setState(() => _notice = null),
+                ),
+                if (state.plan.timeZoneId == null &&
+                    state.offsetMinutes != null)
+                  _note(
+                    '旧设置：当前只按固定偏移 UTC${_signed(state.offsetMinutes!)} 计划；'
+                    '选择 IANA 时区并保存后，由宿主解析夏令时。',
+                    'zone-migration',
+                  ),
+                const SizedBox(height: 8),
                 _field(
                   'offset',
                   _offset,
-                  '固定 UTC 偏移（必填）',
+                  '显式偏移（UTC±HH:MM）',
                   '+08:00',
                   editable: canRequest,
                   offset: true,
@@ -375,7 +469,10 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
                       : null,
                 ),
                 const SizedBox(height: 4),
-                const Text('请手动填写偏移；不会随旅行或夏令时自动调整。'),
+                const Text(
+                  '未设置 IANA 时区时使用该固定偏移（不会随旅行或夏令时变化）；'
+                  '偏移与 IANA 时区至少填一项，否则宿主无法判定计划。',
+                ),
                 const SizedBox(height: 8),
                 _field(
                   'quiet-start',
@@ -399,7 +496,7 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
                       : null,
                 ),
                 const SizedBox(height: 4),
-                const Text('静默可跨午夜。设定时刻落在静默内时，延至静默结束再判断；错过不补发。'),
+                const Text('静默可跨午夜。设定时刻落在静默内时，顺延至静默结束再判断；到期后 15 分钟内可补发（08:14:59 仍会进入投递检查，08:15:00 过期），超过补发窗不追发。'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -438,10 +535,10 @@ class _OwnerRuleGreetingCardState extends State<OwnerRuleGreetingCard>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '每日 ${_time(approval.schedule.local)}（UTC${_signed(approval.schedule.offset!)}）\n静默 ${_time(approval.schedule.start)}–${_time(approval.schedule.end)}${approval.schedule.start > approval.schedule.end ? '（跨午夜）' : ''}',
+                  '每日 ${_time(approval.schedule.local)}（${_zoneLabel(approval.schedule)}）\n静默 ${_time(approval.schedule.start)}–${_time(approval.schedule.end)}${approval.schedule.start > approval.schedule.end ? '（跨午夜）' : ''}',
                 ),
                 const SizedBox(height: 8),
-                const Text('静默内到期会延至静默结束再判断。仅保存使用固定问候的许可，不保证发送，错过不补发。'),
+                const Text('静默内到期会顺延至静默结束再判断。仅保存使用固定问候的许可，不保证发送；到期后 15 分钟内可补发（08:14:59 仍会进入投递检查，08:15:00 过期），超过补发窗不追发。'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,

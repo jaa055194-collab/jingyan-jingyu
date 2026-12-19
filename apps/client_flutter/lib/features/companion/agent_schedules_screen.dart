@@ -9,7 +9,7 @@ import 'companion_common.dart';
 /// Agent 定时任务最小客户端页。
 ///
 /// 列表只读（GET）；暂停/恢复复用宿主既有的 `enabled` 写接口，宿主不可用时
-/// 页面保持只读并说明。定时投递不计入未回复计数；通知文案保持中性。
+/// 页面保持只读并说明。定时投递按各自计划执行，不挂钩未回复计数；通知文案保持中性。
 class AgentSchedulesScreen extends StatefulWidget {
   const AgentSchedulesScreen({
     super.key,
@@ -199,7 +199,7 @@ class _AgentSchedulesScreenState extends State<AgentSchedulesScreen> {
       padding: EdgeInsets.zero,
       children: [
         const CompanionHint(
-          '定时投递不计入未回复计数；通知文案保持中性。'
+          '定时投递按各自计划执行；跳过原因逐条列出。'
           '本页不做本机缓存，切换 AI、账号或锁屏即清空。',
         ),
         if (_writeUnavailable)
@@ -221,10 +221,33 @@ class _AgentSchedulesScreenState extends State<AgentSchedulesScreen> {
                     key: Key('agent-schedules-item-${item.scheduleId}'),
                     contentPadding: EdgeInsets.zero,
                     title: Text(item.prompt),
-                    subtitle: Text(
-                      '计划 ${item.recurrence} · 下次 ${item.dueAt} · '
-                      '${item.enabled ? '已启用' : '已暂停'} · '
-                      '最近结果 ${item.lastStatus ?? '无'}',
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '计划 ${item.recurrence} · 下次 ${item.dueAt} · '
+                          '${item.enabled ? '已启用' : '已暂停'} · '
+                          '最近结果 ${item.lastStatus ?? '无'}',
+                        ),
+                        // R3/T3：逐 scheduleId 展示各自的下次计划与跳过原因，
+                        // 宿主没给时不显示推断值。
+                        if (item.nextDueLocal != null || item.nextDueUtc != null)
+                          Text(
+                            '下次计划：${item.nextDueLocal ?? '宿主未给本地时刻'}'
+                            '${item.nextDueUtc == null ? '' : '（UTC ${item.nextDueUtc!.toIso8601String()}）'}',
+                            key: Key('agent-schedules-next-${item.scheduleId}'),
+                          ),
+                        if (item.pendingState != null)
+                          Text(
+                            '待处理状态：${_pendingLabel(item.pendingState!)}',
+                            key: Key('agent-schedules-pending-${item.scheduleId}'),
+                          ),
+                        if (item.lastSkipReason != null)
+                          Text(
+                            '上次跳过：${_skipLabel(item.lastSkipReason!)}',
+                            key: Key('agent-schedules-skip-${item.scheduleId}'),
+                          ),
+                      ],
                     ),
                     trailing: TextButton(
                       key: Key('agent-schedules-toggle-${item.scheduleId}'),
@@ -239,4 +262,14 @@ class _AgentSchedulesScreenState extends State<AgentSchedulesScreen> {
       ],
     );
   }
+
+  static String _pendingLabel(AgentSchedulePendingState state) =>
+      switch (state) {
+        AgentSchedulePendingState.scheduled => '已排程',
+        AgentSchedulePendingState.disabled => '计划已停用',
+      };
+
+  static String _skipLabel(AgentScheduleSkipReason reason) => switch (reason) {
+    AgentScheduleSkipReason.planDisabled => '计划已停用',
+  };
 }

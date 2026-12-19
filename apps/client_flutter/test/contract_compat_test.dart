@@ -1003,6 +1003,70 @@ void main() {
       expect(host.bodies.length, before);
     });
 
+    test('仅 IANA 时区（offsetMinutes 为 null）可授权；三者皆缺本地拒绝', () async {
+      final ianaOnly = {
+        ...proactivePayload(),
+        'offsetMinutes': null,
+        'timeZoneId': 'America/New_York',
+        'timeZoneSource': 'iana',
+      };
+      final host = _RecordingConnection(
+        't3-iana-only',
+        response: {...ianaOnly, 'revision': 5},
+      );
+      addTearDown(host.close);
+      final api = OwnerModelProactiveApi(host);
+      final current = OwnerModelProactiveSettings.fromJson(_ai, ianaOnly);
+      final written = await api.writeSettings(
+        _ai,
+        current: current,
+        enabled: true,
+        localMinute: 150,
+        offsetMinutes: null,
+        quietStartMinute: 1380,
+        quietEndMinute: 480,
+        intervalMinutes: 1440,
+        timeZone: const ProactiveTimeZoneSet('America/New_York'),
+      );
+      expect(written, isA<ProactiveSettingsWritten>());
+      expect(host.bodies.single['offsetMinutes'], isNull);
+      expect(host.bodies.single['timeZoneId'], 'America/New_York');
+
+      // 已存 IANA + 不带 timeZoneId 的授权同样可写。
+      final stored = await api.writeSettings(
+        _ai,
+        current: current,
+        enabled: true,
+        localMinute: 150,
+        offsetMinutes: null,
+        quietStartMinute: 1380,
+        quietEndMinute: 480,
+        intervalMinutes: 1440,
+      );
+      expect(stored, isA<ProactiveSettingsWritten>());
+      expect(host.bodies.last.containsKey('timeZoneId'), isFalse);
+
+      // 偏移、已存 IANA、本次 timeZoneId 三者皆缺：本地拒绝，不发请求。
+      final noZone = {...proactivePayload(), 'offsetMinutes': null, 'enabled': false};
+      final withoutZone = OwnerModelProactiveSettings.fromJson(_ai, noZone);
+      final before = host.bodies.length;
+      final refused = await api.writeSettings(
+        _ai,
+        current: withoutZone,
+        enabled: true,
+        localMinute: 150,
+        offsetMinutes: null,
+        quietStartMinute: 1380,
+        quietEndMinute: 480,
+        intervalMinutes: 1440,
+      );
+      expect(
+        (refused as ProactiveUnavailable).problem,
+        ProactiveProblem.refused,
+      );
+      expect(host.bodies.length, before);
+    });
+
     test('规则问候 PUT 同样只增可选 timeZoneId', () async {
       final response = {...greetingPayload(), 'revision': 5};
       final host = _RecordingConnection(

@@ -2,8 +2,13 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../net/owner_model_proactive_api.dart';
+import '../../net/proactive_plan_projection.dart';
+import '../../net/time_zone_fields.dart';
+import '../../net/time_zones_api.dart';
 import '../../ui/ui.dart';
 import 'ai_config_problem_line.dart';
+import 'proactive_plan_status.dart';
+import 'proactive_time_zone_field.dart';
 
 typedef _Schedule = ({
   int local,
@@ -11,6 +16,7 @@ typedef _Schedule = ({
   int start,
   int end,
   int interval,
+  String? zone,
 });
 typedef _Review = ({OwnerModelProactiveSettings state, _Schedule schedule});
 
@@ -47,6 +53,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
     with AutomaticKeepAliveClientMixin<OwnerModelProactiveCard> {
   final _local = TextEditingController();
   final _offset = TextEditingController();
+  final _zone = TextEditingController();
   final _start = TextEditingController();
   final _end = TextEditingController();
   final _interval = TextEditingController();
@@ -73,7 +80,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
 
   @override
   void dispose() {
-    for (final field in [_local, _offset, _start, _end, _interval]) {
+    for (final field in [_local, _offset, _zone, _start, _end, _interval]) {
       field.dispose();
     }
     super.dispose();
@@ -113,16 +120,40 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
     start: state.quietStartMinute,
     end: state.quietEndMinute,
     interval: state.intervalMinutes,
+    zone: state.plan.timeZoneId,
   );
+
+  /// 本次草稿相对已存设置的时区更新：不变 / 写入 IANA / 清除并回退显式偏移。
+  static ProactiveTimeZoneUpdate _zoneUpdate(
+    OwnerModelProactiveSettings state,
+    _Schedule target,
+  ) {
+    final saved = state.plan.timeZoneId;
+    if (target.zone == saved) return const ProactiveTimeZoneUnchanged();
+    if (target.zone == null) return const ProactiveTimeZoneCleared();
+    return ProactiveTimeZoneSet(target.zone!);
+  }
+
+  static String _zoneLabel(_Schedule schedule) => switch (schedule) {
+    _ when schedule.zone != null => '${schedule.zone}（IANA）',
+    _ when schedule.offset != null => 'UTC${_signed(schedule.offset!)}',
+    _ => '未设置时区',
+  };
 
   _Schedule? get _draft {
     final local = _minute(_local.text);
-    final offset = _fixedOffset(_offset.text);
+    final offsetText = _offset.text.trim();
+    final offset = offsetText.isEmpty ? null : _fixedOffset(offsetText);
+    final zoneText = _zone.text.trim();
+    final zone = zoneText.isEmpty ? null : zoneText;
     final start = _minute(_start.text);
     final end = _minute(_end.text);
     final interval = _intervalMinutes(_interval.text);
     if (local == null ||
-        offset == null ||
+        (offsetText.isNotEmpty && offset == null) ||
+        (zone != null && !isValidIanaTimeZoneId(zone)) ||
+        // 显式偏移与 IANA 时区至少要有一个，否则宿主无法判定计划。
+        (offset == null && zone == null) ||
         start == null ||
         end == null ||
         interval == null ||
@@ -135,6 +166,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
       start: start,
       end: end,
       interval: interval,
+      zone: zone,
     );
   }
 
@@ -144,6 +176,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
     _offset.text = state.offsetMinutes == null
         ? ''
         : _signed(state.offsetMinutes!);
+    _zone.text = state.plan.timeZoneId ?? '';
     _start.text = _time(state.quietStartMinute);
     _end.text = _time(state.quietEndMinute);
     _interval.text = '${state.intervalMinutes}';
@@ -241,6 +274,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
       return;
     }
     final target = approval?.schedule ?? schedule ?? _saved(expected);
+    final zoneUpdate = _zoneUpdate(expected, target);
     setState(() {
       _busy = true;
       _state = null;
@@ -249,7 +283,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
       _globalReview = false;
       _saveDraft = null;
     });
-    final result = await widget.api.writeSettings(
+    var result = await widget.api.writeSettings(
       widget.profileId,
       current: expected,
       enabled: enabled,
@@ -258,8 +292,36 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
       quietStartMinute: target.start,
       quietEndMinute: target.end,
       intervalMinutes: target.interval,
+      timeZone: zoneUpdate,
     );
     if (!_current) return;
+    // 旧宿主不支持带 timeZoneId 的 PUT（400）：回退到只提交 offsetMinutes，
+    // 并如实说明时区选择未生效；新宿主的 400 是真实拒绝，不回退。
+    if (result is ProactiveUnavailable &&
+        result.problem == ProactiveProblem.refused &&
+        zoneUpdate is! ProactiveTimeZoneUnchanged &&
+        !proactivePlanProjected(expected.plan)) {
+      final fallback = await widget.api.writeSettings(
+        widget.profileId,
+        current: expected,
+        enabled: enabled,
+        localMinute: target.local,
+        offsetMinutes: target.offset,
+        quietStartMinute: target.start,
+        quietEndMinute: target.end,
+        intervalMinutes: target.interval,
+      );
+      if (!_current) return;
+      if (fallback is ProactiveSettingsWritten) {
+        setState(() {
+          _busy = false;
+          _remember(fallback.state);
+          _notice = '当前宿主不支持 IANA 时区，已保留固定偏移；时区选择未生效。';
+        });
+        _anchor();
+        return;
+      }
+    }
     setState(() {
       _busy = false;
       if (result is ProactiveSettingsWritten) {
@@ -503,7 +565,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
               Text('本人模型主动联系', style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 4),
               const Text(
-                '默认关闭。开启后该 AI 会在 B3 预算内，于本人私聊中主动发出简短问候；使用模型但不会读取记忆或聊天历史，不保证发送，错过不补发。',
+                '默认关闭。开启后该 AI 会在 B3 预算内，于本人私聊中主动发出简短问候；使用模型但不会读取记忆或聊天历史，不保证发送；到期后 15 分钟内可补发，超过补发窗不追发。',
               ),
               if (_busy)
                 const JyBusyIndicator(label: '正在读取或提交模型主动联系', linear: true),
@@ -564,6 +626,13 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                   'gate-direct-consent',
                 ),
                 _note(_budgetStatus(state), 'budget-level'),
+                ProactivePlanStatus(
+                  keyPrefix: 'owner-model-proactive',
+                  plan: state.plan,
+                  enabled: state.enabled,
+                  globalBlocked: state.globalBlocked,
+                  legacyOffsetMinutes: state.offsetMinutes,
+                ),
                 _note(_scheduleStatus(state), 'gate-schedule'),
                 _note(
                   '静默窗：${_time(state.quietStartMinute)}–${_time(state.quietEndMinute)}${state.quietStartMinute > state.quietEndMinute ? '（跨午夜）' : ''}',
@@ -588,10 +657,26 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                       : null,
                 ),
                 const SizedBox(height: 8),
+                ProactiveTimeZoneField(
+                  keyPrefix: 'owner-model-proactive',
+                  controller: _zone,
+                  editable: canRequest,
+                  savedZoneId: state.plan.timeZoneId,
+                  zonesApi: TimeZonesApi(widget.api.connection),
+                  onChanged: () => setState(() => _notice = null),
+                ),
+                if (state.plan.timeZoneId == null &&
+                    state.offsetMinutes != null)
+                  _note(
+                    '旧设置：当前只按固定偏移 UTC${_signed(state.offsetMinutes!)} 计划；'
+                    '选择 IANA 时区并保存后，由宿主解析夏令时。',
+                    'zone-migration',
+                  ),
+                const SizedBox(height: 8),
                 _field(
                   'offset',
                   _offset,
-                  '固定 UTC 偏移（必填）',
+                  '显式偏移（UTC±HH:MM）',
                   '+08:00',
                   editable: canRequest,
                   offset: true,
@@ -602,7 +687,10 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                       : null,
                 ),
                 const SizedBox(height: 4),
-                const Text('请手动填写偏移；不会随旅行或夏令时自动调整。'),
+                const Text(
+                  '未设置 IANA 时区时使用该固定偏移（不会随旅行或夏令时变化）；'
+                  '偏移与 IANA 时区至少填一项，否则宿主无法判定计划。',
+                ),
                 const SizedBox(height: 8),
                 _field(
                   'quiet-start',
@@ -626,7 +714,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                       : null,
                 ),
                 const SizedBox(height: 4),
-                const Text('静默可跨午夜。设定时刻落在静默内时，延至静默结束再判断；错过不补发。'),
+                const Text('静默可跨午夜。设定时刻落在静默内时，顺延至静默结束再判断；到期后 15 分钟内可补发（08:14:59 仍会进入投递检查，08:15:00 过期），超过补发窗不追发。'),
                 const SizedBox(height: 8),
                 _field(
                   'interval',
@@ -687,7 +775,7 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '每日 ${_time(pending.local)}（UTC${_signed(pending.offset!)}）\n静默 ${_time(pending.start)}–${_time(pending.end)}${pending.start > pending.end ? '（跨午夜）' : ''}\n最短间隔 ${pending.interval} 分钟',
+                    '每日 ${_time(pending.local)}（${_zoneLabel(pending)}）\n静默 ${_time(pending.start)}–${_time(pending.end)}${pending.start > pending.end ? '（跨午夜）' : ''}\n最短间隔 ${pending.interval} 分钟',
                   ),
                   const SizedBox(height: 8),
                   const Text('仅保存时间与频率；授权状态保持未授权，不会开启主动联系。'),
@@ -860,10 +948,10 @@ class _OwnerModelProactiveCardState extends State<OwnerModelProactiveCard>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '每日 ${_time(approval.schedule.local)}（UTC${_signed(approval.schedule.offset!)}）\n静默 ${_time(approval.schedule.start)}–${_time(approval.schedule.end)}${approval.schedule.start > approval.schedule.end ? '（跨午夜）' : ''}\n最短间隔 ${approval.schedule.interval} 分钟',
+                  '每日 ${_time(approval.schedule.local)}（${_zoneLabel(approval.schedule)}）\n静默 ${_time(approval.schedule.start)}–${_time(approval.schedule.end)}${approval.schedule.start > approval.schedule.end ? '（跨午夜）' : ''}\n最短间隔 ${approval.schedule.interval} 分钟',
                 ),
                 const SizedBox(height: 8),
-                const Text('静默内到期会延至静默结束再判断。仅保存使用模型的许可，不保证发送，错过不补发。'),
+                const Text('静默内到期会顺延至静默结束再判断。仅保存使用模型的许可，不保证发送；到期后 15 分钟内可补发（08:14:59 仍会进入投递检查，08:15:00 过期），超过补发窗不追发。'),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
