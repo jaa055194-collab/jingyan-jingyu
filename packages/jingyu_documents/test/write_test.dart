@@ -697,12 +697,24 @@ void main() {
           '<w:t xml:space="preserve">  leading and trailing spaces\twith tab  </w:t>',
         ),
       );
-      expect(docXml, contains('<w:t xml:space="preserve">第一行\n第二行\n第三行</w:t>'));
-      // Carriage return is a character reference so XML EOL normalization
-      // cannot turn CRLF into LF.
+      // Line feeds become real <w:br/> breaks (Word shows literal LF in w:t
+      // as a space), with one w:t segment per source line.
       expect(
         docXml,
-        contains('<w:t xml:space="preserve">CR行一&#xD;\nCR行二</w:t>'),
+        contains(
+          '<w:t xml:space="preserve">第一行</w:t><w:br/>'
+          '<w:t xml:space="preserve">第二行</w:t><w:br/>'
+          '<w:t xml:space="preserve">第三行</w:t>',
+        ),
+      );
+      // CRLF is one visible break instead of a character reference plus LF;
+      // XML EOL normalization can no longer rewrite it.
+      expect(
+        docXml,
+        contains(
+          '<w:t xml:space="preserve">CR行一</w:t><w:br/>'
+          '<w:t xml:space="preserve">CR行二</w:t>',
+        ),
       );
       // Empty body paragraph and empty bullet paragraph still carry styles.
       expect(docXml, contains('<w:p/>'));

@@ -7,6 +7,20 @@
 /// - [buildPreviewModel] — bounded plain-text preview model from the same IR
 library;
 
+export 'src/budget.dart'
+    show
+        DocumentBudgetException,
+        DocumentBudgetKind,
+        DocumentBudgets,
+        DocumentUsage,
+        enforceDocumentBudgets,
+        kDefaultWriteTimeBudget,
+        kMaxDocumentCells,
+        kMaxDocumentEntryBytes,
+        kMaxDocumentOutputBytes,
+        kMaxDocumentTextCodeUnits,
+        kMaxDocumentUnpackedBytes,
+        measureDocumentUsage;
 export 'src/errors.dart'
     show
         DocumentCancelledException,

@@ -1,0 +1,164 @@
+{
+  "unit": "R3/D1",
+  "scope": "Independent Python read-back, package safety and modify+resave round trip. Real Microsoft Office / LibreOffice interop is recorded separately.",
+  "readers": {
+    "python": "3.12.10",
+    "python-docx": "1.2.0",
+    "openpyxl": "3.1.5",
+    "python-pptx": "1.0.2",
+    "lxml": "6.1.3"
+  },
+  "digests": {
+    "docx": {
+      "expected": "969d0e0552da2069987728e995ac50e87b8954399099bcca668156b36ba2155b",
+      "actual": "969d0e0552da2069987728e995ac50e87b8954399099bcca668156b36ba2155b",
+      "match": true,
+      "bytes": 4895
+    },
+    "xlsx": {
+      "expected": "f38e36fe84f921b85eb84a02c3c8dd2dcfdd75fc24cc72c3863867b2785808d4",
+      "actual": "f38e36fe84f921b85eb84a02c3c8dd2dcfdd75fc24cc72c3863867b2785808d4",
+      "match": true,
+      "bytes": 4874
+    },
+    "pptx": {
+      "expected": "7aa84adb9f0e6cb10284643fd834c4cda04bd192b25243af9263d55d36728494",
+      "actual": "7aa84adb9f0e6cb10284643fd834c4cda04bd192b25243af9263d55d36728494",
+      "match": true,
+      "bytes": 11513
+    },
+    "html": {
+      "expected": "4c427e0ed71e201357a30a0f13f98abfbe854c1d996a834b352a4eb0113db042",
+      "actual": "4c427e0ed71e201357a30a0f13f98abfbe854c1d996a834b352a4eb0113db042",
+      "match": true,
+      "bytes": 2028
+    },
+    "markdown": {
+      "expected": "9d0c669886dc483a500667d79cf622bc1594a1ab7b3321ed967ad36dbb1a6658",
+      "actual": "9d0c669886dc483a500667d79cf622bc1594a1ab7b3321ed967ad36dbb1a6658",
+      "match": true,
+      "bytes": 260
+    }
+  },
+  "checks": {
+    "docx": {
+      "title": "鲸言鲸语 R3 D1 文档引擎样件 <复核> & 互开",
+      "paragraphCount": 9,
+      "styles": [
+        "Heading 1",
+        "List Paragraph",
+        "Normal",
+        "Title"
+      ],
+      "realNumbering": true,
+      "lineBreakElements": 1,
+      "multilineReadBack": true,
+      "longParagraphCodeUnits": 597,
+      "modifyResave": {
+        "appended": true,
+        "titleKept": true,
+        "lineBreaksKept": true
+      },
+      "passed": true,
+      "packageSafety": {
+        "crcError": null,
+        "entries": 9,
+        "duplicates": [],
+        "unsafeNames": [],
+        "xmlErrors": [],
+        "macroParts": [],
+        "externalRelationships": [],
+        "passed": true
+      }
+    },
+    "xlsx": {
+      "sheets": [
+        "周报",
+        "明细",
+        "只读说明"
+      ],
+      "values": {
+        "leadingZero": "001",
+        "equalsText": "=保持文本",
+        "signText": "+7 与 -9 与 @文本",
+        "sumFormula": "=SUM(C2:C4)",
+        "detailFormula": "=B2*C2",
+        "noteEquals": "=1+1"
+      },
+      "cellTypes": {
+        "leadingZero": "s",
+        "equalsText": "s",
+        "signText": "s",
+        "sumFormula": "f",
+        "progressNumber": "n"
+      },
+      "formulaWithoutCachedValue": true,
+      "modifyResave": {
+        "modifiedCell": true,
+        "formulaKept": true,
+        "equalsTextKept": true,
+        "sheetsKept": true
+      },
+      "passed": true,
+      "packageSafety": {
+        "crcError": null,
+        "entries": 10,
+        "duplicates": [],
+        "unsafeNames": [],
+        "xmlErrors": [],
+        "macroParts": [],
+        "externalRelationships": [],
+        "passed": true
+      }
+    },
+    "pptx": {
+      "slideCount": 4,
+      "titles": [
+        "鲸言鲸语 R3 D1 文档引擎样件",
+        "预算与安全边界",
+        "互开检查",
+        "下一步"
+      ],
+      "bulletsPerSlide": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "modifyResave": {
+        "slideCount": true,
+        "modifiedTitle": true,
+        "secondSlideKept": true
+      },
+      "passed": true,
+      "packageSafety": {
+        "crcError": null,
+        "entries": 21,
+        "duplicates": [],
+        "unsafeNames": [],
+        "xmlErrors": [],
+        "macroParts": [],
+        "externalRelationships": [],
+        "passed": true
+      }
+    },
+    "html": {
+      "headings": [
+        "D1 周报草稿 <内部>",
+        "本周进展",
+        "下周计划"
+      ],
+      "forbiddenTags": [],
+      "csp": true,
+      "scriptEscaped": true,
+      "newlinePreserved": true,
+      "passed": true
+    },
+    "markdown": {
+      "bytes": 260,
+      "verbatim": true,
+      "passed": true
+    }
+  },
+  "allPassed": true
+}
