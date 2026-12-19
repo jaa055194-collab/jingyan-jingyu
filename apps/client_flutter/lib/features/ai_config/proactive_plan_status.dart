@@ -48,7 +48,8 @@ String _skipReasonText(ProactiveSkipReason reason) => switch (reason) {
 String _pendingReasonText(String raw) => switch (raw) {
   'quiet' => '落在静默窗内，顺延至静默结束',
   'quota_ai_cooldown' =>
-    'AI 级 24 小时冷却未到（相邻两次计划间隔不足 24 小时；夏令时切换日相邻两日的同一本地时刻可能只隔 23 小时，第二条会被冷却挡住，这是预期行为）',
+    'AI 级 24 小时冷却未到：现有 AI 级 24 小时冷却在夏令时切换日只隔 23 小时'
+    '（相邻两日的同一本地时刻），第二条会被冷却挡住，属预期行为，不是故障',
   'quota' => '配额已用尽',
   'cooldown' => '冷却未到',
   'global_stop' => '账户级停止已开启',

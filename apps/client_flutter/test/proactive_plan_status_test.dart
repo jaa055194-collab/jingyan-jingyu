@@ -116,7 +116,8 @@ void main() {
     );
     final pending = textOf(lines, 'pending');
     expect(pending, contains('AI 级 24 小时冷却未到'));
-    expect(pending, contains('23 小时'));
+    expect(pending, contains('夏令时切换日只隔 23 小时'));
+    expect(pending, contains('属预期行为，不是故障'));
     expect(lines.firstWhere((line) => line.id == 'pending').problem, isTrue);
   });
 
