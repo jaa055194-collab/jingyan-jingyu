@@ -19,7 +19,7 @@ import '../../../../test/ui_test.dart' show TestShellModel;
 ///     evidence/r3/batch2/N1/settings_notifications_capture_test.dart \
 ///     --dart-define=CAPTURE_STAGE=before|after \
 ///     --dart-define=CAPTURE_CJK_FONT=C:\Windows\Fonts\simhei.ttf \
-///     --dart-define=CAPTURE_ICON_FONT=<Flutter SDK>\bin\cache\artifacts\material_fonts\materialicons-regular.otf
+///     --dart-define=CAPTURE_ICON_FONT=FLUTTER_SDK\bin\cache\artifacts\material_fonts\materialicons-regular.otf
 class _CaptureModel extends TestShellModel {
   _CaptureModel() {
     connectedAccountId = 'account-a';

@@ -18,7 +18,7 @@ flutter test --no-pub --update-goldens `
   evidence/r3/batch2/N1/settings_notifications_capture_test.dart `
   --dart-define=CAPTURE_STAGE=before|after `
   --dart-define=CAPTURE_CJK_FONT=C:\Windows\Fonts\simhei.ttf `
-  --dart-define=CAPTURE_ICON_FONT=<Flutter SDK>\bin\cache\artifacts\material_fonts\materialicons-regular.otf
+  --dart-define=CAPTURE_ICON_FONT=FLUTTER_SDK\bin\cache\artifacts\material_fonts\materialicons-regular.otf
 ```
 
 驱动会在 `after` 阶段断言新开关存在、在 `before` 阶段断言不存在，防止把旧实现截图当成 After。
