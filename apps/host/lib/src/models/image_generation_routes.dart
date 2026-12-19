@@ -31,6 +31,7 @@ void mountImageGenerationRoutes(
   ImageGenerationFriendConversationResolver? friendConversation,
   GeneratedImageDeliveryHandler? delivery,
   ContentReferenceService? references,
+  ImageUsageRecorderFor? usageRecorderFor,
 }) {
   ImageGenerationService service(HostRequest request) =>
       ImageGenerationService.forOwner(
@@ -42,6 +43,7 @@ void mountImageGenerationRoutes(
         attachments: attachments,
         adapter: adapter,
         references: references,
+        usageRecorderFor: usageRecorderFor,
         writeAudit: audit == null
             ? null
             : (tx, entry) => SqliteAuditLog.recordInTransaction(tx, entry),

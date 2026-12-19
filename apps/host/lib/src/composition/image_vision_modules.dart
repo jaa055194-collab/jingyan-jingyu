@@ -6,6 +6,7 @@ import '../messages/attachments.dart';
 import '../storage/image_vision_ports.dart';
 import 'composition_inputs.dart';
 import 'media_ports.dart';
+import 'usage_recording.dart';
 
 /// P5 图片视觉理解（宿主侧首片）装配：
 /// * 字节读取复用既有附件服务（owner 作用域、大小/SHA/格式校验）；
@@ -26,6 +27,21 @@ typedef ImageVisionComposition = ({
 
 ImageVisionComposition composeImageVision(ImageVisionInputs inputs) {
   final storage = inputs.storage;
+  // T4: recorder resolver for reply-chain image vision. Noop when the AI has no
+  // complete budget configuration; the real ledger owns admission otherwise.
+  recorder({required String ownerId, required AiId ai}) => usageRecorderFor(
+    db: storage.database,
+    clock: inputs.clock,
+    ownerId: ownerId,
+    ai: ai,
+  );
+  final describe = imageDescribeFor(
+    database: storage.database,
+    cipher: storage.cipher,
+    urlGuard: storage.urlGuard,
+    clock: inputs.clock,
+    usageRecorderFor: recorder,
+  );
   final service = ImageVisionService(
     database: storage.database,
     clock: inputs.clock,
@@ -53,11 +69,37 @@ ImageVisionComposition composeImageVision(ImageVisionInputs inputs) {
       urlGuard: storage.urlGuard,
       clock: inputs.clock,
     ),
-    describe: imageDescribeFor(
-      database: storage.database,
-      cipher: storage.cipher,
-      urlGuard: storage.urlGuard,
-      clock: inputs.clock,
+    describe: ({
+      required ownerId,
+      required aiProfileId,
+      required bytes,
+      required mime,
+      required allowRemote,
+      required remoteRecipient,
+    }) => describe(
+      ownerId: ownerId,
+      aiProfileId: aiProfileId,
+      bytes: bytes,
+      mime: mime,
+      allowRemote: allowRemote,
+      remoteRecipient: remoteRecipient,
+    ),
+    describeWithUsage: ({
+      required ownerId,
+      required aiProfileId,
+      required bytes,
+      required mime,
+      required allowRemote,
+      required remoteRecipient,
+      required usage,
+    }) => describe(
+      ownerId: ownerId,
+      aiProfileId: aiProfileId,
+      bytes: bytes,
+      mime: mime,
+      allowRemote: allowRemote,
+      remoteRecipient: remoteRecipient,
+      usage: usage,
     ),
   );
   return (

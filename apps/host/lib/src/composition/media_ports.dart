@@ -22,8 +22,9 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../ai/image/image_vision_service.dart' show ImageVisionUsage;
 import '../ai/memory/embedding_ranker.dart';
-import '../brain/semantic_memory.dart' show ContextualMemorySemanticRanker;
+import '../brain/semantic_memory.dart' show ContextualTaskMemorySemanticRanker;
 import '../models/binding_matrix.dart';
 import '../models/openai_embedding_adapter.dart';
 import '../models/openai_vision_adapter.dart';
@@ -33,6 +34,7 @@ import '../security/url_guard.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
 import '../storage/image_vision_ports.dart';
+import '../storage/usage_recorder.dart';
 import '../voice/openai_voice_adapter.dart';
 import '../voice/vision_understanding.dart';
 import '../voice/voice_gateway.dart';
@@ -48,6 +50,102 @@ typedef MediaHttpRequest =
 
 Duration get _mediaTimeout => const Duration(seconds: 20);
 int get _maxMediaBytes => 4 * 1024 * 1024;
+
+/// Resolves the owner/AI-scoped usage recorder for one media attempt.
+/// Composition injects the SQLite-backed implementation; null keeps the
+/// legacy unmetered path.
+typedef MediaUsageRecorderResolver =
+    UsageRecorder Function({required String ownerId, required AiId ai});
+
+const String _mediaUsageDigestVersion = 't4-media-v1';
+
+String _sha256Hex(Object? value) {
+  final bytes = value is List<int> ? value : utf8.encode('$value');
+  return sha256.convert(bytes).toString();
+}
+
+Object? _canonicalMediaJson(Object? value) {
+  if (value is Map) {
+    final keys = <String>[
+      for (final key in value.keys) key.toString(),
+    ]..sort();
+    return <String, Object?>{
+      for (final key in keys) key: _canonicalMediaJson(value[key]),
+    };
+  }
+  if (value is List) {
+    return <Object?>[for (final item in value) _canonicalMediaJson(item)];
+  }
+  return value;
+}
+
+String _mediaUsageDigest(Object? content) => sha256
+    .convert(utf8.encode(jsonEncode(_canonicalMediaJson(content))))
+    .toString();
+
+/// Builds the frozen metering plan for one vision/embedding provider attempt.
+/// `digestContent` must cover the final request content but never credentials.
+MediaCallMeter _mediaCallMeter({
+  required UsageRecorder recorder,
+  required Clock clock,
+  required String requestId,
+  required String taskId,
+  required String capability,
+  required String origin,
+  required String budgetLayer,
+  required bool allowDegradedLayer,
+  required String backend,
+  required String providerId,
+  required String model,
+  required Object? digestContent,
+  required List<UsageBound> bounds,
+}) => MediaCallMeter(
+  recorder: recorder,
+  context: UsageAttemptContext(
+    requestId: requestId,
+    requestDigest: _mediaUsageDigest(digestContent),
+    digestVersion: _mediaUsageDigestVersion,
+    capability: capability,
+    budgetLayer: budgetLayer,
+    origin: origin,
+    executor: 'host',
+    backend: backend,
+    startedAtUtc: clock.now().toUtc().toIso8601String(),
+    allowDegradedLayer: allowDegradedLayer,
+    taskId: taskId,
+    providerRef: providerId,
+    modelRef: model,
+  ),
+  bounds: bounds,
+);
+
+Object? _visionDigestContent({
+  required String providerId,
+  required String model,
+  required String mime,
+  required List<int> imageBytes,
+}) => <String, Object?>{
+  'v': 1,
+  'capability': 'vision',
+  'provider': providerId,
+  'model': model,
+  'mime': mime,
+  'imageSha256': _sha256Hex(imageBytes),
+  'prompt': defaultVisionPrompt,
+  'maxOutputTokens': OpenAiCompatibleVisionAdapter.maxOutputTokens,
+};
+
+/// Vision has no provable total-token tokenizer bound in PR1: only the single
+/// image is reserved. Provider token usage (when reported) is recorded as
+/// actual usage and charged to token buckets without a token hold.
+UsageBound _visionImagesBound() => UsageBound(
+  itemKey: 'images',
+  metric: 'images',
+  unit: 'image',
+  maxQuantity: BigInt.one,
+  proofKind: 'provider_cap',
+  proofVersion: 'vision-one-image-v1',
+);
 
 /// 云端生产传输：每跳重查 URL/DNS、拒绝环回与重定向；媒体响应体有界。
 MediaHttpRequest defaultMediaHttpRequest() => GuardedHttpTransport(
@@ -200,35 +298,84 @@ VisionTargetResolver visionTargetsFor({
 };
 
 /// 生产视觉理解：绑定解析 + OpenAI 兼容视觉适配器（按目标选传输）。
+///
+/// 传入 [usageRecorderFor] 时，带 [VisionUsageRequest] 的调用（通话
+/// `describeForMetered`）在适配器出站边界计量；不带的旧调用保持未计量。
 VisionUnderstanding visionUnderstandingFor({
   required Database database,
   required ColumnCipher cipher,
   required UrlGuard urlGuard,
   required Clock clock,
   MediaHttpRequest? request,
-}) => buildVisionUnderstanding(
-  targets: visionTargetsFor(
-    database: database,
-    cipher: cipher,
-    urlGuard: urlGuard,
-    clock: clock,
-  ),
-  describeImage: ({required target, required imageBytes, required mime}) =>
-      OpenAiCompatibleVisionAdapter.withRequest(
-        _requestFor((
-          providerId: target.providerId,
-          baseUrl: target.baseUrl,
-          apiKey: target.apiKey,
-          localPort: target.localPort,
-        ), request),
-      ).describe(
-        baseUrl: Uri.parse(target.baseUrl),
+  MediaUsageRecorderResolver? usageRecorderFor,
+}) {
+  Future<Result<String>> describe({
+    required VisionModelTarget target,
+    required List<int> imageBytes,
+    required String mime,
+    VisionUsageRequest? usage,
+  }) {
+    final adapter = OpenAiCompatibleVisionAdapter.withRequest(
+      _requestFor((
+        providerId: target.providerId,
+        baseUrl: target.baseUrl,
         apiKey: target.apiKey,
+        localPort: target.localPort,
+      ), request),
+    );
+    MediaCallMeter? meter;
+    if (usage != null && usageRecorderFor != null) {
+      final recorder = usageRecorderFor(ownerId: usage.ownerId, ai: usage.ai);
+      meter = _mediaCallMeter(
+        recorder: recorder,
+        clock: clock,
+        requestId: usage.requestId,
+        taskId: usage.taskId,
+        capability: 'vision',
+        origin: usage.origin,
+        budgetLayer: usage.budgetLayer,
+        allowDegradedLayer: usage.allowDegradedLayer,
+        backend: target.localPort == null ? 'cloud' : 'hostLocal',
+        providerId: target.providerId,
         model: target.model,
-        imageBytes: imageBytes,
-        mime: mime,
-      ),
-);
+        digestContent: _visionDigestContent(
+          providerId: target.providerId,
+          model: target.model,
+          mime: mime,
+          imageBytes: imageBytes,
+        ),
+        bounds: <UsageBound>[_visionImagesBound()],
+      );
+    }
+    return adapter.describe(
+      baseUrl: Uri.parse(target.baseUrl),
+      apiKey: target.apiKey,
+      model: target.model,
+      imageBytes: imageBytes,
+      mime: mime,
+      usage: meter,
+    );
+  }
+
+  return buildVisionUnderstanding(
+    targets: visionTargetsFor(
+      database: database,
+      cipher: cipher,
+      urlGuard: urlGuard,
+      clock: clock,
+    ),
+    describeImage: ({required target, required imageBytes, required mime}) =>
+        describe(target: target, imageBytes: imageBytes, mime: mime),
+    describeImageMetered:
+        ({required target, required imageBytes, required mime, required usage}) =>
+            describe(
+              target: target,
+              imageBytes: imageBytes,
+              mime: mime,
+              usage: usage,
+            ),
+  );
+}
 
 int _recipientEpoch(List<String> parts) {
   final digest = sha256.convert(utf8.encode(parts.join('\u0000'))).bytes;
@@ -292,14 +439,28 @@ ImageRecipientResolver imageRecipientFor({
   );
 };
 
-/// P5：图片描述端口。授权/字节校验已由图片模块完成；这里只解析目标并再次
-/// 拒绝未经独立授权的远程目标，保证没有授权时**零出站**。
-ImageDescribePort imageDescribeFor({
+/// 图片描述端口（可带 T4 计量身份）：授权/字节校验已由图片模块完成；这里只
+/// 解析目标并再次拒绝未经独立授权的远程目标，保证没有授权时**零出站**。
+typedef ImageDescribeCall =
+    Future<Result<String>> Function({
+      required String ownerId,
+      required String aiProfileId,
+      required List<int> bytes,
+      required String mime,
+      required bool allowRemote,
+      required String? remoteRecipient,
+      ImageVisionUsage? usage,
+    });
+
+/// P5/T4：图片描述端口。带 [ImageVisionUsage] 且注入了 [usageRecorderFor]
+/// 时在适配器出站边界计量；不带的旧调用保持未计量。
+ImageDescribeCall imageDescribeFor({
   required Database database,
   required ColumnCipher cipher,
   required UrlGuard urlGuard,
   required Clock clock,
   MediaHttpRequest? request,
+  MediaUsageRecorderResolver? usageRecorderFor,
 }) =>
     ({
       required ownerId,
@@ -308,6 +469,7 @@ ImageDescribePort imageDescribeFor({
       required mime,
       required allowRemote,
       required remoteRecipient,
+      ImageVisionUsage? usage,
     }) async {
       final resolved = await visionTargetsFor(
         database: database,
@@ -325,19 +487,48 @@ ImageDescribePort imageDescribeFor({
           return err<String>(FailureCode.forbidden, '远程视觉未授权');
         }
       }
-      return OpenAiCompatibleVisionAdapter.withRequest(
+      final adapter = OpenAiCompatibleVisionAdapter.withRequest(
         _requestFor((
           providerId: target.providerId,
           baseUrl: target.baseUrl,
           apiKey: target.apiKey,
           localPort: target.localPort,
         ), request),
-      ).describe(
+      );
+      MediaCallMeter? meter;
+      if (usage != null && usageRecorderFor != null) {
+        final recorder = usageRecorderFor(
+          ownerId: ownerId,
+          ai: AiId.parse(aiProfileId),
+        );
+        meter = _mediaCallMeter(
+          recorder: recorder,
+          clock: clock,
+          requestId: usage.requestId,
+          taskId: usage.taskId,
+          capability: 'vision',
+          origin: usage.origin,
+          budgetLayer: usage.budgetLayer,
+          allowDegradedLayer: usage.allowDegradedLayer,
+          backend: target.localPort == null ? 'cloud' : 'hostLocal',
+          providerId: target.providerId,
+          model: target.model,
+          digestContent: _visionDigestContent(
+            providerId: target.providerId,
+            model: target.model,
+            mime: mime,
+            imageBytes: bytes,
+          ),
+          bounds: <UsageBound>[_visionImagesBound()],
+        );
+      }
+      return adapter.describe(
         baseUrl: Uri.parse(target.baseUrl),
         apiKey: target.apiKey,
         model: target.model,
         imageBytes: bytes,
         mime: mime,
+        usage: meter,
       );
     };
 
@@ -378,6 +569,7 @@ TtsBindingResolver ttsBindingResolverFor({
     TtsAdapterBinding(
       providerId: target.providerId,
       model: binding.value.model,
+      backend: target.localPort == null ? 'cloud' : 'hostLocal',
       adapter: OpenAiCompatibleTtsAdapter(
         request: _requestFor(target, request),
         resolveConfig: (_) async => Ok<VoiceVendorConfig>(
@@ -425,6 +617,7 @@ AsrBindingResolver asrBindingResolverFor({
     AsrAdapterBinding(
       providerId: target.providerId,
       model: binding.value.model,
+      backend: target.localPort == null ? 'cloud' : 'hostLocal',
       adapter: OpenAiCompatibleAsrAdapter(
         request: _requestFor(target, request),
         resolveConfig: (_) async => Ok<VoiceVendorConfig>(
@@ -447,7 +640,11 @@ typedef RemoteEmbeddingAuthorization =
 /// 无绑定、无授权或失败时回退 [localFallback]（现有本地 Kurolace），都不行
 /// 则抛错让上层保持最新优先。云端 Provider 的 query/候选正文是明文外发，
 /// 因此**没有独立授权时一律不走云端**；本地 Kurolace 仍是默认路径。
-ContextualMemorySemanticRanker embeddingRankFor({
+///
+/// T4：`OwnerSemanticMemory` 通过 `contextualTaskRanker` 传入由源消息派生的
+/// 可信 task/attempt id；注入 [usageRecorderFor] 时在适配器出站边界计量。
+/// 预算拒绝/未知（返回 Err）与远端未授权（throw）都走既有本地回退。
+ContextualTaskMemorySemanticRanker embeddingRankFor({
   required Database database,
   required ColumnCipher cipher,
   required UrlGuard urlGuard,
@@ -456,50 +653,122 @@ ContextualMemorySemanticRanker embeddingRankFor({
   RemoteEmbeddingAuthorization? remoteAuthorized,
   Future<List<int>> Function(String query, List<String> candidates)?
   localFallback,
+  MediaUsageRecorderResolver? usageRecorderFor,
 }) {
-  final provider = EmbeddingMemoryRanker(
-    embedTexts: ({required owner, required ai, required texts}) async {
-      final binding = await BindingMatrix.forOwner(
-        owner,
-        database,
-      ).resolve(ai, ProviderCapability.embedding);
-      if (binding case Err<ResolvedBinding>()) {
-        return err<List<List<double>>>(FailureCode.modelUnavailable, '嵌入模型未配置');
+  Future<Result<List<List<double>>>> embedTexts({
+    required String owner,
+    required AiId ai,
+    required List<String> texts,
+    String? taskId,
+    String? requestId,
+  }) async {
+    final binding = await BindingMatrix.forOwner(
+      owner,
+      database,
+    ).resolve(ai, ProviderCapability.embedding);
+    if (binding case Err<ResolvedBinding>()) {
+      return err<List<List<double>>>(FailureCode.modelUnavailable, '嵌入模型未配置');
+    }
+    final resolved = await _credentialFor(
+      owner: owner,
+      providerId: binding.value.providerId,
+      database: database,
+      cipher: cipher,
+      urlGuard: urlGuard,
+      clock: clock,
+      capabilityLabel: '嵌入',
+    );
+    if (resolved case Err<_MediaTarget>(:final failure)) {
+      return Err<List<List<double>>>(failure);
+    }
+    final target = resolved.value;
+    // 云端 embedding 会把记忆/查询正文以明文发给第三方；必须另有独立
+    // 授权。未授权时抛给 rank 的 catch，走本地 Kurolace 或最新优先。
+    if (target.localPort == null) {
+      final authorized = remoteAuthorized;
+      if (authorized == null || !await authorized(owner, ai)) {
+        throw StateError('remote embedding not authorized');
       }
-      final resolved = await _credentialFor(
-        owner: owner,
-        providerId: binding.value.providerId,
-        database: database,
-        cipher: cipher,
-        urlGuard: urlGuard,
+    }
+    MediaCallMeter? meter;
+    if (usageRecorderFor != null && taskId != null && requestId != null) {
+      final recorder = usageRecorderFor(ownerId: owner, ai: ai);
+      // Conservative provable upper bound for input tokens: every byte-level
+      // BPE token covers at least one UTF-8 byte, so tokens <= input bytes.
+      var totalBytes = 0;
+      for (final text in texts) {
+        totalBytes += utf8.encode(text).length;
+      }
+      meter = _mediaCallMeter(
+        recorder: recorder,
         clock: clock,
-        capabilityLabel: '嵌入',
-      );
-      if (resolved case Err<_MediaTarget>(:final failure)) {
-        return Err<List<List<double>>>(failure);
-      }
-      final target = resolved.value;
-      // 云端 embedding 会把记忆/查询正文以明文发给第三方；必须另有独立
-      // 授权。未授权时抛给 rank 的 catch，走本地 Kurolace 或最新优先。
-      if (target.localPort == null) {
-        final authorized = remoteAuthorized;
-        if (authorized == null || !await authorized(owner, ai)) {
-          throw StateError('remote embedding not authorized');
-        }
-      }
-      return OpenAiCompatibleEmbeddingAdapter.withRequest(
-        _requestFor(target, request),
-      ).embed(
-        baseUrl: Uri.parse(target.baseUrl),
-        apiKey: target.apiKey,
+        requestId: requestId,
+        taskId: taskId,
+        capability: 'embedding',
+        origin: 'owner',
+        budgetLayer: BudgetLayer.b2DeepChat.name,
+        allowDegradedLayer: true,
+        backend: target.localPort == null ? 'cloud' : 'hostLocal',
+        providerId: target.providerId,
         model: binding.value.model,
-        texts: texts,
+        digestContent: <String, Object?>{
+          'v': 1,
+          'capability': 'embedding',
+          'provider': target.providerId,
+          'model': binding.value.model,
+          'textHashes': <String>[for (final text in texts) _sha256Hex(text)],
+        },
+        bounds: <UsageBound>[
+          UsageBound(
+            itemKey: 'total_tokens',
+            metric: 'tokens',
+            unit: 'token',
+            maxQuantity: BigInt.from(totalBytes),
+            proofKind: 'request_bytes',
+            proofVersion: 'embedding-utf8-bytes-v1',
+          ),
+        ],
       );
-    },
+    }
+    return OpenAiCompatibleEmbeddingAdapter.withRequest(
+      _requestFor(target, request),
+    ).embed(
+      baseUrl: Uri.parse(target.baseUrl),
+      apiKey: target.apiKey,
+      model: binding.value.model,
+      texts: texts,
+      usage: meter,
+    );
+  }
+
+  final provider = EmbeddingMemoryRanker(
+    embedTexts: ({required owner, required ai, required texts}) =>
+        embedTexts(owner: owner, ai: ai, texts: texts),
+    embedTextsWithTask:
+        ({
+          required owner,
+          required ai,
+          required texts,
+          String? taskId,
+          String? requestId,
+        }) => embedTexts(
+          owner: owner,
+          ai: ai,
+          texts: texts,
+          taskId: taskId,
+          requestId: requestId,
+        ),
   );
-  return (owner, ai, query, candidates) async {
+  return (owner, ai, query, candidates, {String? taskId, String? requestId}) async {
     try {
-      return await provider.rank(owner, ai, query, candidates);
+      return await provider.rank(
+        owner,
+        ai,
+        query,
+        candidates,
+        taskId: taskId,
+        requestId: requestId,
+      );
     } on Object {
       final fallback = localFallback;
       if (fallback == null) rethrow;

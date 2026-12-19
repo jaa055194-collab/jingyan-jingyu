@@ -613,10 +613,25 @@ class CallMediaService implements VoiceSessionHandler {
       await _sendError(runtime, FailureCode.invalidArgument.name);
       return;
     }
+    // T4: the per-turn business id is also the LLM request id; ASR/TTS get
+    // distinct attempt ids (`_asr`/`_tts`) under the same task.
+    final turnTaskId = _requestId(runtime.callId, seq);
     // 1) ASR：失败只提示不可用并继续会话。优先使用该 AI 的 asr 绑定。
     Result<AsrOutcome> asr;
     try {
-      asr = await _voice.transcribe(ai: runtime.ai, audio: bytes);
+      asr = await _voice.transcribe(
+        ai: runtime.ai,
+        audio: bytes,
+        usage: VoiceUsageRequest(
+          ownerId: runtime.principal.accountId,
+          ai: runtime.ai,
+          requestId: '${turnTaskId}_asr',
+          taskId: turnTaskId,
+          origin: 'call',
+          budgetLayer: BudgetLayer.b2DeepChat,
+          allowDegradedLayer: true,
+        ),
+      );
     } catch (_) {
       asr = const Ok<AsrOutcome>(AsrOutcome.degraded());
     }
@@ -663,7 +678,7 @@ class CallMediaService implements VoiceSessionHandler {
         visionSummary: visionContext == null
             ? null
             : _truncateText(visionContext, maxCallVisionSummaryChars),
-        requestId: _requestId(runtime.callId, seq),
+        requestId: turnTaskId,
       );
     } catch (_) {
       reply = err<String>(FailureCode.modelUnavailable, '通话回复失败');
@@ -688,7 +703,19 @@ class CallMediaService implements VoiceSessionHandler {
     runtime.activeTurn = _ActiveTurn(seq: seq, text: aiText);
     Result<SpeechOutcome> spoken;
     try {
-      spoken = await _voice.speak(ai: runtime.ai, text: aiText);
+      spoken = await _voice.speak(
+        ai: runtime.ai,
+        text: aiText,
+        usage: VoiceUsageRequest(
+          ownerId: runtime.principal.accountId,
+          ai: runtime.ai,
+          requestId: '${turnTaskId}_tts',
+          taskId: turnTaskId,
+          origin: 'call',
+          budgetLayer: BudgetLayer.b2DeepChat,
+          allowDegradedLayer: true,
+        ),
+      );
     } catch (_) {
       spoken = Ok<SpeechOutcome>(
         SpeechOutcome.textOnly(
@@ -828,9 +855,31 @@ class CallMediaService implements VoiceSessionHandler {
     }
     Result<VisionDescription> described;
     try {
+      // T4: call vision is a per-frame provider attempt under the current turn
+      // task id; the attempt id gets a `_vision_<n>` suffix (unique even when
+      // the frame arrives before any utterance, where turnSeq is 0).
+      final turnTaskId = _requestId(runtime.callId, runtime.turnSeq);
+      final visionSeq = ++runtime.visionSeq;
+      final usage = VisionUsageRequest(
+        ownerId: runtime.principal.accountId,
+        ai: runtime.ai,
+        requestId: '${turnTaskId}_vision_$visionSeq',
+        taskId: turnTaskId,
+        origin: 'call',
+        budgetLayer: BudgetLayer.b2DeepChat.name,
+        allowDegradedLayer: true,
+      );
       // 有模型接入绑定的真实实现走上下文端口（owner/AI 来自本通话会话）；
       // 既有实现/假实现继续走无上下文 `describe`，零改动。
-      described = vision is ContextualVisionUnderstanding
+      described = vision is MeteredContextualVisionUnderstanding
+          ? await vision.describeForMetered(
+              ownerAccountId: AccountId.parse(runtime.principal.accountId),
+              ai: runtime.ai,
+              imageBytes: bytes,
+              mime: mime,
+              usage: usage,
+            )
+          : vision is ContextualVisionUnderstanding
           ? await vision.describeFor(
               ownerAccountId: AccountId.parse(runtime.principal.accountId),
               ai: runtime.ai,
@@ -1075,6 +1124,9 @@ final class _CallSessionRuntime {
   int generation = 0;
   int turnSeq = 0;
   int lastSpeechSeq = 0;
+
+  /// Per-call vision frame counter (T4 attempt id suffix).
+  int visionSeq = 0;
 
   String? lastUserText;
   String? visionSummary;

@@ -360,7 +360,7 @@ class VoiceRoomService implements VoiceSessionHandler {
       });
       await _sendBytes(participant.socket, bytes);
     }
-    await _transcribeForListen(room, session.accountId, bytes);
+    await _transcribeForListen(room, session.accountId, bytes, seq);
   }
 
   Future<void> _handleAiPrompt(_Session session, Object? rawText) async {
@@ -431,10 +431,35 @@ class VoiceRoomService implements VoiceSessionHandler {
     _Room room,
     String speakerAccountId,
     Uint8List wav,
+    int seq,
   ) async {
     try {
       if (!await _listenEnabled(room.conversationId)) return;
-      final result = await _voice.transcribeAudio(audio: wav);
+      // T4: listen transcription is an independent ASR attempt attributed to
+      // the room's resolved group AI (`_resolveGroupAi`: the group owner's
+      // first active AI). If no AI can be resolved, keep the legacy unmetered
+      // default-vendor path and never invent an AI.
+      final target = await _resolveGroupAi(room.conversationId);
+      final Result<AsrOutcome> result;
+      if (target == null) {
+        result = await _voice.transcribeAudio(audio: wav);
+      } else {
+        final nowMicros = _clock.now().toUtc().microsecondsSinceEpoch;
+        final taskId =
+            'voice-room-listen-${sha256.convert(utf8.encode(room.conversationId)).toString().substring(0, 12)}-$nowMicros-$seq';
+        result = await _voice.transcribe(
+          ai: target.aiId,
+          audio: wav,
+          usage: VoiceUsageRequest(
+            ownerId: target.ownerAccountId,
+            ai: target.aiId,
+            requestId: '${taskId}_asr',
+            taskId: taskId,
+            origin: 'room',
+            budgetLayer: BudgetLayer.b2DeepChat,
+          ),
+        );
+      }
       final transcript = result.valueOrNull?.transcript;
       var text = transcript?.text.trim() ?? '';
       if (text.isEmpty) return;
@@ -496,6 +521,9 @@ class VoiceRoomService implements VoiceSessionHandler {
     final userText = bounded.isEmpty
         ? text
         : '群语音房旁听上下文（只含本人发言）：\n${bounded.join('\n')}\n\n点名提示：$text';
+    // T4: one business task per room prompt; the LLM uses the task id itself,
+    // TTS gets a distinct `_tts` attempt id under the same task.
+    final taskId = 'voice-room-ai-${now.microsecondsSinceEpoch}';
     Result<String> reply;
     try {
       reply = await brain.reply(
@@ -503,7 +531,7 @@ class VoiceRoomService implements VoiceSessionHandler {
         ai: target.aiId,
         conversationId: conversationId,
         userText: userText,
-        requestId: 'voice-room-ai-${now.microsecondsSinceEpoch}',
+        requestId: taskId,
       );
     } catch (_) {
       return err(FailureCode.modelUnavailable, '模型不可用');
@@ -520,7 +548,18 @@ class VoiceRoomService implements VoiceSessionHandler {
     }
     Result<SpeechOutcome> spoken;
     try {
-      spoken = await _voice.speak(ai: target.aiId, text: replyText);
+      spoken = await _voice.speak(
+        ai: target.aiId,
+        text: replyText,
+        usage: VoiceUsageRequest(
+          ownerId: target.ownerAccountId,
+          ai: target.aiId,
+          requestId: '${taskId}_tts',
+          taskId: taskId,
+          origin: 'room',
+          budgetLayer: BudgetLayer.b2DeepChat,
+        ),
+      );
     } catch (_) {
       return err(FailureCode.modelUnavailable, '语音不可用');
     }

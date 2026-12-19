@@ -29,6 +29,7 @@ import 'package:jingyu_host/src/security/url_guard.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
+import 'package:jingyu_host/src/storage/usage_recorder.dart';
 import 'package:test/test.dart';
 
 ImageAttachmentStore attachmentStore(AttachmentService service) => (
@@ -44,6 +45,42 @@ ImageAttachmentStore attachmentStore(AttachmentService service) => (
             attachmentId: attachmentId,
           )).map((content) => (mime: content.mime, bytes: content.bytes)),
 );
+
+final class _RecorderStub implements UsageRecorder {
+  const _RecorderStub();
+
+  @override
+  Future<Result<UsageReservation>> reserve(
+    UsageAttemptContext context,
+    List<UsageBound> bounds,
+  ) async => throw StateError('reserve must not run on replay/conflict');
+
+  @override
+  Future<Result<UsageReservation>> claimDispatch(
+    String requestId, {
+    required int expectedRevision,
+  }) async => throw StateError('claimDispatch must not run on replay/conflict');
+
+  @override
+  Future<Result<void>> applyReceipt(
+    String requestId,
+    UsageEvidence evidence,
+  ) async => throw StateError('applyReceipt must not run on replay/conflict');
+
+  @override
+  Future<Result<void>> markUncertain(
+    String requestId, {
+    required String reason,
+  }) async => throw StateError('markUncertain must not run on replay/conflict');
+
+  @override
+  Future<Result<void>> confirmNoCharge(
+    String requestId, {
+    required String reason,
+    String? proofRef,
+  }) async =>
+      throw StateError('confirmNoCharge must not run on replay/conflict');
+}
 
 void main() {
   late Directory directory;
@@ -453,12 +490,40 @@ void main() {
       expect(stored.value['mime'], 'image/png');
       expect(stored.value['size'], 36);
 
+      // Same request id + identical content replays the stored result; no
+      // second provider call and no second usage effect.
       final replay = await service.generate(
+        ai,
+        requestId: 'same-request',
+        prompt: 'safe blue whale',
+        negativePrompt: 'no text',
+        style: 'watercolor',
+        aspectRatio: '16:9',
+        seed: 7,
+      );
+      expect(replay.value.toJson()['id'], first.value.toJson()['id']);
+      expect(calls, 1);
+
+      // With a real usage recorder injected, the replay is digest-checked:
+      // the same business request id with changed content is a conflict instead
+      // of silently replaying the earlier result.
+      final metered = ImageGenerationService.forOwner(
+        ownerId: owner,
+        db: db,
+        cipher: cipher,
+        urlGuard: guard,
+        clock: clock,
+        attachments: attachmentStore(attachments),
+        adapter: adapter,
+        usageRecorder: const _RecorderStub(),
+      );
+      final conflict = await metered.generate(
         ai,
         requestId: 'same-request',
         prompt: 'different prompt must not replay another result',
       );
-      expect(replay.value.toJson()['id'], first.value.toJson()['id']);
+      expect(conflict.failureOrNull?.code, FailureCode.conflict);
+      expect(conflict.failureOrNull?.message, 'Image request payload conflict');
       expect(calls, 1);
 
       // The canonical request is stored encrypted, never as searchable prompt text.
@@ -935,7 +1000,11 @@ void main() {
     },
   );
 
-  test('provider failure releases pending budget and daily cap slots', () async {
+  // Legacy path (no UsageRecorder injected): a post-send provider failure still
+  // releases the pending row. The metered pre-send vs post-send split
+  // (post-send marks usage uncertain and never deletes it) is covered in
+  // usage_integration_core_test.dart.
+  test('legacy provider failure releases pending budget and daily cap slots', () async {
     await bind();
     await service.updateSettings(ai, imageEnabled: true, dailyCap: 5);
     await configureBudget(daily: 5);

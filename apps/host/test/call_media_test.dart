@@ -9,11 +9,25 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
+import 'package:jingyu_host/src/composition/media_ports.dart';
+import 'package:jingyu_host/src/composition/usage_recording.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
+import 'package:jingyu_host/src/models/binding_matrix.dart';
+import 'package:jingyu_host/src/models/binding_migrations.dart';
+import 'package:jingyu_host/src/models/budget_configuration.dart';
+import 'package:jingyu_host/src/models/budget_timezone_migration.dart';
+import 'package:jingyu_host/src/models/models_migrations.dart';
+import 'package:jingyu_host/src/models/provider_registry.dart';
+import 'package:jingyu_host/src/models/usage_accounting_migrations.dart';
+import 'package:jingyu_host/src/models/usage_meter.dart';
+import 'package:jingyu_host/src/models/usage_migrations.dart';
+import 'package:jingyu_host/src/security/guarded_http.dart';
+import 'package:jingyu_host/src/security/url_guard.dart';
 import 'package:jingyu_host/src/social/private_conversation_migration.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
@@ -37,6 +51,17 @@ const _migrations = <Migration>[
   aiIdentityMigration,
   privateConversationMigration,
   ...voiceMigrations,
+];
+
+/// Extra migrations for T4 metered call tests: provider registry, binding
+/// matrix and the new usage ledger.
+const _meteredMigrations = <Migration>[
+  ..._migrations,
+  ...modelsMigrations,
+  ...usageMigrations,
+  budgetTimezoneMigration,
+  usageAccountingMigration,
+  bindingMigration,
 ];
 
 const _owner = 'owner';
@@ -254,6 +279,16 @@ class _Session {
   final Future<void> done;
 }
 
+typedef _CallGatewayBuilder =
+    Future<VoiceGateway> Function(
+      SqliteVoiceProfiles profiles,
+      FakeClock clock,
+      SqliteDatabase db,
+      AesGcmColumnCipher cipher,
+      _TestTts tts,
+      FakeAsrAdapter asr,
+    );
+
 class _Fixture {
   _Fixture._({
     required this.directory,
@@ -292,11 +327,13 @@ class _Fixture {
     VisionUnderstanding? vision,
     String asrText = '你好呀',
     bool asrAvailable = true,
+    List<Migration>? migrations,
+    _CallGatewayBuilder? gatewayBuilder,
   }) async {
     final directory = await Directory.systemTemp.createTemp('call-media-');
     final db = await SqliteDatabase.open(
       '${directory.path}/host.sqlite',
-      migrations: _migrations,
+      migrations: migrations ?? _migrations,
     );
     final clock = FakeClock(DateTime.utc(2026, 1, 1));
     final cipher = AesGcmColumnCipher(List<int>.generate(32, (i) => i));
@@ -334,12 +371,21 @@ class _Fixture {
     final ttsAdapter =
         tts ?? _TestTts(available: ttsAvailable, audio: _mp3Bytes);
     final asrAdapter = FakeAsrAdapter(available: asrAvailable, text: asrText);
-    final gateway = VoiceGateway(
-      profiles: profiles,
-      tts: ttsAdapter,
-      asr: asrAdapter,
-      clock: clock,
-    );
+    final gateway = gatewayBuilder != null
+        ? await gatewayBuilder(
+            profiles,
+            clock,
+            db,
+            cipher,
+            ttsAdapter,
+            asrAdapter,
+          )
+        : VoiceGateway(
+            profiles: profiles,
+            tts: ttsAdapter,
+            asr: asrAdapter,
+            clock: clock,
+          );
     final brainAdapter = brain ?? _TestBrain();
     final service = CallMediaService(
       database: db,
@@ -921,6 +967,224 @@ void main() {
     });
   });
 
+  group('T4 call metering', () {
+    test('ASR/TTS settle under call task ids; denial degrades to text', () async {
+      final httpPaths = <String>[];
+      Future<Result<GuardedResponse>> http(
+        String method,
+        Uri uri, {
+        Map<String, String> headers = const <String, String>{},
+        List<int>? body,
+      }) async {
+        httpPaths.add(uri.path);
+        if (uri.path.endsWith('/audio/speech')) {
+          return Ok<GuardedResponse>(
+            GuardedResponse(
+              statusCode: 200,
+              headers: const <String, List<String>>{
+                'content-type': <String>['audio/mpeg'],
+              },
+              body: _mp3Bytes,
+            ),
+          );
+        }
+        if (uri.path.endsWith('/audio/transcriptions')) {
+          return Ok<GuardedResponse>(
+            GuardedResponse(
+              statusCode: 200,
+              headers: const <String, List<String>>{
+                'content-type': <String>['application/json'],
+              },
+              body: utf8.encode(jsonEncode(<String, Object?>{'text': '你好呀'})),
+            ),
+          );
+        }
+        return Ok<GuardedResponse>(
+          GuardedResponse(
+            statusCode: 404,
+            headers: const <String, List<String>>{},
+            body: utf8.encode('{}'),
+          ),
+        );
+      }
+
+      Future<Result<void>> configure(
+        SqliteDatabase db,
+        FakeClock clock, {
+        required int mediaLimit,
+      }) => BudgetConfiguration.forOwner(
+        ownerId: _owner,
+        db: db,
+        clock: clock,
+      ).configure(
+        _aiId,
+        UsageBudget(
+          dailyTokens: 10000,
+          layerLimits: <BudgetLayer, int>{
+            for (final layer in BudgetLayer.values)
+              layer: layer == BudgetLayer.b2DeepChat ? 5000 : 0,
+          },
+          capabilityLimits: <ProviderCapability, int>{
+            for (final capability in ProviderCapability.values)
+              capability:
+                  capability == ProviderCapability.tts ||
+                      capability == ProviderCapability.asr
+                  ? mediaLimit
+                  : 0,
+          },
+        ),
+        offsetMinutes: 0,
+      );
+
+      f = await _createFixture(
+        migrations: _meteredMigrations,
+        gatewayBuilder: (profiles, clock, db, cipher, tts, asr) async {
+          final guard = UrlGuard(
+            resolver: (_) async =>
+                <InternetAddress>[InternetAddress('8.8.8.8')],
+          );
+          final providers = ProviderRegistry.forOwner(
+            ownerId: _owner,
+            db: db,
+            cipher: cipher,
+            urlGuard: guard,
+            clock: clock,
+          );
+          final providerId = (await providers.create(
+            name: 'media',
+            baseUrl: 'https://media.example/v1',
+            apiKey: 'media-secret',
+            capabilities: <ProviderCapability>{
+              ProviderCapability.tts,
+              ProviderCapability.asr,
+            },
+          )).value.id;
+          final bindings = BindingMatrix.forOwner(_owner, db);
+          for (final (capability, model) in <(ProviderCapability, String)>[
+            (ProviderCapability.tts, 'tts-model'),
+            (ProviderCapability.asr, 'asr-model'),
+          ]) {
+            final bound = await bindings.set(
+              _aiId,
+              capability,
+              providerId: providerId,
+              model: model,
+            );
+            expect(bound.isOk, isTrue, reason: '${bound.failureOrNull}');
+          }
+          final configured = await configure(db, clock, mediaLimit: 100);
+          expect(
+            configured.isOk,
+            isTrue,
+            reason: '${configured.failureOrNull}',
+          );
+          return VoiceGateway(
+            profiles: profiles,
+            tts: tts,
+            asr: asr,
+            clock: clock,
+            usageRecorderFor: ({required ownerId, required ai}) =>
+                usageRecorderFor(
+                  db: db,
+                  clock: clock,
+                  ownerId: ownerId,
+                  ai: ai,
+                ),
+            ttsBindingResolver: ttsBindingResolverFor(
+              database: db,
+              cipher: cipher,
+              urlGuard: guard,
+              clock: clock,
+              request: http,
+            ),
+            asrBindingResolver: asrBindingResolverFor(
+              database: db,
+              cipher: cipher,
+              urlGuard: guard,
+              clock: clock,
+              request: http,
+            ),
+          );
+        },
+      );
+      final session = await _answerCall(f, 'c1');
+      _sendUtterance(session.socket, _wav());
+      await f.idle('c1');
+
+      expect(_types(session.socket), contains(VoiceHostFrameType.speech));
+      final callHash = sha256
+          .convert(utf8.encode('c1'))
+          .toString()
+          .substring(0, 16);
+      final task1 = 'call_${callHash}_1';
+      final attempts = await f.db.query(
+        'SELECT * FROM usage_attempts ORDER BY request_id',
+      );
+      expect(attempts.map((row) => row['request_id']), <String>[
+        '${task1}_asr',
+        '${task1}_tts',
+      ]);
+      expect(attempts.every((row) => row['task_id'] == task1), isTrue);
+      expect(attempts.map((row) => row['capability']), <String>['asr', 'tts']);
+      expect(attempts.every((row) => row['origin'] == 'call'), isTrue);
+      expect(attempts.every((row) => row['state'] == 'settled'), isTrue);
+
+      final asrItems = await f.db.query(
+        "SELECT i.item_key,i.actual FROM usage_items i JOIN usage_attempts a ON a.attempt_pk=i.attempt_pk WHERE a.request_id=?",
+        ['${task1}_asr'],
+      );
+      expect(asrItems.single['item_key'], 'audio_ms');
+      expect(asrItems.single['actual'], '100');
+      final ttsItems = await f.db.query(
+        "SELECT i.item_key,i.actual FROM usage_items i JOIN usage_attempts a ON a.attempt_pk=i.attempt_pk WHERE a.request_id=?",
+        ['${task1}_tts'],
+      );
+      expect(ttsItems.single['item_key'], 'tts_characters');
+      expect(ttsItems.single['actual'], '9');
+
+      // Deny both media capabilities for the second turn: ASR degrades to the
+      // honest notice, the brain/TTS are never called, no fake audio is sent.
+      final denied = await configure(f.db, f.clock, mediaLimit: 0);
+      expect(denied.isOk, isTrue, reason: '${denied.failureOrNull}');
+      final speechFramesBefore = _payloads(
+        session.socket,
+        VoiceHostFrameType.speech,
+      ).length;
+      _sendUtterance(session.socket, _wav());
+      await f.idle('c1');
+      final task2 = 'call_${callHash}_2';
+      final deniedRows = await f.db.query(
+        'SELECT * FROM usage_attempts WHERE request_id=?',
+        ['${task2}_asr'],
+      );
+      expect(deniedRows, hasLength(1));
+      expect(deniedRows.single['state'], 'noCharge');
+      expect(deniedRows.single['reason'], 'limitExceeded');
+      expect(
+        await f.db.query('SELECT * FROM usage_attempts WHERE request_id=?', [
+          '${task2}_tts',
+        ]),
+        isEmpty,
+      );
+      final transcripts = _payloads(
+        session.socket,
+        VoiceHostFrameType.transcript,
+      );
+      expect(
+        transcripts.where((t) => t['text'] == callAsrUnavailableNotice),
+        hasLength(1),
+      );
+      expect(
+        _payloads(session.socket, VoiceHostFrameType.speech).length,
+        speechFramesBefore,
+      );
+      expect(f.brain.calls, 1);
+      expect(httpPaths.where((p) => p.endsWith('/audio/speech')), hasLength(1));
+      await session.socket.endPeer();
+      await session.done;
+    });
+  });
+
   group('interrupt', () {
     test('in-flight brain result is discarded and marked truncated', () async {
       final gate = Completer<void>();
@@ -1278,6 +1542,8 @@ Future<_Fixture> _createFixture({
   VisionUnderstanding? vision,
   String asrText = '你好呀',
   bool asrAvailable = true,
+  List<Migration>? migrations,
+  _CallGatewayBuilder? gatewayBuilder,
 }) => _Fixture.create(
   ttsAvailable: ttsAvailable,
   tts: tts,
@@ -1285,4 +1551,6 @@ Future<_Fixture> _createFixture({
   vision: vision,
   asrText: asrText,
   asrAvailable: asrAvailable,
+  migrations: migrations,
+  gatewayBuilder: gatewayBuilder,
 );

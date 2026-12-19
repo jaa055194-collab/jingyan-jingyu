@@ -23,6 +23,19 @@ typedef ContextualMemorySemanticRanker =
       List<String> candidates,
     );
 
+/// Task-aware sibling used by T4 usage metering. `taskId`/`requestId` are
+/// derived inside [OwnerSemanticMemory.rank] from trusted host context (source
+/// message + AI profile), never from message text.
+typedef ContextualTaskMemorySemanticRanker =
+    Future<List<int>> Function(
+      String owner,
+      AiId ai,
+      String query,
+      List<String> candidates, {
+      String? taskId,
+      String? requestId,
+    });
+
 final class SemanticMemoryUse {
   SemanticMemoryUse._(
     this.owner,
@@ -53,6 +66,7 @@ final class OwnerSemanticMemory {
     required this.clock,
     this.ranker,
     this.contextualRanker,
+    this.contextualTaskRanker,
   });
 
   final Database database;
@@ -67,6 +81,11 @@ final class OwnerSemanticMemory {
   /// When present it takes precedence over [ranker]; a thrown error preserves
   /// the original latest-first fallback.
   final ContextualMemorySemanticRanker? contextualRanker;
+
+  /// Optional task-aware provider-embedding ranker (T4 metering). Takes
+  /// precedence over [contextualRanker]; composition wires it with the usage
+  /// recorder, while tests/legacy assemblies keep using [contextualRanker].
+  final ContextualTaskMemorySemanticRanker? contextualTaskRanker;
 
   static const maxInjectedEntries = 5;
   static const maxInjectedBytes = 1024;
@@ -149,7 +168,8 @@ VALUES(?,?,?,?,?,?)''',
   }) async {
     final engine = ranker;
     final contextual = contextualRanker;
-    if (engine == null && contextual == null) return null;
+    final taskRanker = contextualTaskRanker;
+    if (engine == null && contextual == null && taskRanker == null) return null;
     final prepared = await database.transaction((tx) async {
       final settings = await _settingsRow(tx, owner, ai);
       if (settings?['semantic_enabled'] != 1) return null;
@@ -213,7 +233,21 @@ ORDER BY created_at DESC,id DESC''',
     });
     if (prepared == null) return null;
     try {
-      final ranked = contextual != null
+      // Trusted ids for one S2 reply turn: the same `od_<hash>` business task
+      // as the reply claim, plus a distinct embedding provider attempt.
+      final taskId = taskRanker == null
+          ? null
+          : 'od_${sha256.convert(utf8.encode(jsonEncode([sourceMessageId, ai.value]))).toString().substring(0, 56)}';
+      final ranked = taskRanker != null
+          ? await taskRanker(
+              owner,
+              ai,
+              prepared.query,
+              prepared.candidates,
+              taskId: taskId,
+              requestId: taskId == null ? null : '${taskId}_embedding',
+            )
+          : contextual != null
           ? await contextual(owner, ai, prepared.query, prepared.candidates)
           : await engine!(prepared.query, prepared.candidates);
       final seen = <int>{};

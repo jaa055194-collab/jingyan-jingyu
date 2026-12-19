@@ -98,19 +98,69 @@ typedef VisionDescribeCall =
       required String mime,
     });
 
+/// T4 metering identity for one vision provider attempt. Trusted call-site
+/// context (owner, AI, task and attempt ids); never sourced from request text.
+final class VisionUsageRequest {
+  const VisionUsageRequest({
+    required this.ownerId,
+    required this.ai,
+    required this.requestId,
+    required this.taskId,
+    required this.origin,
+    required this.budgetLayer,
+    this.allowDegradedLayer = false,
+  });
+
+  final String ownerId;
+  final AiId ai;
+  final String requestId;
+  final String taskId;
+  final String origin;
+  final String budgetLayer;
+
+  /// Trusted gateway policy: B2 degraded still serves the owner's private chat.
+  final bool allowDegradedLayer;
+}
+
+/// 计量版厂商视觉调用：composition 在该回调内构建计量计划并交给适配器。
+typedef VisionDescribeCallWithUsage =
+    Future<Result<String>> Function({
+      required VisionModelTarget target,
+      required List<int> imageBytes,
+      required String mime,
+      required VisionUsageRequest usage,
+    });
+
+/// 可选计量端口：仅真实 composition 实现；测试 Fake 继续只实现旧接口。
+abstract interface class MeteredContextualVisionUnderstanding
+    implements ContextualVisionUnderstanding {
+  Future<Result<VisionDescription>> describeForMetered({
+    required AccountId ownerAccountId,
+    required AiId ai,
+    required List<int> imageBytes,
+    required String mime,
+    required VisionUsageRequest usage,
+  });
+}
+
 /// 真实消费者实现：校验帧边界 → 解析绑定 → 调厂商适配器 → 返回临时描述。
 ///
 /// 兼容既有 [VisionUnderstanding.describe]：没有 AI 上下文时无法解析绑定，
 /// 因此诚实返回不可用；通话路径走 [describeFor]。
 final class BindingVisionUnderstanding
-    implements ContextualVisionUnderstanding {
+    implements MeteredContextualVisionUnderstanding {
   BindingVisionUnderstanding({
     required this.targets,
     required this.describeImage,
+    this.describeImageMetered,
   });
 
   final VisionTargetResolver targets;
   final VisionDescribeCall describeImage;
+
+  /// Optional metered vendor call; when omitted, the legacy unmetered callback
+  /// is used (keeps fakes/old assemblies working).
+  final VisionDescribeCallWithUsage? describeImageMetered;
 
   static const int maxImageBytes = 2 * 1024 * 1024;
 
@@ -155,11 +205,62 @@ final class BindingVisionUnderstanding
     }
     return Ok<VisionDescription>(VisionDescription(summary: summary));
   }
+
+  @override
+  Future<Result<VisionDescription>> describeForMetered({
+    required AccountId ownerAccountId,
+    required AiId ai,
+    required List<int> imageBytes,
+    required String mime,
+    required VisionUsageRequest usage,
+  }) async {
+    if (usage.ownerId != ownerAccountId.value || usage.ai != ai) {
+      return err<VisionDescription>(FailureCode.invalidArgument, '视觉理解计量上下文不匹配');
+    }
+    if (imageBytes.isEmpty ||
+        imageBytes.length > maxImageBytes ||
+        !voiceVisionMimeTypes.contains(mime)) {
+      return err<VisionDescription>(FailureCode.invalidArgument, '视觉理解请求参数非法');
+    }
+    final resolved = await targets(owner: ownerAccountId, ai: ai);
+    if (resolved case Err<VisionModelTarget>(:final failure)) {
+      return Err<VisionDescription>(failure);
+    }
+    final target = resolved.value;
+    final metered = describeImageMetered;
+    final described = metered == null
+        ? await describeImage(
+            target: target,
+            imageBytes: imageBytes,
+            mime: mime,
+          )
+        : await metered(
+            target: target,
+            imageBytes: imageBytes,
+            mime: mime,
+            usage: usage,
+          );
+    if (described case Err<String>(:final failure)) {
+      return Err<VisionDescription>(failure);
+    }
+    final summary = described.value.trim();
+    if (summary.isEmpty) {
+      return err<VisionDescription>(
+        FailureCode.modelUnavailable,
+        '视觉理解未返回可用描述',
+      );
+    }
+    return Ok<VisionDescription>(VisionDescription(summary: summary));
+  }
 }
 
 /// 默认装配入口：composition 注入绑定解析与厂商调用；未配置时通话仍可纯语音。
 VisionUnderstanding buildVisionUnderstanding({
   required VisionTargetResolver targets,
   required VisionDescribeCall describeImage,
-}) =>
-    BindingVisionUnderstanding(targets: targets, describeImage: describeImage);
+  VisionDescribeCallWithUsage? describeImageMetered,
+}) => BindingVisionUnderstanding(
+  targets: targets,
+  describeImage: describeImage,
+  describeImageMetered: describeImageMetered,
+);

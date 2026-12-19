@@ -16,6 +16,7 @@ import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../security/guarded_http.dart';
+import '../storage/usage_recorder.dart';
 import 'voice_audio.dart';
 import 'voice_gateway.dart';
 
@@ -61,7 +62,7 @@ Uri? _endpoint(String baseUrl, String suffix) {
 }
 
 /// OpenAI 兼容 `/v1/audio/speech` 合成适配器。
-class OpenAiCompatibleTtsAdapter implements TtsAdapter {
+class OpenAiCompatibleTtsAdapter implements TtsAdapter, MeteredTtsAdapter {
   OpenAiCompatibleTtsAdapter({
     required VoiceGuardedRequest request,
     required VoiceVendorConfigResolver resolveConfig,
@@ -89,6 +90,38 @@ class OpenAiCompatibleTtsAdapter implements TtsAdapter {
     required String voiceId,
     required String text,
     required Map<String, Object?> params,
+  }) => _synthesize(
+    provider: provider,
+    model: model,
+    voiceId: voiceId,
+    text: text,
+    params: params,
+  );
+
+  @override
+  Future<Result<SpeechArtifact>> synthesizeMetered({
+    required String provider,
+    required String model,
+    required String voiceId,
+    required String text,
+    required Map<String, Object?> params,
+    required VoiceUsagePlan usage,
+  }) => _synthesize(
+    provider: provider,
+    model: model,
+    voiceId: voiceId,
+    text: text,
+    params: params,
+    usage: usage,
+  );
+
+  Future<Result<SpeechArtifact>> _synthesize({
+    required String provider,
+    required String model,
+    required String voiceId,
+    required String text,
+    required Map<String, Object?> params,
+    VoiceUsagePlan? usage,
   }) async {
     if (provider.trim().isEmpty ||
         model.trim().isEmpty ||
@@ -130,51 +163,123 @@ class OpenAiCompatibleTtsAdapter implements TtsAdapter {
       payload['instructions'] = instructions;
     }
 
-    final response = await _request(
-      'POST',
-      endpoint,
-      headers: {
-        'content-type': 'application/json',
-        'authorization': 'Bearer ${config.apiKey}',
-      },
-      body: utf8.encode(jsonEncode(payload)),
-    );
-    if (response.isErr) {
-      final code = response.failureOrNull!.code == FailureCode.forbidden
-          ? FailureCode.forbidden
-          : FailureCode.modelUnavailable;
-      return err<SpeechArtifact>(code, 'TTS 厂商请求失败');
+    // T4: local validation, credentials and endpoint checks are complete. The
+    // reservation/claim runs immediately before the first outbound byte; a
+    // refused claim means the provider is never called.
+    var submitted = false;
+    final plan = usage;
+    if (plan != null) {
+      final acquired = await acquireVoiceUsage(plan);
+      if (acquired case Err<VoiceUsagePermit>(:final failure)) {
+        return Err<SpeechArtifact>(failure);
+      }
+      // `notMetered` means: send without recording; never claim receipts.
+      submitted = acquired.value.metered;
     }
-    final value = response.value;
-    if (value.statusCode == 401 || value.statusCode == 403) {
-      return err<SpeechArtifact>(FailureCode.forbidden, 'TTS 厂商授权失败');
+    try {
+      final response = await _request(
+        'POST',
+        endpoint,
+        headers: {
+          'content-type': 'application/json',
+          'authorization': 'Bearer ${config.apiKey}',
+        },
+        body: utf8.encode(jsonEncode(payload)),
+      );
+      if (response.isErr) {
+        if (submitted && plan != null) {
+          await markVoiceUsageUncertain(plan, 'transportFailure');
+        }
+        final code = response.failureOrNull!.code == FailureCode.forbidden
+            ? FailureCode.forbidden
+            : FailureCode.modelUnavailable;
+        return err<SpeechArtifact>(code, 'TTS 厂商请求失败');
+      }
+      final value = response.value;
+      if (value.statusCode == 401 || value.statusCode == 403) {
+        if (submitted && plan != null) {
+          await markVoiceUsageUncertain(plan, 'providerAuthFailure');
+        }
+        return err<SpeechArtifact>(FailureCode.forbidden, 'TTS 厂商授权失败');
+      }
+      if (value.statusCode == 429) {
+        if (submitted && plan != null) {
+          await markVoiceUsageUncertain(plan, 'providerRateLimited');
+        }
+        return err<SpeechArtifact>(FailureCode.rateLimited, 'TTS 厂商限流');
+      }
+      if (value.statusCode != 200 || value.body.isEmpty) {
+        // A successful status with an empty body may still have been billed;
+        // never treat it as a known zero.
+        if (submitted && plan != null) {
+          await markVoiceUsageUncertain(
+            plan,
+            value.statusCode != 200
+                ? 'providerHttp${value.statusCode}'
+                : 'providerEmptyBody',
+          );
+        }
+        return err<SpeechArtifact>(FailureCode.modelUnavailable, 'TTS 厂商不可用');
+      }
+      // 真实响应字节原样交给播放链；音频不落盘，只用内容哈希做 opaque 句柄。
+      // 时长只在厂商返回可解析的 WAV 时本地计算，其它格式未知如实记 0。
+      final bytes = Uint8List.fromList(value.body);
+      final digest = sha256.convert(bytes).toString();
+      final duration = format == 'wav'
+          ? (PcmAudio.fromWav(bytes)?.duration ?? Duration.zero)
+          : Duration.zero;
+      if (plan != null && submitted) {
+        final providerRef = _providerRequestRef(value.headers);
+        await applyVoiceReceipt(
+          plan,
+          UsageEvidence(
+            items: <UsageMeasuredItem>[
+              UsageMeasuredItem(
+                itemKey: 'tts_characters',
+                metric: 'characters',
+                unit: 'character',
+                actual: BigInt.from(text.runes.length),
+                source: 'request_fact',
+                confidence: 'exact',
+                status: 'known',
+              ),
+              if (duration.inMilliseconds > 0)
+                UsageMeasuredItem(
+                  itemKey: 'tts_audio_ms',
+                  metric: 'audio_ms',
+                  unit: 'audio_ms',
+                  actual: BigInt.from(duration.inMilliseconds),
+                  source: 'provider_receipt',
+                  confidence: 'derived',
+                  status: 'known',
+                ),
+            ],
+            finality: 'final',
+            evidenceSource: 'adapter',
+            eventId: providerRef ?? 'adapter-final',
+            providerRequestRef: providerRef,
+          ),
+        );
+      }
+      return Ok<SpeechArtifact>(
+        SpeechArtifact(
+          ref: 'vendor-tts:${digest.substring(0, 24)}',
+          duration: duration,
+          audio: bytes,
+          mimeType: mimeType,
+        ),
+      );
+    } catch (_) {
+      if (submitted && plan != null) {
+        await markVoiceUsageUncertain(plan, 'adapterException');
+      }
+      rethrow;
     }
-    if (value.statusCode == 429) {
-      return err<SpeechArtifact>(FailureCode.rateLimited, 'TTS 厂商限流');
-    }
-    if (value.statusCode != 200 || value.body.isEmpty) {
-      return err<SpeechArtifact>(FailureCode.modelUnavailable, 'TTS 厂商不可用');
-    }
-    // 真实响应字节原样交给播放链；音频不落盘，只用内容哈希做 opaque 句柄。
-    // 时长只在厂商返回可解析的 WAV 时本地计算，其它格式未知如实记 0。
-    final bytes = Uint8List.fromList(value.body);
-    final digest = sha256.convert(bytes).toString();
-    final duration = format == 'wav'
-        ? (PcmAudio.fromWav(bytes)?.duration ?? Duration.zero)
-        : Duration.zero;
-    return Ok<SpeechArtifact>(
-      SpeechArtifact(
-        ref: 'vendor-tts:${digest.substring(0, 24)}',
-        duration: duration,
-        audio: bytes,
-        mimeType: mimeType,
-      ),
-    );
   }
 }
 
 /// OpenAI 兼容 `/v1/audio/transcriptions` 转写适配器。
-class OpenAiCompatibleAsrAdapter implements AsrAdapter {
+class OpenAiCompatibleAsrAdapter implements AsrAdapter, MeteredAsrAdapter {
   OpenAiCompatibleAsrAdapter({
     required VoiceGuardedRequest request,
     required VoiceVendorConfigResolver resolveConfig,
@@ -192,7 +297,19 @@ class OpenAiCompatibleAsrAdapter implements AsrAdapter {
   static final _random = Random.secure();
 
   @override
-  Future<Result<Transcript>> transcribe({required List<int> audio}) async {
+  Future<Result<Transcript>> transcribe({required List<int> audio}) =>
+      _transcribe(audio: audio);
+
+  @override
+  Future<Result<Transcript>> transcribeMetered({
+    required List<int> audio,
+    required VoiceUsagePlan usage,
+  }) => _transcribe(audio: audio, usage: usage);
+
+  Future<Result<Transcript>> _transcribe({
+    required List<int> audio,
+    VoiceUsagePlan? usage,
+  }) async {
     if (audio.isEmpty) {
       return err<Transcript>(FailureCode.invalidArgument, '音频为空');
     }
@@ -225,41 +342,126 @@ class OpenAiCompatibleAsrAdapter implements AsrAdapter {
     final tail = utf8.encode('\r\n--$boundary--\r\n');
     final body = <int>[...head, ...audio, ...tail];
 
-    final response = await _request(
-      'POST',
-      endpoint,
-      headers: {
-        'content-type': 'multipart/form-data; boundary=$boundary',
-        'authorization': 'Bearer ${config.apiKey}',
-      },
-      body: body,
-    );
-    if (response.isErr) {
-      final code = response.failureOrNull!.code == FailureCode.forbidden
-          ? FailureCode.forbidden
-          : FailureCode.unavailable;
-      return err<Transcript>(code, 'ASR 厂商请求失败');
-    }
-    final value = response.value;
-    if (value.statusCode == 401 || value.statusCode == 403) {
-      return err<Transcript>(FailureCode.forbidden, 'ASR 厂商授权失败');
-    }
-    if (value.statusCode == 429) {
-      return err<Transcript>(FailureCode.rateLimited, 'ASR 厂商限流');
-    }
-    if (value.statusCode != 200) {
-      return err<Transcript>(FailureCode.unavailable, 'ASR 厂商不可用');
+    // T4: reserve/claim at the outbound boundary, after local validation and
+    // credential/endpoint checks and immediately before the provider request.
+    var submitted = false;
+    final plan = usage;
+    if (plan != null) {
+      final acquired = await acquireVoiceUsage(plan);
+      if (acquired case Err<VoiceUsagePermit>(:final failure)) {
+        return Err<Transcript>(failure);
+      }
+      submitted = acquired.value.metered;
     }
     try {
-      final decoded = jsonDecode(utf8.decode(value.body));
-      if (decoded is Map<String, dynamic> && decoded['text'] is String) {
-        return Ok<Transcript>(Transcript(text: decoded['text'] as String));
+      final response = await _request(
+        'POST',
+        endpoint,
+        headers: {
+          'content-type': 'multipart/form-data; boundary=$boundary',
+          'authorization': 'Bearer ${config.apiKey}',
+        },
+        body: body,
+      );
+      if (response.isErr) {
+        if (submitted && plan != null) {
+          await markVoiceUsageUncertain(plan, 'transportFailure');
+        }
+        final code = response.failureOrNull!.code == FailureCode.forbidden
+            ? FailureCode.forbidden
+            : FailureCode.unavailable;
+        return err<Transcript>(code, 'ASR 厂商请求失败');
       }
+      final value = response.value;
+      if (value.statusCode == 401 || value.statusCode == 403) {
+        if (submitted && plan != null) {
+          await markVoiceUsageUncertain(plan, 'providerAuthFailure');
+        }
+        return err<Transcript>(FailureCode.forbidden, 'ASR 厂商授权失败');
+      }
+      if (value.statusCode == 429) {
+        if (submitted && plan != null) {
+          await markVoiceUsageUncertain(plan, 'providerRateLimited');
+        }
+        return err<Transcript>(FailureCode.rateLimited, 'ASR 厂商限流');
+      }
+      if (value.statusCode != 200) {
+        if (submitted && plan != null) {
+          await markVoiceUsageUncertain(plan, 'providerHttp${value.statusCode}');
+        }
+        return err<Transcript>(FailureCode.unavailable, 'ASR 厂商不可用');
+      }
+      String? text;
+      try {
+        final decoded = jsonDecode(utf8.decode(value.body));
+        if (decoded is Map<String, dynamic> && decoded['text'] is String) {
+          text = decoded['text'] as String;
+        }
+      } catch (_) {
+        // Fall through to a safe unavailable result below.
+      }
+      if (text == null) {
+        if (submitted && plan != null) {
+          await markVoiceUsageUncertain(plan, 'malformedResponse');
+        }
+        return err<Transcript>(FailureCode.unavailable, 'ASR 响应无效');
+      }
+      if (plan != null && submitted) {
+        final providerRef = _providerRequestRef(value.headers);
+        final audioMs = plan.audioMs;
+        await applyVoiceReceipt(
+          plan,
+          UsageEvidence(
+            items: <UsageMeasuredItem>[
+              UsageMeasuredItem(
+                itemKey: 'audio_ms',
+                metric: 'audio_ms',
+                unit: 'audio_ms',
+                // When the decoded duration cannot be proven, the item is
+                // recorded as unknown (NULL), never as zero.
+                actual: audioMs == null ? null : BigInt.from(audioMs),
+                source: audioMs == null ? null : 'request_fact',
+                confidence: audioMs == null ? 'unknown' : 'exact',
+                status: audioMs == null ? 'unknown' : 'known',
+              ),
+            ],
+            finality: 'final',
+            evidenceSource: 'adapter',
+            eventId: providerRef ?? 'adapter-final',
+            providerRequestRef: providerRef,
+          ),
+        );
+      }
+      return Ok<Transcript>(Transcript(text: text));
     } catch (_) {
-      // Fall through to a safe unavailable result.
+      if (submitted && plan != null) {
+        await markVoiceUsageUncertain(plan, 'adapterException');
+      }
+      rethrow;
     }
-    return err<Transcript>(FailureCode.unavailable, 'ASR 响应无效');
   }
+}
+
+/// Provider-side request reference from the response headers, when present.
+/// Used only for reconciliation; never includes credentials or request bodies.
+String? _providerRequestRef(Map<String, List<String>> headers) {
+  const names = <String>{
+    'x-request-id',
+    'openai-request-id',
+    'x-trace-id',
+    'request-id',
+  };
+  for (final entry in headers.entries) {
+    if (!names.contains(entry.key.toLowerCase())) continue;
+    if (entry.value.isEmpty) continue;
+    final value = entry.value.first.trim();
+    if (value.isNotEmpty &&
+        value.length <= 256 &&
+        !RegExp(r'[\x00-\x20\x7f]').hasMatch(value)) {
+      return value;
+    }
+  }
+  return null;
 }
 
 typedef _AsrUploadFormat = ({String fileName, String mimeType});

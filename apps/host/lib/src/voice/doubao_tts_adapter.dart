@@ -15,6 +15,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../storage/usage_recorder.dart';
 import 'doubao_voice_config.dart';
 import 'doubao_ws_protocol.dart';
 import 'doubao_ws_transport.dart';
@@ -22,7 +23,7 @@ import 'voice_audio.dart';
 import 'voice_gateway.dart';
 
 /// 豆包双向流式 TTS 适配器。
-class DoubaoWebSocketTtsAdapter implements TtsAdapter {
+class DoubaoWebSocketTtsAdapter implements TtsAdapter, MeteredTtsAdapter {
   DoubaoWebSocketTtsAdapter({
     required this.config,
     DoubaoWsConnector? connect,
@@ -52,6 +53,38 @@ class DoubaoWebSocketTtsAdapter implements TtsAdapter {
     required String voiceId,
     required String text,
     required Map<String, Object?> params,
+  }) => _synthesize(
+    provider: provider,
+    model: model,
+    voiceId: voiceId,
+    text: text,
+    params: params,
+  );
+
+  @override
+  Future<Result<SpeechArtifact>> synthesizeMetered({
+    required String provider,
+    required String model,
+    required String voiceId,
+    required String text,
+    required Map<String, Object?> params,
+    required VoiceUsagePlan usage,
+  }) => _synthesize(
+    provider: provider,
+    model: model,
+    voiceId: voiceId,
+    text: text,
+    params: params,
+    usage: usage,
+  );
+
+  Future<Result<SpeechArtifact>> _synthesize({
+    required String provider,
+    required String model,
+    required String voiceId,
+    required String text,
+    required Map<String, Object?> params,
+    VoiceUsagePlan? usage,
   }) async {
     if (!config.ttsConfigured) {
       return err<SpeechArtifact>(FailureCode.modelUnavailable, '豆包 TTS 未配置');
@@ -72,24 +105,106 @@ class DoubaoWebSocketTtsAdapter implements TtsAdapter {
       'X-Api-Connect-Id': doubaoRandomUuid(),
       'X-Control-Require-Usage-Tokens-Return': '*',
     };
+    // T4: config/params/endpoint validation is complete. Reserve and claim
+    // immediately before opening the outbound connection; a refused claim
+    // never dials the vendor.
+    var submitted = false;
+    final plan = usage;
+    if (plan != null) {
+      final acquired = await acquireVoiceUsage(plan);
+      if (acquired case Err<VoiceUsagePermit>(:final failure)) {
+        return Err<SpeechArtifact>(failure);
+      }
+      // `notMetered` means: send without recording; never claim receipts.
+      submitted = acquired.value.metered;
+    }
+    Future<void> failUncertain(String reason) async {
+      if (submitted && plan != null) {
+        await markVoiceUsageUncertain(plan, reason);
+      }
+    }
+
     final WebSocket socket;
     try {
       socket = await _connect(endpoint, headers: headers).timeout(_timeout);
     } catch (_) {
+      await failUncertain('connectFailure');
       return err<SpeechArtifact>(FailureCode.modelUnavailable, '豆包 TTS 连接失败');
     }
+    Map<String, Object?>? providerUsage;
     try {
-      return await _exchange(
+      final result = await _exchange(
         socket,
         sessionId: sessionId,
         voiceId: voiceId.trim(),
         model: model.trim(),
         text: text,
         params: params,
+        onUsage: (usage) => providerUsage = usage,
       ).timeout(_timeout);
+      if (result.isErr) {
+        // Error frames, failed/cancelled sessions, missing audio: the request
+        // may have been processed/billed, so keep the hold unknown.
+        await failUncertain('providerFailure');
+        return result;
+      }
+      final artifact = result.value;
+      if (plan != null && submitted) {
+        final textWords = _nonNegativeInt(providerUsage?['text_words']);
+        final runes = text.runes.length;
+        await applyVoiceReceipt(
+          plan,
+          UsageEvidence(
+            items: <UsageMeasuredItem>[
+              UsageMeasuredItem(
+                itemKey: 'tts_characters',
+                metric: 'characters',
+                unit: 'character',
+                actual: BigInt.from(runes),
+                source: textWords != null && textWords == runes
+                    ? 'provider_receipt'
+                    : 'request_fact',
+                confidence: 'exact',
+                status: 'known',
+              ),
+              // Provider-billed characters (`text_words` includes spaces and
+              // punctuation). Record the provider number when it differs from
+              // the request rune count, as a measured-only item so the bounded
+              // `tts_characters` hold is not exceeded.
+              if (textWords != null && textWords != runes)
+                UsageMeasuredItem(
+                  itemKey: 'tts_provider_text_words',
+                  metric: 'characters',
+                  unit: 'character',
+                  actual: BigInt.from(textWords),
+                  source: 'provider_receipt',
+                  confidence: 'exact',
+                  status: 'known',
+                ),
+              if (artifact.duration.inMilliseconds > 0)
+                UsageMeasuredItem(
+                  itemKey: 'tts_audio_ms',
+                  metric: 'audio_ms',
+                  unit: 'audio_ms',
+                  actual: BigInt.from(artifact.duration.inMilliseconds),
+                  source: 'provider_receipt',
+                  confidence: 'derived',
+                  status: 'known',
+                ),
+            ],
+            finality: 'final',
+            evidenceSource: 'adapter',
+            eventId: sessionId,
+            providerRequestRef: sessionId,
+          ),
+        );
+      }
+      return Ok<SpeechArtifact>(artifact);
     } on TimeoutException {
+      await failUncertain('timeout');
       return err<SpeechArtifact>(FailureCode.modelUnavailable, '豆包 TTS 超时');
     } catch (_) {
+      await failUncertain('adapterException');
       return err<SpeechArtifact>(FailureCode.modelUnavailable, '豆包 TTS 失败');
     } finally {
       try {
@@ -105,6 +220,7 @@ class DoubaoWebSocketTtsAdapter implements TtsAdapter {
     required String model,
     required String text,
     required Map<String, Object?> params,
+    void Function(Map<String, Object?> usage)? onUsage,
   }) async {
     final iterator = StreamIterator<dynamic>(socket);
     final audio = BytesBuilder(copy: false);
@@ -184,6 +300,11 @@ class DoubaoWebSocketTtsAdapter implements TtsAdapter {
           continue;
         }
         if (!frame.isFullResponse) continue;
+        // T4: the provider returns billed usage (`text_words`) with
+        // SessionFinish (event 152) and/or UsageResponse (event 154) when the
+        // request header asks for it. Keep it for the usage receipt.
+        final usage = _usageFromFrame(frame);
+        if (usage != null) onUsage?.call(usage);
         final event = frame.event;
         if (event == DoubaoEventType.sessionFinished) {
           finished = true;
@@ -255,6 +376,27 @@ class DoubaoWebSocketTtsAdapter implements TtsAdapter {
     } on FormatException {
       return null;
     }
+  }
+
+  /// Extract `payload.usage` when a full server frame carries usage data.
+  /// Malformed payloads are ignored (the audio/session result still decides).
+  Map<String, Object?>? _usageFromFrame(DoubaoFrame frame) {
+    try {
+      final payload = frame.payloadJson();
+      final usage = payload['usage'];
+      if (usage is Map) return usage.cast<String, Object?>();
+    } on FormatException {
+      // Ignore malformed usage payloads.
+    }
+    return null;
+  }
+
+  static int? _nonNegativeInt(Object? value) {
+    if (value is int && value >= 0) return value;
+    if (value is num && value >= 0 && value == value.roundToDouble()) {
+      return value.toInt();
+    }
+    return null;
   }
 
   /// 仅保留文档允许的参数；未知键忽略，避免把任意 profile 参数直送厂商。

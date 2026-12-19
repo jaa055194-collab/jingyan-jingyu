@@ -49,6 +49,7 @@ import 'companion_ports.dart';
 import 'composition_inputs.dart';
 import 'image_approval_applier.dart';
 import 'media_ports.dart';
+import 'usage_recording.dart';
 
 typedef CompanionInputs = ({
   StoragePorts storage,
@@ -129,21 +130,33 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
         rerankerModelDir: '$kurolaceRoot/kurolace-reranker-tiny-zh-v1',
       );
   final kurolaceRanker = kurolaceRuntime.rank;
+  // T4: recorder resolver for provider embedding attempts. Noop without a
+  // complete budget configuration (legacy unmetered fallback).
+  recorder({required String ownerId, required AiId ai}) => usageRecorderFor(
+    db: storage.database,
+    clock: clock,
+    ownerId: ownerId,
+    ai: ai,
+  );
   final semanticMemory = OwnerSemanticMemory(
     database: storage.database,
     cipher: storage.cipher,
     clock: clock,
-    // 旧路径：内置 Kurolace；contextualRanker 提供时优先（有 embedding 绑定走
+    // 旧路径：内置 Kurolace；contextualTaskRanker 提供时优先（有 embedding 绑定走
     // Provider 向量检索，无绑定/失败回退 Kurolace，均不可用则保持最新优先）。
+    // T4: task-aware ranker receives the trusted source-message task/attempt id
+    // so the provider attempt is metered under the original AI; budget denial
+    // or unknown usage returns Err and falls back to Kurolace like any failure.
     // P0-C：云端 embedding 是明文外发，必须另有独立远程授权；在 M2 的每 AI
     // 召回授权落地前不注入 remoteAuthorized，默认拒绝云端出站，仅走本机路径。
     ranker: kurolaceRanker,
-    contextualRanker: embeddingRankFor(
+    contextualTaskRanker: embeddingRankFor(
       database: storage.database,
       cipher: storage.cipher,
       urlGuard: storage.urlGuard,
       clock: clock,
       localFallback: kurolaceRanker,
+      usageRecorderFor: recorder,
     ),
   );
   final aboutMeService = AboutMeService(
