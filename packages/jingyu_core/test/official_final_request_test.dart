@@ -2638,7 +2638,7 @@ void main() {
       },
     );
 
-    test('IANA-only snapshot keeps local time unknown', () {
+    test('IANA-only snapshot resolves local time from the pinned tzdb (T3)', () {
       final binding = _binding();
       final request = _project(
         binding,
@@ -2651,16 +2651,48 @@ void main() {
       final tail = request.segments.firstWhere(
         (segment) => segment.kind == OfficialSegmentKind.timeTail,
       );
-      expect(tail.content, contains('当前本地时间：未知（缺少时区偏移，不推断）'));
-      expect(tail.content, contains('时区：Asia/Shanghai（IANA；当前偏移未知）'));
+      // 2026-12-18T00:12Z is 08:12 in Asia/Shanghai; no offset was reported,
+      // so the evidence explicitly says the offset came from tzdb rules.
+      expect(tail.content, contains('当前本地时间：2026-12-18 08:12（周五）'));
+      expect(
+        tail.content,
+        contains('时区：Asia/Shanghai（IANA，UTC+08:00，按 tzdb 规则解析）'),
+      );
       expect(tail.content, contains('地点：未知（未提供，不依据时区推断）'));
+      final history = request.segments.firstWhere(
+        (segment) => segment.kind == OfficialSegmentKind.history,
+      );
+      // 2026-12-17T23:50Z == 2026-12-18 07:50 local.
+      expect(history.content, '[12-18 07:50] 旧消息');
+      final verdict = _verify(request, binding);
+      expect(verdict.ok, isTrue, reason: verdict.toString());
+      expect(verdict.checkOk('timeOnce'), isTrue);
+    });
+
+    test('an IANA id outside the pinned tzdb keeps local time unknown', () {
+      final binding = _binding();
+      final request = _project(
+        binding,
+        snapshot: _snapshot(ianaZone: 'Mars/Olympus', utcOffsetMinutes: null),
+        history: <ProjectedHistoryTurn>[
+          _turn('h-1', 'user', '旧消息', atUtc: _h1At),
+        ],
+        userInput: '几点了？',
+      );
+      final tail = request.segments.firstWhere(
+        (segment) => segment.kind == OfficialSegmentKind.timeTail,
+      );
+      expect(
+        tail.content,
+        contains('当前本地时间：未知（IANA 时区规则未覆盖，不推断）'),
+      );
+      expect(tail.content, contains('时区：Mars/Olympus（IANA；当前偏移未知）'));
       final history = request.segments.firstWhere(
         (segment) => segment.kind == OfficialSegmentKind.history,
       );
       expect(history.content, '[12-17 23:50 UTC] 旧消息');
       final verdict = _verify(request, binding);
       expect(verdict.ok, isTrue, reason: verdict.toString());
-      expect(verdict.checkOk('timeOnce'), isTrue);
     });
 
     test(

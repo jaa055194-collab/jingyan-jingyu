@@ -131,20 +131,25 @@ final class OwnerModelProactiveModule extends HostModule {
         ),
       );
     }
-    if (body.length != 9 ||
-        !const {
-          'expectedRevision',
-          'enabled',
-          'localMinute',
-          'offsetMinutes',
-          'quietStartMinute',
-          'quietEndMinute',
-          'intervalMinutes',
-          'expectedChatRevision',
-          'expectedGlobalRevision',
-        }.every(body.containsKey)) {
+    // R3/T3: `timeZoneId` is the single new OPTIONAL key. Old clients send the
+    // exact 9-key body and keep their zone untouched.
+    const requiredKeys = {
+      'expectedRevision',
+      'enabled',
+      'localMinute',
+      'offsetMinutes',
+      'quietStartMinute',
+      'quietEndMinute',
+      'intervalMinutes',
+      'expectedChatRevision',
+      'expectedGlobalRevision',
+    };
+    if (!requiredKeys.every(body.containsKey) ||
+        body.keys.any((key) => key != 'timeZoneId' && !requiredKeys.contains(key))) {
       return _invalid();
     }
+    final timeZoneId = body['timeZoneId'];
+    if (timeZoneId != null && timeZoneId is! String) return _invalid();
     final enabled = body['enabled'];
     final minute = body['localMinute'];
     final offset = body['offsetMinutes'];
@@ -177,6 +182,8 @@ final class OwnerModelProactiveModule extends HostModule {
           intervalMinutes: interval,
           expectedChatRevision: chat as int?,
           expectedGlobalRevision: globalRevision as int?,
+          timeZoneId: timeZoneId as String?,
+          timeZoneIdSpecified: body.containsKey('timeZoneId'),
         ),
       ),
     );

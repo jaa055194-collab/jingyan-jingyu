@@ -81,6 +81,7 @@ LifeComposition composeLife(LifeInputs inputs) {
         database: storage.database,
         messages: inputs.messages,
         clock: clock,
+        proactiveHistory: proactiveHistory,
       ),
     ),
     ownerModelProactiveModule: OwnerModelProactiveModule(

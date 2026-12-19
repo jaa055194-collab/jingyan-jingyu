@@ -13,6 +13,7 @@ import 'agent_policy_store.dart';
 import 'agent_schedule_routes.dart';
 import 'agent_schedules.dart';
 import 'agent_usage_report.dart';
+import '../storage/database.dart';
 
 const agentRunsRoute = '/api/v1/agent-runs';
 const agentRunRoute = '/api/v1/agent-runs/{runId}';
@@ -30,6 +31,7 @@ final class AgentEventBus {
     required AgentUsageReport usage,
     required Authenticator authenticate,
     AgentScheduleStore? schedules,
+    Database? database,
     Clock clock = const SystemClock(),
   }) : _runs = runs,
        _policies = policies,
@@ -37,6 +39,7 @@ final class AgentEventBus {
        _usage = usage,
        _authenticate = authenticate,
        _schedules = schedules,
+       _database = database,
        _clock = clock;
 
   final AgentRunControl _runs;
@@ -48,6 +51,10 @@ final class AgentEventBus {
   /// Null when the host assembled no schedule surface; the routes are then not
   /// mounted at all rather than mounted over a missing store.
   final AgentScheduleStore? _schedules;
+
+  /// Shared storage, used only to read the owner/AI IANA zone for the R3/T3
+  /// per-ID local projection. Null keeps the list endpoint on query-zone only.
+  final Database? _database;
   final Clock _clock;
   final Completer<void> _closed = Completer<void>();
   bool _closing = false;
@@ -77,6 +84,7 @@ final class AgentEventBus {
         store: schedules,
         clock: _clock,
         authenticate: _authenticate,
+        database: _database,
       );
     }
     router.get(agentRunsRoute, (request) async {

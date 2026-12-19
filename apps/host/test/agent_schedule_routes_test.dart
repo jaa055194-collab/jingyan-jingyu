@@ -293,6 +293,80 @@ void main() {
       400,
     );
   });
+
+  test(
+    'T3 per-ID projection: paused => plan_disabled; enabled => next due in the zone suggestion',
+    () async {
+      const allowed = {
+        'scheduleId',
+        'aiId',
+        'prompt',
+        'dueAt',
+        'recurrence',
+        'enabled',
+        'deliverToChat',
+        'allowedToolIds',
+        'budgetCaps',
+        'lastRunId',
+        'lastStatus',
+        'lastDeliveryStatus',
+        'lastFiredAt',
+        'consumedAt',
+        'createdAt',
+        'updatedAt',
+        'nextDueUtc',
+        'nextDueLocal',
+        'pendingState',
+        'lastSkipReason',
+      };
+      List<Map<String, Object?>> items(HostResponse response) => [
+        for (final raw in (response.json! as Map)['schedules']! as List)
+          (raw as Map).cast<String, Object?>(),
+      ];
+
+      final paused = items(await call('GET', agentSchedulesRoute));
+      expect(paused, hasLength(1));
+      expect(paused.single.keys.toSet().difference(allowed), isEmpty);
+      expect(paused.single['pendingState'], 'disabled');
+      expect(paused.single['lastSkipReason'], 'plan_disabled');
+      expect(paused.single['nextDueUtc'], isNull);
+      expect(paused.single['nextDueLocal'], isNull);
+
+      store.listEnabled = true;
+      // 12:00Z is 20:00 in Asia/Shanghai (UTC+8) on 2026-12-11.
+      final enabled = items(
+        await call(
+          'GET',
+          agentSchedulesRoute,
+          query: {'timeZoneId': 'Asia/Shanghai'},
+        ),
+      );
+      expect(enabled.single['enabled'], true);
+      expect(enabled.single['pendingState'], 'scheduled');
+      expect(enabled.single['lastSkipReason'], isNull);
+      expect(enabled.single['nextDueUtc'], '2026-12-11T12:00:00.000Z');
+      expect(enabled.single['nextDueLocal'], '2026-12-11 20:00');
+
+      // No suggestion => local time stays unknown; invalid id is rejected.
+      final noZone = items(await call('GET', agentSchedulesRoute));
+      expect(noZone.single['nextDueLocal'], isNull);
+      expect(noZone.single['pendingState'], 'scheduled');
+      expect(
+        (await call(
+          'GET',
+          agentSchedulesRoute,
+          query: {'timeZoneId': 'Mars/Olympus'},
+        )).status,
+        400,
+      );
+      // Unknown values never leak into the closed client enums.
+      expect({'scheduled', 'disabled'}, contains(enabled.single['pendingState']));
+      expect(
+        {'plan_disabled', null},
+        contains(noZone.single['lastSkipReason']),
+      );
+    },
+  );
 }
 
 final class _ScheduleStore implements AgentScheduleStore {
@@ -306,6 +380,9 @@ final class _ScheduleStore implements AgentScheduleStore {
   final List<(String, bool)> enabledCalls = [];
   final List<(String, bool)> deliveryCalls = [];
   final List<String> deleted = [];
+
+  /// R3/T3 projection tests toggle whether the listed schedule is enabled.
+  bool listEnabled = false;
 
   AgentSchedule _schedule({
     String id = 'sch-1',
@@ -352,7 +429,7 @@ final class _ScheduleStore implements AgentScheduleStore {
   }) async {
     lastOwnerId = ownerId;
     lastAiId = aiId;
-    return Ok([_schedule()]);
+    return Ok([_schedule(enabled: listEnabled)]);
   }
 
   @override

@@ -1,6 +1,8 @@
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
+import '../storage/database.dart';
+import '../storage/owner_ai_time_zones.dart';
 import 'agent_schedules.dart';
 
 /// Owner-scoped schedule control plane.
@@ -28,6 +30,7 @@ void mountAgentScheduleRoutes(
   required AgentScheduleStore store,
   required Clock clock,
   required Authenticator authenticate,
+  Database? database,
 }) {
   HostResponse invalid() => HostResponse.failure(
     const Failure(FailureCode.invalidArgument, 'Invalid agent schedule input'),
@@ -64,16 +67,54 @@ void mountAgentScheduleRoutes(
     final failure = await recheck(request);
     if (failure != null) return failure;
     final aiId = request.query['aiId'];
-    if (request.query.keys.any((key) => key != 'aiId') ||
+    // R3/T3: optional display-only zone suggestion; unknown ids are rejected.
+    final timeZoneId = request.query['timeZoneId'];
+    if (request.query.keys.any(
+          (key) => key != 'aiId' && key != 'timeZoneId',
+        ) ||
         !bodyless(request) ||
-        (aiId != null && !_aiIdPattern.hasMatch(aiId))) {
+        (aiId != null && !_aiIdPattern.hasMatch(aiId)) ||
+        (timeZoneId != null &&
+            (timeZoneId.length > 64 || !IanaTimeZone.isKnown(timeZoneId)))) {
       return invalid();
     }
-    return HostResponse.fromResult(
-      await store.list(ownerId: request.principal!.accountId, aiId: aiId),
-      (schedules) => {
-        'schedules': [for (final schedule in schedules) schedule.toJson()],
-      },
+    final result = await store.list(
+      ownerId: request.principal!.accountId,
+      aiId: aiId,
+    );
+    if (result.isErr) {
+      return HostResponse.fromResult(result, (_) => const {});
+    }
+    final owner = request.principal!.accountId;
+    final queryZone = timeZoneId == null
+        ? ScheduleTimeResolver.unknown
+        : ScheduleTimeResolver.resolve(timeZoneId: timeZoneId);
+    final items = <Map<String, Object?>>[];
+    for (final schedule in result.value) {
+      final zone = database == null
+          ? null
+          : await OwnerAiTimeZones.read(database, owner, schedule.aiId);
+      final stored = OwnerAiTimeZones.resolverFor(zone);
+      final resolver = stored.isKnown ? stored : queryZone;
+      final nextAt = schedule.enabled ? schedule.dueAt.toUtc() : null;
+      final wall = nextAt == null ? null : resolver.localWall(nextAt);
+      // R3/T3 per-ID projection: legacy keys keep their exact shape, the four
+      // new keys are optional additions (paused => explicit plan_disabled).
+      items.add({
+        ...schedule.toJson(),
+        'nextDueUtc': nextAt?.toIso8601String(),
+        'nextDueLocal': wall == null
+            ? null
+            : '${wall.year.toString().padLeft(4, '0')}-${wall.month.toString().padLeft(2, '0')}-${wall.day.toString().padLeft(2, '0')} '
+                  '${wall.hour.toString().padLeft(2, '0')}:${wall.minute.toString().padLeft(2, '0')}',
+        'pendingState': schedule.enabled ? 'scheduled' : 'disabled',
+        'lastSkipReason': schedule.enabled ? null : 'plan_disabled',
+      });
+    }
+    return HostResponse(
+      200,
+      json: {'schedules': items},
+      headers: const {'Cache-Control': 'no-store'},
     );
   });
 

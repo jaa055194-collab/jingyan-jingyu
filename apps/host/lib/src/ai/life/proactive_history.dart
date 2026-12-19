@@ -15,6 +15,7 @@ final class ProactiveSettingsSnapshot {
     required this.quietEndMinute,
     required this.intervalMinutes,
     required this.dailyLimit,
+    this.timeZoneId,
   });
 
   final int revision;
@@ -25,6 +26,10 @@ final class ProactiveSettingsSnapshot {
   final int intervalMinutes;
   final int dailyLimit;
 
+  /// R3/T3: the shared IANA zone in force for this revision (informational;
+  /// reverting a settings revision never silently rewinds the zone).
+  final String? timeZoneId;
+
   Map<String, Object?> toJson() => <String, Object?>{
     'localMinute': localMinute,
     'offsetMinutes': offsetMinutes,
@@ -32,6 +37,7 @@ final class ProactiveSettingsSnapshot {
     'quietEndMinute': quietEndMinute,
     'intervalMinutes': intervalMinutes,
     'dailyLimit': dailyLimit,
+    if (timeZoneId != null) 'timeZoneId': timeZoneId,
   };
 
   static ProactiveSettingsSnapshot? fromJson(Object? raw) {
@@ -58,6 +64,7 @@ final class ProactiveSettingsSnapshot {
       quietEndMinute: quietEnd,
       intervalMinutes: interval,
       dailyLimit: daily,
+      timeZoneId: raw['timeZoneId'] as String?,
     );
   }
 }

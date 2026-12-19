@@ -341,6 +341,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
     ),
     authenticate: inputs.auth.authenticate,
     schedules: schedules,
+    database: inputs.storage.database,
     clock: inputs.clock,
   );
   final module = AgentModule(

@@ -366,30 +366,34 @@ void main() {
       final id = (created.json! as Map)['id'] as String;
       final ownList = await readScheduled(group, tokens['member']!, const {});
       expect(ownList.status, 200);
+      final createdItem = {
+        'id': id,
+        'conversationId': group,
+        'deliverAt': (created.json! as Map)['deliverAt'],
+        'status': 'pending',
+        // R3/T3 per-ID projection (no zone suggestion => local stays null).
+        'nextDueLocal': null,
+        'catchUpUntilUtc': '2026-11-15T10:00:00.000Z',
+        'pendingState': 'scheduled',
+        'lastSkipReason': null,
+        'lastSkipDetail': null,
+      };
       expect(ownList.json, {
-        'scheduledMessages': [
-          {
-            'id': id,
-            'conversationId': group,
-            'deliverAt': (created.json! as Map)['deliverAt'],
-            'status': 'pending',
-          },
-        ],
+        'scheduledMessages': [createdItem],
         'hasMore': false,
+        'asOf': '2026-11-14T09:00:00.000Z',
+        'timeZoneId': null,
+        'timeZoneSource': 'unknown',
       });
       final ownStatus = await readScheduled(group, tokens['member']!, {
         'scheduledId': id,
       });
       expect(ownStatus.json, {
-        'scheduledMessages': [
-          {
-            'id': id,
-            'conversationId': group,
-            'deliverAt': (created.json! as Map)['deliverAt'],
-            'status': 'pending',
-          },
-        ],
+        'scheduledMessages': [createdItem],
         'hasMore': false,
+        'asOf': '2026-11-14T09:00:00.000Z',
+        'timeZoneId': null,
+        'timeZoneSource': 'unknown',
       });
       final noOwnRows = await readScheduled(other, tokens['member']!, const {});
       expect(noOwnRows.status, 200);
@@ -825,6 +829,151 @@ VALUES(?,?,?,?,?,?, 'pending',?)''',
           now: base.add(const Duration(milliseconds: 600)),
         ),
         1,
+      );
+    },
+  );
+
+  test(
+    'T3 per-ID projection: nextDueLocal, 24h catch-up and state per message id',
+    () async {
+      final group = await createGroup();
+      final base = clock.now();
+      Map<String, Object?> itemOf(Map<String, Object?> page, String id) {
+        for (final raw in page['scheduledMessages']! as List) {
+          final item = (raw as Map).cast<String, Object?>();
+          if (item['id'] == id) return item;
+        }
+        throw StateError('scheduled item $id missing');
+      }
+      final soon = await scheduleText(
+        group,
+        'soon',
+        base.add(const Duration(minutes: 90)),
+      );
+      clock.advance(const Duration(seconds: 1));
+      final later = await scheduleText(
+        group,
+        'later',
+        base.add(const Duration(hours: 2)),
+      );
+      clock.advance(const Duration(seconds: 1));
+      final cancelMe = await scheduleText(
+        group,
+        'cancel',
+        base.add(const Duration(hours: 3)),
+      );
+      final soonId = (soon.json! as Map)['id'] as String;
+      final laterId = (later.json! as Map)['id'] as String;
+      final cancelId = (cancelMe.json! as Map)['id'] as String;
+      final cancelled = await deleteScheduled(group, cancelId, tokens['member']);
+      expect(cancelled.status, 200);
+      expect(cancelled.json, {'cancelled': true});
+
+      final page = (await readScheduled(group, tokens['member']!, {
+        'timeZoneId': 'Asia/Shanghai',
+      })).json! as Map<String, Object?>;
+      expect(page['timeZoneId'], 'Asia/Shanghai');
+      expect(page['timeZoneSource'], 'iana');
+      expect(page['asOf'], clock.now().toUtc().toIso8601String());
+      final soonItem = itemOf(page, soonId);
+      expect(soonItem.keys.toSet(), {
+        'id',
+        'conversationId',
+        'deliverAt',
+        'status',
+        'nextDueLocal',
+        'catchUpUntilUtc',
+        'pendingState',
+        'lastSkipReason',
+        'lastSkipDetail',
+      });
+      // 10:30Z is 18:30 in Asia/Shanghai; the catch-up deadline reuses the
+      // existing 24h `_maxDelay` expiry rule.
+      expect(soonItem['nextDueLocal'], '2026-11-14 18:30');
+      expect(soonItem['catchUpUntilUtc'], '2026-11-15T10:30:00.000Z');
+      expect(soonItem['pendingState'], 'scheduled');
+      expect(soonItem['lastSkipReason'], isNull);
+      final cancelledItem = itemOf(page, cancelId);
+      expect(cancelledItem['status'], 'cancelled');
+      expect(cancelledItem['pendingState'], 'cancelled');
+      expect(cancelledItem['lastSkipReason'], 'cancelled');
+      expect(cancelledItem['nextDueLocal'], isNull);
+      expect(cancelledItem['catchUpUntilUtc'], isNull);
+
+      // Without a zone suggestion the local wall time stays unknown.
+      final plain = (await readScheduled(
+        group,
+        tokens['member']!,
+        const {},
+      )).json! as Map<String, Object?>;
+      expect(plain['timeZoneId'], isNull);
+      expect(plain['timeZoneSource'], 'unknown');
+      expect(itemOf(plain, soonId)['nextDueLocal'], isNull);
+      expect(itemOf(plain, soonId)['pendingState'], 'scheduled');
+      expect(
+        (await readScheduled(group, tokens['member']!, {
+          'timeZoneId': 'Mars/Olympus',
+        })).status,
+        400,
+      );
+
+      // 26 hours later both pending rows are past their 24h catch-up; the
+      // projection says expired before the tick terminalizes them.
+      clock.advance(const Duration(hours: 26));
+      final stale = (await readScheduled(group, tokens['member']!, {
+        'timeZoneId': 'Asia/Shanghai',
+      })).json! as Map<String, Object?>;
+      for (final id in [soonId, laterId]) {
+        final item = itemOf(stale, id);
+        expect(item['status'], 'pending', reason: 'delivery tick not run yet');
+        expect(item['pendingState'], 'expired');
+        expect(item['lastSkipReason'], 'expired');
+        expect(item['lastSkipDetail'], 'catch_up_elapsed');
+        expect(item['catchUpUntilUtc'], isNotNull);
+      }
+      expect(await scheduled.deliverDue(), 0);
+      final terminal = (await readScheduled(group, tokens['member']!, {
+        'timeZoneId': 'Asia/Shanghai',
+      })).json! as Map<String, Object?>;
+      for (final id in [soonId, laterId]) {
+        final item = itemOf(terminal, id);
+        expect(item['status'], 'expired');
+        expect(item['pendingState'], 'expired');
+        expect(item['lastSkipReason'], 'expired');
+        expect(item['lastSkipDetail'], isNull);
+        expect(item['nextDueLocal'], isNull);
+      }
+
+      // A delivered row reports delivered with no skip reason.
+      final fresh = await scheduleText(
+        group,
+        'fresh',
+        clock.now().add(const Duration(minutes: 10)),
+      );
+      final freshId = (fresh.json! as Map)['id'] as String;
+      clock.advance(const Duration(minutes: 11));
+      expect(await scheduled.deliverDue(), 1);
+      final delivered = itemOf(
+        (await readScheduled(group, tokens['member']!, {
+          'timeZoneId': 'Asia/Shanghai',
+        })).json! as Map<String, Object?>,
+        freshId,
+      );
+      expect(delivered['status'], 'delivered');
+      expect(delivered['pendingState'], 'delivered');
+      expect(delivered['lastSkipReason'], isNull);
+      expect(delivered['nextDueLocal'], isNull);
+      expect(delivered['catchUpUntilUtc'], isNull);
+
+      // Per-ID detail route keeps the same projection.
+      final single = await readScheduled(group, tokens['member']!, {
+        'scheduledId': freshId,
+        'timeZoneId': 'Asia/Shanghai',
+      });
+      expect(single.status, 200);
+      expect(
+        ((single.json! as Map)['scheduledMessages']! as List).single,
+        delivered,
       );
     },
   );

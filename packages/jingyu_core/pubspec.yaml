@@ -10,5 +10,9 @@ dependencies:
   crypto: ^3.0.7
 
 dev_dependencies:
+  # Development-only: `tool/generate_iana_tz_data.dart` reads its embedded
+  # tzdb to regenerate the checked-in `iana_tz_data.dart`. Never imported by
+  # runtime code.
+  timezone: 0.11.2
   lints: ^6.0.0
   test: ^1.25.0

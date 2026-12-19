@@ -4,11 +4,13 @@ import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
-import '../../creative/creative_time.dart';
 import '../../models/usage_meter.dart';
 import '../../social/owner_ai_direct_consent.dart';
 import '../../storage/database.dart';
 import '../../storage/message_append_port.dart';
+import '../../storage/owner_ai_time_zones.dart';
+import 'proactive_history.dart';
+import 'proactive_schedule_time.dart';
 import 'proactive_slots.dart';
 
 /// Trusted route context; the caller's bearer, account and device are checked
@@ -24,6 +26,12 @@ typedef GreetingUpdate = ({
   int quietEndMinute,
   int? expectedChatRevision,
   int? expectedGlobalRevision,
+  // R3/T3: optional shared IANA zone. `timeZoneIdSpecified` distinguishes an
+  // absent key (old client: keep the current zone) from an explicit null
+  // (clear back to the legacy offset). The zone is shared with the model
+  // proactive for the same (owner, AI).
+  String? timeZoneId,
+  bool timeZoneIdSpecified,
 });
 
 typedef _Slot = ({DateTime nominal, DateTime due});
@@ -45,11 +53,17 @@ final class OwnerRuleGreeting {
     required this.clock,
     this.accountQuota,
     this.executor = 'host',
+    this.proactiveHistory,
   });
 
   final Database database;
   final MessageTxAppender messages;
   final Clock clock;
+
+  /// R3/T3: optional model-proactive history store. A zone switch made from
+  /// the rule-greeting settings also retimes the model plan; when injected,
+  /// that retime is recorded in the model's settings history too.
+  final ProactiveHistoryStore? proactiveHistory;
 
   /// Optional account-level cap across every AI of the owner. Null keeps the
   /// historical behavior (no account-wide product limit); the AI and channel
@@ -58,7 +72,6 @@ final class OwnerRuleGreeting {
   final String executor;
 
   static const pollInterval = Duration(seconds: 10);
-  static const _day = Duration(days: 1);
   static const _text = '【规则问候】你好，愿你今天顺利。';
 
   late final ProactiveSlotEngine _engine = ProactiveSlotEngine(
@@ -97,6 +110,7 @@ final class OwnerRuleGreeting {
     final row = await _settingsRow(tx, owner, ai);
     final delivery = await _delivery(tx, owner, account);
     final revision = row?['revision'] as int? ?? 0;
+    var zone = await OwnerAiTimeZones.readInTx(tx, owner, ai.value);
     if (update != null) {
       if (!_valid(update)) return _invalid();
       if (update.expectedRevision != revision ||
@@ -113,11 +127,37 @@ final class OwnerRuleGreeting {
         _later(now, _highWater ?? now),
         _at(row?['observed_through']) ?? now,
       );
+      if (update.timeZoneIdSpecified) {
+        // A zone switch shares one transaction with the plan write: zone
+        // revision + slot revocation + watermark advance, never a replay.
+        zone = await applyOwnerAiTimeZoneInTx(
+          tx,
+          owner: owner,
+          ai: ai.value,
+          originChannel: ProactiveChannel.ruleGreeting,
+          timeZoneId: update.timeZoneId,
+          offsetMinutes: update.offsetMinutes,
+          now: now,
+          cutoff: cutoff,
+          engine: _engine,
+          actor: owner,
+          history: proactiveHistory,
+        );
+      }
+      final resolver = OwnerAiTimeZones.resolverFor(
+        zone,
+        legacyOffsetMinutes: update.offsetMinutes ?? row?['offset_minutes'] as int?,
+      );
+      if (update.enabled && !resolver.isKnown) {
+        // Enabling without any usable zone is refused rather than silently
+        // scheduling against the host zone or a hard-coded offset.
+        return _invalid();
+      }
       final _Slot? next = update.enabled
-          ? _nextAfter(
+          ? proactiveNextAfter(
+              resolver,
               cutoff,
               localMinute: update.localMinute,
-              offset: update.offsetMinutes!,
               quietStart: update.quietStartMinute,
               quietEnd: update.quietEndMinute,
             )
@@ -130,12 +170,21 @@ final class OwnerRuleGreeting {
         channel: ProactiveChannel.ruleGreeting,
         reason: 'plan_changed',
       );
+      // Legacy CHECK compatibility: an enabled plan needs a non-null offset.
+      // With an IANA zone and `offsetMinutes: null` the derived current offset
+      // is stored while `offset_reported=0` keeps the echoed value null.
+      final reportedOffset = update.offsetMinutes;
+      final storedOffset =
+          reportedOffset ??
+          (resolver.timeZoneId != null
+              ? resolver.offsetMinutesAt(now)
+              : row?['offset_minutes'] as int?);
       await tx.execute(
         '''
 INSERT INTO owner_rule_greetings
-(owner_id,ai_profile_id,revision,local_minute,offset_minutes,quiet_start,quiet_end,conversation_id,chat_revision,nominal_at,due_at,observed_through)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,ai_profile_id) DO UPDATE SET
-revision=excluded.revision,local_minute=excluded.local_minute,offset_minutes=excluded.offset_minutes,
+(owner_id,ai_profile_id,revision,local_minute,offset_minutes,offset_reported,quiet_start,quiet_end,conversation_id,chat_revision,nominal_at,due_at,observed_through)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner_id,ai_profile_id) DO UPDATE SET
+revision=excluded.revision,local_minute=excluded.local_minute,offset_minutes=excluded.offset_minutes,offset_reported=excluded.offset_reported,
 quiet_start=excluded.quiet_start,quiet_end=excluded.quiet_end,conversation_id=excluded.conversation_id,
 chat_revision=excluded.chat_revision,nominal_at=excluded.nominal_at,due_at=excluded.due_at,
 observed_through=excluded.observed_through''',
@@ -144,7 +193,8 @@ observed_through=excluded.observed_through''',
           ai.value,
           revision + 1,
           update.localMinute,
-          update.offsetMinutes,
+          storedOffset,
+          reportedOffset == null ? 0 : 1,
           update.quietStartMinute,
           update.quietEndMinute,
           update.enabled ? grant?.conversationId : null,
@@ -165,12 +215,37 @@ observed_through=excluded.observed_through''',
       );
     }
     final effective = update == null ? row : await _settingsRow(tx, owner, ai);
+    if (update == null || update.timeZoneIdSpecified) {
+      zone = await OwnerAiTimeZones.readInTx(tx, owner, ai.value);
+    }
+    // R3/T3: additive schedule projection (next plan, pending state, last
+    // skip). Legacy keys above keep their exact shape and meaning.
+    final schedule = await proactiveScheduleStatusInTx(
+      tx,
+      owner: owner,
+      ai: ai.value,
+      channel: ProactiveChannel.ruleGreeting,
+      row: effective,
+      zone: zone,
+      now: now,
+      planOn: effective?['conversation_id'] != null,
+      grantOk: _matches(effective, grant),
+      globalBlocked: global.blocked,
+      levelOk: _eligible(level),
+      budgetReady: budgetReady,
+      configured: effective != null,
+      hasLiveGrant: grant != null,
+    );
     return Ok({
       'revision': effective?['revision'] as int? ?? 0,
       'enabled':
           !global.blocked && _eligible(level) && _matches(effective, grant),
       'localMinute': effective?['local_minute'] as int? ?? 540,
-      'offsetMinutes': effective?['offset_minutes'],
+      // Echo the reported value: a derived offset stored for the legacy CHECK
+      // is not a client-reported offset and reads back as null.
+      'offsetMinutes': effective?['offset_reported'] == 0
+          ? null
+          : effective?['offset_minutes'],
       'quietStartMinute': effective?['quiet_start'] as int? ?? 1380,
       'quietEndMinute': effective?['quiet_end'] as int? ?? 480,
       'globalBlocked': global.blocked,
@@ -179,6 +254,7 @@ observed_through=excluded.observed_through''',
       'chatRevision': grant?.revision,
       'budgetReady': budgetReady,
       'lastSentAt': _at(delivery?['last_sent_at'])?.toIso8601String(),
+      ...schedule,
     });
   });
 
@@ -211,7 +287,7 @@ ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision,blocked=excluded.
         tx,
         ownerId: owner,
         channel: ProactiveChannel.ruleGreeting,
-        reason: 'revoked',
+        reason: 'global_stop',
       );
     }
     await _audit(
@@ -267,7 +343,7 @@ ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision,blocked=excluded.
   Future<void> _scanAndRegister(DateTime high) async {
     final rows = await database.query(
       '''SELECT * FROM owner_rule_greetings
-WHERE conversation_id IS NOT NULL AND offset_minutes IS NOT NULL
+WHERE conversation_id IS NOT NULL
 ORDER BY owner_id,ai_profile_id''',
     );
     for (final row in rows) {
@@ -275,17 +351,25 @@ ORDER BY owner_id,ai_profile_id''',
         final owner = row['owner_id']! as String;
         final ai = row['ai_profile_id']! as String;
         final revision = row['revision']! as int;
-        final offset = row['offset_minutes']! as int;
         final localMinute = row['local_minute']! as int;
         final quietStart = row['quiet_start']! as int;
         final quietEnd = row['quiet_end']! as int;
         final watermark = _at(row['observed_through']) ?? high;
         if (!high.isAfter(watermark)) continue;
-        final points = _planPoints(
+        final zone = await OwnerAiTimeZones.read(database, owner, ai);
+        final resolver = OwnerAiTimeZones.resolverFor(
+          zone,
+          legacyOffsetMinutes: row['offset_minutes'] as int?,
+        );
+        // A plan without a usable zone is skipped explicitly, never scheduled
+        // against the host's own zone.
+        if (!resolver.isKnown) continue;
+        final points = proactivePlanPoints(
+          resolver: resolver,
           owner: owner,
           ai: ai,
+          channel: ProactiveChannel.ruleGreeting,
           revision: revision,
-          offset: offset,
           localMinute: localMinute,
           quietStart: quietStart,
           quietEnd: quietEnd,
@@ -455,24 +539,42 @@ final class _RuleGreetingAdapter implements ProactiveChannelAdapter {
     final ai = AiId.parse(slot.aiProfileId);
     final row = await service._settingsRow(tx, owner, ai);
     if (row == null || row['revision'] != slot.planRevision) {
-      return const ProactiveGateTerminal('revoked');
+      return const ProactiveGateTerminal('plan_changed');
     }
     final account = await service._ownedAi(tx, owner, ai);
     final grant = account == null
         ? null
         : await service._pair(tx, owner, ai, account);
     final global = await service._stop(tx, owner);
-    if (global.blocked ||
-        !service._eligible(await service._level(tx, owner, ai)) ||
-        !service._matches(row, grant)) {
-      return const ProactiveGateTerminal('revoked');
+    // R3/T3: distinct machine reasons (all terminal `revoked` receipts).
+    if (global.blocked) return const ProactiveGateTerminal('global_stop');
+    if (!service._eligible(await service._level(tx, owner, ai))) {
+      return const ProactiveGateTerminal('level');
+    }
+    if (!service._matches(row, grant)) {
+      return const ProactiveGateTerminal('grant_revoked');
     }
     final now = service.clock.now().toUtc();
-    final zone = UserTimeZone(Duration(minutes: row['offset_minutes']! as int));
-    final quiet = _quiet(row['quiet_start']! as int, row['quiet_end']! as int);
-    final wall = zone.toLocalWall(now);
+    final resolved = await proactiveResolverInTx(
+      tx,
+      owner,
+      ai.value,
+      legacyOffsetMinutes: row['offset_minutes'] as int?,
+    );
+    final zone = resolved.resolver;
+    final quiet = proactiveQuietWindow(
+      row['quiet_start']! as int,
+      row['quiet_end']! as int,
+    );
+    final wall = zone.localWall(now);
+    if (wall == null) {
+      // Unknown/unsupported zone: explicit, explainable, never a guess.
+      return const ProactiveGateTerminal('zone_unknown');
+    }
     if (quiet.containsWall(wall)) {
-      return ProactiveGateDefer(zone.toInstant(quiet.deferToEnd(wall)), 'quiet');
+      final deferred = zone.instantFor(quiet.deferToEnd(wall));
+      if (deferred == null) return const ProactiveGateTerminal('zone_unknown');
+      return ProactiveGateDefer(deferred, 'quiet');
     }
     final budgetDay = await service._budget(tx, owner, ai, now);
     if (budgetDay == null) {
@@ -514,7 +616,13 @@ final class _RuleGreetingAdapter implements ProactiveChannelAdapter {
     if (account == null || grant == null || row == null) {
       throw StateError('Rule greeting plan changed before append');
     }
-    final zone = UserTimeZone(Duration(minutes: row['offset_minutes']! as int));
+    final resolved = await proactiveResolverInTx(
+      tx,
+      owner,
+      ai.value,
+      legacyOffsetMinutes: row['offset_minutes'] as int?,
+    );
+    final zone = resolved.resolver;
     final appended = await service.messages.appendInTransaction(
       tx,
       conversationId: grant.conversationId,
@@ -534,7 +642,7 @@ final class _RuleGreetingAdapter implements ProactiveChannelAdapter {
     }
     final message = appended.value.message;
     final sentAt = message.sentAt;
-    final sentWall = zone.toLocalWall(sentAt);
+    final sentWall = zone.localWall(sentAt) ?? sentAt.toUtc();
     final day = dayKey(sentWall);
     await tx.execute(
       '''
@@ -555,6 +663,9 @@ last_day=excluded.last_day,last_sent_at=excluded.last_sent_at''',
     return ProactiveAppendResult(
       messageId: message.messageId,
       duplicate: appended.value.duplicate,
+      sentAt: sentAt,
+      timeZoneId: zone.timeZoneId,
+      zoneRevision: resolved.zone?.zoneRevision,
     );
   }
 
@@ -562,66 +673,25 @@ last_day=excluded.last_day,last_sent_at=excluded.last_sent_at''',
   String? requestIdFor(ProactiveSlot slot, int attemptNo) => null;
 }
 
-/// Plan points reached in `(from, through]` for a daily local-minute plan.
-/// `validUntil` is the next point's due instant: a cross-day rescan therefore
-/// expires older points and keeps only the newest still valid slot.
-List<ProactivePlanPoint> _planPoints({
-  required String owner,
-  required String ai,
-  required int revision,
-  required int offset,
-  required int localMinute,
-  required int quietStart,
-  required int quietEnd,
-  required DateTime from,
-  required DateTime through,
-}) {
-  final zone = UserTimeZone(Duration(minutes: offset));
-  final quiet = _quiet(quietStart, quietEnd);
-  final fromDay = zone.toLocalWall(from);
-  final throughDay = zone.toLocalWall(through);
-  final points = <ProactivePlanPoint>[];
-  var day = DateTime.utc(fromDay.year, fromDay.month, fromDay.day);
-  final last = DateTime.utc(throughDay.year, throughDay.month, throughDay.day);
-  var guard = 0;
-  while (!day.isAfter(last) && guard++ < 400) {
-    final nominalWall = day.add(Duration(minutes: localMinute));
-    final nominal = zone.toInstant(nominalWall);
-    if (nominal.isAfter(from) && !nominal.isAfter(through)) {
-      final due = zone.toInstant(quiet.deferToEnd(nominalWall));
-      final nextDue = zone.toInstant(quiet.deferToEnd(day.add(const Duration(days: 1)).add(Duration(minutes: localMinute))));
-      points.add(
-        ProactivePlanPoint(
-          ownerId: owner,
-          aiProfileId: ai,
-          channel: ProactiveChannel.ruleGreeting,
-          planId: 'owner_ai',
-          localDay: dayKey(nominalWall),
-          planSlot: localMinute,
-          nominalAt: nominal,
-          dueAt: due,
-          validUntil: nextDue,
-          planRevision: revision,
-        ),
-      );
-    }
-    day = day.add(const Duration(days: 1));
-  }
-  return points;
-}
-
 bool _valid(GreetingUpdate update) {
   bool minute(int value) => value >= 0 && value < 1440;
   final offset = update.offsetMinutes;
+  final zoneId = update.timeZoneId;
+  // R3/T3: an unknown/invalid IANA id is rejected explicitly; it is never
+  // rewritten into a fixed offset or another zone.
+  final zoneValid =
+      !update.timeZoneIdSpecified ||
+      zoneId == null ||
+      (zoneId.length <= 64 && IanaTimeZone.isKnown(zoneId));
   return update.expectedRevision >= 0 &&
       minute(update.localMinute) &&
       minute(update.quietStartMinute) &&
       minute(update.quietEndMinute) &&
       update.quietStartMinute != update.quietEndMinute &&
+      zoneValid &&
       (offset == null || (offset >= -840 && offset <= 840)) &&
       (update.enabled
-          ? offset != null &&
-                (update.expectedChatRevision ?? -1) >= 0 &&
+          ? (update.expectedChatRevision ?? -1) >= 0 &&
                 (update.expectedGlobalRevision ?? -1) >= 0
           : update.expectedChatRevision == null &&
                 update.expectedGlobalRevision == null);
@@ -630,31 +700,6 @@ bool _valid(GreetingUpdate update) {
 DateTime? _at(Object? ms) =>
     ms is int ? DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true) : null;
 DateTime _later(DateTime a, DateTime b) => a.isAfter(b) ? a : b;
-SilentWindow _quiet(int start, int end) => SilentWindow(
-  start: LocalTime(start ~/ 60, start % 60),
-  end: LocalTime(end ~/ 60, end % 60),
-);
-
-_Slot _nextAfter(
-  DateTime cutoff, {
-  required int localMinute,
-  required int offset,
-  required int quietStart,
-  required int quietEnd,
-}) {
-  final zone = UserTimeZone(Duration(minutes: offset));
-  final wall = zone.toLocalWall(cutoff);
-  var nominal = DateTime.utc(
-    wall.year,
-    wall.month,
-    wall.day,
-  ).add(Duration(minutes: localMinute));
-  if (!nominal.isAfter(wall)) nominal = nominal.add(OwnerRuleGreeting._day);
-  return (
-    nominal: zone.toInstant(nominal),
-    due: zone.toInstant(_quiet(quietStart, quietEnd).deferToEnd(nominal)),
-  );
-}
 
 Result<Map<String, Object?>> _hidden() =>
     err(FailureCode.notFound, 'AI not found');

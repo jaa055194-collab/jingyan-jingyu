@@ -67,14 +67,39 @@ void main() {
       expect(snapshot.localTime, '11:30');
     });
 
-    test('IANA only keeps the zone and marks local time unknown', () {
-      final snapshot = _snapshot(ianaZone: 'America/New_York', offset: null);
-      expect(snapshot.ianaZone, 'America/New_York');
-      expect(snapshot.utcOffsetMinutes, isNull);
-      expect(snapshot.timeZoneEvidence, TimeZoneEvidence.ianaOnly);
-      expect(snapshot.localDate, isNull);
-      expect(snapshot.localTime, isNull);
-      expect(snapshot.weekday, isNull);
+    test('IANA only resolves local time from the pinned tzdb (T3)', () {
+      // 2026-12-16T16:30Z is 11:30 EST in New York; the offset is derived
+      // from zone rules, so the evidence stays `ianaOnly` (not explicit).
+      final winter = _snapshot(ianaZone: 'America/New_York', offset: null);
+      expect(winter.ianaZone, 'America/New_York');
+      expect(winter.utcOffsetMinutes, -300);
+      expect(winter.timeZoneEvidence, TimeZoneEvidence.ianaOnly);
+      expect(winter.localDate, '2026-12-16');
+      expect(winter.localTime, '11:30');
+      expect(winter.weekday, DateTime.wednesday);
+      // Same zone in July resolves the DST offset (EDT, -240).
+      final summer = _snapshot(
+        fixedAtUtc: DateTime.utc(2026, 7, 1, 12, 30),
+        ianaZone: 'America/New_York',
+        offset: null,
+      );
+      expect(summer.utcOffsetMinutes, -240);
+      expect(summer.timeZoneEvidence, TimeZoneEvidence.ianaOnly);
+      expect(summer.localDate, '2026-07-01');
+      expect(summer.localTime, '08:30');
+      // An id outside the pinned database stays unknown, never guessed.
+      final unknown = _snapshot(ianaZone: 'Mars/Olympus', offset: null);
+      expect(unknown.ianaZone, 'Mars/Olympus');
+      expect(unknown.utcOffsetMinutes, isNull);
+      expect(unknown.timeZoneEvidence, TimeZoneEvidence.ianaOnly);
+      expect(unknown.localDate, isNull);
+      expect(unknown.localTime, isNull);
+      // JSON round-trip keeps the derived-offset evidence and the projection.
+      final restored = RequestTimeSnapshot.fromJson(winter.toJson());
+      expect(restored.timeZoneEvidence, TimeZoneEvidence.ianaOnly);
+      expect(restored.utcOffsetMinutes, -300);
+      expect(restored.localTime, '11:30');
+      expect(restored.snapshotId, winter.snapshotId);
     });
 
     test('missing or malformed zone/offset is unknown and never guessed', () {
@@ -86,9 +111,13 @@ void main() {
       final offsetAsZone = _snapshot(ianaZone: '+08:00', offset: 480);
       expect(offsetAsZone.ianaZone, isNull);
       expect(offsetAsZone.timeZoneEvidence, TimeZoneEvidence.legacyOffsetOnly);
+      // An out-of-range explicit offset is dropped; with a known IANA id the
+      // pinned tzdb still derives the local time (T3) and the evidence says
+      // the offset was not the reported one.
       final outOfRange = _snapshot(ianaZone: 'Asia/Shanghai', offset: 900);
-      expect(outOfRange.utcOffsetMinutes, isNull);
-      expect(outOfRange.localDate, isNull);
+      expect(outOfRange.utcOffsetMinutes, 480);
+      expect(outOfRange.localDate, '2026-12-17');
+      expect(outOfRange.localTime, '00:30');
       expect(outOfRange.timeZoneEvidence, TimeZoneEvidence.ianaOnly);
     });
 
@@ -439,12 +468,27 @@ void main() {
       );
       expect(legacy, contains('时区：未知（旧数据仅有偏移 UTC+08:00，IANA 未知）'));
       expect(legacy, contains('当前本地时间：2026-12-17 00:30（周四）'));
-      // IANA without offset keeps the zone and marks local time unknown.
+      // IANA without offset resolves from the pinned tzdb (T3) and labels the
+      // source explicitly; the zone is still never turned into a location.
       final ianaOnly = renderRequestTimeEvidence(
         _snapshot(ianaZone: 'Asia/Shanghai', offset: null),
       );
-      expect(ianaOnly, contains('时区：Asia/Shanghai（IANA；当前偏移未知）'));
-      expect(ianaOnly, contains('当前本地时间：未知（缺少时区偏移，不推断）'));
+      expect(
+        ianaOnly,
+        contains('时区：Asia/Shanghai（IANA，UTC+08:00，按 tzdb 规则解析）'),
+      );
+      expect(ianaOnly, contains('当前本地时间：2026-12-17 00:30（周四）'));
+      expect(ianaOnly, contains('地点：未知（未提供，不依据时区推断）'));
+      expect(ianaOnly, isNot(contains('上海（')));
+      // An IANA id outside the pinned database stays explicitly unknown.
+      final unknownIana = renderRequestTimeEvidence(
+        _snapshot(ianaZone: 'Mars/Olympus', offset: null),
+      );
+      expect(unknownIana, contains('时区：Mars/Olympus（IANA；当前偏移未知）'));
+      expect(
+        unknownIana,
+        contains('当前本地时间：未知（IANA 时区规则未覆盖，不推断）'),
+      );
     });
 
     test('explicit location is rendered; a zone never becomes a location', () {

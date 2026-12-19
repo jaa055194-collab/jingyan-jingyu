@@ -135,9 +135,12 @@ String proactiveClientMsgId(String channel, String slotId) {
   return '$prefix${slotId.substring(3)}';
 }
 
-/// One plan point discovered by a scheduler scan. [validUntil] is normally the
-/// next plan point's due instant: a rescan therefore keeps only the newest
-/// still valid slot of a plan instead of backfilling every missed greeting.
+/// One plan point discovered by a scheduler scan. R3/T3: [validUntil] is
+/// `min(due + 15 minutes, the next distinct plan point's due)` — the quiet
+/// deferred due instant plus the 15 minute catch-up window. A rescan therefore
+/// keeps only the newest still valid slot of a plan instead of backfilling
+/// every missed greeting, and a point whose window elapsed is recorded as a
+/// terminal `expired` receipt instead of being delivered late.
 final class ProactivePlanPoint {
   const ProactivePlanPoint({
     required this.ownerId,
@@ -198,6 +201,7 @@ final class ProactiveSlot {
     required this.quotaScopes,
     this.executor,
     this.leaseUntil,
+    this.deferReason,
   });
 
   final String slotId;
@@ -221,6 +225,10 @@ final class ProactiveSlot {
   final String? executor;
   final DateTime? leaseUntil;
 
+  /// R3/T3: why this slot is waiting (`quiet`, `quota_ai_cooldown`, …). Null
+  /// for a freshly registered point; cleared on commit/terminal.
+  final String? deferReason;
+
   Lease get lease => Lease(slotId, leaseGeneration);
 
   static ProactiveSlot fromRow(Map<String, Object?> row) => ProactiveSlot(
@@ -242,6 +250,7 @@ final class ProactiveSlot {
     quotaScopes: row['quota_scopes']! as String,
     executor: row['executor'] as String?,
     leaseUntil: _at(row['lease_until']),
+    deferReason: row['defer_reason'] as String?,
   );
 }
 
@@ -298,6 +307,10 @@ final class ProactiveReceipt {
     required this.createdAt,
     this.messageId,
     this.reason,
+    this.nominalAt,
+    this.sentAt,
+    this.timeZoneId,
+    this.zoneRevision,
   });
 
   final String slotId;
@@ -306,6 +319,13 @@ final class ProactiveReceipt {
   final String state;
   final String? reason;
   final DateTime createdAt;
+
+  /// R3/T3 occurrence evidence: original plan point, real send UTC and the
+  /// zone (+ revision) that was authoritative for the occurrence.
+  final DateTime? nominalAt;
+  final DateTime? sentAt;
+  final String? timeZoneId;
+  final int? zoneRevision;
 
   DeliveryReceipt get deliveryReceipt => state == ProactiveReceiptState.sent
       ? DeliveryReceipt(messageId: messageId)
@@ -318,6 +338,10 @@ final class ProactiveReceipt {
     state: row['state']! as String,
     reason: row['reason'] as String?,
     createdAt: _at(row['created_at'])!,
+    nominalAt: _at(row['nominal_at']),
+    sentAt: _at(row['sent_at']),
+    timeZoneId: row['time_zone_id'] as String?,
+    zoneRevision: row['zone_revision'] as int?,
   );
 }
 
@@ -370,9 +394,18 @@ final class ProactiveAppendResult {
   const ProactiveAppendResult({
     required this.messageId,
     this.duplicate = false,
+    this.sentAt,
+    this.timeZoneId,
+    this.zoneRevision,
   });
   final String messageId;
   final bool duplicate;
+
+  /// R3/T3 occurrence evidence: the real send instant and the zone that was
+  /// authoritative for it. Optional so existing adapters/tests stay valid.
+  final DateTime? sentAt;
+  final String? timeZoneId;
+  final int? zoneRevision;
 }
 
 /// Channel specific behavior. All methods run inside the engine's transaction;
@@ -523,7 +556,7 @@ final class ProactiveSlotEngine implements ScheduledDelivery {
       await _releaseClaimInTx(tx, existing, reason: 'plan_changed');
       await tx.execute(
         '''UPDATE proactive_slots SET nominal_at=?,due_at=?,valid_until=?,
-plan_revision=?,state='scheduled',executor=NULL,lease_until=NULL,
+plan_revision=?,state='scheduled',executor=NULL,lease_until=NULL,defer_reason=NULL,
 quota_reserved=0,quota_scopes='',updated_at=? WHERE slot_id=?''',
         [
           point.nominalAt.millisecondsSinceEpoch,
@@ -831,12 +864,17 @@ WHERE slot_id=? AND attempt_no=? AND lease_generation=?''',
       );
       expires = _now.add(bodyRetention).millisecondsSinceEpoch;
     }
-    await _db.execute(
+    // R3/T3: only a still-open attempt may be finished. A lease that was
+    // revoked (zone switch, settings change, stop) or expired closes its
+    // pending attempt; a late provider return must never rewrite that closed
+    // outcome (`generated` after `revoked`) — it may only report the real
+    // usage receipt, exactly like `recordUsage`.
+    final changed = await _db.execute(
       '''UPDATE proactive_attempts SET finished_at=?,outcome=?,failure_code=?,
 followup_ref=COALESCE(?,followup_ref),
 sealed_body=COALESCE(?,sealed_body),body_expires_at=COALESCE(?,body_expires_at),
 usage_state=COALESCE(?,usage_state)
-WHERE slot_id=? AND attempt_no=? AND lease_generation=?''',
+WHERE slot_id=? AND attempt_no=? AND lease_generation=? AND outcome='pending' ''',
       [
         _now.millisecondsSinceEpoch,
         outcome,
@@ -850,6 +888,9 @@ WHERE slot_id=? AND attempt_no=? AND lease_generation=?''',
         lease.generation,
       ],
     );
+    if (changed == 0 && usageState != null) {
+      await recordUsage(lease, attemptNo, usageState);
+    }
   }
 
   /// Late provider callbacks may only write the real usage receipt of an
@@ -991,11 +1032,15 @@ ORDER BY attempt_no DESC LIMIT 1''',
             attemptNo: slot.attemptCount,
           );
           final now = _now.millisecondsSinceEpoch;
+          // R3/T3: persist the occurrence evidence (original plan point, real
+          // send UTC, authoritative zone + zone revision) with the receipt, so
+          // a later zone switch can never turn an already-sent occurrence into
+          // an unexplained or repeated one.
           await tx.execute(
             '''INSERT INTO proactive_receipts
 (slot_id,owner_id,ai_profile_id,channel,local_day,plan_slot,client_msg_id,
- message_id,state,reason,created_at)
-VALUES(?,?,?,?,?,?,?,?,'sent',NULL,?)''',
+ message_id,state,reason,created_at,nominal_at,sent_at,time_zone_id,zone_revision)
+VALUES(?,?,?,?,?,?,?,?,'sent',NULL,?,?,?,?,?)''',
             [
               slot.slotId,
               slot.ownerId,
@@ -1006,11 +1051,15 @@ VALUES(?,?,?,?,?,?,?,?,'sent',NULL,?)''',
               proactiveClientMsgId(slot.channel, slot.slotId),
               appended.messageId,
               now,
+              slot.nominalAt.millisecondsSinceEpoch,
+              (appended.sentAt ?? _now).millisecondsSinceEpoch,
+              appended.timeZoneId,
+              appended.zoneRevision,
             ],
           );
           await tx.execute(
             '''UPDATE proactive_slots SET state='committed',executor=NULL,
-lease_until=NULL,quota_reserved=0,quota_scopes='',updated_at=? WHERE slot_id=?''',
+lease_until=NULL,quota_reserved=0,quota_scopes='',defer_reason=NULL,updated_at=? WHERE slot_id=?''',
             [now, slot.slotId],
           );
           await _settleQuotaInTx(tx, slot);
@@ -1055,9 +1104,9 @@ lease_until=NULL,quota_reserved=0,quota_scopes='',updated_at=? WHERE slot_id=?''
       );
       final now = _now.millisecondsSinceEpoch;
       await tx.execute(
-        '''UPDATE proactive_slots SET state='scheduled',due_at=?,executor=NULL,
+        '''UPDATE proactive_slots SET state='scheduled',due_at=?,defer_reason=?,executor=NULL,
 lease_until=NULL,quota_reserved=0,quota_scopes='',updated_at=? WHERE slot_id=?''',
-        [dueAt.millisecondsSinceEpoch, now, slot.slotId],
+        [dueAt.millisecondsSinceEpoch, reason, now, slot.slotId],
       );
       return true;
     });
@@ -1202,7 +1251,7 @@ WHERE owner_id=? AND ai_profile_id=? AND local_day=? AND plan_slot=?
     final now = _now.millisecondsSinceEpoch;
     await tx.execute(
       '''UPDATE proactive_slots SET state='terminal',executor=NULL,
-lease_until=NULL,quota_reserved=0,quota_scopes='',updated_at=? WHERE slot_id=?''',
+lease_until=NULL,quota_reserved=0,quota_scopes='',defer_reason=NULL,updated_at=? WHERE slot_id=?''',
       [now, slot.slotId],
     );
     await _writeReceiptInTx(tx, slot.slotId, state: state, reason: reason);
@@ -1214,7 +1263,18 @@ lease_until=NULL,quota_reserved=0,quota_scopes='',updated_at=? WHERE slot_id=?''
     required DateTime dueAt,
     required String reason,
   }) async {
-    if (!dueAt.isBefore(slot.validUntil)) {
+    // R3/T3: validity is `due + 15 minutes` (capped at the next plan point by
+    // the planner). A *quiet* deferral moves the due instant itself, so its
+    // catch-up window moves with it: a slow model that crossed into quiet is
+    // still delivered at the quiet end, but only within 15 minutes of it.
+    // Every other deferral (cooldown, retry, backoff) must fit inside the
+    // existing window; nothing else may extend it, and a lease takeover or a
+    // restart never refreshes it.
+    final quiet = reason == 'quiet';
+    final validUntil = quiet && dueAt.add(scheduleCatchUpWindow).isAfter(slot.validUntil)
+        ? dueAt.add(scheduleCatchUpWindow)
+        : slot.validUntil;
+    if (!dueAt.isBefore(validUntil) || !validUntil.isAfter(_now)) {
       await _terminalizeInTx(
         tx,
         slot,
@@ -1231,9 +1291,15 @@ lease_until=NULL,quota_reserved=0,quota_scopes='',updated_at=? WHERE slot_id=?''
     );
     final now = _now.millisecondsSinceEpoch;
     await tx.execute(
-      '''UPDATE proactive_slots SET state='scheduled',due_at=?,executor=NULL,
+      '''UPDATE proactive_slots SET state='scheduled',due_at=?,valid_until=?,defer_reason=?,executor=NULL,
 lease_until=NULL,quota_reserved=0,quota_scopes='',updated_at=? WHERE slot_id=?''',
-      [dueAt.millisecondsSinceEpoch, now, slot.slotId],
+      [
+        dueAt.millisecondsSinceEpoch,
+        validUntil.millisecondsSinceEpoch,
+        reason,
+        now,
+        slot.slotId,
+      ],
     );
   }
 
@@ -1290,8 +1356,8 @@ WHERE slot_id=? AND attempt_no=? AND outcome IN ('pending','generated','deferred
     await tx.execute(
       '''INSERT INTO proactive_receipts
 (slot_id,owner_id,ai_profile_id,channel,local_day,plan_slot,client_msg_id,
- message_id,state,reason,created_at)
-VALUES(?,?,?,?,?,?,?,NULL,?,?,?)
+ message_id,state,reason,created_at,nominal_at)
+VALUES(?,?,?,?,?,?,?,NULL,?,?,?,?)
 ON CONFLICT(slot_id) DO NOTHING''',
       [
         slot.slotId,
@@ -1304,6 +1370,7 @@ ON CONFLICT(slot_id) DO NOTHING''',
         state,
         reason,
         _now.millisecondsSinceEpoch,
+        slot.nominalAt.millisecondsSinceEpoch,
       ],
     );
   }
@@ -1462,9 +1529,17 @@ String _receiptStateFor(String reason) {
   }
   if (reason.startsWith('superseded')) return ProactiveReceiptState.superseded;
   if (reason.startsWith('cancelled')) return ProactiveReceiptState.cancelled;
+  // R3/T3 keeps the revocation reasons distinct (`global_stop`, `level`,
+  // `grant_revoked`, `zone_changed`, `plan_changed`) so the settings read can
+  // explain *why* a plan was voided; all of them are terminal `revoked`
+  // receipts and void any lease.
   if (reason.startsWith('revoked') ||
       reason == 'plan_changed' ||
-      reason == 'level_revoked') {
+      reason == 'level_revoked' ||
+      reason == 'level' ||
+      reason == 'grant_revoked' ||
+      reason == 'global_stop' ||
+      reason == 'zone_changed') {
     return ProactiveReceiptState.revoked;
   }
   return ProactiveReceiptState.failed;
@@ -1500,7 +1575,12 @@ String _attemptOutcomeFor(String reason) {
   }
   if (reason.startsWith('superseded')) return ProactiveAttemptOutcome.superseded;
   if (reason.startsWith('cancelled')) return ProactiveAttemptOutcome.cancelled;
-  if (reason.startsWith('revoked') || reason == 'plan_changed') {
+  if (reason.startsWith('revoked') ||
+      reason == 'plan_changed' ||
+      reason == 'level' ||
+      reason == 'grant_revoked' ||
+      reason == 'global_stop' ||
+      reason == 'zone_changed') {
     return ProactiveAttemptOutcome.revoked;
   }
   return ProactiveAttemptOutcome.failed;

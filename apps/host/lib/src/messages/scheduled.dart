@@ -214,6 +214,10 @@ WHERE conversation_id=? AND sender_id=? AND client_scheduled_id=?''',
     String? status,
     int limit = _readLimit,
     String? cursor,
+    // R3/T3: optional display-only IANA zone suggestion (usually the device
+    // zone). It never affects when the message fires (deliverAt is absolute
+    // UTC) and an unknown id is rejected by the route before reaching here.
+    String? timeZoneId,
   }) async {
     if (limit < 1 || limit > _maxReadLimit) {
       return err(FailureCode.invalidArgument, 'bad limit');
@@ -233,6 +237,12 @@ WHERE conversation_id=? AND sender_id=? AND client_scheduled_id=?''',
       if (decoded.isErr) return Err(decoded.failureOrNull!);
       after = decoded.value;
     }
+    final resolver = timeZoneId == null
+        ? ScheduleTimeResolver.unknown
+        : ScheduleTimeResolver.resolve(timeZoneId: timeZoneId);
+    final now = clock.now().toUtc();
+    Map<String, Object?> view(Map<String, Object?> row) =>
+        _view(row, resolver: resolver, now: now);
     return _database.transaction((tx) async {
       if (scheduledId != null) {
         final rows = await tx.query(
@@ -242,8 +252,9 @@ WHERE id=? AND conversation_id=? AND sender_id=?''',
         );
         if (rows.isEmpty) return _notFound();
         return Ok({
-          'scheduledMessages': [_view(rows.single)],
+          'scheduledMessages': [view(rows.single)],
           'hasMore': false,
+          ..._projection(now, resolver),
         });
       }
       if (status == null) {
@@ -258,9 +269,10 @@ ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END,
         );
         return Ok({
           'scheduledMessages': [
-            for (final row in rows.take(limit)) _view(row),
+            for (final row in rows.take(limit)) view(row),
           ],
           'hasMore': rows.length > limit,
+          ..._projection(now, resolver),
         });
       }
       final String filter;
@@ -292,9 +304,10 @@ ORDER BY COALESCE(deliver_at_us,0), id LIMIT ?''',
       final page = rows.take(limit).toList();
       final hasMore = rows.length > limit;
       return Ok({
-        'scheduledMessages': [for (final row in page) _view(row)],
+        'scheduledMessages': [for (final row in page) view(row)],
         'hasMore': hasMore,
         if (hasMore) 'nextCursor': _encodeReadCursor(status, page.last),
+        ..._projection(now, resolver),
       });
     });
   }
@@ -338,11 +351,66 @@ ORDER BY COALESCE(deliver_at_us,0), id LIMIT ?''',
     }
   }
 
-  Map<String, Object?> _view(Map<String, Object?> row) => {
-    'id': row['id'],
-    'conversationId': row['conversation_id'],
-    'deliverAt': row['deliver_at'],
-    'status': row['status'],
+  /// R3/T3 per-ID projection appended to the legacy four keys. The legacy
+  /// shape and semantics are unchanged; the catch-up deadline reuses the
+  /// existing `_maxDelay` (24h) expiry rule instead of inventing a new one.
+  Map<String, Object?> _view(
+    Map<String, Object?> row, {
+    required ScheduleTimeResolver resolver,
+    required DateTime now,
+  }) {
+    final status = row['status'] as String;
+    final at = DateTime.tryParse(row['deliver_at'] as String)?.toUtc();
+    final pastCatchUp =
+        status == 'pending' &&
+        at != null &&
+        !now.isBefore(at.add(_maxDelay));
+    final pendingState = switch (status) {
+      'pending' => pastCatchUp
+          ? 'expired'
+          : (at != null && !now.isBefore(at) ? 'due' : 'scheduled'),
+      'delivered' => 'delivered',
+      'cancelled' => 'cancelled',
+      _ => 'expired',
+    };
+    final skipReason = switch (pendingState) {
+      'expired' => 'expired',
+      'cancelled' => 'cancelled',
+      _ => null,
+    };
+    String? local;
+    if (at != null) {
+      final wall = resolver.localWall(at);
+      if (wall != null) {
+        local =
+            '${wall.year.toString().padLeft(4, '0')}-${wall.month.toString().padLeft(2, '0')}-${wall.day.toString().padLeft(2, '0')} '
+            '${wall.hour.toString().padLeft(2, '0')}:${wall.minute.toString().padLeft(2, '0')}';
+      }
+    }
+    return {
+      'id': row['id'],
+      'conversationId': row['conversation_id'],
+      'deliverAt': row['deliver_at'],
+      'status': status,
+      'nextDueLocal': status == 'pending' ? local : null,
+      'catchUpUntilUtc': status == 'pending' && at != null
+          ? at.add(_maxDelay).toIso8601String()
+          : null,
+      'pendingState': pendingState,
+      'lastSkipReason': skipReason,
+      'lastSkipDetail': pastCatchUp ? 'catch_up_elapsed' : null,
+    };
+  }
+
+  Map<String, Object?> _projection(
+    DateTime now,
+    ScheduleTimeResolver resolver,
+  ) => {
+    'asOf': now.toIso8601String(),
+    'timeZoneId': resolver.timeZoneId,
+    'timeZoneSource': resolver.source == ScheduleTimeSource.iana
+        ? 'iana'
+        : 'unknown',
   };
 
   Future<Result<void>> cancel({

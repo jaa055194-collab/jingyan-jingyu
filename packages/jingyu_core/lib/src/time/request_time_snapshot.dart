@@ -6,12 +6,17 @@
 /// [RequestTimeClock] returns the original snapshot (same instant, same
 /// evidence), never a re-read of the clock.
 ///
-/// Honesty rules (T1 acceptance):
-/// * Local date/time is derived only from an explicit offset. When only an IANA
-///   zone id is known, the zone is kept as identity and the local time is
-///   marked unknown until T3 resolves the zone's offset/DST rules. When neither
-///   is known (legacy rows), the zone and local time are marked unknown; the
-///   host never falls back to its own time zone.
+/// Honesty rules (T1 acceptance, T3 update):
+/// * Local date/time is derived from an explicit offset when one was reported.
+///   R3/T3: when only an IANA zone id is known, the pinned in-package tzdb
+///   resolves that zone's offset/DST rules for the fixed instant, so the local
+///   time becomes known without any reported offset. The evidence stays
+///   [TimeZoneEvidence.ianaOnly] to record that the offset was *derived from
+///   zone rules*, not reported. An explicit offset still wins for backwards
+///   compatibility. An unknown IANA id or an instant outside the pinned
+///   database coverage keeps the local time unknown; when neither zone nor
+///   offset is known both are marked unknown. The host never falls back to its
+///   own time zone.
 /// * Missing history cutoff, message/delivery times or authorization version
 ///   stay `null` (rendered as 未知); no zero/default value is invented.
 /// * IANA zone ids are validated structurally; invalid values are treated as
@@ -52,8 +57,10 @@ enum TimeZoneEvidence {
   /// Local date/time is known; the IANA zone stays unknown.
   legacyOffsetOnly,
 
-  /// Valid IANA zone id without an offset for this instant. Local time is
-  /// unknown until T3 resolves zone rules; the zone itself is preserved.
+  /// Valid IANA zone id without a reported offset for this instant. R3/T3:
+  /// the pinned tzdb derives the offset and local time from the zone's rules
+  /// (coverage permitting); when the zone is unknown to the database the local
+  /// time stays unknown. The zone itself is always preserved.
   ianaOnly,
 
   /// Neither an IANA zone nor an offset is known (legacy data). Local time is
@@ -146,9 +153,18 @@ final class RequestTimeSnapshot {
         ? rawOffset
         : null;
     final utcDerived = zone == 'UTC' ? 0 : null;
-    final effectiveOffset = offset ?? utcDerived;
+    final explicitOffset = offset ?? utcDerived;
+    // R3/T3: an IANA-only snapshot resolves its offset from the pinned zone
+    // rules at the fixed instant. Unknown ids and out-of-coverage instants
+    // stay unresolved (null), never replaced by the host zone or a guess.
+    final derivedOffset = explicitOffset == null && zone != null
+        ? IanaTimeZone.tryParse(zone)?.offsetMinutesAt(
+            DateTime.fromMillisecondsSinceEpoch(fixedAtMs, isUtc: true),
+          )
+        : null;
+    final effectiveOffset = explicitOffset ?? derivedOffset;
     final TimeZoneEvidence evidence;
-    if (effectiveOffset != null) {
+    if (explicitOffset != null) {
       evidence = zone != null
           ? TimeZoneEvidence.explicitIana
           : TimeZoneEvidence.legacyOffsetOnly;
@@ -239,13 +255,17 @@ final class RequestTimeSnapshot {
     final lastMessage = json['lastMessageAtMs'];
     final lastDelivered = json['lastDeliveredAtMs'];
     final authVersion = json['authorizationVersion'];
+    // An IANA-only snapshot stores the *derived* offset, not a reported one.
+    // Feeding it back as an explicit input would rewrite the evidence to
+    // `explicitIana`, so the resolver derives it again from the zone rules.
+    final derivedFromZone = json['timeZoneEvidence'] == 'ianaOnly';
     final restored = RequestTimeSnapshot.create(
       fixedAtUtc: DateTime.fromMillisecondsSinceEpoch(fixedAtMs, isUtc: true),
       inputs: RequestTimeInputs(
         scope: json['scope'] as String? ?? '',
         requestId: json['requestId'] as String? ?? '',
         ianaZone: json['ianaZone'] as String?,
-        utcOffsetMinutes: offset is int ? offset : null,
+        utcOffsetMinutes: offset is int && !derivedFromZone ? offset : null,
         historyCutoffSeq: cutoff is int ? cutoff : null,
         lastMessageAtUtc: lastMessage is int
             ? DateTime.fromMillisecondsSinceEpoch(lastMessage, isUtc: true)

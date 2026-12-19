@@ -1114,14 +1114,26 @@ class MessagesModule extends HostModule {
         const Failure(FailureCode.internal, 'scheduled messages unavailable'),
       );
     }
-    const allowed = {'scheduledId', 'status', 'limit', 'cursor'};
+    const allowed = {'scheduledId', 'status', 'limit', 'cursor', 'timeZoneId'};
     if (request.query.keys.any((key) => !allowed.contains(key))) {
       return HostResponse.failure(
         const Failure(FailureCode.invalidArgument, 'bad query'),
       );
     }
     final scheduledId = request.query['scheduledId'];
-    if (scheduledId != null && request.query.length > 1) {
+    final timeZoneId = request.query['timeZoneId'];
+    // R3/T3: optional display-only IANA zone suggestion; unknown ids are
+    // rejected explicitly rather than guessed.
+    if (timeZoneId != null &&
+        (timeZoneId.length > 64 || !IanaTimeZone.isKnown(timeZoneId))) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad timeZoneId'),
+      );
+    }
+    if (scheduledId != null &&
+        request.query.keys.any(
+          (key) => key != 'scheduledId' && key != 'timeZoneId',
+        )) {
       return HostResponse.failure(
         const Failure(FailureCode.invalidArgument, 'bad query'),
       );
@@ -1157,6 +1169,7 @@ class MessagesModule extends HostModule {
         status: status,
         limit: limit,
         cursor: cursor,
+        timeZoneId: timeZoneId,
       ),
     );
   }
