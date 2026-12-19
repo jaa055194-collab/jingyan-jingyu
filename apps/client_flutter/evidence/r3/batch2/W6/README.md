@@ -106,3 +106,50 @@ flutter test --no-pub evidence/r3/batch2/W6/scripts/settings_quality_after_captu
 - 桌面数据为单轮 30 s 采样，1% low 与 P99 波动大；正式结论需 3 轮 ×120 s 与交错 A/B。
 - 切换画质档在下次进入 3D 街区（新的页面握手）时生效，不伪造 hello；旧页面无法确认固定渲染比例时，证据中标记“固定档未核实”。
 - 导出只含计数与档位，不含账号、昵称、真实空间/模型标识、URL 或桥接原文。
+
+## PR2 优化（静止重绘 → 释放 → 初始区与在途去重）
+
+- **Before**：`6d56d59a`（PR1 head）；**After**：本 PR2 head（SHA 见 PR 描述）。同一驱动、同一机器、同一视口（390×844@2，`edge-hardware`），原始数据在 `optimization/`（`pr2before-*.json` / `pr2after-*.json` 与截图）。
+- 驱动在 PR2 起自己充当宿主（注入 `Street3DBridge` 并接包内 `demo-host.js`），进房期间停发街区 presence（与真实宿主一致），并用 WebGL `createTexture/deleteTexture`、`createBuffer/deleteBuffer` 计数做与版本无关的资源统计；截图前先取探针快照，screencast 末帧另存为 `*-static-stale.png`。
+
+### 1. 静止进入玄关（当前 cell GLB 延迟 6 s，全程无输入）
+
+| 指标 | Before（PR1） | After（PR2） |
+|---|---|---|
+| 进房 GLB 请求 | default、ldk、corridor、gallery、tea、shell、foyer（7） | default、gallery、tea、shell、foyer（5） |
+| shell / 当前 cell 挂载（页面纪元 ms） | 6277 / 7265 | 1872 / 7650（cell 为人为延迟） |
+| 资产到齐后自行绘制帧数（截图前） | **0** | **2**（首帧 7858.7 ms） |
+| `firstContentSubmitMs` | 未产生（画面停在旧状态，直到输入） | **7673.6**（cell 挂载后约 24 ms 内自行出帧） |
+
+### 2. 20 轮玄关进出（退出后的 WebGL 存活对象）
+
+| 轮次 | Before：纹理 / 缓冲 | After：纹理 / 缓冲 |
+|---|---:|---:|
+| 1 | 222 / 564 | 208 / 489 |
+| 5 | 314 / 714 | 272 / 489 |
+| 10 | 422 / 864 | 352 / 489 |
+| 20 | 722 / 1614 | 512 / 489 |
+| 第 1→20 轮增长 | +500 / +1050 | +304 / **+0** |
+| 每轮 GLB 请求 | ldk、corridor、gallery、tea、shell、foyer（6） | foyer、gallery、tea、shell（4） |
+
+几何/缓冲泄漏已消除；室内每轮约 15 张纹理已释放。**仍有每轮约 16 张纹理未归还**（20 轮 +304，来源在室内 GLB 之外，尚未定位），已登记为后续项。
+
+### 3. 回归（同机同画质，high，adaptive=0，30 s 单轮）
+
+| 场景 | 指标 | Before（PR1） | After（PR2） |
+|---|---|---:|---:|
+| 街区 | 页面验收 FPS（Σframes/ΣdurationMs） | 29.83 | 29.55 |
+| 街区 | 页面 P95 / P99 (ms) · 1% low | 38.4 / 41.2 · 21.97 | 39.1 / 47.6 · 20.15 |
+| 自宅行走 | 页面验收 FPS | 28.19 | 27.40 |
+| 自宅行走 | 页面 P95 / P99 (ms) · 1% low | 35.8 / 37.4 · 0.96 | 35.5 / 37.1 · **15.44** |
+| 自宅行走 | shell / 当前 cell 挂载 (ms) | 7150 / 7134 | **2139 / 2085** |
+| 自宅行走 | `firstContentSubmitMs` | 7727 | **2830** |
+| 自宅行走 | 进房 GLB 请求 | 7 | 5 |
+
+街区与行走 FPS 在单轮波动范围内（页面按设计 30 fps 封顶）；行走场景的 1% low 与首次真实内容帧明显改善，来自不再重复加载与挂载后自动重绘。切房时新 cell 加载仍会造成 >100 ms 长帧，按建议留作后续“预取/后台解码”单因素实验。
+
+### PR2 测试
+
+- Node `node --test packages/jingyu_street3d_web/test_node/` → **246 / 246**（新增 `interior_assets.test.mjs`：所有权、共享资源、sprite/line 节点、在途合并、拒绝与清理）。
+- `npm run manifest:check`、`npm run manifest:host:check`、`npm run assets:verify` 通过（rooms=12 doors=9 arches=4 furniture=56，errors=[]）。
+- PR2 无 Dart 改动；Android 真机 30 fps、PSS/温升、双机动作 P95、冷进房 ≤1.5 s 仍为待验。
