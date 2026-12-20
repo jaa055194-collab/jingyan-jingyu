@@ -33,7 +33,9 @@ Map<String, Object?> _validArguments(String name) => switch (name) {
     'format': 'markdown',
     'name': 'note.md',
     'ir': {'schemaVersion': 1, 'kind': 'markdown', 'text': '# hi'},
+    'baseArtifactId': 'doc_abc',
     'baseVersion': 1,
+    'target': {'conversationId': 'conversation-1'},
   },
   _ => throw StateError('unknown tool $name'),
 };
@@ -157,7 +159,39 @@ void main() {
         expect(manifest.digest(), matches(RegExp(r'^[0-9a-f]{64}$')));
         expect(
           manifest.digest(),
-          '26ec46c258e1bea60d293c39b0f0e45d36cb7f31aa04044289152717246b753f',
+          '27d30f4a4e4f8ae5978ccf189700a7001777a9003bdb1a45ddf786877bcb460e',
+        );
+      },
+    );
+
+    test(
+      'create_document schema declares format/name/ir plus optional '
+      'baseArtifactId, baseVersion and target',
+      () {
+        final definition = jingyuToolDefinition(createDocumentTool)!;
+        final schema = definition.inputSchema;
+        expect(schema['required'], ['format', 'name', 'ir']);
+        expect(schema['additionalProperties'], isFalse);
+        final properties = (schema['properties']! as Map).cast<String, Object?>();
+        expect(
+          properties.keys.toSet(),
+          {'format', 'name', 'ir', 'baseArtifactId', 'baseVersion', 'target'},
+        );
+        expect(properties['format'], isA<Map<Object?, Object?>>());
+        expect(
+          (properties['format']! as Map)['enum'],
+          ['docx', 'xlsx', 'pptx', 'html', 'markdown'],
+        );
+        final target = (properties['target']! as Map).cast<String, Object?>();
+        expect(target['type'], 'object');
+        expect(target['required'], ['conversationId']);
+        expect(target['additionalProperties'], isFalse);
+        final targetProps = (target['properties']! as Map).cast<String, Object?>();
+        expect(targetProps.keys.toSet(), {'conversationId'});
+        expect((properties['baseVersion']! as Map)['minimum'], 1);
+        expect(
+          (properties['baseArtifactId']! as Map)['type'],
+          'string',
         );
       },
     );
@@ -300,6 +334,36 @@ void main() {
           'name': 'note.docx',
           'ir': <String, Object?>{},
           'baseVersion': 0,
+        });
+        rejects(createDocumentTool, const {
+          'format': 'docx',
+          'name': 'note.docx',
+          'ir': <String, Object?>{},
+          'baseArtifactId': 7,
+        });
+        rejects(createDocumentTool, const {
+          'format': 'docx',
+          'name': 'note.docx',
+          'ir': <String, Object?>{},
+          'target': {'conversationId': 'conversation-1', 'extra': true},
+        });
+        rejects(createDocumentTool, const {
+          'format': 'docx',
+          'name': 'note.docx',
+          'ir': <String, Object?>{},
+          'target': {'conversationId': 7},
+        });
+        rejects(createDocumentTool, const {
+          'format': 'docx',
+          'name': 'note.docx',
+          'ir': <String, Object?>{},
+          'target': <String, Object?>{},
+        });
+        rejects(createDocumentTool, const {
+          'format': 'docx',
+          'name': 'note.docx',
+          'ir': <String, Object?>{},
+          'target': 'conversation-1',
         });
       },
     );

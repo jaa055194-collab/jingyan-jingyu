@@ -15,7 +15,7 @@
 - 第 18 个（R3 新增，给 D2 注册执行）：`create_document`，schema 为 `{format: docx|xlsx|pptx|html|markdown, name, ir, baseVersion?}`。
 - 每项含：`description`、`tier`（保持现网 `ApprovalTier` 分类）、`capability`、`requiresApproval`、`idempotent`、`inputSchema`（宿主实际执行的 JSON Schema 子集）。
 - 写工具强制 `requiresApproval=true` 且 `idempotent=true`；严格 `fromJson`/`toJson` 校验未知字段、重复名、空清单、不支持的 version、写工具缺少审批或幂等。
-- 规范 JSON（递归键排序）摘要固定为 `26ec46c258e1bea60d293c39b0f0e45d36cb7f31aa04044289152717246b753f`；参数摘要 `jingyuToolArgumentsDigest` 为规范 JSON 的 SHA-256。
+- 规范 JSON（递归键排序）摘要固定为 `26ec46c258e1bea60d293c39b0f0e45d36cb7f31aa04044289152717246b753f`；参数摘要 `jingyuToolArgumentsDigest` 为规范 JSON 的 SHA-256。（D2 在 `create_document` 追加可选 `baseArtifactId` 与 `target` 后，清单摘要更新为 `27d30f4a4e4f8ae5978ccf189700a7001777a9003bdb1a45ddf786877bcb460e`，见 `docs/r3/d2/pipeline.md`。）
 - `validateJingyuToolArguments` 在 begin/claim 前校验对象类型、必填、未知字段、枚举与最小/最大值，早于策略与处理器。
 - 宿主 `agent_app_tools.dart` 不再自行声明工具名常量，改为重导出 core 常量（并隐藏 `flutter_agent_harness` 的同名 `readFileTool` 内置）；宿主工具的描述/schema/tier 仍由现有注册工厂构造，但已由测试逐项比对共享定义，任何漂移都会失败。
 

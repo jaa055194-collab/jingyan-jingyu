@@ -567,10 +567,12 @@ const List<JingyuToolDefinition> _definitions = [
         "Create ONE document deliverable in the owner's library from a "
         'versioned document IR. format is docx, xlsx, pptx, html or markdown; '
         'name is 1..200 characters; ir is the document IR for that format; '
-        'baseVersion optionally continues an earlier artifact version. Needs '
-        'explicit per-call approval and a single claimed execution; a retry '
-        'of the same call must reuse its receipt and never create a second '
-        'artifact.',
+        'baseArtifactId with baseVersion optionally continues an earlier '
+        'artifact version (both or neither); target optionally names a '
+        'conversation the owner may separately approve to send the finished '
+        'document to. Needs explicit per-call approval and a single claimed '
+        'execution; a retry of the same call must reuse its receipt and never '
+        'create a second artifact.',
     tier: JingyuToolTier.write,
     capability: 'appWriteDocuments',
     requiresApproval: true,
@@ -593,11 +595,33 @@ const List<JingyuToolDefinition> _definitions = [
               'Versioned document IR for the selected format (schemaVersion 1 '
               'and matching kind).',
         },
+        'baseArtifactId': {
+          'type': 'string',
+          'description':
+              'Optional earlier artifact id this document continues; requires '
+              'baseVersion.',
+        },
         'baseVersion': {
           'type': 'integer',
           'minimum': 1,
           'description':
-              'Optional earlier artifact version this document continues.',
+              'Optional earlier artifact version this document continues; '
+              'requires baseArtifactId.',
+        },
+        'target': {
+          'type': 'object',
+          'description':
+              'Optional delivery target (a conversation the owner may '
+              'separately approve to send to). Never sent without its own '
+              'approval.',
+          'properties': {
+            'conversationId': {
+              'type': 'string',
+              'description': 'Conversation id to deliver the finished document to.',
+            },
+          },
+          'required': ['conversationId'],
+          'additionalProperties': false,
         },
       },
       'required': ['format', 'name', 'ir'],

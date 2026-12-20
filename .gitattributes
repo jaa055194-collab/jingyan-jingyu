@@ -1,3 +1,8 @@
 # Bundled model weights and vocabularies must stay byte-identical on every
 # platform; Git must never apply line-ending conversion to them.
 apps/host/assets/kurolace/** -text
+
+# R3 document evidence samples are compared byte-for-byte with their declared
+# inputs by packages/jingyu_documents/test/read_roundtrip_test.dart. Windows
+# checkouts must not convert LF to CRLF in these samples/inputs.
+apps/client_flutter/evidence/r3/** -text

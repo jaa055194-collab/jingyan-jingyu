@@ -537,6 +537,18 @@ final class DocumentSubmissionReceipt extends R3Payload {
   R3Json toJson() => {'requestId': requestId, 'status': status};
 }
 
+/// Delivery status reported by an immutable `create_document` receipt.
+///
+/// A newly created document always lands in the owner's private library and
+/// card ([library]). When the request named a conversation target, the
+/// receipt records [pendingApproval]: sending it there is a separate owner
+/// approval with its own delivery receipt, never implied by generation.
+abstract final class DocumentDeliveryState {
+  static const String library = 'library';
+  static const String pendingApproval = 'pending_delivery_approval';
+  static const String delivered = 'delivered';
+}
+
 final class DocumentReceipt extends R3Payload {
   const DocumentReceipt({
     required this.artifactId,
