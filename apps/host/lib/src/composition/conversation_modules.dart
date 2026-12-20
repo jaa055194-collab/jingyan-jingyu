@@ -28,6 +28,7 @@ import '../social/combined_membership.dart';
 import '../social/conversation_service.dart';
 import '../social/friendship_service.dart';
 import '../social/group_tools/group_tools_module.dart';
+import '../social/owner_ai_direct_consent.dart';
 import '../social/private_conversations.dart';
 import '../social/social_module.dart';
 import '../storage/database.dart';
@@ -367,8 +368,16 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     acceptedDispatch: acceptedDispatch,
     deletions: SqliteMessageDeletionLog(database: storage.database),
     references: references,
-    // R3/M4 FR-17：六域搜索（会话/链接/动态域与签名游标）接线。
-    moments: moments,
+    // R3/M4 FR-17：六域搜索接线（依赖倒置：messages 不反向依赖 moments/social）。
+    // 动态域搜索端口沿用 MomentService 的可见性规则；未注入时 fail-closed。
+    momentSearch: moments.searchPage,
+    // 会话域搜索的 owner-AI 直聊可见性端口：未标记的普通直聊可读；被
+    // owner_ai_direct_grants 标记的会话只有当前获准的 owner / AI 可读。
+    ownerAiDirectReadable: (tx, conversationId, accountId) async {
+      final tag = await OwnerAiDirectConsent.tagInTx(tx, conversationId);
+      return tag == null ||
+          await OwnerAiDirectConsent.taggedReadInTx(tx, tag, accountId);
+    },
     database: storage.database,
     cipher: storage.cipher,
     clock: clock,

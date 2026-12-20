@@ -14,6 +14,7 @@ import 'package:jingyu_host/src/messages/search.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
 import 'package:jingyu_host/src/social/combined_membership.dart';
 import 'package:jingyu_host/src/social/conversation_service.dart';
+import 'package:jingyu_host/src/social/owner_ai_direct_consent.dart';
 import 'package:jingyu_host/src/social/private_conversations.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
 import 'package:jingyu_host/src/storage/sqlite_audit_log.dart';
@@ -243,7 +244,14 @@ void main() {
       favorites: favorites,
       attachments: attachments,
       references: refs,
-      moments: moments,
+      // 依赖倒置端口：动态域搜索复用 MomentService 可见性；会话域的 owner-AI
+      // 直聊可见性沿用 OwnerAiDirectConsent 的标签裁决（与 composition 一致）。
+      momentSearch: moments.searchPage,
+      ownerAiDirectReadable: (tx, conversationId, accountId) async {
+        final tag = await OwnerAiDirectConsent.tagInTx(tx, conversationId);
+        return tag == null ||
+            await OwnerAiDirectConsent.taggedReadInTx(tx, tag, accountId);
+      },
       database: db,
       cipher: cipher,
       clock: clock,
@@ -365,6 +373,56 @@ void main() {
       })).status,
       400,
     );
+  });
+
+  test('conversation domain keeps owner-AI tagged direct visibility rules',
+      () async {
+    final memberId = ids['member']!.value;
+    final thirdId = ids['third']!.value;
+    final pair = memberId.compareTo(thirdId) < 0
+        ? [memberId, thirdId]
+        : [thirdId, memberId];
+    await db.execute(
+      'INSERT INTO direct_conversations(id, account_low, account_high, '
+      'created_at) VALUES (?, ?, ?, ?)',
+      ['tagged-dm', ...pair, 1000],
+    );
+    // 未标记的普通直聊：双方参与者都可见。
+    final before = await search(tokens['third'], query: {
+      'type': 'conversation',
+      'q': 'member',
+      'kind': 'direct',
+      'paged': '1',
+    });
+    expect(hits(before).single['conversationId'], 'tagged-dm');
+    expect(hits(before).single['title'], 'Member');
+    // 标记为 owner-AI 直聊（owner=member，ai=third，但 third 并非有效 AI
+    // 授权）：third 不再可见；owner 本人保留自己的历史仍可见。
+    await db.execute(
+      'INSERT INTO owner_ai_direct_grants(owner_account_id, ai_profile_id, '
+      'ai_account_id, conversation_id, enabled, revision, updated_at) '
+      'VALUES (?, ?, ?, ?, 0, 0, ?)',
+      [memberId, 'profile-1', thirdId, 'tagged-dm', 1000],
+    );
+    expect(
+      hits(
+        await search(tokens['third'], query: {
+          'type': 'conversation',
+          'q': 'member',
+          'kind': 'direct',
+          'paged': '1',
+        }),
+      ),
+      isEmpty,
+    );
+    final ownerView = await search(tokens['member'], query: {
+      'type': 'conversation',
+      'q': 'third',
+      'kind': 'direct',
+      'paged': '1',
+    });
+    expect(hits(ownerView).single['conversationId'], 'tagged-dm');
+    expect(hits(ownerView).single['title'], 'Third');
   });
 
   test('link domain extracts visible URLs with filters and continuation',

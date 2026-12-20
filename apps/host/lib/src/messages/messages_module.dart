@@ -13,7 +13,6 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../message_event_publisher.dart';
 import '../audit/audit_log.dart';
-import '../moments/moments_service.dart';
 import '../references/content_references.dart';
 import '../runtime/single_flight_tick.dart';
 import '../storage/cipher.dart';
@@ -86,7 +85,8 @@ class MessagesModule extends HostModule {
     AcceptedMessageDispatcher? acceptedDispatch,
     MessageDeletionLog? deletions,
     ContentReferenceService? references,
-    MomentService? moments,
+    MomentSearchPage? momentSearch,
+    OwnerAiDirectReadableInTx? ownerAiDirectReadable,
     Database? database,
     ColumnCipher? cipher,
     this.clock = const SystemClock(),
@@ -104,7 +104,8 @@ class MessagesModule extends HostModule {
        _dispatch = acceptedDispatch,
        _deletions = deletions,
        _references = references,
-       _moments = moments,
+       _momentSearch = momentSearch,
+       _ownerAiDirectReadable = ownerAiDirectReadable,
        _database = database,
        _cipher = cipher;
 
@@ -121,8 +122,14 @@ class MessagesModule extends HostModule {
   final FlashPhotoService? _flash;
   final AcceptedMessageDispatcher? _dispatch;
 
-  /// R3/M4 FR-17：动态域搜索复用 [MomentService] 的可见性规则。
-  final MomentService? _moments;
+  /// R3/M4 FR-17：动态域分页搜索端口（composition root 注入
+  /// `MomentService.searchPage`，`messages` 模块不反向依赖 `moments`）。
+  /// 未注入时动态域搜索 fail-closed（内部错误），不返回空结果冒充无命中。
+  final MomentSearchPage? _momentSearch;
+
+  /// R3/M4 FR-17：owner-AI 直聊可见性裁决端口（composition root 注入
+  /// `OwnerAiDirectConsent` 适配；`messages` 模块不依赖 `social`）。
+  final OwnerAiDirectReadableInTx? _ownerAiDirectReadable;
 
   /// R3/M4 FR-17：会话/链接域搜索与签名游标需要数据库与列加密；未装配
   /// （隔离夹具）时会话/链接域返回内部不可用，文件/收藏旧路径不受影响。
@@ -1222,7 +1229,8 @@ class MessagesModule extends HostModule {
 
     if (type == 'conversation') {
       final database = _database;
-      if (database == null) {
+      final ownerAiDirectReadable = _ownerAiDirectReadable;
+      if (database == null || ownerAiDirectReadable == null) {
         return HostResponse.failure(
           const Failure(FailureCode.internal, 'search unavailable'),
         );
@@ -1251,6 +1259,7 @@ class MessagesModule extends HostModule {
       final service =
           _conversationSearch ??= ConversationSearchService(
             database: database,
+            ownerAiDirectReadable: ownerAiDirectReadable,
           );
       final result = await service.searchPage(
         accountId: principal.accountId,
@@ -1319,8 +1328,8 @@ class MessagesModule extends HostModule {
     }
 
     // type == 'moment'
-    final moments = _moments;
-    if (moments == null) {
+    final momentSearch = _momentSearch;
+    if (momentSearch == null) {
       return HostResponse.failure(
         const Failure(FailureCode.internal, 'search unavailable'),
       );
@@ -1338,7 +1347,7 @@ class MessagesModule extends HostModule {
       filters: filters,
     );
     if (decoded.isErr) return HostResponse.failure(decoded.failureOrNull!);
-    final result = await moments.searchPage(
+    final result = await momentSearch(
       viewerAccountId: principal.accountId,
       query: query,
       limit: limit,

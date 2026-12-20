@@ -1,25 +1,55 @@
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
-import '../social/owner_ai_direct_consent.dart';
 import '../storage/database.dart';
 import 'message_store.dart';
 import 'searchable_text.dart';
 
+/// 动态域分页搜索端口：与 `MomentService.searchPage` 的签名一致。
+///
+/// `messages` 模块不能反向依赖 `moments`（模块导入策略），由 composition root
+/// 注入 `moments.searchPage`；未注入时动态域搜索 fail-closed（内部错误）。
+typedef MomentSearchPage = Future<Result<Map<String, Object?>>> Function({
+  required String viewerAccountId,
+  required String query,
+  required int limit,
+  String? authorId,
+  DateTime? from,
+  DateTime? to,
+  Map<String, Object?>? after,
+});
+
+/// 判定一条直聊会话对 [accountId] 是否可读（在调用方提供的 [Tx] 内）。
+///
+/// 由 composition root 封装 `OwnerAiDirectConsent.tagInTx` +
+/// `taggedReadInTx` 注入：未标记的普通直聊可读；被 owner-AI 直聊授权标记的
+/// 会话只有当前获准的 owner / AI 可读。`messages` 模块不依赖 `social`。
+typedef OwnerAiDirectReadableInTx = Future<bool> Function(
+  Tx tx,
+  String conversationId,
+  String accountId,
+);
+
 /// 会话域搜索（R3/M4 FR-17）：调用者当前是成员的群聊 + 当前是参与者的私聊。
 ///
 /// 群聊取 `social_conversations` ∩ `social_members(account_id = caller)`；私聊取
-/// `direct_conversations`（account_low/account_high = caller），并沿用
-/// `OwnerAiDirectConsent.taggedReadInTx` 的 owner-AI 直聊可见规则（被标记的
-/// 会话只有当前获准的 owner / AI 可读）。只匹配群名或私聊对端显示名
+/// `direct_conversations`（account_low/account_high = caller），owner-AI 直聊
+/// 可见规则经注入的 [OwnerAiDirectReadableInTx] 判定（被标记的会话只有当前
+/// 获准的 owner / AI 可读）。只匹配群名或私聊对端显示名
 /// （大小写不敏感子串）；结果按 `created_at DESC, id DESC` 稳定键集分页，
 /// 每请求最多扫描 [maxScanBatches] × [scanBatchSize] 行（两表合并排序）。
 /// 命中仅 3 键：`conversationId, title, kind`，不返回参与者或未读等其它字段。
 class ConversationSearchService {
-  ConversationSearchService({required Database database})
-    : _database = database;
+  ConversationSearchService({
+    required Database database,
+    required OwnerAiDirectReadableInTx ownerAiDirectReadable,
+  }) : _database = database,
+       _ownerAiDirectReadable = ownerAiDirectReadable;
 
   final Database _database;
+
+  /// 必填：owner-AI 直聊可见性裁决端口（禁止静默回退到「只按参与者」）。
+  final OwnerAiDirectReadableInTx _ownerAiDirectReadable;
 
   static const int scanBatchSize = 200;
   static const int maxScanBatches = 20;
@@ -131,11 +161,7 @@ class ConversationSearchService {
         final visible = <_ConversationRow>[];
         for (final row in rows) {
           final id = row['id'] as String;
-          final tag = await OwnerAiDirectConsent.tagInTx(tx, id);
-          if (tag != null &&
-              !await OwnerAiDirectConsent.taggedReadInTx(tx, tag, accountId)) {
-            continue;
-          }
+          if (!await _ownerAiDirectReadable(tx, id, accountId)) continue;
           final low = row['account_low'] as String;
           final peerName =
               (accountId == low
