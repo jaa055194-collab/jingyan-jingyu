@@ -156,6 +156,11 @@ abstract final class Routes {
       '$prefix/conversations/{conversationId}/ai/{accountId}/withdraw';
   static const String groupAiSettings =
       '$prefix/conversations/{conversationId}/ai-settings';
+
+  /// R3/M4: authorized group-member read of group AI success counts, limits and
+  /// (for the AI's ledger operator only) T4 model usage. GET only; no body.
+  static const String groupAiStats =
+      '$prefix/conversations/{conversationId}/ai-stats';
   static const String groupAiInterval =
       '$prefix/conversations/{conversationId}/ai/{accountId}/interval';
   static const String groupAiMute =

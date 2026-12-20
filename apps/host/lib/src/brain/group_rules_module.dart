@@ -14,20 +14,29 @@ typedef GroupRulesDispatch =
       OutgoingPiece reply,
     );
 
+/// R3/M4 autonomous interjection hook. Called for a supported, simple group
+/// text message that mentions no AI; the composition root owns target selection
+/// and the atomic `mentioned:false` gate/append/admission transaction.
+typedef GroupInterjectDispatch =
+    Future<void> Function(StoredMessage incoming, OutgoingPiece reply);
+
 /// Bounded local curated reactions only. The required composition-root callback
 /// owns every live identity, visibility, social, budget and posting check.
 final class GroupRulesModule extends HostModule
     implements AcceptedMessageObserver {
   GroupRulesModule({
     required GroupRulesDispatch dispatch,
+    GroupInterjectDispatch? interject,
     AcceptedMessageObserver Function(AcceptedMessageObserver rules)?
     composeObserver,
     List<AcceptedMessageObserverEntry> Function(AcceptedMessageObserver rules)?
     composeObservers,
   }) : _dispatch = dispatch,
+       _interject = interject,
        _composeObserver = composeObserver,
        _composeObservers = composeObservers;
   final GroupRulesDispatch _dispatch;
+  final GroupInterjectDispatch? _interject;
 
   /// Optional local composition; this module remains the sole observer provider.
   final AcceptedMessageObserver Function(AcceptedMessageObserver rules)?
@@ -70,22 +79,32 @@ final class GroupRulesModule extends HostModule
         mentions = message.body['mentionAccountIds'];
     if (message.kind != MessageKind.text ||
         text is! String ||
-        mentions is! List ||
-        mentions.length != 1 ||
-        mentions.single is! String) {
+        (mentions != null && mentions is! List)) {
       return;
     }
+    final mentionList = mentions as List? ?? const [];
     if (!_rules.supports(text) ||
         const RuleClassifier().classify(text, inGroup: true).complexity !=
             Complexity.simple) {
       return;
     }
-    final target = mentions.single as String;
     final reply = _rules.curatedReply(text)!;
-    await _dispatch(
-      message,
-      target,
-      OutgoingPiece(text: reply.text, source: 's1'),
-    );
+    if (mentionList.length == 1 && mentionList.single is String) {
+      // S1 mention reply stays mentioned:true.
+      await _dispatch(
+        message,
+        mentionList.single as String,
+        OutgoingPiece(text: reply.text, source: 's1'),
+      );
+      return;
+    }
+    // R3/M4: a supported group message that mentions no AI is the real
+    // autonomous-interjection trigger. Messages mentioning other accounts or
+    // several accounts never become autonomous interjections.
+    final interject = _interject;
+    if (interject == null || mentionList.isNotEmpty) return;
+    // OutgoingPiece keeps the closed s1/s2 source contract; the interjection's
+    // stored body is tagged `s1_autonomous` by the committing dispatcher.
+    await interject(message, OutgoingPiece(text: reply.text, source: 's1'));
   }
 }

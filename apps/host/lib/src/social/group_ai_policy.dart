@@ -49,7 +49,17 @@ class GroupAiPolicy {
   final Database _db;
   final Clock _clock;
   final BudgetDay Function(Clock)? _budgetDay;
-  static const _defaultIntervalMs = 30000;
+  static const _minIntervalMs = 30000;
+  static const _defaultIntervalMs = _minIntervalMs;
+
+  /// R3/M4: the effective normal group AI auto-post limit is always one per
+  /// source round. Legacy stored rows may carry a larger value; reads/gates
+  /// converge them without rewriting old data.
+  static const effectiveMaxPerRound = 1;
+
+  /// R3/M4: autonomous interjections are at least 600 seconds apart group-wide.
+  static const minInterjectionGap = Duration(milliseconds: 600000);
+  static const _minInterjectionGapMs = 600000;
 
   Result<void> _invalid() => err(FailureCode.invalidArgument, 'Invalid input');
   Result<void> _forbidden() => err(FailureCode.forbidden, 'Not authorized');
@@ -66,11 +76,14 @@ class GroupAiPolicy {
     }
   }
 
+  /// New-write contract (R3/M4): shared baseline and AI overrides never lower
+  /// the effective interval below 30s; normal auto-posts are exactly one per
+  /// round; autonomous interjections are at least 600s apart.
   bool _validSettings(GroupAiSettings s) =>
-      s.minInterval >= const Duration(seconds: 30) &&
-      s.maxPerRound >= 1 &&
+      s.minInterval >= const Duration(milliseconds: _minIntervalMs) &&
+      s.maxPerRound == effectiveMaxPerRound &&
       s.dailyCap >= 0 &&
-      s.interjectionGap >= Duration.zero;
+      s.interjectionGap >= const Duration(milliseconds: _minInterjectionGapMs);
 
   Future<bool> _member(Tx tx, String groupId, String accountId) async =>
       (await tx.query(
@@ -105,14 +118,26 @@ class GroupAiPolicy {
     [aiId],
   )).isNotEmpty;
 
+  /// Reads the effective policy. Legacy rows may hold a 0s baseline, more than
+  /// one post per round or a sub-600s autonomous gap; they stay untouched in
+  /// SQLite and converge on read and at the gate (R3/M4).
   GroupAiSettings _readSettings(Map<String, Object?> r) => GroupAiSettings(
-    minInterval: Duration(milliseconds: r['min_interval_ms'] as int),
-    maxPerRound: r['max_per_round'] as int,
+    minInterval: Duration(
+      milliseconds: _atLeast(r['min_interval_ms'] as int, _minIntervalMs),
+    ),
+    maxPerRound: effectiveMaxPerRound,
     dailyCap: r['daily_cap'] as int,
     autonomousInterjection: r['autonomous_interjection'] == 1,
-    interjectionGap: Duration(milliseconds: r['interjection_gap_ms'] as int),
+    interjectionGap: Duration(
+      milliseconds: _atLeast(
+        r['interjection_gap_ms'] as int,
+        _minInterjectionGapMs,
+      ),
+    ),
     hosting: r['hosting'] == 1,
   );
+
+  static int _atLeast(int value, int floor) => value < floor ? floor : value;
 
   Future<Result<GroupAiSettings>> getSettings(ConversationId group) =>
       _db.transaction((tx) async {
@@ -351,22 +376,26 @@ class GroupAiPolicy {
       'SELECT min_interval_ms FROM group_ai_intervals WHERE group_id=? AND ai_id=?',
       [groupId, _actor],
     );
-    final interval = override.isEmpty
-        ? s.minInterval.inMilliseconds
-        : override.single['min_interval_ms'] as int;
+    final interval = _atLeast(
+      _atLeast(s.minInterval.inMilliseconds, _minIntervalMs),
+      override.isEmpty ? 0 : override.single['min_interval_ms'] as int,
+    );
     final nowMs = now.millisecondsSinceEpoch;
     final last = lastRows.single['at'] as int?;
     if (last != null && nowMs - last < interval) {
       return _limited('Minimum interval');
     }
     if (!mentioned) {
+      final gap = _atLeast(
+        s.interjectionGap.inMilliseconds,
+        _minInterjectionGapMs,
+      );
       final gapRows = await tx.query(
         'SELECT MAX(posted_at) AS at FROM group_ai_admissions WHERE group_id=? AND mentioned=0',
         [groupId],
       );
       final lastGap = gapRows.single['at'] as int?;
-      if (lastGap != null &&
-          nowMs - lastGap < s.interjectionGap.inMilliseconds) {
+      if (lastGap != null && nowMs - lastGap < gap) {
         return _limited('Interjection gap');
       }
     }

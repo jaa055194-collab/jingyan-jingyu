@@ -78,6 +78,7 @@ final class HostingService {
   _HostingConfiguration _configurationFromRow(Map<String, Object?>? row) {
     if (row == null) return const _HostingConfiguration.defaults();
     final milliseconds = row['min_interval_ms']! as int;
+    final gapMilliseconds = row['interjection_gap_ms']! as int;
     return _HostingConfiguration(
       enabled: row['hosting'] == 1,
       dailyCap: row['daily_cap']! as int,
@@ -87,9 +88,14 @@ final class HostingService {
         (milliseconds / 1000).ceil(),
       ),
       autonomousInterjection: row['autonomous_interjection'] == 1,
-      maxPerRound: row['max_per_round']! as int,
+      // R3/M4：历史宽松行读到/回写时按有效值收敛（每轮 1 条、自主间隔 ≥600s），
+      // 这样群主之后只改日限/主持开关时不会因旧值被新写入校验拒绝。
+      maxPerRound: GroupAiPolicy.effectiveMaxPerRound,
       interjectionGap: Duration(
-        milliseconds: row['interjection_gap_ms']! as int,
+        milliseconds: max(
+          GroupAiPolicy.minInterjectionGap.inMilliseconds,
+          gapMilliseconds,
+        ),
       ),
     );
   }

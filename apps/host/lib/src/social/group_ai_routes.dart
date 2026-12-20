@@ -6,12 +6,16 @@ import '../accounts/db_authenticator.dart';
 import '../audit/audit_log.dart';
 import '../storage/database.dart';
 import 'group_ai_policy.dart';
+import 'group_ai_stats.dart';
 
 /// Mounts group AI configuration only; no route checks or consumes admissions.
 ///
 /// Settings PUT is a full replacement: dailyCap is required, while omitted
 /// maxPerRound, autonomousInterjection, interjectionGapSeconds and hosting use
 /// GroupAiSettings defaults. The AI owner's interval is configured separately.
+/// R3/M4 new-write contract: maxPerRound must equal 1 and interjectionGapSeconds
+/// must be at least 600. Legacy looser rows remain readable and are normalized
+/// by GroupAiPolicy at gate/readback.
 void mountGroupAiRoutes(
   Router router, {
   required Database db,
@@ -122,12 +126,14 @@ void mountGroupAiRoutes(
         body == null ||
         body.keys.any((key) => !allowed.contains(key)) ||
         body['dailyCap'] is! int ||
-        (body.containsKey('maxPerRound') && body['maxPerRound'] is! int) ||
+        (body.containsKey('maxPerRound') &&
+            (body['maxPerRound'] is! int ||
+                body['maxPerRound'] != GroupAiPolicy.effectiveMaxPerRound)) ||
         (body.containsKey('autonomousInterjection') &&
             body['autonomousInterjection'] is! bool) ||
         (body.containsKey('interjectionGapSeconds') &&
             (body['interjectionGapSeconds'] is! int ||
-                (body['interjectionGapSeconds'] as int) < 0 ||
+                (body['interjectionGapSeconds'] as int) < 600 ||
                 (body['interjectionGapSeconds'] as int) >
                     maxDurationSeconds)) ||
         (body.containsKey('hosting') && body['hosting'] is! bool)) {
@@ -156,6 +162,25 @@ void mountGroupAiRoutes(
       }
     }
     return HostResponse.fromResult(result);
+  });
+
+  // R3/M4: group AI success counts, limits and (ledger-operator-only) model
+  // usage. Read-only: any active group member may read counts; cost is scoped
+  // to the AI's canonical operator and never exposes another member's ledger.
+  router.get(Routes.groupAiStats, (request) async {
+    final actor = await actorId(request);
+    if (actor == null) return unauthenticated();
+    final group = conversationId(request);
+    if (group == null || request.body != null || request.query.isNotEmpty) {
+      return invalid();
+    }
+    return HostResponse.fromResult(
+      await GroupAiStats(
+        actorId: actor,
+        database: db,
+        clock: clock,
+      ).read(group),
+    );
   });
 
   router.put(Routes.groupAiInterval, (request) async {
