@@ -6939,6 +6939,34 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     return '新消息';
   }
 
+  /// R3/M4: opens a conversation found by global search without locating a
+  /// message. It publishes the same navigation request the notification path
+  /// uses, so the shell actually reveals the chat surface. Returns false when
+  /// the session cannot currently open it.
+  Future<bool> openSearchConversation({
+    required String conversationId,
+  }) async {
+    if (!_controllersReady || !authenticated || locked || _sessionRejected) {
+      return false;
+    }
+    final String conversation;
+    try {
+      conversation = ConversationId.parse(conversationId).value;
+    } on FormatException {
+      return false;
+    }
+    if (!_conversations.any((item) => item.id == conversation)) return false;
+    _notificationLocate = null;
+    _notificationOpenRevision++;
+    _notificationOpenRequest = NotificationOpenRequest(
+      conversationId: conversation,
+      revision: _notificationOpenRevision,
+    );
+    await selectConversation(conversation);
+    notifyListeners();
+    return true;
+  }
+
   /// R3/M4: opens a conversation and locates one message found by global
   /// search, reusing the notification locate ceiling: the read position is
   /// capped at [seq] until the chat pane shows the target or reaches the

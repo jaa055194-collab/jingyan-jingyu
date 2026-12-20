@@ -323,7 +323,12 @@ class DeveloperSettingsScreen extends StatelessWidget {
                           : null;
                       Future<void> openConversation(String id) async {
                         if (runtime is! ClientRuntime) return;
-                        await runtime.selectConversation(id);
+                        final opened = await runtime.openSearchConversation(
+                          conversationId: id,
+                        );
+                        if (!opened) {
+                          throw StateError('search target unavailable');
+                        }
                       }
 
                       Future<void> openHit(SearchHit hit) async {
@@ -365,6 +370,7 @@ class DeveloperSettingsScreen extends StatelessWidget {
                         session: connection == null ? null : model,
                         onOpenConversation: openConversation,
                         onOpenHit: openHit,
+                        closeOnOpen: true,
                       );
                     },
                   ),

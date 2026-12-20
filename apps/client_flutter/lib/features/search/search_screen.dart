@@ -112,6 +112,7 @@ class SearchScreen extends StatefulWidget {
     this.initialDomain = SearchDomain.message,
     this.onOpenConversation,
     this.onOpenHit,
+    this.closeOnOpen = false,
   });
 
   /// Host-backed searcher ([SearchApi.searchMessages] in production).
@@ -136,6 +137,10 @@ class SearchScreen extends StatefulWidget {
   /// Opens/locates a message, link or favorite hit. Null means no real
   /// navigation is wired and the screen says so.
   final Future<void> Function(SearchHit hit)? onOpenHit;
+
+  /// Leaves this pushed route after a successful open so the shell navigation
+  /// requested by the callback is actually visible.
+  final bool closeOnOpen;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -663,6 +668,10 @@ class _SearchScreenState extends State<SearchScreen> {
     Future<void> open(Future<void> Function() action) async {
       try {
         await action();
+        if (widget.closeOnOpen && mounted) {
+          final navigator = Navigator.of(context);
+          if (navigator.canPop()) navigator.pop();
+        }
       } catch (_) {
         // Transport and runtime details never reach the UI.
         notice('打开失败：当前会话不可用或已锁定，请返回后重试。');

@@ -6,7 +6,7 @@
 ## 固定条件
 
 - 基线（Before）：`main@d52950d9f884f80985c04470868ae15125e2c508`，worktree `wt-base`。
-- After 代码：`67ac8e343cb5278d9b5c0ca7534810e0db21006e`（其父提交为宿主侧 `d3e6552999f40652f0e567d7c79e9fabf5b9385c`）。
+- After 代码：`67ac8e343cb5278d9b5c0ca7534810e0db21006e`（其父提交为宿主侧 `d3e6552999f40652f0e567d7c79e9fabf5b9385c`）。本目录图片即从该提交的工作树重新渲染；其后仅追加搜索路由关闭/会话导航修正，不改变这些已渲染状态，最终 head 由交付报告给出。
 - Flutter 3.50.0 / Dart 3.14.0，Windows headless `flutter_tester`，DPR 1。
 - 字体：`C:/Windows/Fonts/msyh.ttc`；图标字体为 Flutter SDK 的 `materialicons-regular.otf`（兼容旧大小写文件名）。
 - 页面为生产 `SearchScreen`，请求经生产 `SearchApi`；宿主是只读合成 `HostConnection`，只回答 `GET /api/v1/search`。
