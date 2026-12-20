@@ -2654,6 +2654,115 @@ void main() {
     );
 
     testWidgets(
+      'a movable seat follows host held/available states on pick, place and re-entry',
+      (tester) async {
+        const heldSeat = WorldObjectState(
+          objectId: 'furn:seat-1',
+          kind: 'seat',
+          roomId: 'living',
+          revision: 3,
+          state: 'held',
+          heldBySelf: true,
+          slotId: '@carry',
+          x: 1.5,
+          z: 2.5,
+          yaw: 0.5,
+        );
+        final source = interactSource(
+          objects: const [heldSeat],
+          layoutVersion: 2,
+          generation: 3,
+        )..interactReply = (call) => WorldInteractReceipt(
+          commandId: call['commandId'] as String,
+          action: call['action'] as String,
+          objectId: call['objectId'] as String,
+          completed: true,
+          // Host semantics: a carried chair is `held`, and placing it returns
+          // it to `available` (not `placed`).
+          state: call['action'] == 'item.pick' ? 'held' : 'available',
+          objectRevision: 4,
+          layoutVersion: 2,
+          claimId: call['action'] == 'item.pick' ? 'claim-carry-1' : null,
+          landing: call['action'] == 'item.place'
+              ? const WorldInteractLanding(
+                  roomId: 'living',
+                  x: 2.0,
+                  z: 1.0,
+                  yaw: 0.0,
+                )
+              : null,
+        );
+        final page = await enterSelf(tester, source);
+
+        // (Re-)entry with a held seat is accepted and sent atomically.
+        final home = page.payloads('home').single;
+        final objects = home['objects'] as List;
+        expect(objects, hasLength(1));
+        expect((objects.single as Map)['kind'], 'seat');
+        expect((objects.single as Map)['state'], 'held');
+        expect((objects.single as Map)['slotId'], '@carry');
+
+        page.say(
+          'interact',
+          interactPayload(
+            page,
+            requestId: 'pick-1',
+            action: 'item.pick',
+            objectId: 'furn:seat-1',
+            slotId: '@carry',
+            expectedObjectRevision: 3,
+          ),
+        );
+        await settle(tester);
+        final picked = page.payloads('interact-state').single;
+        expect(picked['status'], 'completed');
+        expect(picked['state'], 'held');
+        expect(picked['claimId'], 'claim-carry-1');
+        expect(picked['slotId'], '@carry');
+
+        page.say(
+          'interact',
+          interactPayload(
+            page,
+            requestId: 'place-1',
+            action: 'item.place',
+            objectId: 'furn:seat-1',
+            slotId: '@carry',
+            expectedObjectRevision: 4,
+          ),
+        );
+        await settle(tester);
+        final placed = page.payloads('interact-state').last;
+        expect(placed['status'], 'completed');
+        expect(placed['state'], 'available');
+        expect(placed['claimId'], isNull);
+
+        // Leaving and re-entering with the seat back to available restores it.
+        await tester.tap(find.byKey(const Key('street3d-exit-home')));
+        await tester.pump();
+        source.entryObjects = const [
+          WorldObjectState(
+            objectId: 'furn:seat-1',
+            kind: 'seat',
+            roomId: 'living',
+            revision: 5,
+            state: 'available',
+            slotId: '0',
+          ),
+        ];
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+        final reentered = page.payloads('home').last;
+        expect(
+          ((reentered['objects'] as List).single as Map)['state'],
+          'available',
+        );
+        expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
       'object-state follows host snapshots by generation/revision and dedupes',
       (tester) async {
         final source = interactSource(

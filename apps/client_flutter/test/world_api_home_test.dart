@@ -1314,4 +1314,189 @@ void main() {
       );
     });
   });
+
+  group('R3/W5 可搬座椅 held/available 口径与 slotId', () {
+    test('座位对象允许 held（拿起）并携带 slotId', () {
+      final heldSeat = WorldObjectState.fromJson({
+        'objectId': 'furn:modern_arm_chair_01',
+        'kind': 'seat',
+        'roomId': 'ldk',
+        'revision': 4,
+        'state': 'held',
+        'heldBySelf': true,
+        'slotId': '@carry',
+        'x': 1.5,
+        'z': -2.0,
+        'yaw': 0.5,
+      });
+      expect(heldSeat.kind, 'seat');
+      expect(heldSeat.state, 'held');
+      expect(heldSeat.heldBySelf, isTrue);
+      expect(heldSeat.slotId, '@carry');
+      expect(heldSeat.toJson()['slotId'], '@carry');
+
+      // 放下后座椅回到 available。
+      final placed = WorldObjectState.fromJson({
+        'objectId': 'furn:modern_arm_chair_01',
+        'kind': 'seat',
+        'roomId': 'ldk',
+        'revision': 5,
+        'state': 'available',
+        'slotId': '0',
+      });
+      expect(placed.state, 'available');
+      expect(placed.slotId, '0');
+      // 物件仍是 placed|held，灯仍是 on|off；非法 slotId 拒绝。
+      expect(
+        () => WorldObjectState.fromJson({
+          'objectId': 'furn:item-1',
+          'kind': 'item',
+          'roomId': 'ldk',
+          'revision': 0,
+          'state': 'available',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => WorldObjectState.fromJson({
+          'objectId': 'furn:modern_arm_chair_01',
+          'kind': 'seat',
+          'roomId': 'ldk',
+          'revision': 0,
+          'state': 'available',
+          'slotId': 'bad slot',
+        }),
+        throwsFormatException,
+      );
+      // heldBySelf 只与 held 配对；座位 held 时不得带 occupiedBySelf。
+      expect(
+        () => WorldObjectState.fromJson({
+          'objectId': 'furn:modern_arm_chair_01',
+          'kind': 'seat',
+          'roomId': 'ldk',
+          'revision': 0,
+          'state': 'held',
+          'occupiedBySelf': true,
+        }),
+        throwsFormatException,
+      );
+    });
+
+    test('snapshot/enterHome 接受 held 座椅与 slotId，不整帧拒绝', () {
+      final snap = WorldSnapshot.fromJson({
+        'spaceId': 'alice',
+        'epoch': 'ep-1',
+        'seq': 3,
+        'tServer': 1000,
+        'full': true,
+        'home': true,
+        'residents': <Object?>[],
+        'objects': [
+          {
+            'objectId': 'furn:modern_arm_chair_01',
+            'kind': 'seat',
+            'roomId': 'ldk',
+            'revision': 4,
+            'state': 'held',
+            'heldBySelf': true,
+            'slotId': '@carry',
+          },
+        ],
+        'generation': 2,
+      });
+      expect(snap.objects.single.state, 'held');
+      expect(snap.objects.single.slotId, '@carry');
+
+      final entry = WorldHomeEntry.fromJson({
+        ..._homeEntry(),
+        'objects': [
+          {
+            'objectId': 'furn:modern_arm_chair_01',
+            'kind': 'seat',
+            'roomId': 'living',
+            'revision': 4,
+            'state': 'held',
+            'slotId': '@carry',
+          },
+        ],
+        'layoutVersion': 2,
+        'generation': 3,
+      });
+      expect(entry.objects.single.state, 'held');
+      expect(entry.layoutVersion, 2);
+      expect(entry.generation, 3);
+    });
+
+    test('item.pick/place 回执按宿主口径解析（held / available）', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final connection = HostConnection(
+        Uri.parse('http://127.0.0.1:${server.port}'),
+        'fixture',
+      );
+      final api = WorldApi(connection);
+      final bodies = <Map<String, Object?>?>[];
+      server.listen((r) async {
+        final raw = await utf8.decoder.bind(r).join();
+        bodies.add(raw.isEmpty ? null : jsonDecode(raw) as Map<String, Object?>);
+        final pick = bodies.length == 1;
+        r.response.write(
+          jsonEncode({
+            'commandId': 'w5-1',
+            'action': pick ? 'item.pick' : 'item.place',
+            'objectId': 'furn:modern_arm_chair_01',
+            'objectRevision': pick ? 4 : 5,
+            'state': pick ? 'held' : 'available',
+            'phase': 'completed',
+            if (pick) 'claimId': 'claim-carry-1',
+            if (!pick)
+              'landing': {'roomId': 'ldk', 'x': 1.5, 'z': -2.0, 'yaw': 0.5},
+            'layoutVersion': 2,
+          }),
+        );
+        await r.response.close();
+      });
+      addTearDown(() async {
+        await connection.close();
+        await server.close(force: true);
+      });
+
+      final picked = await api.interact(
+        spaceId: 'alice',
+        commandId: 'w5-1',
+        action: 'item.pick',
+        objectId: 'furn:modern_arm_chair_01',
+        slotId: '@carry',
+      );
+      expect(picked.completed, isTrue);
+      expect(picked.state, 'held');
+      expect(picked.claimId, 'claim-carry-1');
+      // slotId 默认不上送（PR1 请求体白名单不含）。
+      expect(bodies.single, {
+        'commandId': 'w5-1',
+        'action': 'item.pick',
+        'objectId': 'furn:modern_arm_chair_01',
+      });
+
+      final placed = await api.interact(
+        spaceId: 'alice',
+        commandId: 'w5-2',
+        action: 'item.place',
+        objectId: 'furn:modern_arm_chair_01',
+        slotId: '@carry',
+        target: const WorldInteractTarget(x: 1.5, z: -2.0, yaw: 0.5),
+        sendSlotId: true,
+      );
+      expect(placed.completed, isTrue);
+      expect(placed.state, 'available');
+      expect(placed.landing?.roomId, 'ldk');
+      // 显式开启后 slotId 原样上送。
+      expect(bodies[1], {
+        'commandId': 'w5-2',
+        'action': 'item.place',
+        'objectId': 'furn:modern_arm_chair_01',
+        'slotId': '@carry',
+        'target': {'x': 1.5, 'z': -2.0, 'yaw': 0.5},
+      });
+    });
+  });
 }

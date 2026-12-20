@@ -84,6 +84,7 @@ class _RecordingWorldApi extends WorldApi {
     int? expectedObjectRevision,
     int? layoutVersion,
     WorldInteractTarget? target,
+    bool sendSlotId = false,
   }) async {
     interactCalls.add({
       'spaceId': spaceId,
@@ -94,6 +95,7 @@ class _RecordingWorldApi extends WorldApi {
       'expectedObjectRevision': expectedObjectRevision,
       'layoutVersion': layoutVersion,
       'target': target?.toJson(),
+      'sendSlotId': sendSlotId,
     });
     return WorldInteractReceipt(
       commandId: commandId,
@@ -485,6 +487,7 @@ void main() {
         'expectedObjectRevision': 4,
         'layoutVersion': 2,
         'target': {'x': 1.5, 'z': -2.0, 'yaw': 0.5},
+        'sendSlotId': false,
       });
     });
 

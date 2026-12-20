@@ -1114,6 +1114,7 @@ class WorldObjectState {
     required this.state,
     this.occupiedBySelf,
     this.heldBySelf,
+    this.slotId,
     this.x,
     this.z,
     this.yaw,
@@ -1126,10 +1127,17 @@ class WorldObjectState {
   final String roomId;
   final int revision;
 
-  /// `on|off`（灯）、`available|occupied`（座位）、`placed|held`（物件）。
+  /// `on|off`（灯）、`available|occupied|held`（座位）、`placed|held`（物件）。
+  ///
+  /// 宿主口径：可搬的椅子被拿起时 `state=held`（`item.pick`），放下后回到
+  /// `available`（`item.place`）；因此座位允许 `held`，不能只按「不可搬座椅」
+  /// 的 available|occupied 解析，否则整帧对象会被拒绝。
   final String state;
   final bool? occupiedBySelf;
   final bool? heldBySelf;
+
+  /// 槽位标识（单椅 `0`、整件搬动 `@carry`）；宿主快照/进入回执可能携带。
+  final String? slotId;
   final double? x;
   final double? z;
   final double? yaw;
@@ -1142,6 +1150,7 @@ class WorldObjectState {
     'state',
     'occupiedBySelf',
     'heldBySelf',
+    'slotId',
     'x',
     'z',
     'yaw',
@@ -1149,7 +1158,7 @@ class WorldObjectState {
 
   static const Map<String, Set<String>> _statesByKind = {
     'light': {'on', 'off'},
-    'seat': {'available', 'occupied'},
+    'seat': {'available', 'occupied', 'held'},
     'item': {'placed', 'held'},
   };
 
@@ -1167,6 +1176,7 @@ class WorldObjectState {
     final state = value['state'];
     final occupiedBySelf = value['occupiedBySelf'];
     final heldBySelf = value['heldBySelf'];
+    final slotId = value['slotId'];
     final hasX = value.containsKey('x');
     final hasZ = value.containsKey('z');
     final hasYaw = value.containsKey('yaw');
@@ -1181,6 +1191,8 @@ class WorldObjectState {
         !(_statesByKind[kind]?.contains(state) ?? false) ||
         (occupiedBySelf != null && occupiedBySelf is! bool) ||
         (heldBySelf != null && heldBySelf is! bool) ||
+        (slotId != null &&
+            (slotId is! String || !_worldSlotIdPattern.hasMatch(slotId))) ||
         (occupiedBySelf == true && state != WorldObjectStates.occupied) ||
         (heldBySelf == true && state != WorldObjectStates.held) ||
         hasX != hasZ ||
@@ -1210,6 +1222,7 @@ class WorldObjectState {
       state: state,
       occupiedBySelf: occupiedBySelf as bool?,
       heldBySelf: heldBySelf as bool?,
+      slotId: slotId as String?,
       x: x,
       z: z,
       yaw: yaw,
@@ -1225,6 +1238,7 @@ class WorldObjectState {
     'state': state,
     if (occupiedBySelf != null) 'occupiedBySelf': occupiedBySelf,
     if (heldBySelf != null) 'heldBySelf': heldBySelf,
+    if (slotId != null) 'slotId': slotId,
     if (x != null) 'x': x,
     if (z != null) 'z': z,
     if (yaw != null) 'yaw': yaw,
@@ -1313,8 +1327,10 @@ const Map<String, Set<String>> _worldInteractStatesByAction = {
   'light.toggle': {'on', 'off'},
   'seat.sit': {'occupied'},
   'seat.stand': {'available'},
+  // 宿主口径：可搬的椅子/凳子与物件共用拿放动作——拿起后 `held`，放下后
+  // 物件为 `placed`、座椅回到 `available`（不再占用座位）。
   'item.pick': {'held'},
-  'item.place': {'placed'},
+  'item.place': {'placed', 'available'},
 };
 
 /// R3/W5 一次固定动作（`POST /world/spaces/{spaceId}/interactions`）的回执。
@@ -2288,8 +2304,9 @@ class WorldApi {
   ///
   /// `commandId` 是幂等键（同 id 同 body 重放返回首次结果 + `duplicate:true`；
   /// 同 id 异 body → 409 `command_reused`），因此有副作用、认证过期时不重放。
-  /// `slotId` 是页面的槽位提示（仅用于页面侧呈现）；宿主按其权威目录推导槽位，
-  /// 且 PR1 的请求体白名单不含该字段，故**不随 HTTP 请求发送**。
+  /// `slotId` 是页面的槽位提示：PR1 当前请求体白名单不含该字段（宿主按其权威
+  /// 目录推导槽位），因此默认**不随 HTTP 请求发送**；宿主路由开始接受并回显
+  /// `slotId` 后，把 [sendSlotId] 置 true 即原样上送。
   ///
   /// 返回统一回执：宿主成功或带机器可读 `reason` 的拒绝都解析为
   /// [WorldInteractReceipt]；没有机器可读正文的传输/协议失败原样抛出，由调用方
@@ -2303,6 +2320,7 @@ class WorldApi {
     int? expectedObjectRevision,
     int? layoutVersion,
     WorldInteractTarget? target,
+    bool sendSlotId = false,
   }) async {
     final id = _spaceId(spaceId);
     if (!_isBoundedId(commandId)) {
@@ -2334,6 +2352,7 @@ class WorldApi {
           'commandId': commandId,
           'action': action,
           'objectId': objectId,
+          if (sendSlotId && slotId != null) 'slotId': slotId,
           'expectedObjectRevision': ?expectedObjectRevision,
           'layoutVersion': ?layoutVersion,
           if (target != null) 'target': target.toJson(),
