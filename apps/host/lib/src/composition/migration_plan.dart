@@ -45,6 +45,7 @@ import '../creative/museum/museum_migrations.dart';
 import '../creative/sticky/sticky_migrations.dart';
 import '../creative/theater/theater_migrations.dart';
 import '../creative/voicemail/voicemail_migrations.dart';
+import '../documents/document_migrations.dart';
 import '../lifecycle/lifecycle_migrations.dart';
 import '../messages/flash_migrations.dart';
 import '../messages/message_seq_gap_migrations.dart';
@@ -161,4 +162,5 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   proactiveOccurrenceMigration,
   agentScheduleGenerationMigration,
   usageAccountingMigration,
+  documentLibraryMigration,
 ];

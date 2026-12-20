@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter_agent_harness/flutter_agent_harness.dart'
     hide AgentCapability, Err, Ok, Result, SqliteDatabase, readFileTool;
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_document_pipeline/jingyu_document_pipeline.dart';
+import 'package:jingyu_documents/jingyu_documents.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../accounts/db_authenticator.dart';
@@ -58,6 +60,7 @@ AgentCapability? agentAppToolCapability(String toolName) => switch (toolName) {
   saveFileTool => AgentCapability.appWriteOwnerFiles,
   listFilesTool => AgentCapability.appWriteOwnerFiles,
   readFileTool => AgentCapability.appWriteOwnerFiles,
+  createDocumentTool => AgentCapability.appWriteDocuments,
   _ => null,
 };
 
@@ -134,6 +137,42 @@ String agentAppToolArgumentsSummary(
         : '[invalid]';
   }
 
+  if (toolName == createDocumentTool) {
+    // R3/D2: the approval binds the format, delivery target, continuation and
+    // immutable IR digest. The display filename and bounded content overview
+    // reach ONLY the owner-facing preview below, mirroring save_file's rule
+    // that this audit/approval summary never carries owner-authored content.
+    final format = arguments['format'];
+    projected['format'] = format is String && documentFormatInfo(format) != null
+        ? format
+        : '[invalid]';
+    projected['nameProvided'] = arguments['name'] is String;
+    final target = arguments['target'];
+    if (target is Map) {
+      final conversation = target['conversationId'];
+      projected['targetConversationId'] =
+          conversation is String && _validId(conversation)
+          ? conversation
+          : '[invalid]';
+    }
+    id('baseArtifactId');
+    integer('baseVersion');
+    final ir = arguments['ir'];
+    if (ir is Map) {
+      final normalized = <String, Object?>{
+        for (final entry in ir.entries)
+          if (entry.key is String) entry.key as String: entry.value,
+      };
+      projected['irDigest'] = jingyuToolArgumentsDigest(normalized);
+      try {
+        projected['estimatedBytes'] = estimateDocument(
+          validateDocumentIr(normalized),
+        ).estimatedBytes;
+      } on Object {
+        projected['estimatedBytes'] = '[invalid]';
+      }
+    }
+  }
   switch (toolName) {
     case searchMessagesTool || listFavoritesTool || readMemoryTool:
       filter('query');
@@ -187,8 +226,33 @@ final _previewControls = RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]');
 
 AgentAppToolPreview agentAppToolPreview(
   String toolName,
-  Map<String, dynamic> arguments,
-) {
+  Map<String, dynamic> arguments, {
+  String? source,
+}) {
+  if (toolName == createDocumentTool) {
+    // R3/D2: PR1's bounded preview shows the target, content overview,
+    // estimated bytes and source. Invalid IR simply yields no preview; the
+    // executor itself still rejects the call deterministically.
+    try {
+      final request = DocumentCreateRequest.fromArguments(
+        ownerId: 'preview',
+        aiProfileId: 'preview',
+        arguments: arguments,
+      );
+      final ir = validateDocumentIr(request.ir);
+      final preview = buildDocumentPreview(
+        request: request,
+        ir: ir,
+        source: source,
+      );
+      return AgentAppToolPreview(
+        preview.text,
+        preview.text.runes.length >= kDocumentPreviewMaxRunes,
+      );
+    } on Object {
+      return const AgentAppToolPreview(null, false);
+    }
+  }
   const writeTools = {
     sendMessageTool,
     createScheduledMessageTool,

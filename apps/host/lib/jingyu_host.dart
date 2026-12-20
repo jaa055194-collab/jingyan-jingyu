@@ -29,6 +29,7 @@ import 'src/brain/owner_direct_history.dart';
 import 'src/composition/owner_about_me_context_adapter.dart';
 import 'src/composition/owner_direct_turns_module.dart';
 import 'src/composition/owner_direct_turns_service.dart';
+import 'src/composition/document_module.dart';
 import 'src/composition/owner_history_context_adapter.dart';
 import 'src/composition/platform_modules.dart';
 import 'src/composition/voice_modules.dart';
@@ -437,6 +438,9 @@ List<HostModule> defaultModules(
     conversation.vrmModule,
     // R3/G4b：绑定私聊写回与交付幂等，追加在末尾，不改既有模块顺序。
     OwnerDirectTurnsModule(ownerDirectTurns, publisher: eventPublisher),
+    // R3/D2：本人文档卡片与不可变版本只读路由（创建走 create_document 工具，
+    // 字节经 A2 content-refs 下载），追加在末尾，不改既有模块顺序。
+    DocumentModule(agent.documents),
   ];
 }
 

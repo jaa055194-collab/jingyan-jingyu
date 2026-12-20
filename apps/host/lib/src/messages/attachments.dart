@@ -132,6 +132,21 @@ final class DeliveredAttachment {
   }
 }
 
+/// Collects the single digest emitted by `Hash.startChunkedConversion`.
+final class _DigestCollector implements Sink<Digest> {
+  Digest? _value;
+
+  Digest get value => _value!;
+
+  @override
+  void add(Digest data) {
+    _value = data;
+  }
+
+  @override
+  void close() {}
+}
+
 /// 附件服务。调用方负责 database/cipher 生命周期与 mediaDir 可写性。
 class AttachmentService {
   AttachmentService({
@@ -737,6 +752,158 @@ class AttachmentService {
       mime: mime,
       bytes: bytes,
     );
+  }
+
+  /// Absolute ceiling for [stageDeliveredLibraryCopy] (D1 document output).
+  /// G4b's inline/copy artifact methods keep their separate 512 KiB ceiling.
+  static const int maxLibraryDeliveryBytes = 16 * 1024 * 1024;
+
+  /// Streams one owner-library `file` attachment into an independently owned
+  /// delivery copy for [targetOwnerAccountId] bound to [conversationId].
+  ///
+  /// R3/D2 authorized document delivery: unlike [stageDeliveredCopy] (G4b's
+  /// 512 KiB in-memory artifact copy) this copies chunk-wise up to [maxBytes]
+  /// (D1 documents are bounded at 16 MiB), re-verifying the declared size and
+  /// SHA-256 against the source row and the copied length. The source must be
+  /// an owner-library attachment: owned by [sourceOwnerAccountId], kind
+  /// `file` and NOT bound to any conversation. Nothing here creates a
+  /// reference or a message; the caller inserts the row with
+  /// [DeliveredAttachment.insertInTransaction] inside its transaction and
+  /// [DeliveredAttachment.discard]s it on failure.
+  Future<Result<DeliveredAttachment>> stageDeliveredLibraryCopy({
+    required String sourceOwnerAccountId,
+    required String sourceAttachmentId,
+    required String targetOwnerAccountId,
+    required String conversationId,
+    int maxBytes = maxLibraryDeliveryBytes,
+  }) async {
+    try {
+      validateId(sourceOwnerAccountId, kind: 'account');
+      validateId(sourceAttachmentId, kind: 'attachment');
+      validateId(targetOwnerAccountId, kind: 'account');
+      validateId(conversationId, kind: 'conversation');
+    } on FormatException {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    if (maxBytes < 1 || maxBytes > _maxDeclaredBytes) {
+      return err(FailureCode.invalidArgument, 'invalid delivery size');
+    }
+    final rows = await _database.query(
+      'SELECT owner_account_id, conversation_id, kind, mime, size, sha256, '
+      'rel_path FROM attachments WHERE id = ?',
+      [sourceAttachmentId],
+    );
+    if (rows.isEmpty) return err(FailureCode.notFound, 'attachment not found');
+    final row = rows.single;
+    final mime = row['mime'];
+    final declared = row['size'];
+    final digest = row['sha256'];
+    final relPath = row['rel_path'];
+    if (row['owner_account_id'] != sourceOwnerAccountId ||
+        row['conversation_id'] != null ||
+        row['kind'] != 'file' ||
+        mime is! String ||
+        mime.trim().isEmpty ||
+        mime.length > 255 ||
+        digest is! String ||
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(digest) ||
+        relPath is! String ||
+        relPath != '$sourceOwnerAccountId/$sourceAttachmentId' ||
+        declared is! int ||
+        declared < 1 ||
+        declared > maxBytes) {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    final source = File('$_mediaDir/$relPath');
+    try {
+      if (!await source.exists() || await source.length() != declared) {
+        return err(FailureCode.notFound, 'attachment not found');
+      }
+    } on FileSystemException {
+      return err(FailureCode.notFound, 'attachment not found');
+    }
+    final String attachmentId;
+    try {
+      attachmentId = validateId(_newId(), kind: 'attachment');
+    } on FormatException {
+      return err(FailureCode.internal, 'invalid delivery attachment id');
+    }
+    final relPathOut = '$targetOwnerAccountId/$attachmentId';
+    final target = File('$_mediaDir/$relPathOut');
+    RandomAccessFile? input;
+    RandomAccessFile? output;
+    try {
+      await target.parent.create(recursive: true);
+      input = await source.open();
+      output = await target.open(mode: FileMode.write);
+      final collector = _DigestCollector();
+      final hasher = sha256.startChunkedConversion(collector);
+      var total = 0;
+      while (true) {
+        final chunk = await input.read(512 * 1024);
+        if (chunk.isEmpty) break;
+        total += chunk.length;
+        if (total > declared || total > maxBytes) {
+          throw StateError('delivery size mismatch');
+        }
+        hasher.add(chunk);
+        await output.writeFrom(chunk);
+      }
+      await output.flush();
+      hasher.close();
+      if (total != declared || await target.length() != declared) {
+        throw StateError('delivery size mismatch');
+      }
+      if (collector.value.toString() != digest) {
+        throw StateError('delivery digest mismatch');
+      }
+      final ExtractResult extracted;
+      if (declared <= _maxExtractInputBytes) {
+        extracted = AttachmentTextExtractor.extract(
+          mime: mime.trim(),
+          bytes: await target.readAsBytes(),
+        );
+      } else {
+        extracted = const ExtractResult(ExtractStatus.unsupported);
+      }
+      String? sealedText;
+      if (extracted.status == ExtractStatus.extracted &&
+          extracted.text != null) {
+        sealedText = _cipher.encrypt(
+          extracted.text!,
+          aad: 'attachments:text:$attachmentId',
+        );
+      }
+      return Ok(
+        DeliveredAttachment(
+          attachmentId: attachmentId,
+          ownerAccountId: targetOwnerAccountId,
+          conversationId: conversationId,
+          mime: mime.trim(),
+          size: declared,
+          sha256: digest,
+          relPath: relPathOut,
+          extractionStatus: extracted.status.name,
+          sealedText: sealedText,
+          createdAt: clock.now().toUtc().toIso8601String(),
+          absolutePath: target.path,
+        ),
+      );
+    } catch (_) {
+      try {
+        if (await target.exists()) await target.delete();
+      } catch (_) {
+        // The original failure remains authoritative; no metadata row exists.
+      }
+      return err(FailureCode.internal, 'delivery staging failed');
+    } finally {
+      try {
+        await input?.close();
+      } catch (_) {}
+      try {
+        await output?.close();
+      } catch (_) {}
+    }
   }
 
   /// 中止一次尚未完成的 pending 上传（仅 owner）。

@@ -248,6 +248,20 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  jingyu_document_pipeline:
+    dependency: "direct main"
+    description:
+      path: "../../packages/jingyu_document_pipeline"
+      relative: true
+    source: path
+    version: "0.1.0"
+  jingyu_documents:
+    dependency: "direct main"
+    description:
+      path: "../../packages/jingyu_documents"
+      relative: true
+    source: path
+    version: "0.1.0"
   jingyu_host_kit:
     dependency: "direct main"
     description:
@@ -266,6 +280,13 @@ packages:
     dependency: "direct main"
     description:
       path: "../../packages/jingyu_protocol"
+      relative: true
+    source: path
+    version: "0.1.0"
+  jingyu_tool_adapter:
+    dependency: "direct main"
+    description:
+      path: "../../packages/jingyu_tool_adapter"
       relative: true
     source: path
     version: "0.1.0"

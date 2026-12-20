@@ -4,7 +4,9 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_agent_harness/flutter_agent_harness.dart'
     show AgentTool, ApprovalTier, ToolExecutionResult;
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_document_pipeline/jingyu_document_pipeline.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
+import 'package:jingyu_tool_adapter/jingyu_tool_adapter.dart';
 
 import '../../message_event_publisher.dart';
 import '../agent/agent_app_tools.dart';
@@ -49,6 +51,7 @@ final class AgentWriteTools {
     required this.launch,
     required this.clock,
     required this.audit,
+    this.documents,
   });
 
   final AgentWriteToolPorts ports;
@@ -56,13 +59,73 @@ final class AgentWriteTools {
   final Clock clock;
   final AuditLog audit;
 
+  /// R3/D2 `create_document` executor (PR1 pipeline over the real SQLite
+  /// document library). When it is not wired the tool is simply not exposed;
+  /// the shared capability gate stays fail-closed either way.
+  final DocumentPipeline? documents;
+
   List<AgentTool> tools() => [
     _send(),
     _schedule(),
     _memory(),
     _moment(),
     _saveTextFile(),
+    if (documents != null) _createDocument(),
   ];
+
+  AgentTool _createDocument() {
+    final definition = jingyuToolDefinition(createDocumentTool)!;
+    return AgentTool(
+      name: createDocumentTool,
+      tier: ApprovalTier.write,
+      description: definition.description,
+      parameters: definition.inputSchema,
+      execute: (arguments, cancelToken, onUpdate) =>
+          _guard(createDocumentTool, arguments, () async {
+            final pipeline = documents;
+            if (pipeline == null) throw const _Unavailable();
+            // The in-process agent loop does not hand its provider tool-call id
+            // to the callback, so the logical call id is derived from the run,
+            // tool and canonical arguments (same rule as `_idempotencyKey`).
+            // A changed argument therefore becomes a NEW call that must be
+            // approved again; a byte-identical retry reuses the receipt.
+            final callId = _idempotencyKey(createDocumentTool, arguments);
+            final invocation = ToolInvocation(
+              ownerId: launch.ownerId,
+              aiProfileId: launch.ai.value,
+              runId: launch.id,
+              generation: 1,
+              callId: callId,
+              toolName: createDocumentTool,
+              arguments: arguments,
+            );
+            final result = await pipeline.execute(
+              ToolHandlerRequest(
+                invocation: invocation,
+                definition: definition,
+                claimToken: callId,
+                argumentsDigest: jingyuToolArgumentsDigest(arguments),
+              ),
+            );
+            if (result.succeeded) {
+              return result.output ?? const <String, Object?>{};
+            }
+            switch (result.errorCode) {
+              case DocumentPipelineErrorCode.invalidArguments:
+              case DocumentPipelineErrorCode.invalidName:
+              case DocumentPipelineErrorCode.invalidArtifactId:
+              case DocumentPipelineErrorCode.unsupportedFormat:
+              case DocumentPipelineErrorCode.formatMismatch:
+              case DocumentPipelineErrorCode.invalidDocumentIr:
+              case DocumentPipelineErrorCode.documentBudgetExceeded:
+              case DocumentPipelineErrorCode.invalidDocumentOutput:
+                throw const _InvalidArguments();
+              default:
+                return {'error': result.errorCode ?? 'document_failed'};
+            }
+          }),
+    );
+  }
 
   AgentTool _send() => AgentTool(
     name: sendMessageTool,

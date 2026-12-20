@@ -19,6 +19,12 @@ dependencies:
     path: ../../packages/jingyu_protocol
   jingyu_host_kit:
     path: ../../packages/jingyu_host_kit
+  jingyu_documents:
+    path: ../../packages/jingyu_documents
+  jingyu_document_pipeline:
+    path: ../../packages/jingyu_document_pipeline
+  jingyu_tool_adapter:
+    path: ../../packages/jingyu_tool_adapter
   pointycastle: ^3.9.1
   onnxruntime_core: ^0.1.0+onnxruntime-1.29.0
   onnxruntime_binaries: ^1.29.0+1
@@ -26,3 +32,4 @@ dev_dependencies:
   coverage: ^1.16.2
   lints: ^6.0.0
   test: ^1.25.0
+

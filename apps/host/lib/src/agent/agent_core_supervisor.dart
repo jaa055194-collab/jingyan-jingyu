@@ -346,6 +346,7 @@ final class AgentCoreSupervisor {
         final preview = agentAppToolPreview(
           request.toolName,
           request.arguments,
+          source: 'agent:${launch.ai.value}/${launch.id}',
         );
         final decision = await launch.hooks.requestApproval(
           AgentApprovalPrompt(
