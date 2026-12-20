@@ -1726,7 +1726,7 @@ void main() {
         expect(street3dReasonText(reason), '这里放不下', reason: reason);
       }
       expect(street3dReasonText('stale_object_revision'), '状态已变化，请重试');
-      expect(street3dReasonText('stale_layout'), '状态已变化，请重试');
+      expect(street3dReasonText('stale_layout'), '房间布局已变化，请重试');
       expect(street3dReasonText('blocked'), '已没有互动权限');
       expect(street3dReasonText('host_absent'), '主人不在，稍后再试');
       expect(street3dReasonText('claim_expired'), '占用已过期，请重试');

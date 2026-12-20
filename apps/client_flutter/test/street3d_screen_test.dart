@@ -2600,7 +2600,7 @@ void main() {
           ('out_of_room', 'item.place', '这里放不下'),
           ('furniture_collision', 'item.place', '这里放不下'),
           ('stale_object_revision', 'seat.sit', '状态已变化，请重试'),
-          ('stale_layout', 'light.toggle', '状态已变化，请重试'),
+          ('stale_layout', 'light.toggle', '房间布局已变化，请重试'),
           ('blocked', 'seat.sit', '已没有互动权限'),
           ('host_absent', 'light.toggle', '主人不在，稍后再试'),
           ('claim_expired', 'seat.stand', '占用已过期，请重试'),

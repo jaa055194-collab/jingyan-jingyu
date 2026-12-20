@@ -85,7 +85,8 @@ String street3dReasonText(
       'already_seated' => '已经坐下了',
       'not_seated' => '现在没有坐着',
       'not_holding' => '手里没有这个物件',
-      'stale_object_revision' || 'stale_layout' => '状态已变化，请重试',
+      'stale_object_revision' => '状态已变化，请重试',
+      'stale_layout' => '房间布局已变化，请重试',
       'wrong_room' => '物件不在这个房间',
       'too_far' => '离得太远',
       'out_of_room' ||
