@@ -47,6 +47,12 @@ enum AgentCapability {
   appWriteSchedule,
   appWriteMoment,
   appWriteOwnerFiles,
+
+  /// R3/D2 `create_document`: owner-approved binary document deliverables.
+  /// Like [appWriteOwnerFiles] this is an internal family: default-off,
+  /// optional-false on parse and projected by NO published wire document, so
+  /// neither the closed v1 map nor the additive/write opt-in projections grow.
+  appWriteDocuments,
 }
 
 /// Capability keys added after the first shipped v1 policy document. They are
@@ -113,6 +119,7 @@ const Set<AgentCapability> optionalAgentCapabilities = {
   ...additiveAgentCapabilities,
   ...writeAgentCapabilities,
   AgentCapability.appWriteOwnerFiles,
+  AgentCapability.appWriteDocuments,
 };
 
 /// Durable per-tool posture. Session grants are run-scoped when enforced.

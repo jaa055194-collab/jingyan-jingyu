@@ -72,6 +72,10 @@ void main() {
       'app_update',
       'vrm',
       'owner_direct_turns',
+      // R3/D2 owner-private document cards/versions read routes.
+      'documents',
+      // R3/D2 separate send approval + delivery routes.
+      'document_delivery',
     ]);
     expect(
       modules
@@ -237,6 +241,8 @@ void main() {
         1318,
         1319,
         1320,
+        1321,
+        1322,
       ],
     );
   });

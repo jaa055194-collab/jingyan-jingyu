@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_document_pipeline/jingyu_document_pipeline.dart';
 
 import '../../message_event_publisher.dart';
 import '../agent/agent_app_tools.dart';
@@ -45,11 +46,14 @@ import '../social/conversation_service.dart';
 import '../social/owner_ai_direct_consent.dart';
 import '../social/private_conversations.dart';
 import '../storage/database.dart';
+import '../documents/document_persistence.dart';
+import '../documents/document_temp_area.dart';
 import 'agent_owner_file_ports.dart';
 import 'agent_read_tools.dart';
 import 'agent_scheduled_delivery_sqlite.dart';
 import 'agent_write_tools.dart';
 import 'composition_inputs.dart';
+import 'document_admission.dart';
 
 typedef AgentInputs = ({
   StoragePorts storage,
@@ -87,6 +91,7 @@ typedef AgentComposition = ({
   AgentPlainReplyFallbackSlot fallbackSlot,
   MemoryRecallIndexer recallIndexer,
   MemoryRecallMaintenance recallMaintenance,
+  HostDocumentPersistence documents,
 });
 
 final class AgentPlainReplyFallbackSlot {
@@ -225,6 +230,33 @@ AgentComposition composeAgent(AgentInputs inputs) {
     attachments: agentOwnerFileAttachmentPort(inputs.attachments),
     references: inputs.references,
   );
+  // R3/D2: the real SQLite document library + PR1 executor. Binary documents
+  // are owner `file` attachments (never the 256 KiB save_file text path), so
+  // the same AttachmentService/owner_files/A2 reference stack is reused.
+  final documents = HostDocumentPersistence(
+    database: inputs.storage.database,
+    cipher: inputs.storage.cipher,
+    clock: inputs.clock,
+    attachments: (
+      initiateUpload: inputs.attachments.initiateUpload,
+      uploadChunk: inputs.attachments.uploadChunk,
+      completeUpload: inputs.attachments.completeUpload,
+      abortUpload: inputs.attachments.abortUpload,
+      deleteAttachment: inputs.attachments.deleteAttachment,
+    ),
+    references: inputs.references,
+  );
+  final documentPipeline = DocumentPipeline(
+    persistence: documents,
+    tempArea: HostDocumentTempArea(
+      rootDir: '${inputs.dataDir}/document-temp',
+    ),
+    admission: HostDocumentAdmission(
+      database: inputs.storage.database,
+      policies: policies,
+    ),
+    clock: inputs.clock,
+  );
   final readPorts = (
     database: inputs.storage.database,
     cipher: inputs.storage.cipher,
@@ -303,6 +335,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
         launch: launch,
         clock: inputs.clock,
         audit: inputs.storage.auditLog,
+        documents: documentPipeline,
       ).tools(),
     ],
     mcpTools: AgentMcpToolProvider(
@@ -360,6 +393,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
     fallbackSlot: fallbackSlot,
     recallIndexer: recallIndexer,
     recallMaintenance: recallMaintenance,
+    documents: documents,
   );
 }
 

@@ -263,7 +263,7 @@ void main() {
       expect(definition.requiresApproval, isFalse, reason: tool.name);
       expect(agentAppToolCapability(tool.name)?.name, definition.capability);
     }
-    expect(agentAppToolCapability(createDocumentTool), isNull);
+    expect(agentAppToolCapability(createDocumentTool)?.name, 'appWriteDocuments');
   });
 
   group('additive policy capabilities', () {

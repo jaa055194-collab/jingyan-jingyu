@@ -299,6 +299,8 @@ void main() {
         'app_update',
         'vrm',
         'owner_direct_turns',
+        'documents',
+        'document_delivery',
       ]);
       final metadata = await host.pipeline.handle(
         HostRequest(

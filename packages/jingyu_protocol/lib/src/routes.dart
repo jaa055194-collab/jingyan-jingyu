@@ -97,6 +97,27 @@ abstract final class Routes {
   static const String ownerDirectTurnReceipt =
       '$prefix/ai-profiles/{aiId}/owner-direct-turns/{operationKey}';
 
+  /// R3/D2 owner-private document cards and immutable artifact versions.
+  /// Read-only: list the owner's cards for one AI, or one card plus every
+  /// immutable version. Creation goes through the `create_document` tool;
+  /// bytes are downloaded through the A2 content-reference routes.
+  static const String ownerDocuments =
+      '$prefix/ai-profiles/{aiId}/documents';
+  static const String ownerDocument =
+      '$prefix/ai-profiles/{aiId}/documents/{artifactId}';
+
+  /// R3/D2 separate send-to-conversation approval. Requesting an approval never
+  /// sends anything; the owner's `once` decision is bound to the target, the
+  /// exact immutable version, its digest and the live auth revision.
+  static const String ownerDocumentShareApprovals =
+      '$prefix/ai-profiles/{aiId}/documents/{artifactId}/share-approvals';
+  static const String ownerDocumentShareApproval =
+      '$prefix/ai-profiles/{aiId}/documents/{artifactId}/share-approvals/{approvalId}';
+
+  /// R3/D2 deliver one approved document version as an AI file message.
+  static const String ownerDocumentDeliveries =
+      '$prefix/ai-profiles/{aiId}/documents/{artifactId}/deliveries';
+
   /// Owner-private Android transcript exchanges for the current human's own AI:
   /// GET a bounded cursor page, POST one already-produced exchange pair. This
   /// is not ordinary chat, consent, model dispatch or any other AI setting.
