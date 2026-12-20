@@ -207,6 +207,15 @@ WHERE conversation_id=? AND sender_id=? AND client_scheduled_id=?''',
   /// [status] rows are ordered by due time and id and returned with a stable
   /// cursor, so an old pending schedule remains discoverable after newer
   /// terminal records push it out of the legacy list.
+  ///
+  /// R3/M3: the status page keeps the legacy `(COALESCE(deliver_at_us,0), id)`
+  /// order, but without a temp sort on every page. Non-null due times use the
+  /// `(conversation_id, sender_id, status, deliver_at_us, id)` range of
+  /// `idx_scheduled_owner_status_due` directly; legacy rows whose
+  /// `deliver_at_us` backfill stayed NULL are treated as due time 0 and read
+  /// by a bounded `deliver_at_us IS NULL` range in the same read transaction.
+  /// Both branches are merged in Dart by `(deliver_at_us ?? 0, id)`, so the
+  /// cursor bytes and page order are identical to the earlier COALESCE query.
   Future<Result<Map<String, Object?>>> readOwn({
     required String conversationId,
     required String senderId,
@@ -275,32 +284,68 @@ ORDER BY CASE WHEN status='pending' THEN 0 ELSE 1 END,
           ..._projection(now, resolver),
         });
       }
-      final String filter;
-      final List<Object?> args;
+      // Two index ranges replace the single COALESCE sort:
+      //  * non-null due rows: `(deliver_at_us, id) > (afterUs, afterId)`;
+      //  * legacy NULL due rows behave as due time 0 and only precede a cursor
+      //    with `afterUs <= 0` (`afterUs == 0` also needs `id > afterId`).
+      // Each branch is bounded to limit+1 rows; the merge below picks the
+      // actual page and whether another page exists.
+      final pageSize = limit + 1;
+      final rows = <Map<String, Object?>>[];
       if (after == null) {
-        filter = '';
-        args = [conversationId, senderId, status, limit + 1];
-      } else {
-        filter =
-            'AND (COALESCE(deliver_at_us,0) > ? OR '
-            '(COALESCE(deliver_at_us,0) = ? AND id > ?))';
-        args = [
-          conversationId,
-          senderId,
-          status,
-          after.afterUs,
-          after.afterUs,
-          after.afterId,
-          limit + 1,
-        ];
-      }
-      final rows = await tx.query(
-        '''SELECT id,conversation_id,deliver_at,status,deliver_at_us
+        rows.addAll(
+          await tx.query(
+            '''SELECT id,conversation_id,deliver_at,status,deliver_at_us
 FROM scheduled_messages
-WHERE conversation_id=? AND sender_id=? AND status=? $filter
-ORDER BY COALESCE(deliver_at_us,0), id LIMIT ?''',
-        args,
-      );
+WHERE conversation_id=? AND sender_id=? AND status=? AND deliver_at_us IS NOT NULL
+ORDER BY deliver_at_us, id LIMIT ?''',
+            [conversationId, senderId, status, pageSize],
+          ),
+        );
+      } else {
+        rows.addAll(
+          await tx.query(
+            '''SELECT id,conversation_id,deliver_at,status,deliver_at_us
+FROM scheduled_messages
+WHERE conversation_id=? AND sender_id=? AND status=? AND deliver_at_us IS NOT NULL
+  AND (deliver_at_us, id) > (?, ?)
+ORDER BY deliver_at_us, id LIMIT ?''',
+            [
+              conversationId,
+              senderId,
+              status,
+              after.afterUs,
+              after.afterId,
+              pageSize,
+            ],
+          ),
+        );
+      }
+      if (after == null || after.afterUs <= 0) {
+        final nullOnlyAfterId = after != null && after.afterUs == 0;
+        rows.addAll(
+          await tx.query(
+            '''SELECT id,conversation_id,deliver_at,status,deliver_at_us
+FROM scheduled_messages
+WHERE conversation_id=? AND sender_id=? AND status=? AND deliver_at_us IS NULL${nullOnlyAfterId ? ' AND id > ?' : ''}
+ORDER BY id LIMIT ?''',
+            [
+              conversationId,
+              senderId,
+              status,
+              if (nullOnlyAfterId) after.afterId,
+              pageSize,
+            ],
+          ),
+        );
+      }
+      rows.sort((a, b) {
+        final byDue = ((a['deliver_at_us'] as int?) ?? 0).compareTo(
+          (b['deliver_at_us'] as int?) ?? 0,
+        );
+        if (byDue != 0) return byDue;
+        return (a['id'] as String).compareTo(b['id'] as String);
+      });
       final page = rows.take(limit).toList();
       final hasMore = rows.length > limit;
       return Ok({

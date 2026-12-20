@@ -67,14 +67,18 @@ void main() {
       expect(find.text(scheduleText), findsOneWidget);
       await tapScheduleAndWait(t, confirm, 'schedule-created');
       expect(fixture.calls.map((call) => (call.$1, call.$2)), [
-        ('GET', schedulePath),
+        ('GET', '$schedulePath?status=pending&limit=50'),
         ('POST', schedulePath),
+        ('GET', '$schedulePath?status=pending&limit=50'),
       ]);
-      expect(jsonDecode(fixture.calls.last.$3), {
-        'kind': 'text',
-        'body': {'text': scheduleText},
-        'deliverAt': scheduledInstant.toIso8601String(),
-      });
+      expect(
+        jsonDecode(fixture.calls.singleWhere((call) => call.$1 == 'POST').$3),
+        {
+          'kind': 'text',
+          'body': {'text': scheduleText},
+          'deliverAt': scheduledInstant.toIso8601String(),
+        },
+      );
       expect(scheduleKey('schedule-row-$scheduleId'), findsOneWidget);
       await t.pageBack();
       await t.pumpAndSettle();
@@ -117,7 +121,9 @@ void main() {
       await chat(t);
       await tapScheduleAndWait(t, open, 'schedule-read-unavailable');
       expect(scheduleKey(compose), findsNothing);
-      expect(fixture.calls, [('GET', schedulePath, '')]);
+      expect(fixture.calls, [
+        ('GET', '$schedulePath?status=pending&limit=50', ''),
+      ]);
     },
   );
 
@@ -138,9 +144,9 @@ void main() {
       expect(scheduleKey('schedule-created'), findsNothing);
       expect(scheduleKey(compose), findsNothing);
       expect(fixture.calls.map((call) => (call.$1, call.$2)), [
-        ('GET', schedulePath),
+        ('GET', '$schedulePath?status=pending&limit=50'),
         ('POST', schedulePath),
-        ('GET', schedulePath),
+        ('GET', '$schedulePath?status=pending&limit=50'),
       ]);
       expect(runtime.draft, scheduleDraft);
     },
@@ -169,7 +175,7 @@ void main() {
         'schedule-cancelled',
       );
       expect(fixture.calls, [
-        ('GET', schedulePath, ''),
+        ('GET', '$schedulePath?status=pending&limit=50', ''),
         ('DELETE', '$schedulePath/$scheduleId', ''),
       ]);
       expect(scheduleKey('schedule-cancel-$scheduleId'), findsNothing);
@@ -178,10 +184,11 @@ void main() {
   );
 
   testWidgets(
-    'an ambiguous cancel queries the exact known ID and 404 proves nothing',
+    'an ambiguous cancel auto-reads the known ID once, 404 keeps verifying',
     (t) async {
       fixture.seed(scheduleId, 'pending');
       fixture.loseCancelReceipt = true;
+      fixture.hideKnown = true;
       await chat(t);
       await tapScheduleAndWait(t, open, compose);
       await tapSchedule(t, 'schedule-cancel-$scheduleId');
@@ -190,21 +197,24 @@ void main() {
         'schedule-confirm-cancel',
         'schedule-cancel-unknown',
       );
-      fixture.hideKnown = true;
-      await tapScheduleAndWait(t, refresh, 'schedule-read-unavailable');
-      expect(scheduleKey('schedule-cancel-unknown'), findsOneWidget);
+      expect(scheduleKey('schedule-cancel-unknown-row'), findsOneWidget);
       expect(scheduleKey('schedule-cancelled'), findsNothing);
+      expect(scheduleKey('schedule-cancel-$scheduleId'), findsNothing);
+      expect(fixture.calls, [
+        ('GET', '$schedulePath?status=pending&limit=50', ''),
+        ('DELETE', '$schedulePath/$scheduleId', ''),
+        ('GET', '$schedulePath?scheduledId=$scheduleId', ''),
+      ]);
       fixture.hideKnown = false;
-      await tapScheduleAndWait(t, refresh, 'schedule-row-$scheduleId');
-      expect(scheduleKey('schedule-loading'), findsNothing);
+      await tapScheduleAndWait(t, refresh, 'schedule-cancel-terminal');
       expect(scheduleKey('schedule-cancel-unknown'), findsNothing);
       expect(
         scheduleKey('schedule-cancelled'),
         findsNothing,
-        reason: 'readback confirms status, not the original DELETE',
+        reason: 'readback confirms status, not the original DELETE receipt',
       );
       expect(fixture.calls, [
-        ('GET', schedulePath, ''),
+        ('GET', '$schedulePath?status=pending&limit=50', ''),
         ('DELETE', '$schedulePath/$scheduleId', ''),
         ('GET', '$schedulePath?scheduledId=$scheduleId', ''),
         ('GET', '$schedulePath?scheduledId=$scheduleId', ''),
