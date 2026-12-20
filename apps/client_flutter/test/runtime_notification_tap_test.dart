@@ -110,8 +110,21 @@ void main() {
 
       // The chat surface becomes visible and the app is resumed: now the user
       // really sees the message, so the read advances and the row is cleared.
+      // R3/M4: the chat pane reports the located target as actually shown (the
+      // runtime-only test plays that part); locating alone reads nothing.
       runtime.didChangeAppLifecycleState(AppLifecycleState.resumed);
       runtime.setChatVisible(true);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(runtime.shell.readSeqFor(_direct), 0,
+          reason: 'locating waits for the target to be shown');
+      final open = runtime.notificationOpenRequest!;
+      expect(open.hasLocate, isTrue);
+      runtime.chatLocatedTarget(
+        _direct,
+        messageId: open.messageId,
+        seq: open.seq,
+        revision: open.revision,
+      );
       await _waitFor(() => runtime.shell.readSeqFor(_direct) >= 1);
       await _waitFor(() => host.callsOf('cancelMessageNotifications').isNotEmpty);
       final cancel = host.callsOf('cancelMessageNotifications').last;
@@ -145,6 +158,19 @@ void main() {
       await _waitFor(() => runtime.selectedConversationId == _direct);
       runtime.didChangeAppLifecycleState(AppLifecycleState.resumed);
       runtime.setChatVisible(true);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(runtime.shell.readSeqFor(_direct), 0,
+          reason: 'locating alone marks nothing read before the target is shown');
+      final open = runtime.notificationOpenRequest!;
+      expect(open.messageId, '$_direct-2');
+      expect(open.seq, 2);
+      // The chat pane reveals the older target and reports it as shown.
+      runtime.chatLocatedTarget(
+        _direct,
+        messageId: open.messageId,
+        seq: open.seq,
+        revision: open.revision,
+      );
       await _waitFor(() => runtime.shell.readSeqFor(_direct) >= 2);
       await Future<void>.delayed(const Duration(milliseconds: 50));
       expect(runtime.shell.readSeqFor(_direct), 2,

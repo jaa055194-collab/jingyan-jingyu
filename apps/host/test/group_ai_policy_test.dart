@@ -497,7 +497,14 @@ void main() {
         cap: 3,
       ); // Group settings cannot overwrite the AI-owner override.
       expect((await consume('r1')).isOk, isTrue);
+      // M4 gate fix: the AI override (5s) cannot drop the effective interval
+      // below the 30s floor, so 5s later the next round is still rate limited.
       clock.advance(const Duration(seconds: 5));
+      expect(
+        (await consume('r2')).failureOrNull?.code,
+        FailureCode.rateLimited,
+      );
+      clock.advance(const Duration(seconds: 25));
       expect((await consume('r2')).isOk, isTrue);
       expect(
         (await policy(
@@ -516,6 +523,7 @@ void main() {
       await policy(
         'group_owner',
       ).setMuted(account('ai_a'), group('g'), muted: false);
+      clock.advance(const Duration(seconds: 30));
       expect((await consume('r3')).isOk, isTrue);
       await db.execute('UPDATE ai_operator SET operator_id=? WHERE ai_id=?', [
         'outsider',
@@ -634,29 +642,143 @@ void main() {
   );
 
   test(
-    'admission rechecks changed cap and max per round and serializes concurrent consumes',
+    'M4 floor: AI override 0s and 5s still enforce the 30s effective interval',
     () async {
-      await configure(cap: 20, maxPerRound: 2);
+      await configure(cap: 10);
+      expect(
+        (await policy(
+          'operator_a',
+        ).updateMinInterval(account('ai_a'), group('g'), Duration.zero)).isOk,
+        isTrue,
+      );
+      expect((await consume('r1')).isOk, isTrue);
+      clock.advance(const Duration(milliseconds: 29999));
+      expect(
+        (await consume('r2')).failureOrNull?.code,
+        FailureCode.rateLimited,
+      );
+      clock.advance(const Duration(milliseconds: 1));
+      expect((await consume('r2')).isOk, isTrue);
+
+      expect(
+        (await policy('operator_a').updateMinInterval(
+          account('ai_a'),
+          group('g'),
+          const Duration(seconds: 45),
+        )).isOk,
+        isTrue,
+      );
+      clock.advance(const Duration(seconds: 45));
+      expect((await consume('r3')).isOk, isTrue);
+      // The AI override raises the interval above the floor but can never lower it.
+      clock.advance(const Duration(seconds: 44));
+      expect(
+        (await consume('r4')).failureOrNull?.code,
+        FailureCode.rateLimited,
+      );
+      clock.advance(const Duration(seconds: 1));
+      expect((await consume('r4')).isOk, isTrue);
+    },
+  );
+
+  test(
+    'M4 floor: a higher group baseline wins over a lower AI override',
+    () async {
+      expect(
+        (await policy('group_owner').updateSettings(
+          group('g'),
+          const GroupAiSettings(
+            dailyCap: 10,
+            minInterval: Duration(seconds: 45),
+          ),
+        )).isOk,
+        isTrue,
+      );
+      expect(
+        (await policy('operator_a').updateMinInterval(
+          account('ai_a'),
+          group('g'),
+          const Duration(seconds: 5),
+        )).isOk,
+        isTrue,
+      );
+      expect((await consume('r1')).isOk, isTrue);
+      clock.advance(const Duration(seconds: 44));
+      expect(
+        (await consume('r2')).failureOrNull?.code,
+        FailureCode.rateLimited,
+      );
+      clock.advance(const Duration(seconds: 1));
+      expect((await consume('r2')).isOk, isTrue);
+    },
+  );
+
+  test(
+    'M4 legacy loose rows converge on read and gate: round=1, gap>=600s, interval>=30s',
+    () async {
+      // Simulates a row written by an older host: 0s baseline, 3 posts/round and
+      // a 0s autonomous gap. New writes cannot create this; reads still must not
+      // crash and the gate must enforce the effective contract.
+      await db.execute(
+        "INSERT INTO group_ai_settings VALUES('g', 0, 3, 10, 1, 0, 0, 0)",
+      );
+      final settings = (await policy(
+        'group_owner',
+      ).getSettings(group('g'))).value;
+      expect(settings.maxPerRound, 1);
+      expect(settings.interjectionGap, const Duration(seconds: 600));
+      expect(settings.minInterval, const Duration(seconds: 30));
+      expect((await consume('r1', mentioned: false)).isOk, isTrue);
+      clock.advance(const Duration(seconds: 30));
+      expect(
+        (await consume('r1', mentioned: false)).failureOrNull?.code,
+        FailureCode.rateLimited,
+        reason: 'legacy max_per_round=3 is normalized to one post per round',
+      );
+      expect(
+        (await consume('r2', ai: 'ai_b', mentioned: false)).failureOrNull?.code,
+        FailureCode.rateLimited,
+        reason: 'legacy gap=0s is normalized to the 600s autonomous gap',
+      );
+      clock.advance(const Duration(seconds: 569));
+      expect(
+        (await consume('r2', ai: 'ai_b', mentioned: false)).failureOrNull?.code,
+        FailureCode.rateLimited,
+      );
+      clock.advance(const Duration(seconds: 1));
+      expect((await consume('r2', ai: 'ai_b', mentioned: false)).isOk, isTrue);
+    },
+  );
+
+  test(
+    'admission rechecks changed cap and always-one round cap; concurrent consumes serialize',
+    () async {
+      await configure(cap: 20);
       await policy(
         'operator_a',
       ).updateMinInterval(account('ai_a'), group('g'), Duration.zero);
       expect((await consume('r1')).isOk, isTrue);
+      // The AI override is 0s, but the effective round cap is always 1 and the
+      // effective interval floor is 30s, so no second post is allowed now.
       expect(
-        (await policy(
-          'ai_a',
-        ).mayPost(group('g'), roundId: 'r1', mentioned: true)).isOk,
-        isTrue,
+        (await consume('r1')).failureOrNull?.code,
+        FailureCode.rateLimited,
       );
-      await configure(cap: 20, maxPerRound: 1);
-      expect((await consume('r1')).isErr, isTrue);
       expect(
-        (await policy(
-          'ai_a',
-        ).mayPost(group('g'), roundId: 'r2', mentioned: true)).isOk,
-        isTrue,
+        (await consume('r2')).failureOrNull?.code,
+        FailureCode.rateLimited,
+      );
+      clock.advance(const Duration(seconds: 30));
+      expect(
+        (await consume('r1')).failureOrNull?.code,
+        FailureCode.rateLimited,
+        reason: 'a consumed round stays consumed even after the interval',
       );
       await configure(cap: 1);
-      expect((await consume('r2')).isErr, isTrue);
+      expect(
+        (await consume('r2')).failureOrNull?.code,
+        FailureCode.rateLimited,
+      );
       await configure(cap: 2);
       final results = await Future.wait(
         List.generate(
@@ -730,6 +852,13 @@ void main() {
         const GroupAiSettings(dailyCap: -1),
         const GroupAiSettings(dailyCap: 1, minInterval: Duration(seconds: 5)),
         const GroupAiSettings(dailyCap: 1, maxPerRound: 0),
+        // R3/M4: new writes require exactly one normal post per round and an
+        // autonomous gap of at least 600 seconds.
+        const GroupAiSettings(dailyCap: 1, maxPerRound: 2),
+        const GroupAiSettings(
+          dailyCap: 1,
+          interjectionGap: Duration(seconds: 599),
+        ),
         const GroupAiSettings(
           dailyCap: 1,
           minInterval: Duration(milliseconds: -1),

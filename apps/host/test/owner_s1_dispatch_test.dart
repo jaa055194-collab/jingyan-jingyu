@@ -132,6 +132,7 @@ void main() {
               required day,
               required clientMsgId,
               required body,
+              required mentioned,
             }) async {
               final policy = GroupAiPolicy(
                 actorId: AccountId.parse(actorAccountId),
@@ -146,7 +147,7 @@ void main() {
                   tx,
                   group,
                   roundId: roundId,
-                  mentioned: true,
+                  mentioned: mentioned,
                 );
                 if (gate.isErr) return null;
                 final appended = await store.appendInTransaction(
@@ -177,7 +178,7 @@ void main() {
                   tx,
                   group,
                   roundId: roundId,
-                  mentioned: true,
+                  mentioned: mentioned,
                 );
                 if (consumed.isErr) {
                   throw StateError('S1 post admission changed before commit');

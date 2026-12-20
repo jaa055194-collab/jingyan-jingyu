@@ -9,8 +9,55 @@ import 'package:jingyu_core/jingyu_core.dart';
 const _group = 'group-1';
 const _ai = 'ai-1';
 const _settingsPath = '/api/v1/conversations/group-1/ai-settings';
+const _statsPath = '/api/v1/conversations/group-1/ai-stats';
 const _intervalPath = '/api/v1/conversations/group-1/ai/ai-1/interval';
 const _mutePath = '/api/v1/conversations/group-1/ai/ai-1/mute';
+
+Map<String, Object?> memberStatsJson({
+  String accountId = 'ai-1',
+  int usedToday = 1,
+  bool muted = false,
+  int effectiveIntervalSeconds = 30,
+  Object? nextAllowedAt = '2026-11-13T12:00:30.000Z',
+}) => {
+  'accountId': accountId,
+  'usedToday': usedToday,
+  'muted': muted,
+  'effectiveIntervalSeconds': effectiveIntervalSeconds,
+  'nextAllowedAt': nextAllowedAt,
+};
+
+Map<String, Object?> visibleCostJson({
+  int modelCalls = 3,
+  int settled = 2,
+  int pendingReview = 0,
+  int noCharge = 1,
+  bool costKnown = true,
+}) => {
+  'visible': true,
+  'modelCalls': modelCalls,
+  'settled': settled,
+  'pendingReview': pendingReview,
+  'noCharge': noCharge,
+  'costKnown': costKnown,
+};
+
+Map<String, Object?> statsJson({
+  int dailyCap = 10,
+  int usedToday = 2,
+  int? remainingToday,
+  String budgetDay = '2026-11-13',
+  List<Map<String, Object?>>? perAi,
+  Map<String, Object?>? cost,
+}) => {
+  'dailyCap': dailyCap,
+  'usedToday': usedToday,
+  'remainingToday':
+      remainingToday ?? (dailyCap - usedToday > 0 ? dailyCap - usedToday : 0),
+  'budgetDay': budgetDay,
+  'perAi': perAi ?? [memberStatsJson()],
+  'cost': cost ?? visibleCostJson(),
+};
 
 Map<String, Object?> settingsJson({
   int dailyCap = 10,
@@ -52,10 +99,13 @@ class _FakeConnection extends HostConnection {
 
   final calls = <(String method, String path, Map<String, Object?>? body)>[];
   Map<String, Object?> current = settingsJson();
+  Map<String, Object?> statsCurrent = statsJson();
   int getStatus = 200;
+  int statsStatus = 200;
   int putStatus = 200;
   bool failReadback = false;
   int reads = 0;
+  int statsReads = 0;
   int puts = 0;
 
   Never _throwStatus(int code) => throw hostFailure(switch (code) {
@@ -79,6 +129,13 @@ class _FakeConnection extends HostConnection {
   }) async {
     calls.add((method, path, body));
     expect(retryAuthentication, isFalse);
+    if (path == _statsPath) {
+      expect(method, 'GET');
+      expect(body, isNull);
+      statsReads++;
+      if (statsStatus != 200) _throwStatus(statsStatus);
+      return Map<String, Object?>.of(statsCurrent);
+    }
     if (method == 'GET') {
       reads++;
       if (failReadback && reads >= 2) throw const SocketException('readback');
@@ -138,8 +195,32 @@ void main() {
         ),
         (12, 3, 45, true, 900, true),
       );
+      // R3/M4: a legacy readback is preserved but the effective values follow
+      // the new gate (per-round cap always 1; min interval never below 30s).
+      expect(loaded.effectiveMaxPerRound, 1);
+      expect(loaded.effectiveInterjectionGapSeconds, 900);
+      expect(loaded.effectiveMinIntervalSeconds, 45);
       expect(host.calls.single.$1, 'GET');
       expect(host.calls.single.$2, _settingsPath);
+    });
+
+    test('legacy loose settings read back normalized effective values', () async {
+      host.current = settingsJson(
+        maxPerRound: 4,
+        minIntervalSeconds: 5,
+        interjectionGapSeconds: 120,
+      );
+      final result = await api.readSettings(_group);
+      final loaded = (result as GroupAiSettingsLoaded).settings;
+      expect(loaded.maxPerRound, 4, reason: 'raw legacy value is not hidden');
+      expect(loaded.effectiveMaxPerRound, 1);
+      expect(loaded.effectiveInterjectionGapSeconds, 600);
+      expect(loaded.effectiveMinIntervalSeconds, 30);
+      // A draft seeded from the legacy snapshot is normalized to valid new
+      // write values instead of echoing values the host would reject.
+      expect(loaded.draft.maxPerRound, 1);
+      expect(loaded.draft.interjectionGapSeconds, 600);
+      expect(loaded.draft.valid, isTrue);
     });
 
     test(
@@ -218,17 +299,17 @@ void main() {
           baseline: baseline,
           draft: const GroupAiSettingsDraft(
             dailyCap: 20,
-            maxPerRound: 2,
+            maxPerRound: 1,
             autonomousInterjection: false,
-            interjectionGapSeconds: 300,
+            interjectionGapSeconds: 900,
             hosting: true,
           ),
         );
         expect(result, isA<GroupAiSettingsSaved>());
         final saved = (result as GroupAiSettingsSaved).settings;
         expect(saved.dailyCap, 20);
-        expect(saved.maxPerRound, 2);
-        expect(saved.interjectionGapSeconds, 300);
+        expect(saved.maxPerRound, 1);
+        expect(saved.interjectionGapSeconds, 900);
         expect(saved.hosting, isTrue);
         // The host links hosting to autonomous interjection; the client shows
         // the host readback rather than echoing the request.
@@ -237,9 +318,9 @@ void main() {
         expect(host.calls[1].$2, _settingsPath);
         expect(host.calls[1].$3, {
           'dailyCap': 20,
-          'maxPerRound': 2,
+          'maxPerRound': 1,
           'autonomousInterjection': false,
-          'interjectionGapSeconds': 300,
+          'interjectionGapSeconds': 900,
           'hosting': true,
         });
       },
@@ -330,6 +411,29 @@ void main() {
             interjectionGapSeconds: 600,
             hosting: false,
           ),
+          // R3/M4 new-write gate: per-round cap above 1 is refused.
+          GroupAiSettingsDraft(
+            dailyCap: 1,
+            maxPerRound: 2,
+            autonomousInterjection: false,
+            interjectionGapSeconds: 600,
+            hosting: false,
+          ),
+          // R3/M4 new-write gate: an autonomous gap below 600s is refused.
+          GroupAiSettingsDraft(
+            dailyCap: 1,
+            maxPerRound: 1,
+            autonomousInterjection: false,
+            interjectionGapSeconds: 599,
+            hosting: false,
+          ),
+          GroupAiSettingsDraft(
+            dailyCap: 1,
+            maxPerRound: 1,
+            autonomousInterjection: false,
+            interjectionGapSeconds: 0,
+            hosting: false,
+          ),
           GroupAiSettingsDraft(
             dailyCap: 1,
             maxPerRound: 1,
@@ -346,6 +450,7 @@ void main() {
           expect(
             (result as GroupAiSaveFailure).problem,
             GroupAiProblem.invalidArgument,
+            reason: '$invalid',
           );
         }
         expect(host.calls, isEmpty);
@@ -460,6 +565,234 @@ void main() {
           reason: 'HTTP $status',
         );
       }
+    });
+  });
+
+  group('readStats', () {
+    test('reads the exact path and parses the strict host snapshot', () async {
+      host.statsCurrent = statsJson(
+        dailyCap: 12,
+        usedToday: 5,
+        perAi: [
+          memberStatsJson(
+            accountId: 'ai-1',
+            usedToday: 2,
+            muted: true,
+            effectiveIntervalSeconds: 45,
+            nextAllowedAt: '2026-11-13T12:00:30.000Z',
+          ),
+          memberStatsJson(
+            accountId: 'ai-2',
+            usedToday: 3,
+            muted: false,
+            effectiveIntervalSeconds: 30,
+            nextAllowedAt: null,
+          ),
+        ],
+        cost: visibleCostJson(
+          modelCalls: 5,
+          settled: 3,
+          pendingReview: 1,
+          noCharge: 1,
+          costKnown: false,
+        ),
+      );
+      final result = await api.readStats(_group);
+      expect(result, isA<GroupAiStatsLoaded>());
+      final stats = (result as GroupAiStatsLoaded).stats;
+      expect(stats.dailyCap, 12);
+      expect(stats.usedToday, 5);
+      expect(stats.remainingToday, 7);
+      expect(stats.budgetDay, '2026-11-13');
+      expect(stats.perAi.map((row) => row.accountId), ['ai-1', 'ai-2']);
+      expect(stats.perAi.first.usedToday, 2);
+      expect(stats.perAi.first.muted, isTrue);
+      expect(stats.perAi.first.effectiveIntervalSeconds, 45);
+      expect(
+        stats.perAi.first.nextAllowedAt,
+        DateTime.utc(2026, 11, 13, 12, 0, 30),
+      );
+      expect(stats.perAi.last.nextAllowedAt, isNull);
+      final cost = stats.cost as GroupAiCostVisible;
+      expect(cost.modelCalls, 5);
+      expect(cost.settled, 3);
+      expect(cost.pendingReview, 1);
+      expect(cost.noCharge, 1);
+      expect(cost.costKnown, isFalse);
+      expect(cost.ruleOnly, isFalse);
+      expect(host.calls.single.$1, 'GET');
+      expect(host.calls.single.$2, _statsPath);
+      expect(host.calls.single.$3, isNull);
+      expect(host.statsReads, 1);
+    });
+
+    test('rule-only and hidden cost blocks keep their distinct shapes', () async {
+      host.statsCurrent = statsJson(
+        cost: visibleCostJson(
+          modelCalls: 0,
+          settled: 0,
+          pendingReview: 0,
+          noCharge: 0,
+        ),
+      );
+      final ruleOnly =
+          (await api.readStats(_group) as GroupAiStatsLoaded).stats.cost
+              as GroupAiCostVisible;
+      expect(ruleOnly.ruleOnly, isTrue);
+      expect(ruleOnly.costKnown, isTrue);
+
+      host.statsCurrent = statsJson(cost: {'visible': false});
+      final hidden =
+          (await api.readStats(_group) as GroupAiStatsLoaded).stats.cost;
+      expect(hidden, isA<GroupAiCostHidden>());
+    });
+
+    test('inconsistent or unknown cost numbers fail closed, never zeroed',
+        () async {
+      for (final invalid in <Map<String, Object?>>[
+        {'visible': false, 'modelCalls': 0},
+        {'visible': true},
+        visibleCostJson()..remove('costKnown'),
+        visibleCostJson()..['extra'] = 1,
+        visibleCostJson()..['visible'] = 'true',
+        visibleCostJson()..['modelCalls'] = -1,
+        visibleCostJson()..['settled'] = 1.0,
+        // modelCalls must cover every named state (reserved counts too).
+        visibleCostJson(
+          modelCalls: 2,
+          settled: 2,
+          pendingReview: 1,
+          noCharge: 0,
+          costKnown: false,
+        ),
+        // No attempt at all means nothing can be unknown.
+        visibleCostJson(
+          modelCalls: 0,
+          settled: 0,
+          pendingReview: 1,
+          noCharge: 0,
+          costKnown: false,
+        ),
+        // Pending review always forces costKnown=false on the host.
+        visibleCostJson(
+          modelCalls: 3,
+          settled: 2,
+          pendingReview: 1,
+          noCharge: 0,
+          costKnown: true,
+        ),
+      ]) {
+        host.statsCurrent = statsJson(cost: invalid);
+        final result = await api.readStats(_group);
+        expect(
+          (result as GroupAiStatsFailure).problem,
+          GroupAiProblem.malformed,
+          reason: '$invalid',
+        );
+      }
+    });
+
+    test('malformed top-level snapshots fail closed instead of partially '
+        'decoding', () async {
+      for (final invalid in <Map<String, Object?>>[
+        statsJson()..remove('dailyCap'),
+        statsJson()..remove('remainingToday'),
+        statsJson()..['extra'] = 1,
+        statsJson()..['budgetDay'] = 20261113,
+        statsJson()..['perAi'] = 'none',
+        statsJson()..['cost'] = 'none',
+        statsJson()..['dailyCap'] = 10.0,
+        statsJson(dailyCap: -1, remainingToday: 0),
+        statsJson(usedToday: -1, remainingToday: 11),
+        statsJson(dailyCap: 10, usedToday: 2, remainingToday: 9),
+        statsJson(usedToday: 20, remainingToday: 1),
+        statsJson(budgetDay: '2026-1-3'),
+        statsJson(budgetDay: '2026-02-31'),
+      ]) {
+        host.statsCurrent = invalid;
+        final result = await api.readStats(_group);
+        expect(
+          (result as GroupAiStatsFailure).problem,
+          GroupAiProblem.malformed,
+          reason: '$invalid',
+        );
+      }
+    });
+
+    test('malformed per-AI rows and ordering fail closed', () async {
+      for (final (label, rows) in <(String, List<Map<String, Object?>>)>[
+        ('missing key', [memberStatsJson()..remove('muted')]),
+        ('extra key', [
+          {...memberStatsJson(), 'extra': 1},
+        ]),
+        ('bad account id', [memberStatsJson(accountId: 'bad id')]),
+        ('negative used', [memberStatsJson(usedToday: -1)]),
+        ('interval below the 30s floor', [
+          memberStatsJson(effectiveIntervalSeconds: 29),
+        ]),
+        ('muted not bool', [
+          {...memberStatsJson(), 'muted': 'false'},
+        ]),
+        ('next allowed without a UTC zone', [
+          memberStatsJson(nextAllowedAt: '2026-11-13T12:00:30'),
+        ]),
+        ('next allowed not a string', [memberStatsJson(nextAllowedAt: 12)]),
+        ('unsorted', [
+          memberStatsJson(accountId: 'ai-2'),
+          memberStatsJson(accountId: 'ai-1'),
+        ]),
+        ('duplicate', [
+          memberStatsJson(accountId: 'ai-1'),
+          memberStatsJson(accountId: 'ai-1'),
+        ]),
+      ]) {
+        host.statsCurrent = statsJson(perAi: rows);
+        final result = await api.readStats(_group);
+        expect(
+          (result as GroupAiStatsFailure).problem,
+          GroupAiProblem.malformed,
+          reason: label,
+        );
+      }
+    });
+
+    test('HTTP and transport failures stay distinct; a missing route is '
+        'notFound (old host)', () async {
+      for (final (status, problem) in <(int, GroupAiProblem)>[
+        (400, GroupAiProblem.invalidArgument),
+        (401, GroupAiProblem.denied),
+        (403, GroupAiProblem.denied),
+        (404, GroupAiProblem.notFound),
+        (409, GroupAiProblem.conflict),
+        (500, GroupAiProblem.unavailable),
+        (503, GroupAiProblem.unavailable),
+      ]) {
+        host.statsStatus = status;
+        final result = await api.readStats(_group);
+        expect(
+          (result as GroupAiStatsFailure).problem,
+          problem,
+          reason: 'HTTP $status',
+        );
+      }
+      host.statsStatus = 200;
+      final timeout = await GroupAiApi(
+        _TimeoutConnection(),
+      ).readStats(_group);
+      expect(
+        (timeout as GroupAiStatsFailure).problem,
+        GroupAiProblem.unavailable,
+      );
+    });
+
+    test('invalid group ids are refused before any stats request', () async {
+      final result = await api.readStats('bad id');
+      expect(
+        (result as GroupAiStatsFailure).problem,
+        GroupAiProblem.invalidArgument,
+      );
+      expect(host.statsReads, 0);
+      expect(host.calls, isEmpty);
     });
   });
 }

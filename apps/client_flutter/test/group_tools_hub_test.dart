@@ -5,6 +5,7 @@ import 'package:client_flutter/features/group_tools/group_polls_screen.dart';
 import 'package:client_flutter/features/group_tools/group_tools_hub.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'ui_test.dart' show TestShellModel;
@@ -24,6 +25,28 @@ class _FakeConnection extends HostConnection {
     'interjectionGapSeconds': 600,
     'hosting': false,
   };
+
+  /// R3/M4 `GET .../ai-stats` body in the strict host shape (the caller here is
+  /// not the model ledger principal, so the cost block is hidden).
+  Map<String, Object?> groupAiStats = const {
+    'dailyCap': 10,
+    'usedToday': 2,
+    'remainingToday': 8,
+    'budgetDay': '2026-11-13',
+    'perAi': [
+      {
+        'accountId': 'ai-1',
+        'usedToday': 2,
+        'muted': false,
+        'effectiveIntervalSeconds': 30,
+        'nextAllowedAt': null,
+      },
+    ],
+    'cost': {'visible': false},
+  };
+
+  /// False simulates an older host without the R3/M4 status route (404).
+  bool statsAvailable = true;
 
   @override
   Future<Map<String, Object?>> getBoundedJsonWithQuery(
@@ -50,6 +73,14 @@ class _FakeConnection extends HostConnection {
     requests.add('$method $path');
     if (method == 'GET' && path == '/api/v1/conversations/conv-1/ai-settings') {
       return Map<String, Object?>.of(groupAiSettings);
+    }
+    if (method == 'GET' && path == '/api/v1/conversations/conv-1/ai-stats') {
+      if (!statsAvailable) {
+        throw const HostRequestException(
+          Failure(FailureCode.notFound, 'not found'),
+        );
+      }
+      return Map<String, Object?>.of(groupAiStats);
     }
     throw StateError('unexpected request: $method $path');
   }
@@ -307,9 +338,65 @@ void main() {
           .enabled,
       isTrue,
     );
+    // R3/M4: the hub wires the status read too, so opening the page issues both
+    // host reads (the screen starts the status read before awaiting settings;
+    // the order is not part of the contract, so both are asserted by presence).
     expect(
-      connection.requests.single,
-      'GET /api/v1/conversations/conv-1/ai-settings',
+      connection.requests,
+      containsAll(<String>[
+        'GET /api/v1/conversations/conv-1/ai-settings',
+        'GET /api/v1/conversations/conv-1/ai-stats',
+      ]),
+    );
+    expect(connection.requests, hasLength(2));
+    // The strict parser accepted the host body: real numbers, hidden cost.
+    expect(find.byKey(const Key('group-ai-status')), findsOneWidget);
+    expect(find.text('今日成功发言：2 条 / 每日上限 10 条'), findsOneWidget);
+    expect(find.text('今日剩余名额：8 条'), findsOneWidget);
+    expect(find.byKey(const Key('group-ai-member-ai-1')), findsOneWidget);
+    expect(find.text('费用明细仅模型账本主体可见'), findsOneWidget);
+    expect(find.byKey(const Key('group-ai-status-error')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an old host without ai-stats shows 宿主不支持 and still edits', (
+    tester,
+  ) async {
+    final connection = _FakeConnection()..statsAvailable = false;
+    final runtime = _HubRuntime(connection)
+      ..fixtureConversations = const [
+        ShellConversation(
+          id: 'conv-1',
+          title: '群聊',
+          kind: 'group',
+          ownerAccountId: 'alice',
+        ),
+      ];
+    await pumpHarness(tester, runtime);
+    await tester.tap(find.byKey(const Key('open-group-tools')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('group-settings-ai')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('group-settings-ai')));
+    await tester.pumpAndSettle();
+
+    expect(
+      connection.requests,
+      containsAll(<String>[
+        'GET /api/v1/conversations/conv-1/ai-settings',
+        'GET /api/v1/conversations/conv-1/ai-stats',
+      ]),
+    );
+    // Honest unsupported state: no fabricated numbers, no cost section, and
+    // the settings form stays readable and editable.
+    expect(find.text('宿主不支持群 AI 状态查询'), findsOneWidget);
+    expect(find.byKey(const Key('group-ai-stats-used')), findsNothing);
+    expect(find.byKey(const Key('group-ai-cost')), findsNothing);
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('group-ai-daily-cap')))
+          .enabled,
+      isTrue,
     );
     expect(tester.takeException(), isNull);
   });

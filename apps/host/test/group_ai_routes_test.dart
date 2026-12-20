@@ -294,7 +294,7 @@ void main() {
         )).status,
         403,
       );
-      expect((await configure({'dailyCap': 2, 'maxPerRound': 2})).status, 200);
+      expect((await configure({'dailyCap': 5})).status, 200);
       expect(
         ((await send('GET', Routes.groupAiSettings)).json
             as Map<String, Object?>)['minIntervalSeconds'],
@@ -307,17 +307,39 @@ void main() {
         ).tryConsumePost(group, roundId: 'r1', mentioned: true)).isOk,
         isTrue,
       );
+      // R3/M4: the 0s AI override still yields a 30s effective interval and the
+      // effective round cap is always 1, so an immediate replay/new round denies.
       expect(
-        (await postingPolicy(
-          'ai',
-        ).tryConsumePost(group, roundId: 'r1', mentioned: true)).isOk,
-        isTrue,
+        (await postingPolicy('ai').tryConsumePost(
+          group,
+          roundId: 'r1',
+          mentioned: true,
+        )).failureOrNull?.code,
+        FailureCode.rateLimited,
+      );
+      expect(
+        (await postingPolicy('ai').tryConsumePost(
+          group,
+          roundId: 'r2',
+          mentioned: true,
+        )).failureOrNull?.code,
+        FailureCode.rateLimited,
+      );
+      clock.advance(const Duration(seconds: 30));
+      expect(
+        (await postingPolicy('ai').tryConsumePost(
+          group,
+          roundId: 'r1',
+          mentioned: true,
+        )).failureOrNull?.code,
+        FailureCode.rateLimited,
+        reason: 'a consumed round is never reopened by the interval elapsing',
       );
       expect(
         (await postingPolicy(
-          'otherAi',
-        ).mayPost(group, roundId: 'r2', mentioned: true)).failureOrNull?.code,
-        FailureCode.rateLimited,
+          'ai',
+        ).tryConsumePost(group, roundId: 'r2', mentioned: true)).isOk,
+        isTrue,
       );
       expect((await db.query('SELECT * FROM group_ai_admissions')).length, 2);
     },
@@ -363,9 +385,9 @@ void main() {
       expect(
         (await configure({
           'dailyCap': 8,
-          'maxPerRound': 4,
+          'maxPerRound': 1,
           'autonomousInterjection': true,
-          'interjectionGapSeconds': 0,
+          'interjectionGapSeconds': 900,
         })).status,
         200,
       );
@@ -395,11 +417,13 @@ void main() {
         {'dailyCap': true},
         {'dailyCap': '1'},
         {'dailyCap': 1, 'maxPerRound': 0},
+        {'dailyCap': 1, 'maxPerRound': 2},
         {'dailyCap': 1, 'maxPerRound': 1.5},
         {'dailyCap': 1, 'hosting': 1},
         {'dailyCap': 1, 'hosting': null},
         {'dailyCap': 1, 'autonomousInterjection': 'false'},
         {'dailyCap': 1, 'interjectionGapSeconds': -1},
+        {'dailyCap': 1, 'interjectionGapSeconds': 599},
         {'dailyCap': 1, 'interjectionGapSeconds': 1.5},
         {'dailyCap': 1, 'minInterval': 0},
         {'dailyCap': 1, 'minIntervalSeconds': 30},
@@ -522,30 +546,13 @@ void main() {
   }
 
   test(
-    'duration endpoints preserve zero and maximum safe seconds exactly',
+    'interval override keeps 0 and max safe seconds; gap keeps max safe seconds',
     () async {
+      expect((await configure()).status, 200);
       for (final (seconds, milliseconds) in [
         (0, 0),
         (9223372036854, 9223372036854000),
       ]) {
-        expect(
-          (await configure({
-            'dailyCap': 10,
-            'interjectionGapSeconds': seconds,
-          })).status,
-          200,
-        );
-        expect(
-          (await db.query(
-            'SELECT interjection_gap_ms FROM group_ai_settings',
-          )).single['interjection_gap_ms'],
-          milliseconds,
-        );
-        expect(
-          ((await send('GET', Routes.groupAiSettings)).json
-              as Map<String, Object?>)['interjectionGapSeconds'],
-          seconds,
-        );
         expect(
           (await send(
             'PUT',
@@ -562,6 +569,37 @@ void main() {
           milliseconds,
         );
       }
+      // R3/M4: the 0s AI override is stored as-is but never lowers the gate's
+      // effective 30s interval; new group gaps below 600s are rejected.
+      expect(
+        (await configure({'dailyCap': 10, 'interjectionGapSeconds': 0})).status,
+        400,
+      );
+      expect(
+        (await configure({
+          'dailyCap': 10,
+          'interjectionGapSeconds': 599,
+        })).status,
+        400,
+      );
+      expect(
+        (await configure({
+          'dailyCap': 10,
+          'interjectionGapSeconds': 9223372036854,
+        })).status,
+        200,
+      );
+      expect(
+        (await db.query(
+          'SELECT interjection_gap_ms FROM group_ai_settings',
+        )).single['interjection_gap_ms'],
+        9223372036854000,
+      );
+      expect(
+        ((await send('GET', Routes.groupAiSettings)).json
+            as Map<String, Object?>)['interjectionGapSeconds'],
+        9223372036854,
+      );
       expect(await db.query('SELECT * FROM group_ai_admissions'), isEmpty);
     },
   );
@@ -578,6 +616,7 @@ void main() {
       )).value;
       final cases = [
         ('GET', Routes.groupAiSettings, null),
+        ('GET', Routes.groupAiStats, null),
         ('GET', Routes.groupAiMute, null),
         ('PUT', Routes.groupAiSettings, <String, Object?>{'dailyCap': 1}),
         ('PUT', Routes.groupAiInterval, <String, Object?>{'seconds': 0}),

@@ -44,6 +44,7 @@ import '../models/provider_registry.dart';
 import '../models/stateless_owner_chat.dart';
 import '../models/usage_meter.dart';
 import '../social/group_ai_policy.dart';
+import '../storage/database.dart';
 import 'composition_inputs.dart';
 import 'agent_modules.dart';
 import 'memory_recall_adapter.dart';
@@ -70,10 +71,12 @@ typedef BrainInputs = ({
   MessageEventPublisher? publisher,
   AgentBroker? agentBroker,
   AgentPlainReplyFallbackSlot? agentFallback,
+
   /// Shared local Kurolace runtime (same instance as the agent semantic memory).
   /// Null (or a missing model) keeps the semantic channels off and falls back to
   /// lexical recall — never a remote/provider embedding.
   KurolaceRuntime? kurolaceRuntime,
+
   /// Recall preset limits for ordinary S2 turns. Null uses [RecallLimits]'
   /// calibrated production defaults; the three shipped presets are resolved by
   /// the composition root so the brain layer never reads settings itself.
@@ -85,6 +88,133 @@ typedef BrainComposition = ({
   OwnerAiReplyStatusModule ownerAiReplyStatusModule,
   BrainLivenessModule brainLivenessModule,
 });
+
+/// R3/M4 shared atomic group AI commit: gate → canonical append → admission in
+/// one transaction, with M1 index/event lanes registered by the appender.
+/// [mentioned] selects the S1 mention reply or the autonomous interjection
+/// branch of the same policy; a duplicate append never consumes a second slot.
+S1CommitPost groupAiCommitPost({
+  required Database database,
+  required Clock clock,
+  required SqliteMessageStore messages,
+}) {
+  return ({
+    required conversationId,
+    required roundId,
+    required actorAccountId,
+    required day,
+    required clientMsgId,
+    required body,
+    required mentioned,
+  }) async {
+    final policy = GroupAiPolicy(
+      actorId: AccountId.parse(actorAccountId),
+      database: database,
+      clock: clock,
+      budgetDay: (_) => day as BudgetDay,
+    );
+    final group = ConversationId.parse(conversationId);
+    // P2-09: the gate, the message and the admission slot share one
+    // transaction, so a failed append (or a crash before commit) never
+    // spends a group AI posting slot. M1: the same transaction also
+    // registers the `group_ai` index and event lanes, so the accepted
+    // reply owns its post-commit fan-out with independent receipts.
+    return database.transaction<S1AppendResult?>((tx) async {
+      final gate = await policy.mayPostInTransaction(
+        tx,
+        group,
+        roundId: roundId,
+        mentioned: mentioned,
+      );
+      if (gate.isErr) return null;
+      final appended = await messages.appendInTransaction(
+        tx,
+        conversationId: conversationId,
+        senderId: actorAccountId,
+        clientMsgId: clientMsgId,
+        kind: MessageKind.text,
+        body: body,
+        origin: MessageOrigin.groupAi,
+      );
+      if (appended.isErr) {
+        return (ok: false, duplicate: false, messageId: null, body: null);
+      }
+      if (appended.value.duplicate) {
+        // A replay of an already-stored reply must not spend another
+        // slot, even when the round cap would allow a new post.
+        return (
+          ok: true,
+          duplicate: true,
+          messageId: appended.value.message.messageId,
+          body: appended.value.message.body,
+        );
+      }
+      final consumed = await policy.tryConsumePostInTransaction(
+        tx,
+        group,
+        roundId: roundId,
+        mentioned: mentioned,
+      );
+      if (consumed.isErr) {
+        // The gate just passed inside this serialized transaction; any
+        // denial still rolls the appended message back rather than
+        // committing a message without its slot.
+        throw StateError('Group AI post admission changed before commit');
+      }
+      return (
+        ok: true,
+        duplicate: false,
+        messageId: appended.value.message.messageId,
+        body: appended.value.message.body,
+      );
+    });
+  };
+}
+
+/// Canonical, active AI members of the source group, in join order. Only groups
+/// whose shared settings enable autonomous interjection yield candidates; the
+/// per-target resolve/budget/gate still re-verify everything at commit time.
+S1InterjectTargets groupAiInterjectionTargets(Database database) {
+  return (incoming) async {
+    final rows = await database.query(
+      '''
+SELECT a.id AS id FROM group_ai_settings s
+JOIN social_conversations g ON g.id=s.group_id AND g.id=?
+JOIN social_members m ON m.conversation_id=g.id
+JOIN account a ON a.id=m.account_id AND a.kind='ai' AND a.disabled=0
+JOIN ai_operator o ON o.ai_id=a.id
+JOIN account h ON h.id=o.operator_id AND h.kind='human' AND h.disabled=0
+JOIN ai_profile p ON p.account_id=a.id
+WHERE s.autonomous_interjection=1
+ORDER BY m.rowid, a.id
+''',
+      [incoming.conversationId],
+    );
+    return [for (final row in rows) row['id']! as String];
+  };
+}
+
+/// Production autonomous-interjection dispatch, also used by integration tests
+/// so the real composition wiring is exercised rather than a test-only copy.
+OwnerGroupInterjectionDispatch composeGroupInterjection({
+  required Database database,
+  required Clock clock,
+  required SqliteMessageStore messages,
+  required BudgetGate budgetGate,
+  required OwnerDirectAdmission admission,
+}) {
+  return OwnerGroupInterjectionDispatch((
+    targets: groupAiInterjectionTargets(database),
+    resolve: admission.resolve,
+    budget: budgetGate.inspect,
+    commitPost: groupAiCommitPost(
+      database: database,
+      clock: clock,
+      messages: messages,
+    ),
+    indexMessage: null,
+  ));
+}
 
 /// Reply policy and S1 dispatch are composed only after their model,
 /// conversation, identity and companion predecessors exist. The fanout is still
@@ -191,7 +321,7 @@ BrainComposition composeBrain(BrainInputs inputs) {
     history: inputs.history,
     memoryRecall: memoryRecallPortFor(
       recallService,
-      authorization: recallAuthorization
+      authorization: recallAuthorization,
     ),
     imageVisionContext: inputs.imageVision == null
         ? null
@@ -206,85 +336,26 @@ BrainComposition composeBrain(BrainInputs inputs) {
     requestTimeClock: RequestTimeClock(clock: clock),
   );
   inputs.agentFallback?.delegate = ownerReplies.onAcceptedPlain;
+  final commitPost = groupAiCommitPost(
+    database: storage.database,
+    clock: clock,
+    messages: inputs.messages,
+  );
   final s1Dispatch = OwnerS1Dispatch((
     resolve: admission.resolve,
     budget: budgetGate.inspect,
-    commitPost:
-        ({
-          required conversationId,
-          required roundId,
-          required actorAccountId,
-          required day,
-          required clientMsgId,
-          required body,
-        }) async {
-          final policy = GroupAiPolicy(
-            actorId: AccountId.parse(actorAccountId),
-            database: storage.database,
-            clock: clock,
-            budgetDay: (_) => day as BudgetDay,
-          );
-          final group = ConversationId.parse(conversationId);
-          // P2-09: the gate, the message and the admission slot share one
-          // transaction, so a failed append (or a crash before commit) never
-          // spends a group AI posting slot. M1: the same transaction now also
-          // registers the `group_ai` index and event lanes, so the accepted
-          // reply owns its post-commit fan-out with independent receipts.
-          final sent = await storage.database.transaction<S1AppendResult?>((
-            tx,
-          ) async {
-            final gate = await policy.mayPostInTransaction(
-              tx,
-              group,
-              roundId: roundId,
-              mentioned: true,
-            );
-            if (gate.isErr) return null;
-            final appended = await inputs.messages.appendInTransaction(
-              tx,
-              conversationId: conversationId,
-              senderId: actorAccountId,
-              clientMsgId: clientMsgId,
-              kind: MessageKind.text,
-              body: body,
-              origin: MessageOrigin.groupAi,
-            );
-            if (appended.isErr) {
-              return (ok: false, duplicate: false, messageId: null, body: null);
-            }
-            if (appended.value.duplicate) {
-              // A replay of an already-stored reply must not spend another
-              // slot, even when the round cap would allow a new post.
-              return (
-                ok: true,
-                duplicate: true,
-                messageId: appended.value.message.messageId,
-                body: appended.value.message.body,
-              );
-            }
-            final consumed = await policy.tryConsumePostInTransaction(
-              tx,
-              group,
-              roundId: roundId,
-              mentioned: true,
-            );
-            if (consumed.isErr) {
-              // The gate just passed inside this serialized transaction; any
-              // denial still rolls the appended message back rather than
-              // committing a message without its slot.
-              throw StateError('S1 post admission changed before commit');
-            }
-            return (
-              ok: true,
-              duplicate: false,
-              messageId: appended.value.message.messageId,
-              body: appended.value.message.body,
-            );
-          });
-          return sent;
-        },
+    commitPost: commitPost,
     // The durable per-destination queue indexes and publishes group AI replies
     // after commit; the S1-specific inline index hook stays for custom callers.
+    indexMessage: null,
+  ));
+  // R3/M4: real autonomous-interjection entry. It shares the S1 resolve/budget
+  // and the exact same atomic commit, but posts with mentioned:false.
+  final interjectionDispatch = OwnerGroupInterjectionDispatch((
+    targets: groupAiInterjectionTargets(storage.database),
+    resolve: admission.resolve,
+    budget: budgetGate.inspect,
+    commitPost: commitPost,
     indexMessage: null,
   ));
   return (
@@ -295,6 +366,12 @@ BrainComposition composeBrain(BrainInputs inputs) {
         AcceptedMessageObserverEntry('autoMemory', inputs.autoMemory),
         AcceptedMessageObserverEntry('sticky', inputs.stickyObserver),
       ],
+      interject: (incoming, reply) => interjectionDispatch.dispatch((
+        messageId: incoming.messageId,
+        conversationId: incoming.conversationId,
+        senderId: incoming.senderId,
+        seq: incoming.seq,
+      ), reply),
       dispatch: (incoming, target, reply) => s1Dispatch.dispatch(
         (
           messageId: incoming.messageId,
