@@ -62,6 +62,36 @@ void main() {
       }
     });
 
+    test('接待关闭且主人不在：既有访客命令 403 host_absent；开启接待后放行', () async {
+      await w.place('guest1', 'villa_guest', 'owner_b', 0.9, -4.3);
+      await w.visit('guest1', 'owner_b');
+      w.policy.hostPresent = false;
+      w.policy.aiReceives = false;
+      final denied = await post(
+        path,
+        {'commandId': 'ha1', 'action': 'light.toggle', 'objectId': 'light:ldk:ceiling'},
+        principal: _guest,
+      );
+      expect(denied.status, 403);
+      expect((denied.json! as Map<String, Object?>)['reason'], 'host_absent');
+      w.policy.aiReceives = true;
+      final allowed = await post(
+        path,
+        {'commandId': 'ha2', 'action': 'light.toggle', 'objectId': 'light:ldk:ceiling'},
+        principal: _guest,
+      );
+      expect(allowed.status, 200, reason: '${allowed.json}');
+    });
+
+    test('能力不匹配给稳定 reason：seat.sit 作用于灯 → 400 action_not_supported', () async {
+      final response = await post(
+        path,
+        {'commandId': 'cap1', 'action': 'seat.sit', 'objectId': 'light:ldk:ceiling'},
+      );
+      expect(response.status, 400);
+      expect((response.json! as Map<String, Object?>)['reason'], 'action_not_supported');
+    });
+
     test('未认证 401；object_not_found 404；stale_layout 409；访客 pick/place 403；无拜访 403', () async {
       final unauth = await post(path, {'commandId': 'x', 'action': 'light.toggle', 'objectId': 'light:ldk:ceiling'}, principal: null);
       expect(unauth.status, 401);
@@ -81,7 +111,7 @@ void main() {
       expect((staleRev.json! as Map<String, Object?>)['reason'], 'stale_object_revision');
       expect((staleRev.json! as Map<String, Object?>)['objectRevision'], 0);
 
-      final visitor = await w.visit('guest1', 'owner_b');
+      await w.visit('guest1', 'owner_b');
       await w.place('guest1', 'villa_guest', 'owner_b', 0.9, -4.3);
       final visitorPick = await post(path, {'commandId': 'v1', 'action': 'item.pick', 'objectId': 'furn:LivingArmchair'}, principal: _guest);
       expect(visitorPick.status, 403);

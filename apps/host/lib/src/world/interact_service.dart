@@ -11,9 +11,10 @@
 ///   执行，失败时用补偿事务回滚状态并删除回执。
 /// * **不信任客户端落点**：`seat.sit`/`seat.stand` 由宿主按 manifest 几何推导
 ///   坐点/站点；`item.place` 的 `target` 经 `InteractLanding` 复验（稳定原因码）。
-/// * **租约**：人类 claim 30s，客户端 `heartbeat` 续租；连接关闭把该账号+设备
-///   claim 租约缩到 now+5s grace；tick 清扫过期 claim 并恢复对象；AI claim 无
-///   租约（显式释放/拜访结束/重启恢复释放）。
+/// * **租约**：人类 claim 6s，客户端约每 2s `heartbeat` 续租；当前连接代次的
+///   显式断线立即释放该账号+设备 claim；新 controlGen 连接先撤旧代次租约，旧代次
+///   迟到的 close/release 不影响任何行；tick（250ms）清扫过期 claim 并恢复对象；
+///   AI claim 无租约（显式释放/拜访结束/重启恢复释放）。
 /// * **幂等**：`(accountId, deviceId, commandId)` 持久回执；重放返回首次结果 +
 ///   `duplicate:true`；同 id 异 body → 409 `command_reused`；回执 TTL 10 分钟由
 ///   tick 清理，启动恢复清空。
@@ -308,6 +309,11 @@ class WorldInteractService {
     if (await _isBlockedPair(actor.id, spaceId)) {
       return (owner: false, denialReason: WorldInteractReason.blocked);
     }
+    // 与入室同一接待判定：主人不在且接待关闭时，既有访客也不可操作。
+    final hostPresent = await policy.isHostPresent(spaceId);
+    if (!hostPresent && !await policy.aiReceivesWhileAbsent(spaceId)) {
+      return (owner: false, denialReason: WorldInteractReason.hostAbsent);
+    }
     return (owner: false, denialReason: null);
   }
 
@@ -520,7 +526,7 @@ class WorldInteractService {
       _ => 'unknown action',
     };
     if (capabilityError != null) {
-      return _error(400, 'invalid_argument', null);
+      return _error(400, 'invalid_argument', WorldInteractReason.actionNotSupported);
     }
     if (layoutVersion != null && layoutVersion != currentLayoutVersion) {
       return _error(
@@ -1329,6 +1335,53 @@ class WorldInteractService {
       await _releaseClaim(claimId: claim.claimId, reason: reason, now: now);
     }
   });
+
+  /// R3/W5：enter 响应的宿主安全点（本人自宅 foyer；访客用最后合法点，非法时回
+  /// foyer）。无保存行空间按默认 manifest 布局处理；legacy 布局回 (0,0,0.5)。
+  Future<Map<String, Object?>> safePointFor({
+    required String spaceId,
+    required String residentId,
+    required bool owner,
+  }) async {
+    final layout = await layouts.get(spaceId);
+    final manifestBacked = layout.isErr ||
+        (layout.value.format == SpaceLayoutFormat.manifest &&
+            layout.value.manifestSha256 == InteriorManifest.canonical.sha256Hex);
+    if (!manifestBacked) {
+      return const <String, Object?>{'x': 0.0, 'z': 0.5, 'roomId': null};
+    }
+    final rows = await store.readObjects(spaceId);
+    final dynamicPoses = _posesOf(<String, InteractObjectRow>{
+      for (final r in rows) r.objectId: r,
+    });
+    const foyerX = 10.5;
+    const foyerZ = -6.0;
+    if (!owner) {
+      final record = await presence.record(residentId);
+      if (record.isOk &&
+          record.value.spaceId == spaceId &&
+          record.value.location == VisitLocation.indoor) {
+        final roomId = manifest
+            .roomContaining(record.value.position.x, record.value.position.z)
+            ?.id;
+        if (roomId != null &&
+            landing.validateStandPoint(
+                  roomId: roomId,
+                  x: record.value.position.x,
+                  z: record.value.position.z,
+                  dynamicPoses: dynamicPoses,
+                ) ==
+                null) {
+          return <String, Object?>{
+            'x': record.value.position.x,
+            'z': record.value.position.z,
+            'roomId': roomId,
+          };
+        }
+      }
+    }
+    return const <String, Object?>{'x': foyerX, 'z': foyerZ, 'roomId': 'foyer'};
+  }
 
   // ---------------------------------------------------------------------------
   // 心跳 / 断线 / tick / 拜访结束

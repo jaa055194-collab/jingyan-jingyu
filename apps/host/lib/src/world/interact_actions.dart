@@ -32,6 +32,8 @@ abstract final class WorldInteractAction {
 abstract final class WorldInteractReason {
   static const String roomNotFound = 'room_not_found';
   static const String objectNotFound = 'object_not_found';
+  static const String hostAbsent = 'host_absent';
+  static const String actionNotSupported = 'action_not_supported';
   static const String seatOccupied = 'seat_occupied';
   static const String itemHeld = 'item_held';
   static const String objectInUse = 'object_in_use';

@@ -313,6 +313,7 @@ ALTER TABLE world_visits ADD COLUMN paused_y REAL;
 ALTER TABLE world_visits ADD COLUMN paused_z REAL;
 ALTER TABLE world_visits ADD COLUMN paused_cell_id TEXT;
 ALTER TABLE world_visits ADD COLUMN paused_yaw REAL;
+ALTER TABLE world_visits ADD COLUMN greeting_sent_at TEXT;
 CREATE INDEX idx_world_visits_status_expires ON world_visits(status, expires_at);
 CREATE INDEX idx_world_visits_paused ON world_visits(status, paused_until);
 CREATE INDEX idx_world_invitations_pair_created ON world_invitations(host_owner_id, visitor_id, created_at);

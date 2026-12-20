@@ -4,6 +4,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:jingyu_core/jingyu_core.dart';
 
@@ -31,6 +32,7 @@ class SqlitePresenceService implements PresenceService, AiLifePresenceWriter {
   bool _online = true;
   DateTime? _frozenSince;
   int _seq = 0;
+  static final Random _tokenRandom = Random.secure();
   bool? _hasLifePresenceTable;
 
   @override
@@ -507,7 +509,9 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
       return err(FailureCode.invalidArgument, 'bad id');
     }
     final now = clock.now().toUtc();
-    final token = 'inv_${now.microsecondsSinceEpoch}_${++_seq}';
+    // 跨重启唯一：时间戳 + 进程内序号 + 随机后缀（同毫秒/同一 FakeClock 重开不撞 PK）。
+    final token =
+        'inv_${now.microsecondsSinceEpoch}_${++_seq}_${_tokenRandom.nextInt(1 << 32).toRadixString(16)}';
     await database.execute(
       'INSERT INTO world_invitations(token, visitor_id, host_owner_id, created_at, '
       'expires_at) VALUES(?,?,?,?,?)',
@@ -537,7 +541,7 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
     final removed = await database.execute(
       'UPDATE world_invitations SET revoked_at = ? '
       'WHERE host_owner_id = ? AND visitor_id = ? '
-      'AND revoked_at IS NULL AND consumed_at IS NULL',
+      'AND revoked_at IS NULL',
       [now.toIso8601String(), hostOwnerId, visitorId],
     );
     if (removed == 0) return const Ok<int>(0);
@@ -970,6 +974,25 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
       [visitorId, spaceId],
     );
     return rows.isNotEmpty;
+  }
+
+  @override
+  Future<bool> markGreetingSent(String visitId, DateTime now) async {
+    final updated = await database.execute(
+      "UPDATE world_visits SET greeting_sent_at = ? "
+      "WHERE visit_id = ? AND greeting_sent_at IS NULL AND status = 'active'",
+      [now.toUtc().toIso8601String(), visitId],
+    );
+    return updated == 1;
+  }
+
+  @override
+  Future<bool> clearGreetingSent(String visitId) async {
+    final updated = await database.execute(
+      'UPDATE world_visits SET greeting_sent_at = NULL WHERE visit_id = ?',
+      [visitId],
+    );
+    return updated == 1;
   }
 
   @override

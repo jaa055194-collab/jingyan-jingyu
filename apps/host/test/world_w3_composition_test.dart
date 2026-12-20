@@ -8,6 +8,7 @@ import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/jingyu_host.dart';
+import 'package:jingyu_host/src/world/default_layout.dart';
 import 'package:jingyu_host/src/world/doors.dart';
 import 'package:jingyu_host/src/world/interior_manifest.dart';
 import 'package:jingyu_host/src/world/journey.dart';
@@ -35,10 +36,15 @@ void main() {
         final doors = services.get<DoorRegistry>();
         final walks = services.get<WalkAuthorityService>();
 
-        // 同一共享实例：WorldModule 注册的布局存储/门仓库就是注入 journeys 与
+        // R3/W5：journeys 使用 DefaultingSpaceLayoutStore 包装（无保存行 → 默认 400㎡）；
+    // 包装的 inner 与注册的 SQLite 布局存储仍是同一共享实例。
+    // 同一共享实例：WorldModule 注册的布局存储/门仓库就是注入 journeys 与
         // walk 权威的那一份（生产组合根只 new 一次）。
         expect(journeys.layoutStore, isNotNull);
-        expect(journeys.layoutStore, same(layouts));
+        expect(
+          (journeys.layoutStore as DefaultingSpaceLayoutStore).inner,
+          same(layouts),
+        );
         expect(journeys.doors, same(doors));
         expect(walks.doors, same(doors));
 

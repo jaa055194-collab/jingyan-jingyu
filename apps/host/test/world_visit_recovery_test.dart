@@ -10,8 +10,6 @@ import 'package:jingyu_host/src/social/friendship_migrations.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_host/src/world/database_visit_access_policy.dart';
-import 'package:jingyu_host/src/world/doors.dart';
-import 'package:jingyu_host/src/world/interior_manifest.dart';
 import 'package:jingyu_host/src/world/presence.dart';
 import 'package:jingyu_host/src/world/sqlite_doors.dart';
 import 'package:jingyu_host/src/world/sqlite_interact_store.dart';
@@ -22,13 +20,11 @@ import 'package:jingyu_host/src/world/sqlite_space_layout_store.dart';
 import 'package:jingyu_host/src/world/sync.dart';
 import 'package:jingyu_host/src/world/world_migrations.dart';
 import 'package:jingyu_host/src/world/world_module.dart';
-import 'package:jingyu_host/world_frame_sink.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
 
 import 'world_interact_test_support.dart';
-import 'world_presence_service_contract.dart';
 
 const _owner = ownerPhone;
 
@@ -304,7 +300,6 @@ void main() {
     late Router router;
     late SqliteReceptionSettingsStore reception;
 
-    const pOwner = Principal(accountId: 'owner_b', deviceId: 'owner-phone');
     const pGuest = Principal(accountId: 'guest1', deviceId: 'guest-phone');
 
     Future<void> addHuman(String id) => db.execute(

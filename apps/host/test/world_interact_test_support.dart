@@ -16,6 +16,7 @@ import 'package:jingyu_host/src/world/sqlite_interact_store.dart';
 import 'package:jingyu_host/src/world/sqlite_presence_service.dart';
 import 'package:jingyu_host/src/world/sqlite_space_layout_store.dart';
 import 'package:jingyu_host/src/world/sync.dart';
+import 'package:jingyu_host/src/world/visit_greeting.dart';
 import 'package:jingyu_host/src/world/world_migrations.dart';
 import 'package:jingyu_host/src/world/world_module.dart';
 import 'package:jingyu_host/world_frame_sink.dart';
@@ -90,7 +91,11 @@ class InteractSqliteWorld {
   final Router router;
   final HostServices services;
 
-  static Future<InteractSqliteWorld> open(String path, {FakeClock? clock}) async {
+  static Future<InteractSqliteWorld> open(
+    String path, {
+    FakeClock? clock,
+    VisitGreetingPort? greetingPort,
+  }) async {
     final db = await SqliteDatabase.open(
       path,
       migrations: [...allMigrations, ...worldMigrations],
@@ -122,6 +127,7 @@ class InteractSqliteWorld {
       runtime: runtime,
       policy: policy,
       database: db,
+      greetingPort: greetingPort,
       clock: fakeClock,
     );
     final services = HostServices();

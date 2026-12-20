@@ -3,7 +3,6 @@
 library;
 
 import 'package:jingyu_core/jingyu_core.dart';
-import 'package:jingyu_host/src/world/interact_actions.dart';
 import 'package:jingyu_host/src/world/interact_service.dart';
 import 'package:jingyu_host/src/world/interact_store.dart';
 import 'package:jingyu_host/src/world/layout_store.dart';

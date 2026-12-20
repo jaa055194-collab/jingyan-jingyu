@@ -554,6 +554,13 @@ abstract interface class PresenceService {
     String? invitationToken,
   });
 
+  /// R3/W5 FR-37 接待问候持久去重：仅当该 visit 尚无 greeting_sent_at 时写入并
+  /// 返回 true（同一 visitId 至多一条问候；跨重启生效）。
+  Future<bool> markGreetingSent(String visitId, DateTime now);
+
+  /// 投递失败时释放去重占位，允许后续重试。
+  Future<bool> clearGreetingSent(String visitId);
+
   /// R3/W5 恢复路由鉴权：该访客是否曾在该空间有拜访记录（本人信息，不泄露他人）。
   Future<bool> hasVisitedSpace({
     required String visitorId,
@@ -655,6 +662,9 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
 
   /// R3/W5：拜访绑定的邀请 token（一次性消费后仍用于重连绑定校验）。
   final Map<String, String> _visitInvitations = <String, String>{};
+
+  /// R3/W5：FR-37 接待问候已发送的 visitId（每 visit 至多一条）。
+  final Set<String> _greetingSent = <String>{};
   final Map<String, ({String visitorId, String hostOwnerId, DateTime? expiresAt, DateTime? consumedAt, DateTime? revokedAt})>
   _invitations =
       <String, ({String visitorId, String hostOwnerId, DateTime? expiresAt, DateTime? consumedAt, DateTime? revokedAt})>{};
@@ -922,8 +932,7 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
     _invitations.updateAll((token, invitation) {
       if (invitation.hostOwnerId != hostOwnerId ||
           invitation.visitorId != visitorId ||
-          invitation.revokedAt != null ||
-          invitation.consumedAt != null) {
+          invitation.revokedAt != null) {
         return invitation;
       }
       removed += 1;
@@ -1411,6 +1420,17 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
     }
     return false;
   }
+
+  @override
+  Future<bool> markGreetingSent(String visitId, DateTime now) async {
+    final visit = _visits[visitId];
+    if (visit == null || !visit.isActive) return false;
+    return _greetingSent.add(visitId);
+  }
+
+  @override
+  Future<bool> clearGreetingSent(String visitId) async =>
+      _greetingSent.remove(visitId);
 
   @override
   Future<void> recordInteract({

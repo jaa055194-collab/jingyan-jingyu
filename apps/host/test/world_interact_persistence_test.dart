@@ -7,7 +7,6 @@ import 'dart:io';
 
 import 'package:jingyu_host/src/world/interact_service.dart';
 import 'package:jingyu_host/src/world/presence.dart';
-import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
 

@@ -244,7 +244,10 @@ void doorContract(String label, DoorFixture Function() create) {
         principal: owner,
         body: {},
       );
-      expect(notHome.status, 404);
+      // R3/W5：无保存行的自家空间使用 canonical 400㎡ 默认布局，enter 成功。
+      expect(notHome.status, 200);
+      expect((notHome.json! as Map<String, Object?>)['layout'] is Map, isTrue);
+      expect(((notHome.json! as Map<String, Object?>)['layout'] as Map)['format'], 2);
 
       final unsupported = await fixture.call(
         'POST',

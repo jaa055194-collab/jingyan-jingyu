@@ -27,6 +27,7 @@ import 'presence.dart';
 import 'reception.dart';
 import 'runtime_store.dart';
 import 'snapshot.dart';
+import 'visit_greeting.dart';
 import 'sync.dart';
 import 'walk.dart';
 import 'world_recovery_service.dart';
@@ -47,6 +48,7 @@ class WorldModule extends HostModule {
     SpaceRuntimeStore? runtime,
     VisitAccessPolicy? policy,
     Database? database,
+    VisitGreetingPort? greetingPort,
     this.clock = const SystemClock(),
   }) : _layouts = layouts ?? InMemorySpaceLayoutStore(clock: clock),
        _presence = presence ?? InMemoryPresenceService(clock: clock),
@@ -142,6 +144,14 @@ class WorldModule extends HostModule {
       clock: clock,
       policy: _policy,
     );
+    // R3/W5 FR-37：接待问候门控（每 visitId 至多一条、持久去重、投递前复核撤权；
+    // 实际发送/预算/静默窗/日上限由注入的 [VisitGreetingPort] 提供，未接线时不发送）。
+    _greeting = VisitGreetingService(
+      presence: _presence,
+      policy: _policy,
+      clock: clock,
+      port: greetingPort,
+    );
   }
 
   final SpaceLayoutStore _layouts;
@@ -155,6 +165,7 @@ class WorldModule extends HostModule {
   final VisitAccessPolicy _policy;
   late final WorldInteractService _interact;
   late final WorldRecoveryService _recovery;
+  late final VisitGreetingService _greeting;
   late final WorldJourneyService _journeys;
   late final WalkAuthorityService _walks;
   late final WorldSyncService _sync;
@@ -220,6 +231,10 @@ class WorldModule extends HostModule {
     await _sync.tick();
     await _touchRuntime();
   }
+
+  /// R3/W5 FR-37：接待问候（宿主 AI 在主人缺席且接待开启时问候访客；每 visit 至多一条）。
+  /// 由 `POST /world/visits` 受理室内拜访后触发；也公开给测试/装配调用。
+  Future<bool> maybeGreet(VisitSession visit) => _greeting.maybeGreet(visit);
 
   /// R3/W5：节流刷新在线主人的 last_seen（连接存活期间不因 TTL 被误判离线）。
   Future<void> _touchRuntime() async {
@@ -707,6 +722,11 @@ class WorldModule extends HostModule {
       ),
       'layoutVersion': layout.value.version,
       'generation': await _runtime.generation(spaceId),
+      'safePoint': await _interact.safePointFor(
+        spaceId: spaceId,
+        residentId: principal.accountId,
+        owner: principal.accountId == spaceId,
+      ),
     });
   }
 
@@ -1176,6 +1196,15 @@ class WorldModule extends HostModule {
           403,
           json: <String, Object?>{'error': 'forbidden', 'reason': reason},
         );
+      }
+    }
+    if (result.isOk && result.value.location == VisitLocation.indoor) {
+      // R3/W5 FR-37：主人缺席且接待开启时由主人 AI 问候访客（每 visit 至多一条；
+      // 发送/预算/静默窗由注入端口负责，未接线时不发送）。
+      try {
+        await _greeting.maybeGreet(result.value);
+      } catch (_) {
+        // 问候失败不影响拜访受理。
       }
     }
     return HostResponse.fromResult(result, (visit) => visit.toJson());

@@ -59,7 +59,7 @@ void main() {
     await dir.delete(recursive: true);
   });
 
-  Future<void> _prepareActiveWorld() async {
+  Future<void> prepareActiveWorld() async {
     // 主人（默认 manifest 布局，无保存行）在家任意合法室内点 + 持有植物。
     await w.place('owner_b', 'owner_b', 'owner_b', 0.9, -4.5);
     // 主人在客厅先切灯（wrong_room 校验：灯必须在 ldk）。
@@ -101,7 +101,7 @@ void main() {
   }
 
   test('重启：claims 全释放、held 物件回 safe 位、有效拜访保留并回主人家安全点、presence 落安全点、回执清空、审计、代次+1；再次重启再 +1', () async {
-    await _prepareActiveWorld();
+    await prepareActiveWorld();
     final beforeClaims = await w.db.query('SELECT COUNT(*) AS c FROM world_interaction_leases WHERE released_at IS NULL');
     expect((beforeClaims.single['c'] as int) > 0, isTrue);
 
@@ -234,7 +234,7 @@ void main() {
   });
 
   test('无效拜访（拉黑）在重启时结束 timed_out + ended_reason=host_restart 并回自家安全点', () async {
-    await _prepareActiveWorld();
+    await prepareActiveWorld();
     // 拉黑访客：重启时 visit 无效 → 结束并回访客自家安全点（legacy 家）。
     await w.close();
     w = await InteractSqliteWorld.open('${dir.path}/host.sqlite', clock: w.clock);

@@ -764,8 +764,9 @@ abstract final class Routes {
   /// 全部 claim）→ 200 `{claims:[{claimId, objectId, leaseExpiresAt,
   /// objectRevision}], layoutVersion}`；失效/非本人 claim → 409 `claim_expired`。
   ///
-  /// 人类 claim 租约 30s（客户端每 ≤10s 续租）；连接关闭把该账号+设备 claim
-  /// 租约缩到 now+5s grace；无心跳过 TTL 由 tick 释放。
+  /// 人类 claim 租约 6s（客户端约每 2s 续租）；当前连接代次的显式断开立即释放
+  /// 该账号+设备 claim（旧代次迟到 close/release 不影响任何行）；无心跳过 TTL
+  /// 由 250ms tick 释放。
   static const String worldInteractHeartbeat =
       '$prefix/world/spaces/{spaceId}/interactions/heartbeat';
 

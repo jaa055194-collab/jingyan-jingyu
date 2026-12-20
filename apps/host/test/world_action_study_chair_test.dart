@@ -24,7 +24,6 @@ void main() {
   late WorldActionService actions;
   late InMemorySpaceLayoutStore layouts;
 
-  const actorAi = InteractActor(kind: 'ai', id: 'ai_study');
   const actorOwner = InteractActor(kind: 'account', id: 'owner_b', deviceId: 'phone');
   const actorOther = InteractActor(kind: 'ai', id: 'ai_other');
 

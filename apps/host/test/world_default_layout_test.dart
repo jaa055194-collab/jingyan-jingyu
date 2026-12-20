@@ -152,6 +152,10 @@ void main() {
     expect((json['layout']! as Map<String, Object?>)['version'], 1);
     expect(json['layoutVersion'], 1);
     expect(json['generation'], 0);
+    final safePoint = json['safePoint']! as Map<String, Object?>;
+    expect(safePoint['x'], closeTo(10.5, 1e-9));
+    expect(safePoint['z'], closeTo(-6.0, 1e-9));
+    expect(safePoint['roomId'], 'foyer');
     final objects = json['objects']! as List<Object?>;
     expect(objects, isNotEmpty);
     expect(objects.length, lessThanOrEqualTo(96));
