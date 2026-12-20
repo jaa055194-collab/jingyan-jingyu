@@ -1352,4 +1352,141 @@ void main() {
       await c.dispose();
     });
   });
+
+  group('R3/W5 对象全量 / 恢复代次收敛', () {
+    final objects = [
+      {
+        'objectId': 'light:ldk:ceiling',
+        'kind': 'light',
+        'roomId': 'ldk',
+        'revision': 1,
+        'state': 'on',
+      },
+      {
+        'objectId': 'furn:seat-1',
+        'kind': 'seat',
+        'roomId': 'ldk',
+        'revision': 2,
+        'state': 'occupied',
+        'occupiedBySelf': true,
+      },
+    ];
+
+    test('snapshot objects and generation converge with latest-wins', () async {
+      final c = HomeSyncController(now: _Clock(DateTime.utc(2026, 12, 17, 12)).call);
+      c.acceptSnapshot({
+        ..._snapshot(seq: 1),
+        'objects': objects,
+        'generation': 3,
+      });
+      expect(c.state!.objectsKnown, isTrue);
+      expect(c.state!.objects, hasLength(2));
+      expect(c.state!.objects.last.occupiedBySelf, isTrue);
+      expect(c.state!.generation, 3);
+
+      // A duplicate/older seq is still dropped as a whole.
+      c.acceptSnapshot({
+        ..._snapshot(seq: 1),
+        'objects': const <Object?>[],
+        'generation': 9,
+      });
+      expect(c.state!.objects, hasLength(2));
+      expect(c.state!.generation, 3);
+
+      // A newer snapshot replaces the whole set, including an empty list.
+      c.acceptSnapshot({
+        ..._snapshot(seq: 2, tServer: 2000),
+        'objects': const <Object?>[],
+        'generation': 4,
+      });
+      expect(c.state!.objects, isEmpty);
+      expect(c.state!.objectsKnown, isTrue);
+      expect(c.state!.generation, 4);
+      await c.dispose();
+    });
+
+    test('older host snapshots without objects keep the previous set', () async {
+      final c = HomeSyncController(now: _Clock(DateTime.utc(2026, 12, 17, 12)).call);
+      c.acceptSnapshot({
+        ..._snapshot(seq: 1),
+        'objects': objects,
+        'generation': 3,
+      });
+      c.acceptSnapshot(_snapshot(seq: 2, tServer: 2000));
+      expect(c.state!.objectsKnown, isTrue);
+      expect(c.state!.objects, hasLength(2));
+      expect(c.state!.generation, 3);
+      await c.dispose();
+    });
+
+    test('revoked frame clears objects and freezes objectsKnown', () async {
+      final c = HomeSyncController(now: _Clock(DateTime.utc(2026, 12, 17, 12)).call);
+      c.acceptSnapshot({
+        ..._snapshot(seq: 1),
+        'objects': objects,
+        'generation': 3,
+      });
+      c.acceptSnapshot(
+        _snapshot(seq: 2, tServer: 2000, revoked: true, reason: 'blocked'),
+      );
+      expect(c.state!.revoked, isTrue);
+      expect(c.state!.revokeReason, 'blocked');
+      expect(c.state!.objects, isEmpty);
+      expect(c.state!.objectsKnown, isFalse);
+      expect(c.state!.generation, 3);
+      await c.dispose();
+    });
+
+    test('freeze keeps the objects and generation intact', () async {
+      final clock = _Clock(DateTime.utc(2026, 12, 17, 12));
+      final c = HomeSyncController(now: clock.call);
+      c.acceptSnapshot({
+        ..._snapshot(seq: 1, tServer: 1000),
+        'objects': objects,
+        'generation': 3,
+      });
+      clock.advance(2000);
+      c.tick();
+      expect(c.state!.frozen, isTrue);
+      expect(c.state!.objects, hasLength(2));
+      expect(c.state!.objectsKnown, isTrue);
+      expect(c.state!.generation, 3);
+      await c.dispose();
+    });
+
+    test('object events keep objectId/objectRevision/claimId', () async {
+      final c = HomeSyncController(now: _Clock(DateTime.utc(2026, 12, 17, 12)).call);
+      final events = <WorldEvent>[];
+      final sub = c.events.listen(events.add);
+      c.acceptEvent({
+        'spaceId': 'home-a',
+        'seq': 7,
+        'eventId': 'ev-1',
+        'kind': 'seat.occupied',
+        'actorId': 'home-a',
+        'objectId': 'furn:seat-1',
+        'objectRevision': 5,
+        'claimId': 'claim-1',
+        'epoch': 'ep1',
+      });
+      await _pump();
+      expect(events.single.kind, 'seat.occupied');
+      expect(events.single.objectId, 'furn:seat-1');
+      expect(events.single.objectRevision, 5);
+      expect(events.single.claimId, 'claim-1');
+      // Invalid object fields reject the whole event.
+      c.acceptEvent({
+        'spaceId': 'home-a',
+        'seq': 8,
+        'eventId': 'ev-2',
+        'kind': 'seat.occupied',
+        'actorId': 'home-a',
+        'objectRevision': -1,
+      });
+      await _pump();
+      expect(events, hasLength(1));
+      await sub.cancel();
+      await c.dispose();
+    });
+  });
 }

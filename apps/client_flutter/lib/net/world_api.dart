@@ -367,11 +367,23 @@ class WorldHomeEntry {
     this.tServer,
     this.frozen = false,
     this.frozenSince,
+    this.objects = const <WorldObjectState>[],
+    this.layoutVersion,
+    this.generation,
   });
 
   final WorldSpaceLayout layout;
   final List<WorldPresenceRecord> positions;
   final List<WorldDoorState> doors;
+
+  /// R3/W5 additive：该空间交互物全量（按观看者计算 self 标记，≤96）。
+  final List<WorldObjectState> objects;
+
+  /// R3/W5 additive：布局版本（旧宿主缺省 null，回退 [WorldSpaceLayout.version]）。
+  final int? layoutVersion;
+
+  /// R3/W5 additive：空间恢复代次（旧宿主缺省 null）。
+  final int? generation;
 
   /// R3/W2 可选：宿主进程 epoch（宿主重启即变化，用于事件去重分桶）。
   final String? epoch;
@@ -395,6 +407,9 @@ class WorldHomeEntry {
     final rawTServer = value['tServer'];
     final rawFrozen = value['frozen'];
     final rawFrozenSince = value['frozenSince'];
+    final rawObjects = value['objects'];
+    final rawLayoutVersion = value['layoutVersion'];
+    final rawGeneration = value['generation'];
     if ((rawEpoch != null &&
             (rawEpoch is! String ||
                 rawEpoch.isEmpty ||
@@ -404,7 +419,13 @@ class WorldHomeEntry {
         (rawFrozen != null && rawFrozen is! bool) ||
         (rawFrozenSince != null &&
             (rawFrozenSince is! int || rawFrozenSince < 0)) ||
-        (rawFrozenSince != null && rawFrozen != true)) {
+        (rawFrozenSince != null && rawFrozen != true) ||
+        (rawObjects != null &&
+            (rawObjects is! List || rawObjects.length > 96)) ||
+        (rawLayoutVersion != null &&
+            (rawLayoutVersion is! int || rawLayoutVersion < 0)) ||
+        (rawGeneration != null &&
+            (rawGeneration is! int || rawGeneration < 0))) {
       throw const FormatException('Invalid home entry');
     }
     return WorldHomeEntry(
@@ -424,6 +445,13 @@ class WorldHomeEntry {
       tServer: rawTServer as int?,
       frozen: rawFrozen is bool ? rawFrozen : false,
       frozenSince: rawFrozenSince as int?,
+      objects: rawObjects is! List
+          ? const <WorldObjectState>[]
+          : List<WorldObjectState>.unmodifiable(
+              rawObjects.map(WorldObjectState.fromJson),
+            ),
+      layoutVersion: rawLayoutVersion as int?,
+      generation: rawGeneration as int?,
     );
   }
 }
@@ -685,6 +713,9 @@ class WorldSnapshot {
     this.frozenSince,
     this.revoked = false,
     this.reason,
+    this.objects = const <WorldObjectState>[],
+    this.hasObjects = false,
+    this.generation,
   });
 
   final String spaceId;
@@ -694,6 +725,15 @@ class WorldSnapshot {
   final bool full;
   final List<WorldPresenceRecord> residents;
   final List<WorldDoor> doors;
+
+  /// R3/W5：交互物全量（`objects` 缺省时为空且 [hasObjects] 为 false）。
+  final List<WorldObjectState> objects;
+
+  /// R3/W5：该帧是否显式携带 `objects`（旧宿主缺省 false → 不得清空既有对象）。
+  final bool hasObjects;
+
+  /// R3/W5：空间恢复代次（旧宿主缺省 null）。
+  final int? generation;
 
   /// R3/W2：室内帧（来自 enterHome/subscribeHome 的订阅）；旧宿主缺省 false。
   final bool home;
@@ -734,6 +774,9 @@ class WorldSnapshot {
     final frozenSince = value['frozenSince'];
     final revoked = value['revoked'];
     final reason = value['reason'];
+    final hasObjects = value.containsKey('objects');
+    final rawObjects = value['objects'];
+    final rawGeneration = value['generation'];
     if ((full != null && full is! bool) ||
         (home != null && home is! bool) ||
         (frozen != null && frozen is! bool) ||
@@ -741,7 +784,12 @@ class WorldSnapshot {
         (frozenSince != null &&
             (frozenSince is! int || frozenSince < 0 || frozen != true)) ||
         (reason != null &&
-            (reason is! String || reason.length > 64 || revoked != true))) {
+            (reason is! String || reason.length > 64 || revoked != true)) ||
+        (hasObjects &&
+            (rawObjects is! List || rawObjects.length > 96)) ||
+        (rawGeneration != null &&
+            (rawGeneration is! int || rawGeneration < 0)) ||
+        (revoked == true && hasObjects)) {
       throw const FormatException('Invalid world snapshot');
     }
     final residents = <WorldPresenceRecord>[];
@@ -753,6 +801,12 @@ class WorldSnapshot {
     if (doorsRaw is List) {
       for (final item in doorsRaw) {
         doors.add(WorldDoor.fromJson(item));
+      }
+    }
+    final objects = <WorldObjectState>[];
+    if (rawObjects is List) {
+      for (final item in rawObjects) {
+        objects.add(WorldObjectState.fromJson(item));
       }
     }
     return WorldSnapshot(
@@ -768,6 +822,9 @@ class WorldSnapshot {
       frozenSince: frozenSince as int?,
       revoked: revoked is bool ? revoked : false,
       reason: reason as String?,
+      objects: List<WorldObjectState>.unmodifiable(objects),
+      hasObjects: hasObjects,
+      generation: rawGeneration as int?,
     );
   }
 }
@@ -960,6 +1017,728 @@ class WorldActionResult {
     );
   }
 }
+
+/// R3/W5 固定交互动作的提议落点（`target`）。只是提议，宿主仍会复验。
+class WorldInteractTarget {
+  const WorldInteractTarget({required this.x, required this.z, this.yaw});
+
+  final double x;
+  final double z;
+  final double? yaw;
+
+  factory WorldInteractTarget.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid interact target');
+    for (final key in value.keys) {
+      if (key is! String || (key != 'x' && key != 'z' && key != 'yaw')) {
+        throw const FormatException('Invalid interact target');
+      }
+    }
+    final x = value['x'];
+    final z = value['z'];
+    final yaw = value['yaw'];
+    if (x is! num ||
+        z is! num ||
+        !x.isFinite ||
+        !z.isFinite ||
+        (yaw != null && (yaw is! num || !yaw.isFinite))) {
+      throw const FormatException('Invalid interact target');
+    }
+    return WorldInteractTarget(
+      x: x.toDouble(),
+      z: z.toDouble(),
+      yaw: (yaw as num?)?.toDouble(),
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'x': x,
+    'z': z,
+    if (yaw != null) 'yaw': yaw,
+  };
+}
+
+/// R3/W5 交互回执里的落位：坐/站/放下后 actor 或物件的权威位置。
+class WorldInteractLanding {
+  const WorldInteractLanding({
+    required this.roomId,
+    required this.x,
+    required this.z,
+    this.yaw,
+  });
+
+  final String roomId;
+  final double x;
+  final double z;
+  final double? yaw;
+
+  factory WorldInteractLanding.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid landing');
+    final roomId = value['roomId'];
+    final x = value['x'];
+    final z = value['z'];
+    final yaw = value['yaw'];
+    if (!_isHomeRenderableId(roomId) ||
+        x is! num ||
+        z is! num ||
+        !x.isFinite ||
+        !z.isFinite ||
+        (yaw != null && (yaw is! num || !yaw.isFinite))) {
+      throw const FormatException('Invalid landing');
+    }
+    return WorldInteractLanding(
+      roomId: roomId as String,
+      x: x.toDouble(),
+      z: z.toDouble(),
+      yaw: (yaw as num?)?.toDouble(),
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'roomId': roomId,
+    'x': x,
+    'z': z,
+    if (yaw != null) 'yaw': yaw,
+  };
+}
+
+/// R3/W5 一个交互物对象的权威状态（`world.snapshot.objects[]` / home objects）。
+///
+/// 严格字段白名单（与 `jingyu_protocol` 的 `worldObjectFieldNames` 一致）；不含
+/// 占用者身份，只有按观看者计算的 `occupiedBySelf`/`heldBySelf` 布尔标记。
+class WorldObjectState {
+  const WorldObjectState({
+    required this.objectId,
+    required this.kind,
+    required this.roomId,
+    required this.revision,
+    required this.state,
+    this.occupiedBySelf,
+    this.heldBySelf,
+    this.slotId,
+    this.x,
+    this.z,
+    this.yaw,
+  });
+
+  final String objectId;
+
+  /// `light` / `seat` / `item`。
+  final String kind;
+  final String roomId;
+  final int revision;
+
+  /// `on|off`（灯）、`available|occupied|held`（座位）、`placed|held`（物件）。
+  ///
+  /// 宿主口径：可搬的椅子被拿起时 `state=held`（`item.pick`），放下后回到
+  /// `available`（`item.place`）；因此座位允许 `held`，不能只按「不可搬座椅」
+  /// 的 available|occupied 解析，否则整帧对象会被拒绝。
+  final String state;
+  final bool? occupiedBySelf;
+  final bool? heldBySelf;
+
+  /// 槽位标识（单椅 `0`、整件搬动 `@carry`）；宿主快照/进入回执可能携带。
+  final String? slotId;
+  final double? x;
+  final double? z;
+  final double? yaw;
+
+  static const Set<String> _fieldNames = {
+    'objectId',
+    'kind',
+    'roomId',
+    'revision',
+    'state',
+    'occupiedBySelf',
+    'heldBySelf',
+    'slotId',
+    'x',
+    'z',
+    'yaw',
+  };
+
+  static const Map<String, Set<String>> _statesByKind = {
+    'light': {'on', 'off'},
+    'seat': {'available', 'occupied', 'held'},
+    'item': {'placed', 'held'},
+  };
+
+  factory WorldObjectState.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid object');
+    for (final key in value.keys) {
+      if (key is! String || !_fieldNames.contains(key)) {
+        throw const FormatException('Invalid object');
+      }
+    }
+    final objectId = value['objectId'];
+    final kind = value['kind'];
+    final roomId = value['roomId'];
+    final revision = value['revision'];
+    final state = value['state'];
+    final occupiedBySelf = value['occupiedBySelf'];
+    final heldBySelf = value['heldBySelf'];
+    final slotId = value['slotId'];
+    final hasX = value.containsKey('x');
+    final hasZ = value.containsKey('z');
+    final hasYaw = value.containsKey('yaw');
+    if (objectId is! String ||
+        !_worldObjectIdPattern.hasMatch(objectId) ||
+        kind is! String ||
+        !WorldObjectKinds.all.contains(kind) ||
+        !_isHomeRenderableId(roomId) ||
+        revision is! int ||
+        revision < 0 ||
+        state is! String ||
+        !(_statesByKind[kind]?.contains(state) ?? false) ||
+        (occupiedBySelf != null && occupiedBySelf is! bool) ||
+        (heldBySelf != null && heldBySelf is! bool) ||
+        (slotId != null &&
+            (slotId is! String || !_worldSlotIdPattern.hasMatch(slotId))) ||
+        (occupiedBySelf == true && state != WorldObjectStates.occupied) ||
+        (heldBySelf == true && state != WorldObjectStates.held) ||
+        hasX != hasZ ||
+        (kind == WorldObjectKinds.light && (hasX || hasYaw))) {
+      throw const FormatException('Invalid object');
+    }
+    double? coordinate(String key, {required bool required}) {
+      final raw = value[key];
+      if (raw == null) {
+        if (required) throw const FormatException('Invalid object');
+        return null;
+      }
+      if (raw is! num || !raw.isFinite) {
+        throw const FormatException('Invalid object');
+      }
+      return raw.toDouble();
+    }
+
+    final x = coordinate('x', required: hasX);
+    final z = coordinate('z', required: hasZ);
+    final yaw = coordinate('yaw', required: false);
+    return WorldObjectState(
+      objectId: objectId,
+      kind: kind,
+      roomId: roomId as String,
+      revision: revision,
+      state: state,
+      occupiedBySelf: occupiedBySelf as bool?,
+      heldBySelf: heldBySelf as bool?,
+      slotId: slotId as String?,
+      x: x,
+      z: z,
+      yaw: yaw,
+    );
+  }
+
+  /// 缺省的可选字段不写出，旧形状保持最小。
+  Map<String, Object?> toJson() => {
+    'objectId': objectId,
+    'kind': kind,
+    'roomId': roomId,
+    'revision': revision,
+    'state': state,
+    if (occupiedBySelf != null) 'occupiedBySelf': occupiedBySelf,
+    if (heldBySelf != null) 'heldBySelf': heldBySelf,
+    if (slotId != null) 'slotId': slotId,
+    if (x != null) 'x': x,
+    if (z != null) 'z': z,
+    if (yaw != null) 'yaw': yaw,
+  };
+}
+
+/// R3/W5 恢复/进入时的安全点（`home.safePoint`）：宿主权威的合法落位。
+class WorldSafePoint {
+  const WorldSafePoint({
+    required this.x,
+    required this.z,
+    this.yaw,
+    this.roomId,
+    this.cellId,
+  });
+
+  final double x;
+  final double z;
+  final double? yaw;
+  final String? roomId;
+  final String? cellId;
+
+  factory WorldSafePoint.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid safe point');
+    final x = value['x'];
+    final z = value['z'];
+    final yaw = value['yaw'];
+    final roomId = value['roomId'];
+    final cellId = value['cellId'];
+    if (x is! num ||
+        z is! num ||
+        !x.isFinite ||
+        !z.isFinite ||
+        (yaw != null && (yaw is! num || !yaw.isFinite)) ||
+        (roomId != null && !_isHomeRenderableId(roomId)) ||
+        (cellId != null && !_isHomeRenderableId(cellId))) {
+      throw const FormatException('Invalid safe point');
+    }
+    return WorldSafePoint(
+      x: x.toDouble(),
+      z: z.toDouble(),
+      yaw: (yaw as num?)?.toDouble(),
+      roomId: roomId as String?,
+      cellId: cellId as String?,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'x': x,
+    'z': z,
+    if (yaw != null) 'yaw': yaw,
+    if (roomId != null) 'roomId': roomId,
+    if (cellId != null) 'cellId': cellId,
+  };
+}
+
+/// R3/W5 固定交互动作的拒绝原因码（与宿主/页面共用的固定枚举）。
+const Set<String> _worldInteractReasons = {
+  'room_not_found',
+  'object_not_found',
+  'seat_occupied',
+  'item_held',
+  'object_in_use',
+  'stale_object_revision',
+  'stale_layout',
+  'wrong_room',
+  'too_far',
+  'out_of_room',
+  'furniture_collision',
+  'door_zone_blocked',
+  'object_overlap',
+  'no_landing',
+  'already_seated',
+  'not_seated',
+  'not_holding',
+  'claim_expired',
+  'command_reused',
+  'indoor_requires_invitation',
+  'blocked',
+  'forbidden',
+  'host_absent',
+  'rate_limited',
+};
+
+const Map<String, Set<String>> _worldInteractStatesByAction = {
+  'light.toggle': {'on', 'off'},
+  'seat.sit': {'occupied'},
+  'seat.stand': {'available'},
+  // 宿主口径：可搬的椅子/凳子与物件共用拿放动作——拿起后 `held`，放下后
+  // 物件为 `placed`、座椅回到 `available`（不再占用座位）。
+  'item.pick': {'held'},
+  'item.place': {'placed', 'available'},
+};
+
+/// R3/W5 一次固定动作（`POST /world/spaces/{spaceId}/interactions`）的回执。
+///
+/// 成功与带机器可读正文的失败都收敛为本对象：失败时 [completed] 为 false、
+/// [reason] 是宿主原因码，并保留宿主给出的 `objectRevision`/`state`/`claimId`/
+/// `landing`/`layoutVersion`/`duplicate`。仅没有机器可读正文的传输/协议失败由
+/// [WorldApi.interact] 抛出，调用方按「宿主没有回应」处理。
+class WorldInteractReceipt {
+  const WorldInteractReceipt({
+    required this.commandId,
+    required this.action,
+    required this.objectId,
+    required this.completed,
+    this.reason,
+    this.state,
+    this.objectRevision,
+    this.layoutVersion,
+    this.claimId,
+    this.landing,
+    this.duplicate = false,
+  });
+
+  final String commandId;
+  final String action;
+  final String objectId;
+  final bool completed;
+  final String? reason;
+  final String? state;
+
+  /// 对象单调版本（有对象时）；失败回执可能不带。
+  final int? objectRevision;
+
+  /// 布局版本；失败回执可能不带。
+  final int? layoutVersion;
+
+  /// 成功占用/持有时宿主颁发的 claim 标识（座位/手持）。
+  final String? claimId;
+  final WorldInteractLanding? landing;
+
+  /// 幂等重放：同 (account, device, commandId) 命中首次结果。
+  final bool duplicate;
+
+  factory WorldInteractReceipt._fromSuccess(Map<String, Object?> json) {
+    final commandId = json['commandId'];
+    final action = json['action'];
+    final objectId = json['objectId'];
+    final state = json['state'];
+    final objectRevision = json['objectRevision'];
+    final layoutVersion = json['layoutVersion'];
+    final claimId = json['claimId'];
+    final phase = json['phase'];
+    final duplicate = json['duplicate'];
+    final landing = json['landing'];
+    if (!_isHomeRenderableId(commandId) ||
+        action is! String ||
+        !WorldInteractActions.all.contains(action) ||
+        objectId is! String ||
+        !_worldObjectIdPattern.hasMatch(objectId) ||
+        phase != 'completed' ||
+        state is! String ||
+        !(_worldInteractStatesByAction[action]?.contains(state) ?? false) ||
+        objectRevision is! int ||
+        objectRevision < 0 ||
+        layoutVersion is! int ||
+        layoutVersion < 0 ||
+        (claimId != null && !_isHomeRenderableId(claimId)) ||
+        (duplicate != null && duplicate is! bool)) {
+      throw const FormatException('Invalid interact receipt');
+    }
+    return WorldInteractReceipt(
+      commandId: commandId as String,
+      action: action,
+      objectId: objectId,
+      completed: true,
+      state: state,
+      objectRevision: objectRevision,
+      layoutVersion: layoutVersion,
+      claimId: claimId as String?,
+      landing: landing == null ? null : WorldInteractLanding.fromJson(landing),
+      duplicate: duplicate is bool ? duplicate : false,
+    );
+  }
+
+  factory WorldInteractReceipt._fromFailure({
+    required String commandId,
+    required String action,
+    required String objectId,
+    required String reason,
+    required Map<String, Object?> details,
+  }) {
+    final state = details['state'];
+    final claimId = details['claimId'];
+    final objectRevision = details['objectRevision'];
+    final layoutVersion = details['layoutVersion'];
+    final duplicate = details['duplicate'];
+    final landing = details['landing'];
+    if ((state != null &&
+            (state is! String ||
+                !WorldObjectStates.all.contains(state))) ||
+        (claimId != null && !_isHomeRenderableId(claimId)) ||
+        (objectRevision != null &&
+            (objectRevision is! int || objectRevision < 0)) ||
+        (layoutVersion != null &&
+            (layoutVersion is! int || layoutVersion < 0)) ||
+        (duplicate != null && duplicate is! bool)) {
+      throw const FormatException('Invalid interact rejection');
+    }
+    return WorldInteractReceipt(
+      commandId: commandId,
+      action: action,
+      objectId: objectId,
+      completed: false,
+      reason: reason,
+      state: state as String?,
+      objectRevision: objectRevision as int?,
+      layoutVersion: layoutVersion as int?,
+      claimId: claimId as String?,
+      landing: landing == null ? null : WorldInteractLanding.fromJson(landing),
+      duplicate: duplicate is bool ? duplicate : false,
+    );
+  }
+}
+
+/// R3/W5 心跳回执里的一条活跃 claim。
+class WorldInteractClaim {
+  const WorldInteractClaim({
+    required this.claimId,
+    required this.objectId,
+    required this.leaseExpiresAt,
+    required this.objectRevision,
+  });
+
+  final String claimId;
+  final String objectId;
+  final DateTime? leaseExpiresAt;
+  final int objectRevision;
+
+  factory WorldInteractClaim.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid interact claim');
+    final claimId = value['claimId'];
+    final objectId = value['objectId'];
+    final lease = value['leaseExpiresAt'];
+    final objectRevision = value['objectRevision'];
+    final parsedLease = lease is String ? DateTime.tryParse(lease) : null;
+    if (!_isHomeRenderableId(claimId) ||
+        objectId is! String ||
+        !_worldObjectIdPattern.hasMatch(objectId) ||
+        (lease != null &&
+            (lease is! String || parsedLease == null || !parsedLease.isUtc)) ||
+        objectRevision is! int ||
+        objectRevision < 0) {
+      throw const FormatException('Invalid interact claim');
+    }
+    return WorldInteractClaim(
+      claimId: claimId as String,
+      objectId: objectId,
+      leaseExpiresAt: parsedLease,
+      objectRevision: objectRevision,
+    );
+  }
+}
+
+/// R3/W5 `POST /world/spaces/{spaceId}/interactions/heartbeat` 的回执。
+///
+/// [expired] 为 true 表示宿主以 409 `claim_expired` 拒绝（至少一个请求中的
+/// claim 已失效或不属于本人）；此时 [claims] 为空。
+class WorldInteractHeartbeat {
+  const WorldInteractHeartbeat({
+    required this.claims,
+    required this.layoutVersion,
+    this.expired = false,
+  });
+
+  final List<WorldInteractClaim> claims;
+  final int? layoutVersion;
+  final bool expired;
+
+  factory WorldInteractHeartbeat.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid heartbeat');
+    final claimsRaw = value['claims'];
+    final layoutVersion = value['layoutVersion'];
+    if (claimsRaw is! List ||
+        claimsRaw.length > 16 ||
+        layoutVersion is! int ||
+        layoutVersion < 0) {
+      throw const FormatException('Invalid heartbeat');
+    }
+    return WorldInteractHeartbeat(
+      claims: List<WorldInteractClaim>.unmodifiable(
+        claimsRaw.map(WorldInteractClaim.fromJson),
+      ),
+      layoutVersion: layoutVersion,
+    );
+  }
+}
+
+/// R3/W5 恢复快照里的本人位置（`GET .../recovery` 的 `self`）。
+class WorldRecoverySelf {
+  const WorldRecoverySelf({
+    required this.residentId,
+    required this.spaceId,
+    required this.x,
+    required this.y,
+    required this.z,
+    required this.motion,
+    this.roomId,
+    this.cellId,
+    this.location,
+  });
+
+  final String residentId;
+  final String spaceId;
+  final double x;
+  final double y;
+  final double z;
+  final String motion;
+  final String? roomId;
+  final String? cellId;
+  final String? location;
+
+  static const Set<String> _motions = {'idle', 'walk', 'sit', 'wave'};
+  static const Set<String> _locations = {'yard', 'indoor'};
+
+  factory WorldRecoverySelf.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid recovery self');
+    final residentId = value['residentId'];
+    final spaceId = value['spaceId'];
+    final x = value['x'];
+    final y = value['y'];
+    final z = value['z'];
+    final motion = value['motion'];
+    final roomId = value['roomId'];
+    final cellId = value['cellId'];
+    final location = value['location'];
+    if (!_isBoundedId(residentId) ||
+        !_isBoundedId(spaceId) ||
+        x is! num ||
+        y is! num ||
+        z is! num ||
+        !x.isFinite ||
+        !y.isFinite ||
+        !z.isFinite ||
+        motion is! String ||
+        !_motions.contains(motion) ||
+        (roomId != null && !_isHomeRenderableId(roomId)) ||
+        (cellId != null && !_isHomeRenderableId(cellId)) ||
+        (location != null &&
+            (location is! String || !_locations.contains(location)))) {
+      throw const FormatException('Invalid recovery self');
+    }
+    return WorldRecoverySelf(
+      residentId: residentId as String,
+      spaceId: spaceId as String,
+      x: x.toDouble(),
+      y: y.toDouble(),
+      z: z.toDouble(),
+      motion: motion,
+      roomId: roomId as String?,
+      cellId: cellId as String?,
+      location: location as String?,
+    );
+  }
+
+  /// 宿主落位点（房间/朝向未知时仍可用于安全点 x/z）。
+  WorldSafePoint toSafePoint() => WorldSafePoint(
+    x: x,
+    z: z,
+    roomId: roomId,
+    cellId: cellId,
+  );
+}
+
+/// R3/W5 恢复快照里的一条行程结果。
+class WorldRecoveryJourney {
+  const WorldRecoveryJourney({
+    required this.journeyId,
+    required this.status,
+    this.destinationRoomId,
+  });
+
+  final String journeyId;
+  final String status;
+  final String? destinationRoomId;
+
+  factory WorldRecoveryJourney.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid recovery journey');
+    final journeyId = value['journeyId'];
+    final status = value['status'];
+    final destinationRoomId = value['destinationRoomId'];
+    if (!_isBoundedId(journeyId) ||
+        status is! String ||
+        !_worldJourneyStatuses.contains(status) ||
+        (destinationRoomId != null &&
+            !_isHomeRenderableId(destinationRoomId))) {
+      throw const FormatException('Invalid recovery journey');
+    }
+    return WorldRecoveryJourney(
+      journeyId: journeyId as String,
+      status: status,
+      destinationRoomId: destinationRoomId as String?,
+    );
+  }
+}
+
+/// R3/W5 `GET /world/spaces/{spaceId}/recovery` 的本人恢复快照。
+///
+/// 只含调用者本人信息；`restarted` 说明宿主刚完成启动恢复，`generation` 为
+/// 该空间的恢复代次，[endedVisitIds]/[journeys] 是本次恢复结算的拜访/行程。
+class WorldSpaceRecovery {
+  const WorldSpaceRecovery({
+    required this.spaceId,
+    required this.epoch,
+    required this.generation,
+    required this.recoveredAt,
+    required this.restarted,
+    required this.self,
+    required this.endedVisitIds,
+    required this.journeys,
+    required this.layoutVersion,
+  });
+
+  final String spaceId;
+  final String epoch;
+  final int generation;
+  final DateTime? recoveredAt;
+  final bool restarted;
+  final WorldRecoverySelf self;
+  final List<String> endedVisitIds;
+  final List<WorldRecoveryJourney> journeys;
+  final int layoutVersion;
+
+  factory WorldSpaceRecovery.fromJson(Object? value) {
+    if (value is! Map) throw const FormatException('Invalid recovery');
+    final spaceId = value['spaceId'];
+    final epoch = value['epoch'];
+    final generation = value['generation'];
+    final recoveredAt = value['recoveredAt'];
+    final restarted = value['restarted'];
+    final self = value['self'];
+    final endedVisitIds = value['endedVisitIds'];
+    final journeys = value['journeys'];
+    final layoutVersion = value['layoutVersion'];
+    final parsedRecoveredAt = recoveredAt is String
+        ? DateTime.tryParse(recoveredAt)
+        : null;
+    if (!_isBoundedId(spaceId) ||
+        epoch is! String ||
+        epoch.isEmpty ||
+        epoch.length > 64 ||
+        generation is! int ||
+        generation < 0 ||
+        (recoveredAt != null &&
+            (recoveredAt is! String ||
+                parsedRecoveredAt == null ||
+                !parsedRecoveredAt.isUtc)) ||
+        restarted is! bool ||
+        endedVisitIds is! List ||
+        endedVisitIds.length > 64 ||
+        journeys is! List ||
+        journeys.length > 64 ||
+        layoutVersion is! int ||
+        layoutVersion < 0) {
+      throw const FormatException('Invalid recovery');
+    }
+    final ended = <String>[];
+    for (final raw in endedVisitIds) {
+      if (!_isHomeRenderableId(raw)) {
+        throw const FormatException('Invalid recovery');
+      }
+      ended.add(raw as String);
+    }
+    return WorldSpaceRecovery(
+      spaceId: spaceId as String,
+      epoch: epoch,
+      generation: generation,
+      recoveredAt: parsedRecoveredAt,
+      restarted: restarted,
+      self: WorldRecoverySelf.fromJson(self),
+      endedVisitIds: List<String>.unmodifiable(ended),
+      journeys: List<WorldRecoveryJourney>.unmodifiable(
+        journeys.map(WorldRecoveryJourney.fromJson),
+      ),
+      layoutVersion: layoutVersion,
+    );
+  }
+}
+
+bool _isBoundedId(Object? raw) =>
+    raw is String &&
+    raw.isNotEmpty &&
+    raw.length <= 64 &&
+    !raw.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f);
+
+bool _isHomeRenderableId(Object? raw) => _isBoundedId(raw);
+
+const Set<String> _worldJourneyStatuses = {
+  'en_route',
+  'strolling',
+  'returning',
+  'arrived',
+  'denied',
+  'timed_out',
+  'completed',
+};
+
+final RegExp _worldObjectIdPattern = RegExp(r'^[A-Za-z0-9_.:-]{1,64}$');
+final RegExp _worldSlotIdPattern = RegExp(r'^[A-Za-z0-9_.:@-]{1,64}$');
 
 class WorldApi {
   WorldApi(
@@ -1274,11 +2053,19 @@ class WorldApi {
     }
   }
 
-  /// v1.6 开/关/切换某扇门，返回宿主权威门状态。
+  /// v1.6 开/关/切换/锁/解锁某扇门，返回宿主权威门状态。
+  ///
+  /// R3/W5：`locked` 是持久权威门状态（仅 owner 可锁/解锁；`open` 与 `locked`
+  /// 互斥；locked 门不可被 open/toggle 打开）。`expectedRevision` 为门对象 CAS，
+  /// [commandId] 为可选的幂等键。非 owner 锁门由宿主 403 拒绝，按既有风格表现
+  /// 为「锁着」而绝不假装成功；带机器可读 `reason` 时保留在 [WorldDoorState.reason]。
   Future<WorldDoorState> interactDoor({
     required String spaceId,
     required String doorId,
     bool? open,
+    bool? locked,
+    int? expectedRevision,
+    String? commandId,
   }) async {
     final id = _spaceId(spaceId);
     if (doorId.isEmpty ||
@@ -1286,13 +2073,27 @@ class WorldApi {
         doorId.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f)) {
       throw const FormatException('门标识非法');
     }
+    if (open != null && locked != null) {
+      throw const FormatException('门动作冲突');
+    }
+    if (expectedRevision != null && expectedRevision < 0) {
+      throw const FormatException('门版本非法');
+    }
+    if (commandId != null && !_isBoundedId(commandId)) {
+      throw const FormatException('门幂等键非法');
+    }
     try {
       final json = await connection.request(
         'POST',
         Routes.worldSpaceDoor
             .replaceFirst('{spaceId}', Uri.encodeComponent(id))
             .replaceFirst('{doorId}', Uri.encodeComponent(doorId)),
-        body: {'open': ?open},
+        body: {
+          'open': ?open,
+          'locked': ?locked,
+          'expectedRevision': ?expectedRevision,
+          'commandId': ?commandId,
+        },
         retryAuthentication: false,
       );
       final raw = json['doorState'];
@@ -1317,10 +2118,11 @@ class WorldApi {
       // 门权限被拒：HTTP 错误体会被网络层收敛；这里只表现「锁着」的状态，
       // 不假装开成功，也不回显任何正文。
       if (error.failure.code == FailureCode.forbidden) {
+        final reason = error.failure.details['reason'];
         return WorldDoorState(
           doorId: doorId,
           state: 'locked',
-          reason: error.failure.message,
+          reason: reason is String ? reason : error.failure.message,
         );
       }
       rethrow;
@@ -1495,6 +2297,168 @@ class WorldApi {
       return WorldJourney.fromJson(journey);
     } on FormatException {
       throw const FormatException('当前行程响应无效');
+    }
+  }
+
+  /// R3/W5 固定交互动作：`POST /world/spaces/{spaceId}/interactions`。
+  ///
+  /// `commandId` 是幂等键（同 id 同 body 重放返回首次结果 + `duplicate:true`；
+  /// 同 id 异 body → 409 `command_reused`），因此有副作用、认证过期时不重放。
+  /// `slotId` 是页面的槽位提示：PR1 当前请求体白名单不含该字段（宿主按其权威
+  /// 目录推导槽位），因此默认**不随 HTTP 请求发送**；宿主路由开始接受并回显
+  /// `slotId` 后，把 [sendSlotId] 置 true 即原样上送。
+  ///
+  /// 返回统一回执：宿主成功或带机器可读 `reason` 的拒绝都解析为
+  /// [WorldInteractReceipt]；没有机器可读正文的传输/协议失败原样抛出，由调用方
+  /// 按「宿主没有回应」处理。
+  Future<WorldInteractReceipt> interact({
+    required String spaceId,
+    required String commandId,
+    required String action,
+    required String objectId,
+    String? slotId,
+    int? expectedObjectRevision,
+    int? layoutVersion,
+    WorldInteractTarget? target,
+    bool sendSlotId = false,
+  }) async {
+    final id = _spaceId(spaceId);
+    if (!_isBoundedId(commandId)) {
+      throw const FormatException('交互幂等键非法');
+    }
+    if (!WorldInteractActions.all.contains(action)) {
+      throw const FormatException('交互动作非法');
+    }
+    if (!_worldObjectIdPattern.hasMatch(objectId)) {
+      throw const FormatException('交互物件标识非法');
+    }
+    if (slotId != null && !_worldSlotIdPattern.hasMatch(slotId)) {
+      throw const FormatException('交互槽位标识非法');
+    }
+    if (expectedObjectRevision != null && expectedObjectRevision < 0) {
+      throw const FormatException('物件版本非法');
+    }
+    if (layoutVersion != null && layoutVersion < 0) {
+      throw const FormatException('布局版本非法');
+    }
+    try {
+      final json = await connection.request(
+        'POST',
+        Routes.worldInteractions.replaceFirst(
+          '{spaceId}',
+          Uri.encodeComponent(id),
+        ),
+        body: {
+          'commandId': commandId,
+          'action': action,
+          'objectId': objectId,
+          if (sendSlotId && slotId != null) 'slotId': slotId,
+          'expectedObjectRevision': ?expectedObjectRevision,
+          'layoutVersion': ?layoutVersion,
+          if (target != null) 'target': target.toJson(),
+        },
+        retryAuthentication: false,
+      );
+      try {
+        return WorldInteractReceipt._fromSuccess(json);
+      } on FormatException {
+        throw const FormatException('交互响应无效');
+      }
+    } on HostRequestException catch (error) {
+      final details = error.failure.details;
+      final reason = details['reason'];
+      if (reason is! String || !_worldInteractReasons.contains(reason)) {
+        rethrow;
+      }
+      try {
+        return WorldInteractReceipt._fromFailure(
+          commandId: commandId,
+          action: action,
+          objectId: objectId,
+          reason: reason,
+          details: details,
+        );
+      } on FormatException {
+        throw const FormatException('交互拒绝响应无效');
+      }
+    }
+  }
+
+  /// R3/W5 交互 claim 续租：`POST /world/spaces/{spaceId}/interactions/heartbeat`。
+  ///
+  /// [claimIds] 为 null 表示续租本人全部活跃 claim 并返回清单（用于重连/重入
+  /// 后发现当前占用）；非 null 时必须 1–16 个合法 claim id。宿主以 409
+  /// `claim_expired` 拒绝时返回 `expired=true` 的回执；其余失败抛出。
+  Future<WorldInteractHeartbeat> interactHeartbeat({
+    required String spaceId,
+    List<String>? claimIds,
+  }) async {
+    final id = _spaceId(spaceId);
+    if (claimIds != null) {
+      if (claimIds.isEmpty || claimIds.length > 16) {
+        throw const FormatException('交互 claim 列表非法');
+      }
+      for (final claimId in claimIds) {
+        if (!_isBoundedId(claimId)) {
+          throw const FormatException('交互 claim 列表非法');
+        }
+      }
+    }
+    try {
+      final json = await connection.request(
+        'POST',
+        Routes.worldInteractHeartbeat.replaceFirst(
+          '{spaceId}',
+          Uri.encodeComponent(id),
+        ),
+        body: {'claimIds': ?claimIds},
+        retryAuthentication: false,
+      );
+      try {
+        return WorldInteractHeartbeat.fromJson(json);
+      } on FormatException {
+        throw const FormatException('心跳响应无效');
+      }
+    } on HostRequestException catch (error) {
+      final details = error.failure.details;
+      final reason = details['reason'];
+      if (error.failure.code == FailureCode.conflict &&
+          reason == 'claim_expired') {
+        final rawVersion = details['layoutVersion'];
+        if (rawVersion != null && (rawVersion is! int || rawVersion < 0)) {
+          throw const FormatException('心跳响应无效');
+        }
+        return WorldInteractHeartbeat(
+          claims: const <WorldInteractClaim>[],
+          layoutVersion: rawVersion as int?,
+          expired: true,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  /// R3/W5 启动恢复快照：`GET /world/spaces/{spaceId}/recovery`。
+  ///
+  /// 只返回调用者本人信息（`self`/`endedVisitIds`/`journeys`）与空间代次；
+  /// owner 或曾在该空间有拜访/presence 记录者可读，其余 404 不泄露存在性。
+  Future<WorldSpaceRecovery> recovery(String spaceId) async {
+    final id = _spaceId(spaceId);
+    try {
+      final json = await connection.request(
+        'GET',
+        Routes.worldSpaceRecovery.replaceFirst(
+          '{spaceId}',
+          Uri.encodeComponent(id),
+        ),
+      );
+      try {
+        return WorldSpaceRecovery.fromJson(json);
+      } on FormatException {
+        throw const FormatException('恢复快照响应无效');
+      }
+    } on FormatException {
+      throw const FormatException('恢复快照响应无效');
     }
   }
 

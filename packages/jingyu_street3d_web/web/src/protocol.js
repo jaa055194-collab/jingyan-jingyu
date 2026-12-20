@@ -1,10 +1,11 @@
-// jingyu_street3d_web: page side of the bridge protocol v1.8 (see ../../PROTOCOL.md).
+// jingyu_street3d_web: page side of the bridge protocol v1.9 (see ../../PROTOCOL.md).
 // Pure module: envelope parsing, payload validation and message builders.
 // No DOM and no three.js, so node --test imports it directly. Written for this package.
 import { QUALITIES, QUALITY_PROFILE_VERSION } from './quality.js';
 import { defaultVrmConfig, readVrmConfig, readVrmModelMessage } from './vrm-model.js';
+import { MAX_OBJECTS, OBJECT_STATES } from './objects.js';
 
-export const PROTOCOL_VERSION = '1.8';
+export const PROTOCOL_VERSION = '1.9';
 export const PROTOCOL_MAJOR = 1;
 export const MAX_MESSAGE_BYTES = 256 * 1024;
 export const MAX_ID_LENGTH = 64;
@@ -13,7 +14,12 @@ export const MAX_SPACES = 12;
 export const MAX_RESIDENTS = 8;
 export const MAX_RESIDENTS_PER_MESSAGE = 32;
 export const SLOT_COUNT = 12;
+export const MAX_HOME_OBJECTS = MAX_OBJECTS;
 export const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+export const OBJECT_ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+export const SLOT_ID_RE = /^[A-Za-z0-9_.:@-]{1,64}$/;
+export const INTERACT_ACTIONS = Object.freeze(['light.toggle', 'seat.sit', 'seat.stand', 'item.pick', 'item.place']);
+export const INTERACTION_SCOPES = Object.freeze(['door', 'light', 'seat', 'item']);
 // Host layouts allow bounded non-ASCII room/item IDs. These never enter URLs or
 // filesystem paths; the home bridge only requires non-empty, bounded, control-free text.
 export const HOME_ID_RE = /^[^\u0000-\u001F\u007F]{1,64}$/;
@@ -22,9 +28,9 @@ export const STYLES = Object.freeze(['seaside', 'forest', 'modern', 'cyber', 'ch
 export const MOTIONS = Object.freeze(['idle', 'walk', 'sit', 'wave']);
 export const RELATIONS = Object.freeze(['self', 'own_ai', 'friend', 'other']);
 export const ROLES = Object.freeze(['self', 'own_ai', 'friend', 'visitor', 'other']);
-export const CAPS = Object.freeze(['tap', 'camera', 'stats', 'focus', 'theme', 'home', 'vrm', 'interior']);
-export const HOST_TYPES = Object.freeze(['hello-ack', 'layout', 'presence', 'pause', 'resume', 'theme', 'focus', 'home', 'home-room', 'home-exit', 'home-presence', 'player', 'vrm-model', 'door-state']);
-export const PAGE_TYPES = Object.freeze(['hello', 'ready', 'tap', 'camera', 'error', 'stats', 'input', 'vrm', 'enter-home', 'door-interact', 'room-change']);
+export const CAPS = Object.freeze(['tap', 'camera', 'stats', 'focus', 'theme', 'home', 'vrm', 'interior', 'interact']);
+export const HOST_TYPES = Object.freeze(['hello-ack', 'layout', 'presence', 'pause', 'resume', 'theme', 'focus', 'home', 'home-room', 'home-exit', 'home-presence', 'player', 'vrm-model', 'object-state', 'interact-state', 'door-state']);
+export const PAGE_TYPES = Object.freeze(['hello', 'ready', 'tap', 'camera', 'error', 'stats', 'input', 'vrm', 'enter-home', 'door-interact', 'room-change', 'interact']);
 export const ERROR_CODES = Object.freeze(['bad_envelope', 'unknown_type', 'bad_payload', 'protocol_mismatch', 'webgl_unavailable', 'context_lost', 'internal']);
 const ALWAYS_FATAL = new Set(['protocol_mismatch', 'webgl_unavailable']);
 
@@ -150,7 +156,7 @@ export function cameraPayload(mode, spaceId) {
 // rounded, arrays are capped, so one stats envelope stays far below MAX_MESSAGE_BYTES.
 const STATS_MAX_INTERVALS = 600;
 const STATS_MAX_ACTION_SAMPLES = 50;
-const STATS_ACTION_KINDS = Object.freeze(['input', 'door', 'tap', 'enter-home', 'room-change']);
+const STATS_ACTION_KINDS = Object.freeze(['input', 'door', 'tap', 'enter-home', 'room-change', 'interact']);
 const STATS_ASSET_MODES = Object.freeze(['glb', 'procedural', 'legacy', 'none']);
 const STATS_MILESTONES = Object.freeze(['pageReadyMs', 'homeReceivedMs', 'shellAttachedMs', 'cellAttachedMs', 'firstContentSubmitMs', 'visualConfirmedMs', 'interactiveReadyMs']);
 
@@ -317,7 +323,7 @@ export function validatePlayer(payload) {
 export function validateHelloAck(payload, { baseUrl } = {}) {
   const errors = [];
   const major = parseMajor(payload.v);
-  const config = { theme: 'light', quality: 'high', maxResidents: MAX_RESIDENTS, statsIntervalMs: 0, adaptiveResolution: true, walk: false, vrm: defaultVrmConfig() };
+  const config = { theme: 'light', quality: 'high', maxResidents: MAX_RESIDENTS, statsIntervalMs: 0, adaptiveResolution: true, walk: false, interactions: false, vrm: defaultVrmConfig() };
   const c = payload.config;
   if (has(payload, 'config') && !isObj(c)) errors.push('hello-ack.config is not an object');
   if (isObj(c)) {
@@ -344,6 +350,10 @@ export function validateHelloAck(payload, { baseUrl } = {}) {
     if (has(c, 'walk')) {
       if (typeof c.walk === 'boolean') config.walk = c.walk;
       else errors.push('hello-ack.config.walk must be a boolean');
+    }
+    if (has(c, 'interactions')) {
+      if (typeof c.interactions === 'boolean') config.interactions = c.interactions;
+      else errors.push('hello-ack.config.interactions must be a boolean');
     }
     if (has(c, 'vrm')) {
       const parsed = readVrmConfig(c.vrm, { baseUrl });
@@ -585,15 +595,49 @@ function readHomeDoors(raw, at, errors) {
 // home payload -> { home, errors }. The renderer accepts only relation=self and
 // only self/own_ai residents in that same space, independently of the Dart gate.
 // v1.7 optional `doors` restores the host-authoritative door state on (re-)entry.
+// v1.9 optional `objects`, `safePoint`, `layoutVersion` and `generation` restore the W5
+// object/light/seat/item state and recovery point atomically with the same home frame.
 export function validateHome(payload) {
   if (!isObj(payload.space)) return { home: null, errors: ['home.space is not an object'] };
   const checked = validateLayout({ spaces: [payload.space] });
   const errors = [...checked.errors];
   const base = checked.spaces?.[0];
   if (!base) return { home: null, errors };
-  if (payload.space.relation !== 'self') {
-    errors.push('home.space.relation must be self');
-    return { home: null, errors };
+  const rawRelation = payload.space.relation;
+  const visitorFields = ['viewerId', 'hostSpaceId', 'allowedInteractions'].some((key) => has(payload, key));
+  let visitor = false;
+  let viewerId = null;
+  let hostSpaceId = null;
+  let allowedInteractions = null;
+  if (rawRelation === 'self') {
+    // Preserve the original own-home gate: a self payload cannot smuggle a visitor scope.
+    if (visitorFields) {
+      errors.push('home viewer fields are only valid for an authorized visitor');
+      return { home: null, errors };
+    }
+  } else {
+    if (!visitorFields) {
+      // Keep the original refusal text for an unauthorized non-self payload.
+      errors.push('home.space.relation must be self');
+      return { home: null, errors };
+    }
+    visitor = true;
+    if (typeof payload.viewerId !== 'string' || !ID_RE.test(payload.viewerId) || payload.viewerId === base.spaceId) {
+      errors.push('home.viewerId is missing or invalid');
+    }
+    if (typeof payload.hostSpaceId !== 'string' || !ID_RE.test(payload.hostSpaceId) || payload.hostSpaceId !== base.spaceId) {
+      errors.push('home.hostSpaceId must name the authorized target space');
+    }
+    if (!Array.isArray(payload.allowedInteractions) || payload.allowedInteractions.length === 0
+      || payload.allowedInteractions.some((scope) => !INTERACTION_SCOPES.includes(scope))
+      || payload.allowedInteractions.includes('item')) {
+      // Visitors may operate doors/lights/seats only; pick/place is never delegated by this wire.
+      errors.push('home.allowedInteractions must list door/light/seat only');
+    }
+    if (errors.length > 0) return { home: null, errors };
+    viewerId = payload.viewerId;
+    hostSpaceId = payload.hostSpaceId;
+    allowedInteractions = [...new Set(payload.allowedInteractions)];
   }
   const rooms = readHomeRooms(payload.space.rooms, 'home.space.rooms', errors);
   if (rooms.length === 0) {
@@ -603,8 +647,35 @@ export function validateHome(payload) {
   const presence = validatePresence({ t: 1, residents: payload.residents ?? [] });
   errors.push(...presence.errors.map((error) => error.replace(/^presence\./, 'home.')));
   const residents = (presence.residents ?? []).filter((r) => r.spaceId === base.spaceId
-    && (r.role === 'self' || r.role === 'own_ai')).slice(0, MAX_RESIDENTS);
+    && (visitor ? ['self', 'own_ai', 'friend', 'visitor'] : ['self', 'own_ai']).includes(r.role)).slice(0, MAX_RESIDENTS);
   const doors = readHomeDoors(payload.doors, 'home.doors', errors);
+  const objects = readObjects(payload.objects, 'home.objects', errors);
+  let safePoint = null;
+  if (has(payload, 'safePoint')) {
+    const read = readSafePoint(payload.safePoint, 'home.safePoint');
+    safePoint = read.point;
+    errors.push(...read.errors);
+  }
+  let layoutVersion = 0;
+  if (has(payload, 'layoutVersion')) {
+    if (Number.isInteger(payload.layoutVersion) && payload.layoutVersion >= 0) layoutVersion = payload.layoutVersion;
+    else errors.push('home.layoutVersion must be a non-negative integer');
+  }
+  let generation = 0;
+  if (has(payload, 'generation')) {
+    if (Number.isInteger(payload.generation) && payload.generation >= 0) generation = payload.generation;
+    else errors.push('home.generation must be a non-negative integer');
+  }
+  let epoch = 0;
+  if (has(payload, 'epoch')) {
+    if (Number.isInteger(payload.epoch) && payload.epoch >= 0) epoch = payload.epoch;
+    else errors.push('home.epoch must be a non-negative integer');
+  }
+  let controlGen = null;
+  if (has(payload, 'controlGen')) {
+    if (Number.isInteger(payload.controlGen) && payload.controlGen >= 0) controlGen = payload.controlGen;
+    else errors.push('home.controlGen must be a non-negative integer');
+  }
   const requested = typeof payload.roomId === 'string' && HOME_ID_RE.test(payload.roomId) ? payload.roomId : null;
   const roomId = rooms.some((room) => room.roomId === requested) ? requested : rooms[0]?.roomId ?? null;
   return {
@@ -612,11 +683,176 @@ export function validateHome(payload) {
       space: { ...base, rooms },
       residents,
       doors,
+      objects,
+      safePoint,
+      layoutVersion,
+      generation,
+      epoch,
+      controlGen,
+      viewerId,
+      hostSpaceId,
+      allowedInteractions,
+      visitor,
       localDefault: payload.localDefault === true,
       roomId,
     },
     errors,
   };
+}
+
+// ---- v1.9: W5 authoritative objects, interactions and recovery point ----
+
+function readSafePoint(raw, at) {
+  if (!isObj(raw)) return { point: null, errors: [`${at} is not an object`] };
+  const errors = [];
+  if (!isNum(raw.x)) errors.push(`${at}.x is not a finite number`);
+  if (!isNum(raw.z)) errors.push(`${at}.z is not a finite number`);
+  if (has(raw, 'yaw') && !isNum(raw.yaw)) errors.push(`${at}.yaw is not a finite number`);
+  if (has(raw, 'roomId') && (typeof raw.roomId !== 'string' || !HOME_ID_RE.test(raw.roomId))) errors.push(`${at}.roomId is invalid`);
+  if (has(raw, 'cellId') && (typeof raw.cellId !== 'string' || !HOME_ID_RE.test(raw.cellId))) errors.push(`${at}.cellId is invalid`);
+  if (errors.length > 0) return { point: null, errors };
+  const point = { x: raw.x, z: raw.z };
+  if (has(raw, 'yaw')) point.yaw = raw.yaw;
+  if (has(raw, 'roomId')) point.roomId = raw.roomId;
+  if (has(raw, 'cellId')) point.cellId = raw.cellId;
+  return { point, errors: [] };
+}
+
+export function validateObjectState(raw) {
+  const errors = [];
+  if (!isObj(raw)) return { object: null, errors: ['object is not an object'] };
+  if (typeof raw.objectId !== 'string' || !OBJECT_ID_RE.test(raw.objectId)) errors.push('object.objectId is missing or invalid');
+  if (!['light', 'seat', 'item'].includes(raw.kind)) errors.push('object.kind must be light, seat or item');
+  if (typeof raw.roomId !== 'string' || !HOME_ID_RE.test(raw.roomId)) errors.push('object.roomId is missing or invalid');
+  if (!Number.isInteger(raw.revision) || raw.revision < 0) errors.push('object.revision must be a non-negative integer');
+  const allowed = OBJECT_STATES[raw.kind];
+  if (!allowed || !allowed.includes(raw.state)) errors.push('object.state is invalid for its kind');
+  for (const flag of ['occupiedBySelf', 'heldBySelf']) {
+    if (has(raw, flag) && typeof raw[flag] !== 'boolean') errors.push(`object.${flag} must be a boolean`);
+  }
+  if (has(raw, 'slotId') && (typeof raw.slotId !== 'string' || !SLOT_ID_RE.test(raw.slotId))) errors.push('object.slotId is invalid');
+  for (const coord of ['x', 'z', 'yaw']) {
+    if (has(raw, coord) && !isNum(raw[coord])) errors.push(`object.${coord} is not a finite number`);
+  }
+  if (errors.length > 0) return { object: null, errors };
+  const object = {
+    objectId: raw.objectId, kind: raw.kind, roomId: raw.roomId, revision: raw.revision, state: raw.state,
+  };
+  if (typeof raw.occupiedBySelf === 'boolean') object.occupiedBySelf = raw.occupiedBySelf;
+  if (typeof raw.heldBySelf === 'boolean') object.heldBySelf = raw.heldBySelf;
+  if (has(raw, 'slotId')) object.slotId = raw.slotId;
+  for (const coord of ['x', 'z', 'yaw']) if (has(raw, coord)) object[coord] = raw[coord];
+  return { object, errors: [] };
+}
+
+function readObjects(raw, at, errors) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) {
+    errors.push(`${at} is not an array`);
+    return [];
+  }
+  let list = raw;
+  if (list.length > MAX_HOME_OBJECTS) {
+    errors.push(`${at} has ${list.length} entries, only the first ${MAX_HOME_OBJECTS} are used`);
+    list = list.slice(0, MAX_HOME_OBJECTS);
+  }
+  const objects = [];
+  const seen = new Set();
+  list.forEach((entry, i) => {
+    const checked = validateObjectState(entry);
+    if (!checked.object) {
+      errors.push(...checked.errors.map((error) => `${at}[${i}].${error.replace(/^object\./, '')}`));
+      return;
+    }
+    if (seen.has(checked.object.objectId)) {
+      errors.push(`${at}[${i}].objectId repeats an earlier object`);
+      return;
+    }
+    seen.add(checked.object.objectId);
+    objects.push(checked.object);
+  });
+  return objects;
+}
+
+// host -> page: full authoritative object snapshot for the own interior.
+export function validateObjectStateMessage(payload) {
+  const errors = [];
+  const objects = readObjects(payload?.objects, 'object-state.objects', errors);
+  if (!Array.isArray(payload?.objects)) errors.push('object-state.objects is not an array');
+  let layoutVersion = null;
+  if (Number.isInteger(payload?.layoutVersion) && payload.layoutVersion >= 0) layoutVersion = payload.layoutVersion;
+  else errors.push('object-state.layoutVersion must be a non-negative integer');
+  let generation = null;
+  if (Number.isInteger(payload?.generation) && payload.generation >= 0) generation = payload.generation;
+  else errors.push('object-state.generation must be a non-negative integer');
+  return { objects, layoutVersion, generation, errors };
+}
+
+// host -> page: terminal receipt for one page `interact` request.
+export function validateInteractState(payload) {
+  const errors = [];
+  if (!isObj(payload)) return { receipt: null, errors: ['interact-state is not an object'] };
+  if (has(payload, 'requestId') && (typeof payload.requestId !== 'string' || !HOME_ID_RE.test(payload.requestId))) {
+    errors.push('interact-state.requestId is invalid');
+  }
+  if (typeof payload.commandId !== 'string' || !HOME_ID_RE.test(payload.commandId)) errors.push('interact-state.commandId is missing or invalid');
+  if (!INTERACT_ACTIONS.includes(payload.action)) errors.push('interact-state.action is invalid');
+  if (typeof payload.objectId !== 'string' || !OBJECT_ID_RE.test(payload.objectId)) errors.push('interact-state.objectId is missing or invalid');
+  if (payload.status !== 'completed' && payload.status !== 'rejected') errors.push('interact-state.status must be completed or rejected');
+  if (!Number.isInteger(payload.objectRevision) || payload.objectRevision < 0) errors.push('interact-state.objectRevision must be a non-negative integer');
+  if (!Number.isInteger(payload.layoutVersion) || payload.layoutVersion < 0) errors.push('interact-state.layoutVersion must be a non-negative integer');
+  if (has(payload, 'reason') && (typeof payload.reason !== 'string' || payload.reason.length === 0 || payload.reason.length > 64)) errors.push('interact-state.reason is invalid');
+  const states = ['on', 'off', 'available', 'occupied', 'placed', 'held'];
+  if (has(payload, 'state') && !states.includes(payload.state)) errors.push('interact-state.state is invalid');
+  if (has(payload, 'claimId') && (typeof payload.claimId !== 'string' || !HOME_ID_RE.test(payload.claimId))) errors.push('interact-state.claimId is invalid');
+  if (has(payload, 'slotId') && (typeof payload.slotId !== 'string' || !SLOT_ID_RE.test(payload.slotId))) errors.push('interact-state.slotId is invalid');
+  for (const key of ['generation', 'controlGen']) {
+    if (has(payload, key) && (!Number.isInteger(payload[key]) || payload[key] < 0)) errors.push(`interact-state.${key} must be a non-negative integer`);
+  }
+  let landing = null;
+  if (has(payload, 'landing')) {
+    const lp = payload.landing;
+    if (!isObj(lp) || typeof lp.roomId !== 'string' || !HOME_ID_RE.test(lp.roomId) || !isNum(lp.x) || !isNum(lp.z) || (has(lp, 'yaw') && !isNum(lp.yaw))) {
+      errors.push('interact-state.landing is invalid');
+    } else {
+      landing = { roomId: lp.roomId, x: lp.x, z: lp.z };
+      if (has(lp, 'yaw')) landing.yaw = lp.yaw;
+    }
+  }
+  if (errors.length > 0) return { receipt: null, errors };
+  const receipt = {
+    commandId: payload.commandId, action: payload.action, objectId: payload.objectId,
+    status: payload.status, objectRevision: payload.objectRevision, layoutVersion: payload.layoutVersion,
+  };
+  if (has(payload, 'requestId')) receipt.requestId = payload.requestId;
+  if (has(payload, 'reason')) receipt.reason = payload.reason;
+  if (has(payload, 'state')) receipt.state = payload.state;
+  if (has(payload, 'claimId')) receipt.claimId = payload.claimId;
+  if (has(payload, 'slotId')) receipt.slotId = payload.slotId;
+  if (has(payload, 'generation')) receipt.generation = payload.generation;
+  if (has(payload, 'controlGen')) receipt.controlGen = payload.controlGen;
+  if (landing) receipt.landing = landing;
+  return { receipt, errors: [] };
+}
+
+// page -> host: one fixed action on an authoritative object. The page never sends commandId;
+// Flutter generates/reuses it for the host HTTP command idempotency key.
+export function interactPayload({ requestId, action, objectId, target, expectedObjectRevision, layoutVersion, slotId, generation, controlGen } = {}) {
+  const p = {
+    requestId: typeof requestId === 'string' ? requestId.slice(0, MAX_ID_LENGTH) : '',
+    action: INTERACT_ACTIONS.includes(action) ? action : '',
+    objectId: typeof objectId === 'string' && OBJECT_ID_RE.test(objectId) ? objectId : '',
+  };
+  if (isObj(target) && isNum(target.x) && isNum(target.z)) {
+    p.target = { x: target.x, z: target.z };
+    if (isNum(target.yaw)) p.target.yaw = target.yaw;
+  }
+  if (Number.isInteger(expectedObjectRevision) && expectedObjectRevision >= 0) p.expectedObjectRevision = expectedObjectRevision;
+  if (Number.isInteger(layoutVersion) && layoutVersion >= 0) p.layoutVersion = layoutVersion;
+  if (typeof slotId === 'string' && SLOT_ID_RE.test(slotId)) p.slotId = slotId;
+  if (Number.isInteger(generation) && generation >= 0) p.generation = generation;
+  if (Number.isInteger(controlGen) && controlGen >= 0) p.controlGen = controlGen;
+  return p;
 }
 
 export function validateHomeRoom(payload) {

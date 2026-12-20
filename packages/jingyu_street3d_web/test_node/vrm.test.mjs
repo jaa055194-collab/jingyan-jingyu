@@ -259,7 +259,23 @@ describe('vrm-motion.js: semantic motions', () => {
     assert.equal(V.targetMotion('wave'), 'wave');
     for (const m of ['sit', 'rest', 'sleep', 'lie']) assert.equal(V.targetMotion(m), 'sit', m);
     for (const m of ['greet', 'talk', 'chat']) assert.equal(V.targetMotion(m), 'wave', m);
+    for (const m of ['reach', 'carry', 'release']) assert.equal(V.targetMotion(m), m, m);
     for (const m of ['idle', 'unknown', '', undefined, null]) assert.equal(V.targetMotion(m), 'idle', String(m));
+  });
+
+  test('W5 reach/carry/release are programmatic static poses without clips or root motion', () => {
+    const reach = V.poseFor('reach');
+    const carry = V.poseFor('carry');
+    const release = V.poseFor('release');
+    assert.ok(bone(reach, 'leftUpperArm')[0] < -1 && bone(reach, 'rightUpperArm')[0] < -1, 'reach raises both arms forward');
+    assert.ok(bone(carry, 'leftLowerArm')[0] < -0.8 && bone(carry, 'rightLowerArm')[0] < -0.8, 'carry bends both elbows');
+    assert.ok(bone(release, 'spine')[0] > bone(reach, 'spine')[0], 'release leans toward the landing');
+    for (const pose of [reach, carry, release]) assert.equal(pose.hipsDrop, 0, 'no root motion');
+    const state = V.createPoseState();
+    let last = null;
+    for (let i = 0; i < 60; i += 1) last = V.stepPose(state, { motion: 'carry', dt: 1 / 30 });
+    assert.equal(last.busy, false, 'carry settles to a still pose so an idle held frame does not redraw');
+    assert.equal(last.target, 'carry');
   });
 
   test('idle lowers both arms and keeps the hips at rest', () => {

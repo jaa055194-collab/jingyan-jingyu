@@ -36,6 +36,7 @@
     z-index: 2; width: 72px; height: 72px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.92); color: #2d3b48;
     font: 600 15px/1.2 system-ui, -apple-system, "Noto Sans SC", "PingFang SC", sans-serif; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); }
   #interact[hidden] { display: none; }
+  #interact:disabled { opacity: 0.55; }
   #hint { position: fixed; left: 50%; bottom: calc(154px + env(safe-area-inset-bottom)); z-index: 2;
     transform: translateX(-50%); max-width: min(72vw, 360px); padding: 7px 14px; border-radius: 999px;
     background: rgba(30, 40, 54, 0.82); color: #f3f6f9; text-align: center; pointer-events: none;

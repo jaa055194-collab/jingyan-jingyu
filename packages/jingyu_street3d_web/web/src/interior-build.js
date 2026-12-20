@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/vrm/loaders/GLTFLoader.js';
 import { DOOR_THICKNESS, doorAngleRad, loadedCells, wallSegments } from './interior.js';
 import { createInflightOnce, disposeOwned } from './interior-assets.js';
+import { lightVisualProfile, objectVisualSpec } from './objects.js';
 
 const FLOOR_COLORS = { wood: 0xb98d5f, tile: 0xc9cdd2 };
 const WALL_COLOR = 0xe8e2d4;
@@ -28,7 +29,7 @@ function hashColor(text) {
 // instead of "manifest first room, then the real spawn room". `loadAsset` lets the node tests
 // inject a loader without a browser (url -> Promise<{ scene }>); production uses the GLTF loader.
 export function buildInterior(manifest, states, {
-  theme = 'light', assetBase = '', useAssets = true, onAssets = () => {}, initialCell = null, loadAsset = null,
+  theme = 'light', assetBase = '', useAssets = true, onAssets = () => {}, initialCell = null, loadAsset = null, quality = 'high',
 } = {}) {
   const group = new THREE.Group();
   group.name = 'interior';
@@ -61,6 +62,269 @@ export function buildInterior(manifest, states, {
   let shellScene = null;
   let cells = [];
   const loader = assetsMode ? new GLTFLoader() : null;
+
+  // ---- W5 interaction objects: lights, seats and movable items (presentation only) ----
+  // All coordinates/state come from the host. Proxies reuse manifest footprints and exist only
+  // when the exported GLB has no matching furniture node; no post-processing is introduced.
+  const interactionGroup = new THREE.Group();
+  interactionGroup.name = 'interaction-objects';
+  const interactionObjectLayer = new THREE.Group();
+  const interactionHelperLayer = new THREE.Group();
+  interactionGroup.add(interactionObjectLayer, interactionHelperLayer);
+  group.add(interactionGroup);
+  let qualityTier = quality;
+  let interactionState = { objects: [], selectedId: null, heldId: null, actor: null };
+  const interactionObjects = new Map();
+  const hiddenRealNodes = new Set();
+  const interactionGeometries = [];
+  const interactionMaterials = new Map();
+  const helperGeometries = [];
+  let ghostState = null;
+  let selectionHelper = null;
+  let ghostGroup = null;
+  let ghostMesh = null;
+  let ghostEdges = null;
+  {
+    selectionHelper = new THREE.Box3Helper(new THREE.Box3(), 0xffd166);
+    selectionHelper.name = 'object-selection';
+    selectionHelper.material.depthTest = false;
+    selectionHelper.material.transparent = true;
+    selectionHelper.visible = false;
+    interactionHelperLayer.add(selectionHelper);
+    const ghostBox = new THREE.BoxGeometry(1, 1, 1);
+    const ghostEdgeGeometry = new THREE.EdgesGeometry(ghostBox);
+    helperGeometries.push(ghostBox, ghostEdgeGeometry);
+    ghostGroup = new THREE.Group();
+    ghostGroup.name = 'placement-ghost';
+    ghostGroup.visible = false;
+    ghostMesh = new THREE.Mesh(ghostBox, new THREE.MeshBasicMaterial({ color: 0x4fd18b, transparent: true, opacity: 0.32, depthWrite: false }));
+    ghostEdges = new THREE.LineSegments(ghostEdgeGeometry, new THREE.LineBasicMaterial({ color: 0x4fd18b, transparent: true, opacity: 0.95, depthTest: false }));
+    ghostMesh.scale.y = 0.05;
+    ghostEdges.scale.y = 0.05;
+    ghostGroup.add(ghostMesh, ghostEdges);
+    interactionHelperLayer.add(ghostGroup);
+  }
+
+  function interactionMaterial(color, extra = {}) {
+    const key = `${color}|${extra.emissive ?? ''}|${extra.emissiveIntensity ?? ''}|${extra.roughness ?? ''}`;
+    let material = interactionMaterials.get(key);
+    if (!material) {
+      material = new THREE.MeshStandardMaterial({ color, roughness: 0.78, metalness: 0, ...extra });
+      interactionMaterials.set(key, material);
+      materials.push(material);
+    }
+    return material;
+  }
+
+  function unitGeometry() { return geometry; }
+
+  function proxyBox(parent, name, material, x, y, z, sx, sy, sz) {
+    const mesh = new THREE.Mesh(unitGeometry(), material);
+    mesh.name = name;
+    mesh.position.set(x, y, z);
+    mesh.scale.set(sx, sy, sz);
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  function buildSeatProxy(spec, object) {
+    const g = new THREE.Group();
+    g.name = `object-proxy:${object.objectId}`;
+    const wood = interactionMaterial(0x9a6a4b);
+    const cushion = interactionMaterial(0xc58f64);
+    const w = Math.max(0.46, spec.halfX * 2);
+    const d = Math.max(0.46, spec.halfZ * 2);
+    const h = Math.max(0.62, Math.min(1.25, spec.height || 0.92));
+    proxyBox(g, 'seat', cushion, 0, h * 0.46, 0, w * 0.84, h * 0.18, d * 0.78);
+    proxyBox(g, 'back', cushion, 0, h * 0.76, -d * 0.34, w * 0.84, h * 0.5, d * 0.14);
+    for (const [ix, iz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      proxyBox(g, 'leg', wood, ix * w * 0.34, h * 0.19, iz * d * 0.3, 0.07, h * 0.38, 0.07);
+    }
+    if (w > 0.9) {
+      proxyBox(g, 'arm-l', wood, -w * 0.45, h * 0.58, 0, 0.08, h * 0.42, d * 0.72);
+      proxyBox(g, 'arm-r', wood, w * 0.45, h * 0.58, 0, 0.08, h * 0.42, d * 0.72);
+    }
+    return g;
+  }
+
+  function buildItemProxy(spec, object) {
+    const g = new THREE.Group();
+    g.name = `object-proxy:${object.objectId}`;
+    const wood = interactionMaterial(0xa8663f);
+    const pot = interactionMaterial(0xb96d4b);
+    const leaf = interactionMaterial(0x4f8f5c);
+    const w = Math.max(0.24, spec.halfX * 2);
+    const d = Math.max(0.24, spec.halfZ * 2);
+    const asset = spec.asset ?? '';
+    const isPlant = /potted_plant|plant/i.test(asset) || /plant/i.test(spec.furnitureId ?? '');
+    if (isPlant) {
+      const h = Math.max(0.6, spec.height || 1.2);
+      proxyBox(g, 'pot', pot, 0, h * 0.1, 0, w * 0.52, h * 0.2, d * 0.52);
+      proxyBox(g, 'stem', wood, 0, h * 0.42, 0, 0.055, h * 0.48, 0.055);
+      const leafY = h * 0.72;
+      for (const [dx, dy, rr] of [[-0.18, 0, 0.55], [0.16, 0.06, -0.5], [0, 0.18, 0.15]]) {
+        const m = proxyBox(g, 'leaf', leaf, dx * w, leafY + dy * h, 0.02, w * 0.46, h * 0.16, d * 0.42);
+        m.rotation.z = rr;
+      }
+    } else {
+      const topH = 0.09;
+      proxyBox(g, 'top', wood, 0, Math.max(0.42, (spec.height || 0.7) - topH / 2), 0, w, topH, d);
+      for (const [ix, iz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        proxyBox(g, 'leg', wood, ix * w * 0.36, Math.max(0.42, (spec.height || 0.7) - topH) / 2, iz * d * 0.36, 0.06, Math.max(0.42, (spec.height || 0.7) - topH), 0.06);
+      }
+    }
+    return g;
+  }
+
+  function buildLightFixture(spec, object) {
+    const g = new THREE.Group();
+    g.name = `object-proxy:${object.objectId}`;
+    const profile = lightVisualProfile(qualityTier, object.state === 'on');
+    const material = interactionMaterial(0xffe6b0, {
+      emissive: profile.color, emissiveIntensity: profile.emissive, roughness: 0.6,
+    });
+    const shadeGeometry = new THREE.SphereGeometry(0.22, 12, 8);
+    interactionGeometries.push(shadeGeometry);
+    const shade = new THREE.Mesh(shadeGeometry, material);
+    shade.name = 'lamp-shade';
+    shade.scale.set(1, 0.72, 1);
+    g.add(shade);
+    const light = new THREE.PointLight(profile.color, profile.intensity, 5.5, 2);
+    light.name = 'lamp-point';
+    light.castShadow = false;
+    g.add(light);
+    g.position.set(spec.x, Math.max(1.8, (manifest.wallHeight || 3) - 0.42), spec.z);
+    g.userData.light = { objectId: object.objectId, on: profile.on, intensity: profile.intensity, emissive: profile.emissive, color: profile.color };
+    return g;
+  }
+
+  function computeSpec(object) {
+    const spec = objectVisualSpec(object, manifest);
+    return spec;
+  }
+
+  // Real GLB furniture node matching a manifest footprint (kept untouched unless the object moves
+  // or is held; missing nodes use the manifest-sized proxy above).
+  function realNodesFor(spec) {
+    if (!spec.furnitureId || spec.kind === 'light') return [];
+    const found = [];
+    // Furniture is spatially grouped into a cell GLB that may be a neighbour (the LDK plant is in
+    // tea.glb), so search every attached cell/shell root by world-space footprint instead of room.
+    const roots = [...cellGroups.values()];
+    if (shellScene) roots.push(shellScene);
+    for (const root of roots) {
+      root.updateMatrixWorld(true);
+      root.traverse((node) => {
+        if (!node.isMesh || hiddenRealNodes.has(node)) return;
+        const box = new THREE.Box3().setFromObject(node);
+        if (box.isEmpty()) return;
+        const size = box.getSize(new THREE.Vector3());
+        const cx = (box.min.x + box.max.x) / 2;
+        const cz = (box.min.z + box.max.z) / 2;
+        if (Math.abs(cx - spec.canonicalX) > spec.halfX + 0.22 || Math.abs(cz - spec.canonicalZ) > spec.halfZ + 0.22) return;
+        if (size.x > Math.max(2.2, spec.halfX * 2 + 1.2) || size.z > Math.max(2.2, spec.halfZ * 2 + 1.2)) return;
+        if (size.y > 2.6) return;
+        found.push(node);
+      });
+    }
+    return [...new Set(found)];
+  }
+
+  function disposeObjectLayer() {
+    for (const node of hiddenRealNodes) node.visible = true;
+    hiddenRealNodes.clear();
+    interactionObjectLayer.clear();
+    interactionObjects.clear();
+    for (const g of interactionGeometries.splice(0)) g.dispose();
+  }
+
+  function applyHeldTransform() {
+    const actor = interactionState.actor;
+    for (const [id, entry] of interactionObjects) {
+      if (entry.kind === 'light') continue;
+      const object = interactionState.objects.find((o) => o.objectId === id);
+      const held = interactionState.heldId === id;
+      const root = entry.root;
+      if (!root) continue; // a canonical real GLB node has no proxy to move
+      if (held && actor && Number.isFinite(actor.x) && Number.isFinite(actor.z)) {
+        const yaw = Number.isFinite(actor.yaw) ? actor.yaw : 0;
+        root.position.set(actor.x + Math.sin(yaw) * 0.52, 0.6, actor.z + Math.cos(yaw) * 0.52);
+        root.rotation.y = yaw;
+      } else {
+        root.position.set(entry.spec.x, 0, entry.spec.z);
+        root.rotation.y = entry.spec.yaw;
+      }
+      entry.x = Math.round(root.position.x * 1000) / 1000;
+      entry.z = Math.round(root.position.z * 1000) / 1000;
+      entry.y = Math.round(root.position.y * 1000) / 1000;
+    }
+  }
+
+  function rebuildInteractionObjects() {
+    disposeObjectLayer();
+    for (const object of interactionState.objects) {
+      if (!object || typeof object.objectId !== 'string') continue;
+      const spec = computeSpec(object);
+      const inLoadedCell = cellGroups.has(spec.roomId);
+      if (spec.kind === 'light') {
+        const root = buildLightFixture(spec, object);
+        root.visible = inLoadedCell;
+        interactionObjectLayer.add(root);
+        interactionObjects.set(object.objectId, { kind: 'light', root, spec, object, x: spec.x, z: spec.z, y: 0 });
+        continue;
+      }
+      const realNodes = realNodesFor(spec);
+      const held = interactionState.heldId === object.objectId;
+      const needProxy = realNodes.length === 0 || spec.moved || held;
+      if (realNodes.length > 0 && (needProxy || held)) {
+        for (const node of realNodes) { node.visible = false; hiddenRealNodes.add(node); }
+      }
+      let root = null;
+      if (needProxy) {
+        root = spec.kind === 'seat' ? buildSeatProxy(spec, object) : buildItemProxy(spec, object);
+        root.visible = inLoadedCell;
+        interactionObjectLayer.add(root);
+      }
+      interactionObjects.set(object.objectId, { kind: spec.kind, root, spec, object, realNodes, x: spec.x, z: spec.z, y: 0 });
+    }
+    applyHeldTransform();
+    updateSelectionHelper();
+  }
+
+  function updateSelectionHelper() {
+    if (!selectionHelper) return;
+    const id = interactionState.selectedId;
+    const object = interactionState.objects.find((o) => o.objectId === id);
+    if (!object) {
+      selectionHelper.visible = false;
+      return;
+    }
+    const spec = computeSpec(object);
+    const yTop = spec.kind === 'light' ? Math.max(1.8, (manifest.wallHeight || 3) - 0.15) : Math.max(0.45, spec.height || 0.9);
+    const yBottom = spec.kind === 'light' ? Math.max(1.3, yTop - 0.6) : 0.03;
+    selectionHelper.box.min.set(spec.x - spec.halfX - 0.08, yBottom, spec.z - spec.halfZ - 0.08);
+    selectionHelper.box.max.set(spec.x + spec.halfX + 0.08, yTop + 0.08, spec.z + spec.halfZ + 0.08);
+    selectionHelper.visible = true;
+  }
+
+  function setGhost(target) {
+    if (!ghostGroup) return;
+    if (!target || !Number.isFinite(target.x) || !Number.isFinite(target.z)) {
+      ghostGroup.visible = false;
+      ghostState = null;
+      return;
+    }
+    const valid = target.valid !== false;
+    const color = valid ? 0x4fd18b : 0xe25b5b;
+    ghostState = { x: target.x, z: target.z, valid };
+    ghostGroup.position.set(target.x, 0.035, target.z);
+    ghostGroup.scale.set(Math.max(0.2, (target.halfX ?? 0.28) * 2), 1, Math.max(0.2, (target.halfZ ?? 0.28) * 2));
+    ghostMesh.material.color.setHex(color);
+    ghostEdges.material.color.setHex(color);
+    ghostGroup.visible = true;
+  }
 
   const GLB_TIMEOUT_MS = 25000;
   const loadGlb = (url) => new Promise((resolve, reject) => {
@@ -111,6 +375,7 @@ export function buildInterior(manifest, states, {
     }
     group.add(g);
     cellGroups.set(room.id, g);
+    rebuildInteractionObjects();
     try { onAssets({ kind: 'cell', cellId: room.id, mode: 'procedural' }); } catch { /* listener */ }
   }
 
@@ -229,6 +494,7 @@ export function buildInterior(manifest, states, {
       g.userData = { ...(g.userData ?? {}), kind: 'cell', roomId: id, asset: url, attached: true };
       group.add(g);
       cellGroups.set(id, g);
+      rebuildInteractionObjects();
       try { onAssets({ kind: 'cell', cellId: id, mode: 'glb' }); } catch { /* listener */ }
     } catch (e) {
       // A stale failure never overwrites a newer success and never mounts into a disposed interior.
@@ -263,6 +529,7 @@ export function buildInterior(manifest, states, {
     }
     cells = [...nextIds];
     applyDoorAngles();
+    rebuildInteractionObjects();
   }
 
   const interior = {
@@ -293,6 +560,45 @@ export function buildInterior(manifest, states, {
     },
     setCells,
     applyDoorAngles,
+    // W5 authoritative object presentation (light/seat/item, selection and placement ghost).
+    setInteractionObjects(objects, { selectedId = null, heldId = null, actor = null } = {}) {
+      interactionState = {
+        objects: Array.isArray(objects) ? objects.map((object) => ({ ...object })) : [],
+        selectedId, heldId, actor: actor ? { ...actor } : null,
+      };
+      rebuildInteractionObjects();
+    },
+    setSelectedObject(id) {
+      interactionState.selectedId = id ?? null;
+      updateSelectionHelper();
+    },
+    setHeldActor(actor) {
+      interactionState.actor = actor && Number.isFinite(actor.x) && Number.isFinite(actor.z)
+        ? { x: actor.x, z: actor.z, yaw: actor.yaw ?? 0 } : null;
+      applyHeldTransform();
+    },
+    setGhost,
+    setQuality(q) {
+      qualityTier = q;
+      if (interactionState.objects.length > 0) rebuildInteractionObjects();
+    },
+    objectInfo() {
+      const light = interactionObjects.get([...interactionObjects.keys()].find((id) => interactionObjects.get(id).kind === 'light'));
+      return {
+        light: light ? { objectId: light.object.objectId, x: light.x, z: light.z, ...light.root.userData.light } : null,
+        proxies: [...interactionObjects.entries()].filter(([, entry]) => entry.root && entry.kind !== 'light').map(([objectId, entry]) => ({
+          objectId, kind: entry.kind, x: entry.x, z: entry.z, y: entry.y, visible: entry.root.visible,
+        })),
+        heldId: interactionState.heldId,
+        selectedId: interactionState.selectedId,
+        selectionVisible: !!selectionHelper?.visible,
+        ghost: ghostState ? { ...ghostState, visible: !!ghostGroup?.visible } : null,
+        objects: [...interactionObjects.entries()].map(([objectId, entry]) => ({
+          objectId, kind: entry.kind, realNodes: entry.realNodes?.length ?? 0, proxy: !!entry.root,
+          x: entry.x, z: entry.z, y: entry.y,
+        })),
+      };
+    },
     setTheme(mode) {
       const dark = mode === 'dark';
       wallMat.color.setHex(dark ? 0x4a4f58 : WALL_COLOR);
@@ -304,6 +610,15 @@ export function buildInterior(manifest, states, {
       const real = [shellScene, ...[...cellGroups.values()].filter((g) => g?.userData?.asset)].filter(Boolean);
       for (const root of real) group.remove(root);
       shellScene = null;
+      disposeObjectLayer();
+      for (const g of helperGeometries.splice(0)) g.dispose();
+      selectionHelper?.material?.dispose?.();
+      ghostMesh?.material?.dispose?.();
+      ghostEdges?.material?.dispose?.();
+      selectionHelper = null;
+      ghostGroup = null;
+      ghostMesh = null;
+      ghostEdges = null;
       cellGroups.clear();
       doorNodes.clear();
       leafNodes.clear();

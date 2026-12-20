@@ -64,6 +64,119 @@ HostStreet3DDataSource _source({
   },
 );
 
+/// Records the R3/W5 calls HostStreet3DDataSource forwards to its WorldApi.
+class _RecordingWorldApi extends WorldApi {
+  _RecordingWorldApi()
+    : super(HostConnection(Uri.parse('http://127.0.0.1:1'), 'fixture'));
+
+  final interactCalls = <Map<String, Object?>>[];
+  final heartbeatCalls = <(String, List<String>?)>[];
+  final recoveryCalls = <String>[];
+  final journeyCalls = <Map<String, Object?>>[];
+
+  @override
+  Future<WorldInteractReceipt> interact({
+    required String spaceId,
+    required String commandId,
+    required String action,
+    required String objectId,
+    String? slotId,
+    int? expectedObjectRevision,
+    int? layoutVersion,
+    WorldInteractTarget? target,
+    bool sendSlotId = false,
+  }) async {
+    interactCalls.add({
+      'spaceId': spaceId,
+      'commandId': commandId,
+      'action': action,
+      'objectId': objectId,
+      'slotId': slotId,
+      'expectedObjectRevision': expectedObjectRevision,
+      'layoutVersion': layoutVersion,
+      'target': target?.toJson(),
+      'sendSlotId': sendSlotId,
+    });
+    return WorldInteractReceipt(
+      commandId: commandId,
+      action: action,
+      objectId: objectId,
+      completed: true,
+      state: action == 'light.toggle' ? 'on' : 'occupied',
+      objectRevision: 3,
+      layoutVersion: layoutVersion ?? 1,
+    );
+  }
+
+  @override
+  Future<WorldInteractHeartbeat> interactHeartbeat({
+    required String spaceId,
+    List<String>? claimIds,
+  }) async {
+    heartbeatCalls.add((spaceId, claimIds));
+    return const WorldInteractHeartbeat(
+      claims: <WorldInteractClaim>[],
+      layoutVersion: 2,
+    );
+  }
+
+  @override
+  Future<WorldSpaceRecovery> recovery(String spaceId) async {
+    recoveryCalls.add(spaceId);
+    return WorldSpaceRecovery(
+      spaceId: spaceId,
+      epoch: 'ep1',
+      generation: 2,
+      recoveredAt: _now,
+      restarted: true,
+      self: const WorldRecoverySelf(
+        residentId: 'alice',
+        spaceId: 'bob',
+        x: 10.5,
+        y: 0,
+        z: -6,
+        motion: 'idle',
+        roomId: 'foyer',
+        cellId: 'foyer',
+        location: 'indoor',
+      ),
+      endedVisitIds: const [],
+      journeys: const [],
+      layoutVersion: 2,
+    );
+  }
+
+  @override
+  Future<WorldJourney> startJourney({
+    required String hostOwnerId,
+    required String location,
+    required Map<String, Object?> graph,
+    String? invitationToken,
+  }) async {
+    journeyCalls.add({
+      'hostOwnerId': hostOwnerId,
+      'location': location,
+      'invitationToken': invitationToken,
+    });
+    return WorldJourney(
+      journeyId: 'j1',
+      residentId: 'alice',
+      hostOwnerId: hostOwnerId,
+      location: location,
+      status: 'en_route',
+      updatedAt: _now,
+    );
+  }
+}
+
+HostStreet3DDataSource _interactSource(_RecordingWorldApi api) =>
+    HostStreet3DDataSource(
+      selfId: 'alice',
+      readLayout: (id) async => _layout(id),
+      readPresence: (id) async => const <WorldPresenceRecord>[],
+      worldApi: api,
+    );
+
 void main() {
   test(
     'the street holds the account, its AIs and its friends that have a villa',
@@ -338,4 +451,96 @@ void main() {
       expect((onStreet.record.x, onStreet.record.z), (0, -2));
     },
   );
+
+  group('R3/W5 online interact, heartbeat, recovery and indoor visit', () {
+    test('capabilities require an online WorldApi', () {
+      final api = _RecordingWorldApi();
+      final online = _interactSource(api);
+      expect(online.interactAvailable, isTrue);
+      expect(online.recoveryAvailable, isTrue);
+      final offline = _source();
+      expect(offline.interactAvailable, isFalse);
+      expect(offline.recoveryAvailable, isFalse);
+    });
+
+    test('interact forwards the full request and returns the receipt', () async {
+      final api = _RecordingWorldApi();
+      final source = _interactSource(api);
+      final receipt = await source.interact(
+        spaceId: 'alice',
+        commandId: 'w5-1',
+        action: 'item.place',
+        objectId: 'furn:item-1',
+        slotId: '@carry',
+        expectedObjectRevision: 4,
+        layoutVersion: 2,
+        target: const WorldInteractTarget(x: 1.5, z: -2.0, yaw: 0.5),
+      );
+      expect(receipt.completed, isTrue);
+      expect(receipt.objectRevision, 3);
+      expect(api.interactCalls.single, {
+        'spaceId': 'alice',
+        'commandId': 'w5-1',
+        'action': 'item.place',
+        'objectId': 'furn:item-1',
+        'slotId': '@carry',
+        'expectedObjectRevision': 4,
+        'layoutVersion': 2,
+        'target': {'x': 1.5, 'z': -2.0, 'yaw': 0.5},
+        'sendSlotId': false,
+      });
+    });
+
+    test('heartbeat and recovery forward their exact arguments', () async {
+      final api = _RecordingWorldApi();
+      final source = _interactSource(api);
+      final renewed = await source.interactHeartbeat(
+        spaceId: 'alice',
+        claimIds: const ['claim-1'],
+      );
+      expect(renewed.layoutVersion, 2);
+      await source.interactHeartbeat(spaceId: 'alice');
+      expect(api.heartbeatCalls.map((call) => call.$1).toList(), ['alice', 'alice']);
+      expect(api.heartbeatCalls[0].$2, ['claim-1']);
+      expect(api.heartbeatCalls[1].$2, isNull);
+
+      final recovery = await source.recovery(spaceId: 'bob');
+      expect(recovery.generation, 2);
+      expect(recovery.restarted, isTrue);
+      expect(api.recoveryCalls, ['bob']);
+    });
+
+    test('startVisit forwards indoor location and the invitation token', () async {
+      final api = _RecordingWorldApi();
+      final source = _interactSource(api);
+      final journey = await source.startVisit(
+        hostOwnerId: 'bob',
+        graph: const {
+          'nodes': <Object?>[],
+          'edges': <Object?>[],
+        },
+        location: 'indoor',
+        invitationToken: 'invite-test-token',
+      );
+      expect(journey.location, 'indoor');
+      expect(api.journeyCalls.single, {
+        'hostOwnerId': 'bob',
+        'location': 'indoor',
+        'invitationToken': 'invite-test-token',
+      });
+      // Defaults stay the v2.1 yard visit.
+      await source.startVisit(
+        hostOwnerId: 'bob',
+        graph: const {
+          'nodes': <Object?>[],
+          'edges': <Object?>[],
+        },
+      );
+      expect(api.journeyCalls.last, {
+        'hostOwnerId': 'bob',
+        'location': 'yard',
+        'invitationToken': null,
+      });
+    });
+  });
 }

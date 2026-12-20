@@ -31,6 +31,9 @@ class WorldEvent {
     this.doorId,
     this.reason,
     this.epoch,
+    this.objectId,
+    this.objectRevision,
+    this.claimId,
   });
 
   final String spaceId;
@@ -42,6 +45,12 @@ class WorldEvent {
   final String? visitId;
   final String? doorId;
   final String? reason;
+
+  /// R3/W5 对象事件（`seat.occupied`/`seat.released`/`object.changed`）的可选
+  /// 对象字段；不含占用者身份。旧宿主缺省为 null。
+  final String? objectId;
+  final int? objectRevision;
+  final String? claimId;
 
   /// R3/W2 可选：宿主进程 epoch（1–64 字符）。新宿主的事件都带它，`eventId`
   /// 内含 epoch 因而跨重启唯一；旧宿主不带时为 null（legacy 去重桶）。
@@ -77,6 +86,17 @@ class WorldEvent {
       return raw;
     }
 
+    final objectId = value['objectId'];
+    final objectRevision = value['objectRevision'];
+    final claimId = value['claimId'];
+    if ((objectId != null &&
+            (objectId is! String || objectId.isEmpty || objectId.length > 64)) ||
+        (objectRevision != null &&
+            (objectRevision is! int || objectRevision < 0)) ||
+        (claimId != null &&
+            (claimId is! String || claimId.isEmpty || claimId.length > 64))) {
+      throw const FormatException('Invalid world event');
+    }
     return WorldEvent(
       spaceId: spaceId,
       seq: seq,
@@ -88,6 +108,9 @@ class WorldEvent {
       doorId: str('doorId'),
       reason: str('reason'),
       epoch: epochRaw as String?,
+      objectId: objectId as String?,
+      objectRevision: objectRevision as int?,
+      claimId: claimId as String?,
     );
   }
 }

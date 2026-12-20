@@ -186,11 +186,18 @@ class _FakeWorldApi extends WorldApi {
     required String spaceId,
     required String doorId,
     bool? open,
+    bool? locked,
+    int? expectedRevision,
+    String? commandId,
   }) async {
     return doorReply ??
         WorldDoorState(
           doorId: doorId,
-          state: (open ?? true) ? 'open' : 'closed',
+          state: locked != null
+              ? (locked ? 'locked' : 'closed')
+              : (open ?? true)
+              ? 'open'
+              : 'closed',
           revision: 2,
           pendingClose: true,
         );

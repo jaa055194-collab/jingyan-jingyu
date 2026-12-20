@@ -62,6 +62,9 @@ class _OfflineHomeScreenState extends State<OfflineHomeScreen>
   bool _paused = false;
   var _roomIndex = 0;
 
+  /// R3/W5：离线只读提示（页面误发互动请求时显示；常驻只读说明在 banner 中）。
+  String? _offlineNotice;
+
   @override
   void initState() {
     super.initState();
@@ -106,6 +109,7 @@ class _OfflineHomeScreenState extends State<OfflineHomeScreen>
         _home = home;
         _loading = false;
         _roomIndex = 0;
+        _offlineNotice = null;
       });
       _sendHome();
     } catch (error) {
@@ -174,6 +178,12 @@ class _OfflineHomeScreenState extends State<OfflineHomeScreen>
       case final Street3DStats stats:
         (widget.telemetry ?? Street3DTelemetryController.instance)
             .record(stats);
+      case Street3DInteract():
+        // R3/W5：离线内景只读。页面在 hello-ack.config.interactions=false 时
+        // 已禁用互动；即使收到请求也绝不本地假装占用/移动，只提示离线只读。
+        if (mounted) {
+          setState(() => _offlineNotice = street3dReasonText('offline'));
+        }
       case final Street3DPageError error:
         if (error.fatal) {
           setState(() => _problem = error);
@@ -282,6 +292,29 @@ class _OfflineHomeScreenState extends State<OfflineHomeScreen>
             right: JySpace.sm,
             child: SafeArea(child: _OfflineBanner(home: home)),
           ),
+          if (_offlineNotice != null)
+            Positioned(
+              left: JySpace.sm,
+              right: JySpace.sm,
+              bottom: 128,
+              child: SafeArea(
+                child: Material(
+                  key: const Key('offline-home-notice'),
+                  color: JyPalette.of(context).overlay.withValues(alpha: 0.96),
+                  borderRadius: BorderRadius.circular(JyRadius.md),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: JySpace.lg,
+                      vertical: JySpace.sm,
+                    ),
+                    child: Text(
+                      _offlineNotice!,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Positioned(
             left: JySpace.sm,
             right: JySpace.sm,
@@ -349,6 +382,12 @@ class _OfflineBanner extends StatelessWidget {
             ),
             for (final line in lines)
               Text(line, style: text.bodySmall?.copyWith(color: palette.text2)),
+            // R3/W5：离线内景只读——不提供物件互动，也不本地假装占用/搬动。
+            Text(
+              '离线只读：物件互动已停用，联网进入自己的家后可操作。',
+              key: const Key('offline-home-readonly'),
+              style: text.bodySmall?.copyWith(color: palette.text2),
+            ),
           ],
         ),
       ),

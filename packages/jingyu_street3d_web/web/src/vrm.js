@@ -271,6 +271,7 @@ export class VrmResidentActor {
         if (step > 1e-4) this.targetHeading = Math.atan2(dx, dz);
       }
     }
+    if (Number.isFinite(sample.yaw)) this.targetHeading = sample.yaw;
     this.lastX = sample.x;
     this.lastZ = sample.z;
     this.group.position.set(sample.x, Number.isFinite(sample.y) ? sample.y : 0, sample.z);
@@ -283,7 +284,8 @@ export class VrmResidentActor {
       return false;
     }
     let busy = Math.abs(diff) > 0.01;
-    if (busy) this.heading = wrapAngle(this.heading + diff * Math.min(1, dt * TURN_RATE));
+    if (dt <= 0) this.heading = this.targetHeading;
+    else if (busy) this.heading = wrapAngle(this.heading + diff * Math.min(1, dt * TURN_RATE));
     else this.heading = this.targetHeading;
     this.group.rotation.y = this.heading;
 

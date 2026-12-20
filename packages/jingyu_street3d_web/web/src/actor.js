@@ -54,6 +54,10 @@ export function staticPose(motion) {
     case 'talk':
     case 'chat':
       return 'wave';
+    case 'reach':
+    case 'carry':
+    case 'release':
+      return motion;
     default:
       return 'stand';
   }
@@ -236,6 +240,18 @@ export class ResidentActor {
       inner.position.set(0, 0.3, 0.5);
     } else if (pose === 'wave') {
       shoulders[0].rotation.z = -2.5;
+    } else if (pose === 'reach') {
+      // W5 fixed actions: programmatic arms only, no animation clip.
+      shoulders[0].rotation.x = -1.3;
+      shoulders[1].rotation.x = -1.3;
+    } else if (pose === 'carry') {
+      shoulders[0].rotation.x = -0.95;
+      shoulders[1].rotation.x = -0.95;
+      inner.position.y = 0.015;
+    } else if (pose === 'release') {
+      shoulders[0].rotation.x = -1.15;
+      shoulders[1].rotation.x = -1.15;
+      inner.rotation.x = 0.12;
     }
   }
 
@@ -254,6 +270,7 @@ export class ResidentActor {
         if (step > 1e-4) this.targetHeading = Math.atan2(dx, dz);
       }
     }
+    if (Number.isFinite(sample.yaw)) this.targetHeading = sample.yaw;
     this.lastX = sample.x;
     this.lastZ = sample.z;
     this.group.position.set(sample.x, Number.isFinite(sample.y) ? sample.y : 0, sample.z);
@@ -262,7 +279,9 @@ export class ResidentActor {
     this.setPose(walking ? 'walk' : staticPose(sample.motion));
     let busy = walking;
     const diff = wrapAngle(this.targetHeading - this.heading);
-    if (Math.abs(diff) > 0.01) {
+    if (dt <= 0) {
+      this.heading = this.targetHeading;
+    } else if (Math.abs(diff) > 0.01) {
       this.heading = wrapAngle(this.heading + diff * Math.min(1, dt * TURN_RATE));
       busy = true;
     } else {

@@ -10,16 +10,24 @@ import { CameraRig, overviewView, residentView, villaView, wrap } from './camera
 import { createInputController } from './controls.js';
 import { createDemoHost } from './demo-host.js';
 import { createDoorAuthority, resolveDoorAuthority } from './door-authority.js';
+import {
+  actionPrecondition, advanceAction, beginAction, cancelAction, createActionState, pendingLabel,
+  restoreActionState, settleAction,
+} from './fixed-actions.js';
 import { buildHome, homeCameraView } from './home.js';
 import { SnapshotInterpolator } from './interp.js';
 import { moveVector } from './joystick.js';
 import { configureLabels } from './label.js';
 import { DOOR, VILLA_BOX, assignSlots, localToStreet, plotOf, residentWorldPosition, selectResidents, streetBounds } from './lots.js';
+import {
+  actionForObject, applyInteraction, createObjectStore, getObject, listObjects, objectFlags,
+  objectVisualSpec, playerVisualVisible, preflightPlacement, reasonText, replaceObjects, restoreSafePoint,
+} from './objects.js';
 import { pickNearest } from './picking.js';
 import { createPlayer, reconcilePlayer, rememberPending, stepPlayer } from './player.js';
 import {
-  PROTOCOL_VERSION, cameraPayload, doorInteractPayload, enterHomePayload, helloPayload, inputPayload, readyPayload, roomChangePayload, statsPayload, summarizeErrors, tapPayload,
-  validateDoorState, validateFocus, validateHelloAck, validateHome, validateHomeRoom, validateLayout, validatePlayer, validatePresence, validateTheme, validateVrmModel,
+  PROTOCOL_VERSION, cameraPayload, doorInteractPayload, enterHomePayload, helloPayload, inputPayload, interactPayload, readyPayload, roomChangePayload, statsPayload, summarizeErrors, tapPayload,
+  validateDoorState, validateFocus, validateHelloAck, validateHome, validateHomeRoom, validateInteractState, validateLayout, validateObjectStateMessage, validatePlayer, validatePresence, validateTheme, validateVrmModel,
 } from './protocol.js';
 import { createStage } from './stage.js';
 import { adaptRenderScale, QUALITY_PROFILE_VERSION } from './quality.js';
@@ -70,7 +78,7 @@ const notice = document.getElementById('notice');
 const overviewButton = document.getElementById('overview');
 const params = new URLSearchParams(location.search);
 
-const config = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false, vrm: defaultVrmConfig() };
+const config = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false, interactions: false, vrm: defaultVrmConfig() };
 // The local player (v1.4): walked with the on-screen stick, reported to a host that advertises walk.
 const stick = { x: 0, y: 0, active: false, magnitude: 0 };
 const stickEl = document.getElementById('stick');
@@ -96,6 +104,20 @@ let selectedTarget = null;
 let doorHintOverride = null;
 let hintText = '';
 let homeResidentSignature = '';
+// W5 authoritative interaction state. Presentation context (sit/carry) changes only on a matching
+// host receipt or an atomic `home`; object flags/positions come only from full snapshots/receipts.
+let objectStore = createObjectStore();
+let actionState = createActionState();
+let safePoint = null;
+let placementGhost = null;
+let interactionHint = null; // { text, until, token }
+let hintSerial = 0;
+let requestSerial = 0;
+let interiorYaw = 0;
+// A disconnect clears the local seat/hold guess immediately. Object flags stay untouched until a
+// new home/object snapshot, but they are not resumed into a pose without an explicit new claim.
+let interactionSuspended = false;
+let controlGen = null;
 const flags = { acked: false, laidOut: false, paused: false, readyPending: false, restoredPending: false };
 const villas = new Map(); // spaceId -> { villa, space }; space is the applied layout entry with its slot
 const actors = new Map(); // residentId -> ResidentActor, only the residents on screen
@@ -160,6 +182,18 @@ function noteActionApplied(kind, key = '') {
   actions.applied += 1;
   actions.samples.push({ kind, ms: Math.round(Math.max(0, performance.now() - startedAt) * 10) / 10 });
   if (actions.samples.length > 50) actions.samples.shift();
+}
+
+function noteActionFailed(kind, key = '') {
+  if (!statsEnabled) return;
+  const exact = `${kind}:${key}`;
+  if (actions.pending.has(exact)) actions.pending.delete(exact);
+  else {
+    for (const k of actions.pending.keys()) {
+      if (k.startsWith(`${kind}:`)) { actions.pending.delete(k); break; }
+    }
+  }
+  actions.failed += 1;
 }
 
 // W6: content events of one interior instance. The generation is bumped on every exit, so a late
@@ -269,9 +303,25 @@ function demoConfig() {
 }
 
 function boot() {
-  const transport = hostTransport(window) ?? (params.get('demo') === '1'
-    ? createDemoHost({ config: demoConfig(), home: params.get('home') === '1', street: params.get('street') === '1', focus: params.get('focus'), w3: params.get('w3') === '1' })
-    : null);
+  let transport = hostTransport(window);
+  if (!transport && params.get('demo') === '1') {
+    const w5 = params.get('w5') === '1';
+    // W5 demo only: sessionStorage simulates the host's persisted object snapshot across a page
+    // reload. A real host always owns this snapshot; a browser session never drives production.
+    const storageKey = 'jingyu-w5-demo-state-v1';
+    const readW5 = () => {
+      try { return w5 ? JSON.parse(window.sessionStorage.getItem(storageKey) || 'null') : null; } catch { return null; }
+    };
+    const writeW5 = (state) => {
+      try { if (w5) window.sessionStorage.setItem(storageKey, JSON.stringify(state)); } catch { /* private mode */ }
+    };
+    transport = createDemoHost({
+      config: demoConfig(), home: params.get('home') === '1', street: params.get('street') === '1', focus: params.get('focus'),
+      w3: params.get('w3') === '1', w5, visitor: params.get('visitor') === '1',
+      loadW5: w5 ? readW5 : null, saveW5: w5 ? writeW5 : null,
+    });
+    if (w5) globalThis.__street3dDemo = transport;
+  }
   if (!transport) {
     showNotice(NOTICE.waiting);
     return;
@@ -333,8 +383,9 @@ function upgradeHomeToInterior() {
   home?.dispose();
   home = null;
   enterInterior();
-  // `home` may arrive before the manifest: apply its atomic door restore after the upgrade too.
+  // `home` may arrive before the manifest: apply its atomic door/object restore after the upgrade too.
   for (const door of homeSnapshot?.doors ?? []) applyDoorState(door);
+  applyHomeInteraction();
   counts = { shown: homeActors.size, culled: 0, unplaced: 0 };
   frameHome({ redraw: true });
 }
@@ -357,6 +408,8 @@ function handle(msg) {
   else if (msg.type === 'vrm-model') onVrmModel(p, msg.id);
   else if (msg.type === 'door-state') onDoorState(p, msg.id);
   else if (msg.type === 'home-presence') onHomePresence(p, msg.id);
+  else if (msg.type === 'object-state') onObjectState(p, msg.id);
+  else if (msg.type === 'interact-state') onInteractState(p, msg.id);
 }
 
 function reportErrors(errors, ref) {
@@ -445,8 +498,16 @@ function refreshPlayerVisual() {
   const old = playerActor;
   if (old) old.dispose();
   playerActor = createResidentActor({ id: 'local-player', spaceId: 'street', role: 'self', label: '我' });
-  playerActor.group.visible = sceneMode === 'street';
-  playerActor.update({ x: player.x, y: 0, z: player.z, motion: 'idle' }, 0);
+  // A VRM status refresh may arrive after entering the interior. Never hide the local player
+  // there: use its authoritative indoor position/pose instead of the street prediction.
+  const inside = sceneMode === 'home' && !!interiorPlayer;
+  const position = inside ? interiorPlayer : player;
+  playerActor.group.visible = playerVisualVisible(sceneMode, !!interiorPlayer);
+  playerActor.update({
+    x: position.x, y: 0, z: position.z,
+    motion: inside ? actionState.pose : 'idle',
+    ...(inside ? { yaw: interiorYaw } : {}),
+  }, 0);
   stage.scene.add(playerActor.group);
 }
 
@@ -458,6 +519,8 @@ function refreshHomeActors() {
 }
 
 function onPageHide() {
+  interactionSuspended = true;
+  cancelPendingInteraction('disconnect', { clearContext: true, notify: false });
   input.suspend('pagehide');
   vrmRuntime?.dispose();
   vrmRuntime = null;
@@ -483,6 +546,7 @@ function onHelloAck(p, ref) {
   Object.assign(config, r.config);
   flags.acked = true;
   stage.setQuality(config.quality);
+  interior?.setQuality?.(config.quality);
   resetAdaptive();
   if (!config.adaptiveResolution) stage.setRenderScale(1);
   applyTheme(config.theme);
@@ -628,8 +692,13 @@ function refreshResidents() {
 
 function onPause() {
   flags.paused = true;
+  // Explicit disconnect/pause releases the page's seat and hold prediction immediately. The host
+  // keeps a 30s visit reconnect window, but a seat is never resumed without a new claim.
+  interactionSuspended = true;
+  cancelPendingInteraction('disconnect', { clearContext: true, notify: true });
   stopFrames();
   interp.clear(performance.now());
+  updateHint();
 }
 
 function onResume() {
@@ -713,6 +782,162 @@ function setHint(text) {
   hintEl.hidden = !next;
 }
 
+// ---- W5 fixed-action presentation helpers ----
+
+const ROOM_NAMES = Object.freeze({
+  ldk: '客厅', corridor: '走廊', bed2: '次卧', study: '书房', guestbath: '客卫', laundry: '洗衣房',
+  master: '主卧', masterbath: '主卫', closet: '衣帽间', gallery: '画廊', foyer: '门厅', tea: '茶室',
+});
+const FURNITURE_NAMES = Object.freeze({
+  LivingArmchair: '扶手椅', DineChairS0: '餐椅', PlantLivingNE: '花盆', PlantLivingNW: '花盆',
+  CoffeeTable: '圆茶几', LivingSideTable: '边桌', Stool0: '吧凳', Stool1: '吧凳', Stool2: '吧凳',
+});
+
+function objectLabel(object) {
+  if (!object) return '物件';
+  if (object.kind === 'light') return `${ROOM_NAMES[object.roomId] ?? '房间'}的灯`;
+  const furnitureId = object.objectId.startsWith('furn:') ? object.objectId.slice(5) : object.objectId;
+  return FURNITURE_NAMES[furnitureId] ?? (object.kind === 'seat' ? '座椅' : '物件');
+}
+
+function interactionActionFor(object) {
+  return actionForObject(object, {
+    seatedObjectId: actionState.seatedObjectId,
+    heldObjectId: actionState.heldObjectId,
+    allowedInteractions: homeSnapshot?.visitor ? homeSnapshot.allowedInteractions : null,
+  });
+}
+
+function interactionScopeAllowed(action) {
+  if (!homeSnapshot?.visitor) return true;
+  const scope = action.startsWith('light.') ? 'light' : action.startsWith('seat.') ? 'seat' : 'item';
+  return Array.isArray(homeSnapshot.allowedInteractions) && homeSnapshot.allowedInteractions.includes(scope);
+}
+
+function objectContext() {
+  const objects = listObjects(objectStore);
+  const seat = objects.find((o) => o.kind === 'seat' && o.occupiedBySelf === true);
+  // A movable chair is a seat by kind but can still be carried like an item.
+  const held = objects.find((o) => o.heldBySelf === true && o.state === 'held');
+  return { seatedObjectId: seat?.objectId ?? null, heldObjectId: held?.objectId ?? null };
+}
+
+function setInteractionNotice(text, ms = 3200) {
+  if (!text) { interactionHint = null; return; }
+  const token = ++hintSerial;
+  interactionHint = { text, until: performance.now() + ms, token };
+  setTimeout(() => {
+    if (interactionHint?.token === token) {
+      interactionHint = null;
+      updateHint();
+      requestRender();
+    }
+  }, ms + 30);
+}
+
+function syncInteractionVisuals() {
+  if (!interior || !interiorManifest) return;
+  const selectedId = selectedTarget?.kind === 'object' ? selectedTarget.id : null;
+  const actor = interiorPlayer ? { x: interiorPlayer.x, z: interiorPlayer.z, yaw: interiorYaw } : null;
+  interior.setInteractionObjects(listObjects(objectStore), { selectedId, heldId: actionState.heldObjectId, actor });
+  interior.setGhost(placementGhost);
+}
+
+function landInteriorActor(landing) {
+  if (!landing || !interiorPlayer || !interior || !interiorManifest) return;
+  if (landing.roomId && landing.roomId !== currentCell && interiorManifest.rooms.some((room) => room.id === landing.roomId)) {
+    setCell(landing.roomId, { report: false });
+  }
+  interiorPlayer.x = landing.x;
+  interiorPlayer.z = landing.z;
+  interiorPlayer.moving = false;
+  if (Number.isFinite(landing.yaw)) interiorYaw = landing.yaw;
+  if (playerActor) {
+    playerActor.update({ x: interiorPlayer.x, y: 0, z: interiorPlayer.z, motion: actionState.pose, yaw: interiorYaw }, 0);
+  }
+}
+
+function cancelPendingInteraction(reason, { clearContext = false, notify = true } = {}) {
+  const hadPending = !!actionState.pending;
+  if (hadPending) noteActionFailed('interact', actionState.pending.requestId);
+  if (hadPending || clearContext) {
+    actionState = cancelAction(actionState, reason, { clearContext });
+    placementGhost = null;
+    interior?.setGhost(null);
+    syncInteractionVisuals();
+    if (notify) setInteractionNotice(reasonText(reason));
+  }
+}
+
+function actionLabelFor(action, object) {
+  if (action === 'light.toggle') return object?.state === 'on' ? '关灯' : '开灯';
+  if (action === 'seat.sit') return '坐下';
+  if (action === 'seat.stand') return '起身';
+  if (action === 'item.pick') return '拿起';
+  if (action === 'item.place') return '放下';
+  if (object?.kind === 'seat' && object.state === 'occupied') return '座位已有人';
+  if (object?.state === 'held') return '物件被拿起';
+  return '不可用';
+}
+
+function updateInteractionButton() {
+  if (!interactEl) return;
+  let label = '互动';
+  let disabled = bridge?.dead === true || interactionSuspended;
+  if (actionState.pending) {
+    label = pendingLabel(actionState.pending.action);
+    disabled = true;
+  } else if (actionState.seatedObjectId) {
+    label = '起身';
+  } else if (actionState.heldObjectId) {
+    label = '放下';
+  } else if (selectedTarget?.kind === 'object') {
+    const object = getObject(objectStore, selectedTarget.id);
+    const action = interactionActionFor(object);
+    label = actionLabelFor(action, object);
+    if (!action || !config.interactions) disabled = true;
+  }
+  if (interactEl.textContent !== label) interactEl.textContent = label;
+  interactEl.disabled = disabled;
+}
+
+function applyHomeInteraction() {
+  if (!homeSnapshot) return;
+  objectStore = createObjectStore();
+  objectStore = replaceObjects(objectStore, {
+    objects: homeSnapshot.objects ?? [],
+    layoutVersion: homeSnapshot.layoutVersion ?? 0,
+    generation: homeSnapshot.generation ?? 0,
+  }).store;
+  safePoint = restoreSafePoint(homeSnapshot.safePoint, null);
+  controlGen = homeSnapshot.controlGen ?? null;
+  interactionSuspended = false;
+  actionState = restoreActionState(objectContext());
+  placementGhost = null;
+  interior?.setGhost(null);
+  if (actionState.seatedObjectId) {
+    const seat = getObject(objectStore, actionState.seatedObjectId);
+    if (seat && seat.roomId === currentCell && Number.isFinite(seat.x) && Number.isFinite(seat.z)) {
+      landInteriorActor({ roomId: seat.roomId, x: seat.x, z: seat.z, yaw: seat.yaw ?? interiorYaw });
+    }
+  } else if (playerActor && interiorPlayer) {
+    playerActor.update({ x: interiorPlayer.x, y: 0, z: interiorPlayer.z, motion: actionState.pose, yaw: interiorYaw }, 0);
+  }
+  syncInteractionVisuals();
+}
+
+function reconcileObjectContext() {
+  if (actionState.pending || interactionSuspended) return;
+  const context = objectContext();
+  let seated = actionState.seatedObjectId;
+  let held = actionState.heldObjectId;
+  if (seated && !context.seatedObjectId) seated = null;
+  if (held && !context.heldObjectId) held = null;
+  if (seated !== actionState.seatedObjectId || held !== actionState.heldObjectId) {
+    actionState = restoreActionState({ seatedObjectId: seated, heldObjectId: held });
+  }
+}
+
 function clearHome() {
   // Invalidate this interior's callbacks before anything is disposed.
   homeGeneration += 1;
@@ -726,6 +951,14 @@ function clearHome() {
   homeResidentSignature = '';
   selectedTarget = null;
   doorHintOverride = null;
+  objectStore = createObjectStore();
+  actionState = createActionState();
+  safePoint = null;
+  placementGhost = null;
+  interactionHint = null;
+  interactionSuspended = false;
+  controlGen = null;
+  interiorYaw = 0;
   for (const actor of homeActors.values()) actor.dispose();
   homeActors.clear();
   home?.dispose();
@@ -786,8 +1019,9 @@ function onHome(p, ref) {
   setStreetVisible(false);
   if (interiorManifest) {
     enterInterior();
-    // Atomic re-entry restore: the host may include the current door objects in `home`.
+    // Atomic re-entry restore: the host may include the current door/object/safePoint state in `home`.
     for (const door of r.home.doors ?? []) applyDoorState(door);
+    applyHomeInteraction();
   } else {
     home = buildHome(r.home.space, { theme: config.theme, roomId: r.home.roomId });
     stage.scene.add(home.group);
@@ -796,6 +1030,8 @@ function onHome(p, ref) {
   counts = { shown: homeActors.size, culled: 0, unplaced: 0 };
   flags.laidOut = true;
   frameHome({ redraw: true, resetCamera: true });
+  updateHint();
+  requestRender();
 }
 
 // Multi-cell interior: build the procedural cells/doors, spawn the player just inside the entry
@@ -805,8 +1041,10 @@ function enterInterior() {
   doorAuthority = createDoorAuthority();
   const entry = interiorManifest.doors.find((d) => d.connects.includes('outside')) ?? interiorManifest.doors[0];
   const defaultCell = entry.connects.find((c) => c !== 'outside') ?? interiorManifest.rooms[0].id;
-  // Host-selected room first (re-entry), then ?cell=<id> (demo/evidence), then the entry cell.
-  const requested = [homeSnapshot?.roomId, params.get('cell')].find((id) => interiorManifest.rooms.some((r) => r.id === id));
+  // Host-selected room first, then the recovered safe point's room; ?cell= is an explicit
+  // demo/evidence override only (the real host never needs a page-side room hint).
+  const safe = restoreSafePoint(homeSnapshot?.safePoint, null);
+  const requested = [params.get('cell'), safe?.roomId, safe?.cellId, homeSnapshot?.roomId].find((id) => interiorManifest.rooms.some((r) => r.id === id));
   currentCell = requested ?? defaultCell;
   // W6: the real spawn room is known before the interior is built, so its first cell set is
   // planned once (no "first manifest room, then the real room" double load).
@@ -815,19 +1053,25 @@ function enterInterior() {
     theme: config.theme,
     useAssets: params.get('assets') !== '0',
     initialCell: currentCell,
+    quality: config.quality,
     onAssets: interiorAssetsListener(generation),
   });
   stage.scene.add(interior.group);
   const startDoor = interiorManifest.doors.find((d) => d.openDeg !== null && d.connects.includes(currentCell) && !d.connects.includes('outside'))
     ?? interiorManifest.doors.find((d) => d.connects.includes(currentCell));
-  const spawn = startDoor ? spawnInside(interiorManifest, startDoor, currentCell) : spawnInside(interiorManifest, entry, currentCell);
+  const doorSpawn = startDoor ? spawnInside(interiorManifest, startDoor, currentCell) : spawnInside(interiorManifest, entry, currentCell);
+  const safeHere = safe && Number.isFinite(safe.x) && Number.isFinite(safe.z)
+    && (!safe.roomId || safe.roomId === currentCell) && (!safe.cellId || safe.cellId === currentCell);
+  const spawn = safeHere ? { x: safe.x, z: safe.z } : doorSpawn;
+  interiorYaw = safeHere && Number.isFinite(safe.yaw) ? safe.yaw : 0;
   interiorPlayer = createPlayer(spawn.x, spawn.z);
   if (playerActor) {
     playerActor.group.visible = true;
-    playerActor.update({ x: spawn.x, y: 0, z: spawn.z, motion: 'idle' }, 0);
+    playerActor.update({ x: spawn.x, y: 0, z: spawn.z, motion: 'idle', yaw: interiorYaw }, 0);
   }
   addHomeActors();
   setControlsVisible(true);
+  syncInteractionVisuals();
 }
 
 // Switch the active cell (door passage or home-room); clear held input so it cannot carry across
@@ -839,8 +1083,12 @@ function setCell(roomId, { report = true, reposition = false } = {}) {
   selectedTarget = null;
   doorHintOverride = null;
   pendingInputs.length = 0;
+  if (actionState.pending) cancelPendingInteraction('pause', { notify: true });
+  placementGhost = null;
   currentCell = roomId;
   interior.setCells(loadedCells(interiorManifest, roomId));
+  interior.setSelectedObject(null);
+  interior.setGhost(null);
   if (reposition && interiorPlayer) {
     const room = interiorManifest.rooms.find((r) => r.id === roomId);
     const anchor = interiorManifest.anchors?.rooms?.[roomId];
@@ -883,6 +1131,7 @@ function addHomeActors() {
   const room = interiorManifest?.rooms.find((r) => r.id === currentCell);
   for (const resident of homeSnapshot.residents) {
     if (interior && resident.role === 'self') continue;
+    if (interior && homeSnapshot.viewerId && resident.residentId === homeSnapshot.viewerId) continue;
     if (homeActors.has(resident.residentId)) continue;
     const actor = createResidentActor({
       id: resident.residentId,
@@ -910,6 +1159,7 @@ function applyHomeResidents(list) {
   const keep = new Set();
   for (const resident of list) {
     if (interior && resident.role === 'self') continue;
+    if (interior && homeSnapshot.viewerId && resident.residentId === homeSnapshot.viewerId) continue;
     keep.add(resident.residentId);
     const { x, z } = placeHomeResident(resident, room);
     let actor = homeActors.get(resident.residentId);
@@ -935,8 +1185,9 @@ function onHomePresence(p, ref) {
   const r = validatePresence({ t: Number.isFinite(p?.t) ? p.t : 1, residents: p?.residents });
   reportErrors(r.errors, ref);
   if (!r.residents) return;
+  const residentRoles = homeSnapshot?.visitor ? ['self', 'own_ai', 'friend', 'visitor'] : ['self', 'own_ai'];
   const residents = r.residents
-    .filter((resident) => resident.spaceId === homeSnapshot?.space.spaceId && (resident.role === 'self' || resident.role === 'own_ai'))
+    .filter((resident) => resident.spaceId === homeSnapshot?.space.spaceId && residentRoles.includes(resident.role))
     .slice(0, config.maxResidents);
   const signature = residents.map((r) => `${r.residentId}|${r.role}|${r.label ?? ''}|${r.x.toFixed(2)}|${r.z.toFixed(2)}|${r.motion}`).join(';');
   if (signature === homeResidentSignature) return;
@@ -1025,6 +1276,209 @@ function onDoorState(p, ref) {
   interior?.applyDoorAngles();
   updateHint();
   requestRender();
+}
+
+// ---- W5 authoritative objects and fixed actions ----
+
+// host -> page object-state: a full snapshot. Stale generation/layout is ignored as a whole and a
+// stale per-object revision cannot rewind an entry. Pending actions keep their presentation until
+// their own receipt; a released claim clears a stale local pose after a reconnect/recovery.
+function onObjectState(p, ref) {
+  const r = validateObjectStateMessage(p);
+  reportErrors(r.errors, ref);
+  if (!Array.isArray(p?.objects) || r.layoutVersion === null || r.generation === null) return;
+  const applied = replaceObjects(objectStore, { objects: r.objects, layoutVersion: r.layoutVersion, generation: r.generation });
+  if (!applied.applied) return;
+  objectStore = applied.store;
+  reconcileObjectContext();
+  if (selectedTarget?.kind === 'object' && !getObject(objectStore, selectedTarget.id)) selectedTarget = null;
+  if (!actionState.heldObjectId) { placementGhost = null; interior?.setGhost(null); }
+  if (actionState.seatedObjectId) {
+    const seat = getObject(objectStore, actionState.seatedObjectId);
+    if (seat && seat.roomId === currentCell) { /* the host owns safePoint; keep the home value */ }
+  }
+  syncInteractionVisuals();
+  updateInteractionButton();
+  updateHint();
+  requestRender();
+}
+
+// host -> page interact-state: the terminal receipt for the one pending request. Late receipts
+// with an old/absent requestId are dropped; only a matching completed receipt lands/claims/moves.
+function onInteractState(p, ref) {
+  const r = validateInteractState(p);
+  reportErrors(r.errors, ref);
+  if (!r.receipt) return;
+  const receipt = r.receipt;
+  const pending = actionState.pending;
+  if (!pending) return;
+  if (receipt.requestId && receipt.requestId !== pending.requestId) return;
+  if (receipt.action !== pending.action || receipt.objectId !== pending.objectId) return;
+  // GPT delta: an echo from an older object/control generation is a late packet, not a result for
+  // the current claim. A newer object generation is accepted; the full object-state follows it.
+  if (Number.isInteger(receipt.generation) && receipt.generation < objectStore.generation) return;
+  if (Number.isInteger(receipt.controlGen) && controlGen !== null && receipt.controlGen !== controlGen) return;
+  if (Number.isInteger(receipt.controlGen) && controlGen === null) controlGen = receipt.controlGen;
+  if (Number.isInteger(receipt.generation) && receipt.generation > objectStore.generation) {
+    objectStore = { ...objectStore, generation: receipt.generation };
+  }
+  const requestId = pending.requestId;
+  const now = performance.now();
+  const settled = settleAction(actionState, receipt, now);
+  if (!settled.applied) return;
+  actionState = settled.state;
+  if (receipt.status === 'completed') {
+    objectStore = applyInteraction(objectStore, receipt).store;
+    noteActionApplied('interact', requestId);
+    placementGhost = null;
+    interior?.setGhost(null);
+    if (receipt.action === 'seat.sit') {
+      if (receipt.landing) landInteriorActor(receipt.landing);
+      setInteractionNotice('已坐下');
+    } else if (receipt.action === 'seat.stand') {
+      if (receipt.landing) landInteriorActor(receipt.landing);
+      setInteractionNotice('已起身');
+    } else if (receipt.action === 'item.pick') {
+      selectedTarget = null;
+      interior?.setSelectedObject(null);
+      setInteractionNotice('已拿起，点地面选择落点', 4200);
+    } else if (receipt.action === 'item.place') {
+      setInteractionNotice('已放下');
+    } else if (receipt.action === 'light.toggle') {
+      setInteractionNotice(receipt.state === 'on' ? '已开灯' : '已关灯');
+    }
+  } else {
+    noteActionFailed('interact', requestId);
+    if (receipt.action === 'item.place' && placementGhost) {
+      // Show the rejected ghost in red briefly, then cancel it. The item stays at its authoritative
+      // position and the actor recovers to carry; nothing local is moved.
+      placementGhost = { ...placementGhost, valid: false, reject: true, expiresAt: now + 5000 };
+      interior?.setGhost(placementGhost);
+    } else {
+      placementGhost = null;
+      interior?.setGhost(null);
+    }
+    setInteractionNotice(reasonText(receipt.reason), 6000);
+  }
+  syncInteractionVisuals();
+  updateInteractionButton();
+  updateHint();
+  requestRender();
+}
+
+function placementPrecheck(held, target) {
+  if (!interiorManifest || !interiorPlayer || !held) return { ok: false, reason: 'no_landing', landing: null };
+  const room = interiorManifest.rooms.find((r) => r.id === currentCell);
+  if (!room) return { ok: false, reason: 'room_not_found', landing: null };
+  const spec = objectVisualSpec(held, interiorManifest);
+  const doorZones = [];
+  for (const door of interiorManifest.doors) {
+    if (!door.connects.includes(currentCell)) continue;
+    const span = doorSpan(door);
+    const line = doorLine(door);
+    doorZones.push(span.alongX
+      ? { minX: span.lo, maxX: span.hi, minZ: line - 0.08, maxZ: line + 0.08 }
+      : { minX: line - 0.08, maxX: line + 0.08, minZ: span.lo, maxZ: span.hi });
+  }
+  return preflightPlacement({
+    target, actor: { x: interiorPlayer.x, z: interiorPlayer.z, roomId: currentCell },
+    room: { id: room.id, minX: room.minX, maxX: room.maxX, minZ: room.minZ, maxZ: room.maxZ },
+    item: { objectId: held.objectId, roomId: held.roomId, halfX: spec.halfX, halfZ: spec.halfZ, furnitureId: spec.furnitureId },
+    furniture: interiorManifest.furniture, objects: listObjects(objectStore), doorZones,
+  });
+}
+
+// Sends one fixed action; no local authority changes until the matching interact-state arrives.
+function requestAction(action, object, { target = null, precheck = null } = {}) {
+  if (!bridge || bridge.dead || !object) return false;
+  if (interactionSuspended) {
+    setInteractionNotice(reasonText('disconnect'));
+    updateHint();
+    return false;
+  }
+  if (!config.interactions) {
+    setInteractionNotice('当前版本不支持物件互动', 3600);
+    updateHint();
+    return false;
+  }
+  if (!interactionScopeAllowed(action)) {
+    setInteractionNotice(reasonText('forbidden'));
+    updateHint();
+    return false;
+  }
+  const requestId = `req-${++requestSerial}`;
+  const request = { requestId, action, objectId: object.objectId };
+  const precondition = actionPrecondition(actionState, request);
+  if (precondition) {
+    setInteractionNotice(reasonText(precondition));
+    updateHint();
+    return false;
+  }
+  if ((action === 'seat.sit' || action === 'item.pick') && interiorPlayer) {
+    const dist = Math.hypot(interiorPlayer.x - (object.x ?? 0), interiorPlayer.z - (object.z ?? 0));
+    if (dist > 1.5 + 1e-9) {
+      setInteractionNotice(reasonText('too_far'));
+      updateHint();
+      return false;
+    }
+  }
+  if (action === 'item.place' && (!target || !Number.isFinite(target.x) || !Number.isFinite(target.z))) {
+    setInteractionNotice('先点地面选择落点', 3000);
+    updateHint();
+    return false;
+  }
+  const started = beginAction(actionState, request, performance.now());
+  if (!started.ok) {
+    setInteractionNotice(reasonText(started.reason));
+    updateHint();
+    return false;
+  }
+  actionState = started.state;
+  let payloadTarget = null;
+  if (action === 'item.place') {
+    const spec = objectVisualSpec(object, interiorManifest);
+    const yaw = Number.isFinite(target.yaw) ? target.yaw : interiorYaw;
+    payloadTarget = { x: target.x, z: target.z, yaw };
+    placementGhost = {
+      x: target.x, z: target.z, yaw, valid: precheck?.ok !== false, reason: precheck?.reason ?? null,
+      halfX: spec.halfX, halfZ: spec.halfZ, expiresAt: 0,
+    };
+    interior?.setGhost(placementGhost);
+  }
+  bridge.send('interact', interactPayload({
+    requestId, action, objectId: object.objectId,
+    ...(payloadTarget ? { target: payloadTarget } : {}),
+    ...(action.startsWith('seat.') ? { slotId: object.slotId ?? '0' } : {}),
+    expectedObjectRevision: object.revision,
+    layoutVersion: objectStore.layoutVersion,
+    generation: objectStore.generation,
+    ...(controlGen !== null ? { controlGen } : {}),
+  }));
+  noteActionSubmitted('interact', requestId);
+  syncInteractionVisuals();
+  updateHint();
+  requestRender();
+  return true;
+}
+
+function submitPlacement(target) {
+  if (actionState.pending || !actionState.heldObjectId) return;
+  const held = getObject(objectStore, actionState.heldObjectId);
+  if (!held) return;
+  const yaw = Number.isFinite(target.yaw) ? target.yaw : interiorYaw;
+  const checked = placementPrecheck(held, { x: target.x, z: target.z, yaw });
+  requestAction('item.place', held, { target: { x: target.x, z: target.z, yaw }, precheck: checked });
+}
+
+function tapGroundForPlacement(clientX, clientY) {
+  if (!actionState.heldObjectId || actionState.pending) return;
+  const ray = tapRay(clientX, clientY);
+  if (!ray || ray.dir.y >= -1e-4) return;
+  const t = -ray.origin.y / ray.dir.y;
+  if (!Number.isFinite(t) || t <= 0 || t > 16) return;
+  const x = Math.round((ray.origin.x + ray.dir.x * t) * 1000) / 1000;
+  const z = Math.round((ray.origin.z + ray.dir.z * t) * 1000) / 1000;
+  submitPlacement({ x, z, yaw: interiorYaw });
 }
 
 // ---- camera ----
@@ -1317,14 +1771,47 @@ function step(now) {
       if (!s.settled && visible) busy = true;
     }
   } else if (sceneMode === 'home' && interior && interiorPlayer) {
+    // W5: advance presentation timers (never authority) and cancel a rejected ghost after its
+    // short red feedback window. A pending action or an authoritative sit locks walking.
+    const pendingBefore = actionState.pending;
+    const advanced = advanceAction(actionState, now);
+    if (advanced !== actionState) {
+      actionState = advanced;
+      if (pendingBefore && !actionState.pending) {
+        noteActionFailed('interact', pendingBefore.requestId);
+        placementGhost = null;
+        interior.setGhost(null);
+        setInteractionNotice(reasonText(actionState.lastReceipt?.reason || 'timeout'));
+      }
+      busy = true;
+    }
+    if (placementGhost?.reject && now >= placementGhost.expiresAt) {
+      placementGhost = null;
+      interior.setGhost(null);
+      busy = true;
+    } else if (placementGhost?.reject) {
+      busy = true; // keep drawing until the red rejection marker is cancelled
+    }
     // Interior walking: collide with walls / furniture / closed doors of the loaded cells, and
     // switch cell when the player passes through an open doorway. The same stick only moves the
     // character; the third-person chase camera follows inside the current room.
-    const move = moveVector(stick, rig.view.az);
+    const movementLocked = !!actionState.pending || !!actionState.seatedObjectId;
+    const move = movementLocked ? { x: 0, z: 0 } : moveVector(stick, rig.view.az);
     const world = interiorWorld(interiorManifest, doorStates, interior.cells);
     const before = roomAt(interiorManifest, interiorPlayer.x, interiorPlayer.z);
+    const beforeX = interiorPlayer.x;
+    const beforeZ = interiorPlayer.z;
     stepPlayer(interiorPlayer, move, dt, world);
-    const after = roomAt(interiorManifest, interiorPlayer.x, interiorPlayer.z);
+    let after = roomAt(interiorManifest, interiorPlayer.x, interiorPlayer.z);
+    // Carrying stays inside the current room: a doorway crossing is rolled back, not a silent
+    // cross-room transport (host only accepts same-room placements).
+    if (actionState.heldObjectId && after && after !== before) {
+      interiorPlayer.x = beforeX;
+      interiorPlayer.z = beforeZ;
+      interiorPlayer.moving = false;
+      after = before;
+      setInteractionNotice('手里拿着东西，先放下再换房间', 2600);
+    }
     let switched = false;
     if (after && after !== before && after !== currentCell) {
       const door = passageDoor(interiorManifest, doorStates, before, after);
@@ -1342,9 +1829,14 @@ function step(now) {
       stopInputPending = false;
     }
     if (playerActor) {
-      if (playerActor.update({ x: interiorPlayer.x, y: 0, z: interiorPlayer.z, motion: interiorPlayer.moving ? 'walk' : 'idle' }, dt, { visible: true })) busy = true;
+      const motion = interiorPlayer.moving ? 'walk' : actionState.pose;
+      const sample = { x: interiorPlayer.x, y: 0, z: interiorPlayer.z, motion };
+      if (!interiorPlayer.moving) sample.yaw = interiorYaw;
+      if (playerActor.update(sample, dt, { visible: true })) busy = true;
+      if (interiorPlayer.moving) interiorYaw = playerActor.heading;
     }
     if (interiorPlayer.moving) busy = true;
+    if (actionState.heldObjectId) interior.setHeldActor({ x: interiorPlayer.x, z: interiorPlayer.z, yaw: interiorYaw });
     if (config.walk && !switched) {
       if (interiorPlayer.moving && now - lastInput >= INPUT_INTERVAL_MS) {
         stopInputPending = false;
@@ -1543,12 +2035,16 @@ function onPlayer(p, ref) {
       setCell(correction.cellId, { report: false });
     }
     const result = reconcilePlayer(interiorPlayer, correction, pendingInputs);
+    if (Number.isFinite(correction.yaw)) interiorYaw = correction.yaw;
     if (playerActor) {
-      playerActor.update({
+      const sample = {
         x: interiorPlayer.x, y: 0, z: interiorPlayer.z,
-        motion: interiorPlayer.moving ? 'walk' : 'idle',
-      }, 0);
+        motion: interiorPlayer.moving ? 'walk' : actionState.pose,
+      };
+      if (!interiorPlayer.moving) sample.yaw = interiorYaw;
+      playerActor.update(sample, 0);
     }
+    if (actionState.heldObjectId) interior.setHeldActor({ x: interiorPlayer.x, z: interiorPlayer.z, yaw: interiorYaw });
     noteActionApplied('input', correction.seq);
     if (result.distance > 0 || result.snapped || correction.cellId) {
       requestRender();
@@ -1593,7 +2089,20 @@ function nearestInteriorDoor() {
 
 function selectionText(selected) {
   if (!selected) return '';
-  if (selected.kind === 'door') return `${isDoorOpen(doorStates, selected.id) ? '关门' : '开门'} · ${doorLabel(selected.id)}`;
+  if (selected.kind === 'door') {
+    if (doorAuthority.locked.get(selected.id)) return `已锁定 · ${doorLabel(selected.id)}`;
+    return `${isDoorOpen(doorStates, selected.id) ? '关门' : '开门'} · ${doorLabel(selected.id)}`;
+  }
+  if (selected.kind === 'object') {
+    const object = getObject(objectStore, selected.id);
+    if (!object) return '';
+    const action = interactionActionFor(object);
+    if (action) return `${actionLabelFor(action, object)} · ${objectLabel(object)}`;
+    if (object.kind === 'seat' && object.state === 'occupied') return `座位已有人 · ${objectLabel(object)}`;
+    if (object.state === 'held') return `物件被拿起 · ${objectLabel(object)}`;
+    if (homeSnapshot?.visitor && object.kind === 'item') return `访客不能拿放 · ${objectLabel(object)}`;
+    return `暂不可用 · ${objectLabel(object)}`;
+  }
   if (selected.kind === 'furniture') return '查看 · 家具';
   if (selected.kind === 'resident') return `互动 · ${selected.label || '居民'}`;
   return '';
@@ -1602,15 +2111,29 @@ function selectionText(selected) {
 // One consistent hint derived from the same authoritative door state, player position and
 // nearest target that drive collision and interaction on every device.
 function updateHint() {
+  updateInteractionButton();
   if (sceneMode === 'home' && interior && interiorPlayer) {
     if (stick.active) { setHint(''); return; }
+    if (interactionSuspended) {
+      setHint(reasonText('disconnect'));
+      return;
+    }
+    if (interactionHint) {
+      if (performance.now() < interactionHint.until) { setHint(interactionHint.text); return; }
+      interactionHint = null;
+    }
     if (selectedTarget?.kind === 'door') {
       // A door selection is proximity-bound: walking away retires it so it can never pin a hint.
       const selected = interiorManifest.doors.find((d) => d.id === selectedTarget.id);
       const center = selected ? doorCenter(selected) : null;
       if (!center || Math.hypot(center.x - interiorPlayer.x, center.z - interiorPlayer.z) > INTERACT_RANGE) {
         selectedTarget = null;
+        interior.setSelectedObject(null);
       }
+    }
+    if (selectedTarget?.kind === 'object' && !getObject(objectStore, selectedTarget.id)) {
+      selectedTarget = null;
+      interior.setSelectedObject(null);
     }
     if (doorHintOverride) {
       const near = nearestInteriorDoor();
@@ -1622,9 +2145,27 @@ function updateHint() {
       // leaving a permanent banner over every other room.
       doorHintOverride = null;
     }
+    if (actionState.pending) {
+      setHint(pendingLabel(actionState.pending.action));
+      return;
+    }
+    if (actionState.heldObjectId) {
+      setHint('点地面选择落点');
+      return;
+    }
+    if (selectedTarget?.kind === 'object') {
+      setHint(selectionText(selectedTarget));
+      return;
+    }
+    if (actionState.seatedObjectId) {
+      setHint('已坐下 · 点「起身」');
+      return;
+    }
     const door = nearestInteriorDoor();
     if (door) {
-      setHint(`${isDoorOpen(doorStates, door.id) ? '关门' : '开门'} · ${doorLabel(door.id)}`);
+      setHint(doorAuthority.locked.get(door.id)
+        ? `已锁定 · ${doorLabel(door.id)}`
+        : `${isDoorOpen(doorStates, door.id) ? '关门' : '开门'} · ${doorLabel(door.id)}`);
       return;
     }
     if (selectedTarget) { setHint(selectionText(selectedTarget)); return; }
@@ -1681,6 +2222,12 @@ function nearestTarget() {
 // Optimistic local toggle followed by the host-authoritative door-state; a denial/pending close
 // arrives as a later door-state and is rendered from that, never from local guesswork alone.
 function toggleDoorFromPage(doorId) {
+  if (doorAuthority.locked.get(doorId)) {
+    doorHintOverride = { doorId, text: '门已锁定，暂时打不开' };
+    selectedTarget = { kind: 'door', id: doorId };
+    updateHint();
+    return;
+  }
   const open = !isDoorOpen(doorStates, doorId);
   toggleDoor(doorStates, doorId);
   interior.applyDoorAngles();
@@ -1694,11 +2241,36 @@ function toggleDoorFromPage(doorId) {
   requestRender();
 }
 
-// Interact: interior doors toggle locally and report door-interact; the own villa's front door
-// requests entry (enter-home); other taps are reported for the host to interpret.
+// Interact: in the interior the selected object / seated / held context takes priority over the
+// nearest door. Object actions go through the fixed-action machine and wait for the host receipt.
 function onInteract() {
   if (bridge.dead) return;
   if (sceneMode === 'home' && interior && interiorPlayer) {
+    if (actionState.pending) return;
+    if (actionState.seatedObjectId) {
+      const seat = getObject(objectStore, actionState.seatedObjectId);
+      if (seat) requestAction('seat.stand', seat);
+      return;
+    }
+    if (actionState.heldObjectId) {
+      if (placementGhost) submitPlacement({ x: placementGhost.x, z: placementGhost.z, yaw: placementGhost.yaw });
+      else setInteractionNotice('点地面选择落点', 3000);
+      updateHint();
+      return;
+    }
+    if (selectedTarget?.kind === 'object') {
+      const object = getObject(objectStore, selectedTarget.id);
+      if (object) {
+        const action = interactionActionFor(object);
+        if (action) requestAction(action, object);
+        else if (homeSnapshot?.visitor && object.kind === 'item') setInteractionNotice(reasonText('forbidden'));
+        else if (object.kind === 'seat' && object.state === 'occupied') setInteractionNotice(reasonText('seat_occupied'));
+        else if (object.state === 'held') setInteractionNotice(reasonText('item_held'));
+        else setInteractionNotice('现在不能这样做');
+        updateHint();
+        return;
+      }
+    }
     const t = nearestTarget();
     if (!t || t.kind !== 'door') return;
     toggleDoorFromPage(t.id);
@@ -1767,7 +2339,7 @@ function tapRay(clientX, clientY) {
   };
 }
 
-// All interior pick targets: doors, furniture and the other residents, as pure AABBs/spheres.
+// All interior pick targets: doors, W5 objects, non-interactive furniture and other residents.
 function interiorTargets() {
   const targets = [];
   const cells = new Set(interior?.cells ?? [currentCell]);
@@ -1780,8 +2352,27 @@ function interiorTargets() {
       : { minX: line - 0.24, maxX: line + 0.24, minY: 0, maxY: interiorManifest.doorHeight, minZ: span.lo, maxZ: span.hi };
     targets.push({ id: d.id, kind: 'door', box, label: doorLabel(d.id) });
   }
+  const interactiveFurniture = new Set();
+  for (const object of listObjects(objectStore)) {
+    if (!cells.has(object.roomId)) continue;
+    if (object.heldBySelf === true || object.state === 'held') continue;
+    const spec = objectVisualSpec(object, interiorManifest);
+    if (spec.kind === 'light') {
+      // A small ceiling fixture sphere: the virtual light must not occlude floor objects behind it.
+      targets.push({
+        id: object.objectId, kind: 'object', label: objectLabel(object),
+        sphere: { x: spec.x, y: Math.max(1.8, interiorManifest.wallHeight - 0.42), z: spec.z, r: 0.2 },
+      });
+      continue;
+    }
+    targets.push({
+      id: object.objectId, kind: 'object', label: objectLabel(object),
+      box: { minX: spec.x - spec.halfX - 0.08, maxX: spec.x + spec.halfX + 0.08, minY: 0, maxY: Math.max(0.45, spec.height || 0.9) + 0.08, minZ: spec.z - spec.halfZ - 0.08, maxZ: spec.z + spec.halfZ + 0.08 },
+    });
+    if (spec.furnitureId) interactiveFurniture.add(spec.furnitureId);
+  }
   for (const f of interiorManifest.furniture) {
-    if (!cells.has(f.room) || f.height < 0.18) continue;
+    if (!cells.has(f.room) || f.height < 0.18 || interactiveFurniture.has(f.id)) continue;
     targets.push({
       id: f.id, kind: 'furniture', label: '家具',
       box: { minX: f.minX, maxX: f.maxX, minY: 0, maxY: f.height, minZ: f.minZ, maxZ: f.maxZ },
@@ -1813,16 +2404,36 @@ function interiorWallOccluders() {
 
 function tapInterior(clientX, clientY) {
   if (!interior || !interiorManifest || !interiorPlayer) return;
+  // While holding an item, a tap proposes a landing on the ground; local precheck is only UX.
+  if (actionState.heldObjectId) {
+    tapGroundForPlacement(clientX, clientY);
+    return;
+  }
   const ray = tapRay(clientX, clientY);
   if (!ray) return;
-  const hit = pickNearest(ray.origin, ray.dir, interiorTargets(), { maxDistance: 9, occluders: interiorWallOccluders() });
+  const targets = interiorTargets();
+  const occluders = interiorWallOccluders();
+  // Object taps win over the virtual ceiling light and a resident in front of them: the light is
+  // a thin fixture and must never make a visible seat/item unselectable.
+  const objectTargets = targets.filter((target) => target.kind === 'object' && !String(target.id).startsWith('light:'));
+  let hit = pickNearest(ray.origin, ray.dir, objectTargets, { maxDistance: 9, occluders });
+  if (!hit) hit = pickNearest(ray.origin, ray.dir, targets.filter((target) => target.kind === 'object' && String(target.id).startsWith('light:')), { maxDistance: 9, occluders });
+  if (!hit) hit = pickNearest(ray.origin, ray.dir, targets.filter((target) => target.kind !== 'object'), { maxDistance: 9, occluders });
   if (!hit) {
     selectedTarget = null;
+    interior.setSelectedObject(null);
     updateHint();
     return;
   }
   const target = hit.target;
   selectedTarget = { kind: target.kind, id: target.id, label: target.label };
+  if (target.kind === 'object') {
+    interior.setSelectedObject(target.id);
+    updateHint();
+    requestRender();
+    return;
+  }
+  interior.setSelectedObject(null);
   if (target.kind === 'door') {
     const door = interiorManifest.doors.find((d) => d.id === target.id);
     const center = door ? doorCenter(door) : null;
@@ -2016,6 +2627,29 @@ function sendStats() {
   resetPerfWindow(now);
 }
 
+function projectToScreen(x, y, z) {
+  if (!stage?.camera) return null;
+  const rect = stage.canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  stage.camera.updateMatrixWorld();
+  const v = new THREE.Vector3(x, y, z).project(stage.camera);
+  return {
+    x: Math.round(((v.x + 1) / 2) * rect.width * 10) / 10,
+    y: Math.round(((1 - v.y) / 2) * rect.height * 10) / 10,
+    inView: v.z >= -1 && v.z <= 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1,
+  };
+}
+
+function objectScreen(objectId, part = 'center') {
+  const object = getObject(objectStore, objectId);
+  if (!object) return null;
+  const spec = objectVisualSpec(object, interiorManifest);
+  const height = Math.max(0.45, spec.height || 0.8);
+  const y = spec.kind === 'light' ? Math.max(1.8, (interiorManifest?.wallHeight ?? 3) - (part === 'top' ? 0.25 : part === 'bottom' ? 0.6 : 0.42))
+    : part === 'top' ? height * 0.86 : part === 'bottom' ? 0.1 : Math.min(1.1, height * 0.58);
+  return projectToScreen(spec.x, y, spec.z);
+}
+
 // Read-only diagnostics for the local smoke/evidence scripts (not part of the bridge protocol).
 globalThis.__street3d = {
   protocol: PROTOCOL_VERSION,
@@ -2052,6 +2686,69 @@ globalThis.__street3d = {
     id: s.id, target: s.target, open: s.open, revision: doorAuthority.revisions.get(s.id) ?? null,
   })) : null),
   selected: () => (selectedTarget ? { ...selectedTarget } : null),
+  // W5 read-only diagnostics: authoritative objects, action presentation, recovery point and UI.
+  objects: () => listObjects(objectStore).map((object) => ({
+    ...object, ...objectFlags(object), screen: objectScreen(object.objectId),
+  })),
+  actions: () => ({
+    pending: actionState.pending ? { ...actionState.pending } : null,
+    phase: actionState.phase,
+    pose: actionState.pose,
+    seatedObjectId: actionState.seatedObjectId,
+    heldObjectId: actionState.heldObjectId,
+    landing: actionState.landing ? { ...actionState.landing } : null,
+    lastReceipt: actionState.lastReceipt ? { ...actionState.lastReceipt } : null,
+    ghost: placementGhost ? { ...placementGhost } : null,
+    interactionsEnabled: config.interactions === true,
+    button: interactEl?.textContent ?? null,
+    buttonDisabled: interactEl?.disabled === true,
+    requestSerial,
+  }),
+  safePoint: () => (safePoint ? { ...safePoint } : null),
+  objectScreen: (id, part) => objectScreen(id, part),
+  // Read-only pick probe for the evidence driver; it never mutates selection or authority.
+  pick: (clientX, clientY) => {
+    const ray = tapRay(clientX, clientY);
+    if (!ray) return null;
+    const targets = interiorTargets();
+    const occluders = interiorWallOccluders();
+    const hit = pickNearest(ray.origin, ray.dir, targets.filter((target) => target.kind === 'object' && !String(target.id).startsWith('light:')), { maxDistance: 9, occluders })
+      ?? pickNearest(ray.origin, ray.dir, targets.filter((target) => target.kind === 'object' && String(target.id).startsWith('light:')), { maxDistance: 9, occluders })
+      ?? pickNearest(ray.origin, ray.dir, targets.filter((target) => target.kind !== 'object'), { maxDistance: 9, occluders });
+    return { targets: targets.map((target) => ({ id: target.id, kind: target.kind })), hit: hit ? { id: hit.target.id, kind: hit.target.kind, distance: hit.distance } : null };
+  },
+  groundScreen: (x, z) => projectToScreen(x, 0.03, z),
+  // Read-only ray/ground probe used to find a real tappable landing pixel in evidence runs.
+  groundAt: (clientX, clientY) => {
+    const ray = tapRay(clientX, clientY);
+    if (!ray || ray.dir.y >= -1e-4) return null;
+    const t = -ray.origin.y / ray.dir.y;
+    if (!Number.isFinite(t) || t <= 0 || t > 16) return null;
+    return { x: ray.origin.x + ray.dir.x * t, z: ray.origin.z + ray.dir.z * t };
+  },
+  furnitureBoxes: () => (interiorManifest?.furniture ?? []).map((f) => ({
+    id: f.id, room: f.room, minX: f.minX, maxX: f.maxX, minZ: f.minZ, maxZ: f.maxZ,
+  })),
+  // W5 evidence candidates: presentation-only UX input. The host still revalidates every target;
+  // this never changes an object or a seat and only feeds the normal #interact request path.
+  candidatePlacements: () => [{ id: 'ldk.place.a', roomId: 'ldk', x: -3.2, z: -4.2, yaw: 0 }],
+  setPlacementCandidate: (x, z, yaw = 0) => {
+    if (!interior || !actionState.heldObjectId || !Number.isFinite(x) || !Number.isFinite(z)) return false;
+    const held = getObject(objectStore, actionState.heldObjectId);
+    if (!held) return false;
+    const spec = objectVisualSpec(held, interiorManifest);
+    placementGhost = { x, z, yaw, valid: true, reason: null, halfX: spec.halfX, halfZ: spec.halfZ, expiresAt: 0 };
+    interior.setGhost(placementGhost);
+    return true;
+  },
+  interaction: () => ({
+    interactionsEnabled: config.interactions === true,
+    button: interactEl?.textContent ?? null,
+    buttonDisabled: interactEl?.disabled === true,
+    selectedObject: selectedTarget?.kind === 'object' ? selectedTarget.id : null,
+    ghost: placementGhost ? { ...placementGhost } : null,
+    visual: interior?.objectInfo?.() ?? null,
+  }),
   // W6 diagnostics: the effective render profile, capture state, content milestones and the
   // last stats envelope that was actually sent to the host.
   profile: () => (stage ? stage.effective() : null),
@@ -2067,7 +2764,7 @@ globalThis.__street3d = {
   }),
   interiorGraph: () => {
     if (!interior) return null;
-    return { ...(interior.info?.() ?? {}), visible: interior.group.visible, cells: interior.cells };
+    return { ...(interior.info?.() ?? {}), objects: interior.objectInfo?.() ?? null, visible: interior.group.visible, cells: interior.cells };
   },
 };
 

@@ -99,13 +99,14 @@ void main() {
         'id': 'h-1',
         'ts': _clock.millisecondsSinceEpoch,
         'payload': {
-          'v': '1.0',
+          'v': '1.9',
           'config': {
             'theme': 'light',
             'quality': 'high',
             'maxResidents': 8,
             'statsIntervalMs': 0,
             'adaptiveResolution': false,
+            'interactions': false,
           },
         },
       });
@@ -124,6 +125,7 @@ void main() {
         'maxResidents': 8,
         'statsIntervalMs': 1000,
         'adaptiveResolution': false,
+        'interactions': false,
       });
       final fallback = _decode(
         host.helloAck(theme: 'sepia', quality: 'ultra', maxResidents: 0),
@@ -134,6 +136,7 @@ void main() {
         'maxResidents': 1,
         'statsIntervalMs': 0,
         'adaptiveResolution': false,
+        'interactions': false,
       });
     });
 
@@ -149,6 +152,7 @@ void main() {
         'maxResidents': 8,
         'statsIntervalMs': 1000,
         'adaptiveResolution': false,
+        'interactions': false,
         'walk': true,
       });
       // Old hosts that omit the flag keep the page's old default: the flag is
@@ -1212,6 +1216,522 @@ void main() {
         ),
       );
       expect((withoutDoors['payload'] as Map).containsKey('doors'), isFalse);
+    });
+  });
+
+  group('R3/W5 protocol v1.9 interactions, guest interior and recovery', () {
+    test('version is 1.9 and hello-ack carries interactions on/off', () {
+      expect(street3dProtocolVersion, '1.9');
+      final host = Street3DHostMessages(clock: () => _clock);
+      final on = _decode(host.helloAck(interactions: true))['payload'] as Map;
+      expect(on['v'], '1.9');
+      expect((on['config'] as Map)['interactions'], isTrue);
+      final off = _decode(host.helloAck())['payload'] as Map;
+      expect((off['config'] as Map)['interactions'], isFalse);
+      // The page hello caps are read unchanged (interact is just another cap).
+      final hello = _parse('hello', {
+        'v': '1.9',
+        'caps': [
+          'tap',
+          'camera',
+          'stats',
+          'focus',
+          'theme',
+          'home',
+          'vrm',
+          'interior',
+          'interact',
+        ],
+        'renderer': {'webgl': 2},
+      });
+      expect(hello, isA<Street3DHello>());
+      expect((hello as Street3DHello).caps, contains('interact'));
+      expect(hello.compatible, isTrue);
+    });
+
+    test('home carries objects, safePoint, versions, epoch and controlGen', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      final message = _decode(
+        host.home(
+          selfId: 'alice',
+          layout: _layout('alice'),
+          residents: const [],
+          objects: const [
+            WorldObjectState(
+              objectId: 'light:room0:ceiling',
+              kind: 'light',
+              roomId: 'room0',
+              revision: 0,
+              state: 'on',
+            ),
+            WorldObjectState(
+              objectId: 'furn:seat-1',
+              kind: 'seat',
+              roomId: 'room0',
+              revision: 4,
+              state: 'occupied',
+              occupiedBySelf: true,
+              x: 1.5,
+              z: 2.5,
+              yaw: 0.5,
+            ),
+            // Duplicate objectId dropped at the boundary.
+            WorldObjectState(
+              objectId: 'furn:seat-1',
+              kind: 'seat',
+              roomId: 'room0',
+              revision: 9,
+              state: 'available',
+            ),
+          ],
+          safePoint: const WorldSafePoint(
+            x: 10.5,
+            z: -6.0,
+            yaw: 0.25,
+            roomId: 'room0',
+            cellId: 'room0',
+          ),
+          layoutVersion: 2,
+          generation: 5,
+          epoch: 7,
+          controlGen: 3,
+          doors: const [
+            WorldDoorState(doorId: 'front', state: 'locked', revision: 6),
+          ],
+        ),
+      );
+      final payload = message['payload'] as Map<String, Object?>;
+      expect(payload['layoutVersion'], 2);
+      expect(payload['generation'], 5);
+      expect(payload['epoch'], 7);
+      expect(payload['controlGen'], 3);
+      expect(payload['safePoint'], {
+        'x': 10.5,
+        'z': -6.0,
+        'yaw': 0.25,
+        'roomId': 'room0',
+        'cellId': 'room0',
+      });
+      final objects = payload['objects'] as List;
+      expect(objects, hasLength(2));
+      expect((objects[0] as Map)['objectId'], 'light:room0:ceiling');
+      expect(objects[0], isNot(contains('x')));
+      expect((objects[1] as Map)['occupiedBySelf'], true);
+      expect((objects[1] as Map)['revision'], 4);
+      expect((payload['doors'] as List).single, {
+        'doorId': 'front',
+        'state': 'locked',
+        'revision': 6,
+      });
+      // No visitor fields on a self home.
+      expect(payload.containsKey('viewerId'), isFalse);
+      expect(payload.containsKey('hostSpaceId'), isFalse);
+      expect(payload.containsKey('allowedInteractions'), isFalse);
+      // Nothing supplied: the pre-W5 shape stays without objects/safePoint/versions.
+      final plain = _decode(
+        host.home(
+          selfId: 'alice',
+          layout: _layout('alice'),
+          residents: const [],
+        ),
+      )['payload'] as Map<String, Object?>;
+      expect(plain.containsKey('objects'), isFalse);
+      expect(plain.containsKey('safePoint'), isFalse);
+      expect(plain.containsKey('layoutVersion'), isFalse);
+      expect(plain.containsKey('generation'), isFalse);
+    });
+
+    test('authorized guest home carries viewer, host space and scopes only', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      final message = _decode(
+        host.home(
+          selfId: 'alice',
+          layout: _layout('bob', rooms: 2),
+          residents: [
+            Street3DResident(
+              record: _record('bob', spaceId: 'bob'),
+              label: '阿青',
+              role: Street3DRole.friend,
+            ),
+            Street3DResident(
+              record: _record('ai-bob', spaceId: 'bob'),
+              label: '小鲸',
+              role: Street3DRole.ownAi,
+            ),
+            Street3DResident(
+              record: _record('alice', spaceId: 'bob'),
+              label: '我',
+              role: Street3DRole.visitor,
+            ),
+            Street3DResident(
+              record: _record('stranger', spaceId: 'bob'),
+              label: '路人',
+              role: Street3DRole.other,
+            ),
+          ],
+          objects: const [
+            WorldObjectState(
+              objectId: 'furn:seat-1',
+              kind: 'seat',
+              roomId: 'room0',
+              revision: 1,
+              state: 'available',
+            ),
+          ],
+          safePoint: const WorldSafePoint(x: 1, z: 2, roomId: 'room1'),
+          layoutVersion: 1,
+          generation: 2,
+          hostSpaceId: 'bob',
+          viewerId: 'alice',
+          allowedInteractions: const ['door', 'light', 'seat', 'seat'],
+          hostLabel: '阿青',
+        ),
+      );
+      final payload = message['payload'] as Map<String, Object?>;
+      expect(payload['viewerId'], 'alice');
+      expect(payload['hostSpaceId'], 'bob');
+      expect(payload['allowedInteractions'], ['door', 'light', 'seat']);
+      final space = payload['space'] as Map<String, Object?>;
+      expect(space['spaceId'], 'bob');
+      expect(space['relation'], 'friend');
+      expect(space['label'], '阿青');
+      final residentIds = [
+        for (final resident in payload['residents'] as List)
+          (resident as Map)['residentId'],
+      ];
+      expect(residentIds, ['bob', 'ai-bob', 'alice']);
+      expect(jsonEncode(payload), isNot(contains('路人')));
+
+      // Self homes may not smuggle visitor fields.
+      expect(
+        () => host.home(
+          selfId: 'alice',
+          layout: _layout('alice'),
+          residents: const [],
+          hostSpaceId: 'bob',
+          viewerId: 'alice',
+          allowedInteractions: const ['door'],
+        ),
+        throwsArgumentError,
+      );
+      // Guests may never pick/place and must name a real other space.
+      for (final scopes in [
+        <String>[],
+        ['door', 'item'],
+        ['pick'],
+      ]) {
+        expect(
+          () => host.home(
+            selfId: 'alice',
+            layout: _layout('bob'),
+            residents: const [],
+            hostSpaceId: 'bob',
+            viewerId: 'alice',
+            allowedInteractions: scopes,
+          ),
+          throwsArgumentError,
+          reason: '$scopes',
+        );
+      }
+      expect(
+        () => host.home(
+          selfId: 'alice',
+          layout: _layout('bob'),
+          residents: const [],
+          hostSpaceId: 'alice',
+          viewerId: 'alice',
+          allowedInteractions: const ['door'],
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => host.home(
+          selfId: 'bob',
+          layout: _layout('bob'),
+          residents: const [],
+          hostSpaceId: 'bob',
+          viewerId: 'alice',
+          allowedInteractions: const ['door'],
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('interact-state encodes completed and rejected receipts', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      final done = _decode(
+        host.interactState(
+          requestId: 'req-1',
+          commandId: 'w5-1',
+          action: 'seat.sit',
+          objectId: 'furn:seat-1',
+          status: 'completed',
+          state: 'occupied',
+          objectRevision: 4,
+          claimId: 'claim-1',
+          slotId: '0',
+          landing: const WorldInteractLanding(
+            roomId: 'room0',
+            x: 1.5,
+            z: 2.5,
+            yaw: 0.5,
+          ),
+          layoutVersion: 2,
+          generation: 3,
+          controlGen: 7,
+        ),
+      );
+      expect(done['type'], 'interact-state');
+      expect(done['payload'], {
+        'requestId': 'req-1',
+        'commandId': 'w5-1',
+        'action': 'seat.sit',
+        'objectId': 'furn:seat-1',
+        'status': 'completed',
+        'state': 'occupied',
+        'objectRevision': 4,
+        'claimId': 'claim-1',
+        'slotId': '0',
+        'landing': {'roomId': 'room0', 'x': 1.5, 'z': 2.5, 'yaw': 0.5},
+        'layoutVersion': 2,
+        'generation': 3,
+        'controlGen': 7,
+      });
+      final rejected = _decode(
+        host.interactState(
+          commandId: 'w5-2',
+          action: 'item.place',
+          objectId: 'furn:item-1',
+          status: 'rejected',
+          reason: 'out_of_room',
+          objectRevision: 5,
+          layoutVersion: 2,
+        ),
+      )['payload'] as Map<String, Object?>;
+      expect(rejected['status'], 'rejected');
+      expect(rejected['reason'], 'out_of_room');
+      expect(rejected['objectRevision'], 5);
+      expect(rejected.containsKey('requestId'), isFalse);
+      expect(rejected.containsKey('state'), isFalse);
+      expect(rejected.containsKey('landing'), isFalse);
+
+      expect(
+        () => host.interactState(
+          commandId: 'w5-3',
+          action: 'jump',
+          objectId: 'furn:seat-1',
+          status: 'completed',
+          state: 'occupied',
+          objectRevision: 1,
+          layoutVersion: 1,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => host.interactState(
+          commandId: 'w5-3',
+          action: 'seat.sit',
+          objectId: 'furn:seat-1',
+          status: 'completed',
+          objectRevision: 1,
+          layoutVersion: 1,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => host.interactState(
+          commandId: 'w5-3',
+          action: 'seat.sit',
+          objectId: 'furn:seat-1',
+          status: 'rejected',
+          reason: 'nope',
+          objectRevision: 1,
+          layoutVersion: 1,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => host.interactState(
+          commandId: 'w5-3',
+          action: 'seat.sit',
+          objectId: 'furn:seat-1',
+          status: 'rejected',
+          reason: 'seat_occupied',
+          objectRevision: 1,
+          layoutVersion: 1,
+          slotId: 'bad slot',
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('object-state encodes the full snapshot and enforces the 96 cap', () {
+      final host = Street3DHostMessages(clock: () => _clock);
+      final message = _decode(
+        host.objectState(
+          objects: const [
+            WorldObjectState(
+              objectId: 'light:room0:ceiling',
+              kind: 'light',
+              roomId: 'room0',
+              revision: 1,
+              state: 'off',
+            ),
+            WorldObjectState(
+              objectId: 'furn:item-1',
+              kind: 'item',
+              roomId: 'room0',
+              revision: 2,
+              state: 'placed',
+              x: 1.0,
+              z: 2.0,
+              yaw: 0.0,
+            ),
+          ],
+          layoutVersion: 3,
+          generation: 4,
+        ),
+      );
+      expect(message['type'], 'object-state');
+      expect(message['payload'], {
+        'layoutVersion': 3,
+        'generation': 4,
+        'objects': [
+          {
+            'objectId': 'light:room0:ceiling',
+            'kind': 'light',
+            'roomId': 'room0',
+            'revision': 1,
+            'state': 'off',
+          },
+          {
+            'objectId': 'furn:item-1',
+            'kind': 'item',
+            'roomId': 'room0',
+            'revision': 2,
+            'state': 'placed',
+            'x': 1.0,
+            'z': 2.0,
+            'yaw': 0.0,
+          },
+        ],
+      });
+      expect(
+        () => host.objectState(
+          objects: [
+            for (var i = 0; i < 97; i++)
+              WorldObjectState(
+                objectId: 'furn:item-$i',
+                kind: 'item',
+                roomId: 'room0',
+                revision: 0,
+                state: 'placed',
+              ),
+          ],
+          layoutVersion: 1,
+          generation: 0,
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('page interact parses the full fixed-action request', () {
+      final parsed = _parse('interact', {
+        'requestId': 'req-1',
+        'action': 'item.place',
+        'objectId': 'furn:item-1',
+        'target': {'x': 1.5, 'z': -2.25, 'yaw': 0.5},
+        'expectedObjectRevision': 4,
+        'layoutVersion': 2,
+        'slotId': '@carry',
+        'generation': 3,
+        'controlGen': 7,
+      });
+      expect(parsed, isA<Street3DInteract>());
+      final interact = parsed as Street3DInteract;
+      expect(interact.requestId, 'req-1');
+      expect(interact.action, 'item.place');
+      expect(interact.objectId, 'furn:item-1');
+      expect(interact.target?.x, 1.5);
+      expect(interact.target?.z, -2.25);
+      expect(interact.target?.yaw, 0.5);
+      expect(interact.expectedObjectRevision, 4);
+      expect(interact.layoutVersion, 2);
+      expect(interact.slotId, '@carry');
+      expect(interact.generation, 3);
+      expect(interact.controlGen, 7);
+
+      final minimal = _parse('interact', {
+        'requestId': 'req-2',
+        'action': 'light.toggle',
+        'objectId': 'light:ldk:ceiling',
+      });
+      expect(minimal, isA<Street3DInteract>());
+      expect((minimal as Street3DInteract).target, isNull);
+      expect(minimal.slotId, isNull);
+
+      for (final bad in <Map<String, Object?>>[
+        {'requestId': 'req-1', 'action': 'jump', 'objectId': 'furn:a'},
+        {'requestId': 'req-1', 'action': 'seat.sit', 'objectId': 'bad id'},
+        {'requestId': '', 'action': 'seat.sit', 'objectId': 'furn:a'},
+        {
+          'requestId': 'req-1',
+          'action': 'seat.sit',
+          'objectId': 'furn:a',
+          'slotId': 'bad slot',
+        },
+        {
+          'requestId': 'req-1',
+          'action': 'item.place',
+          'objectId': 'furn:a',
+          'target': {'x': 1, 'z': 2, 'y': 3},
+        },
+        {
+          'requestId': 'req-1',
+          'action': 'item.place',
+          'objectId': 'furn:a',
+          'target': {'x': '1', 'z': 2},
+        },
+        {
+          'requestId': 'req-1',
+          'action': 'seat.sit',
+          'objectId': 'furn:a',
+          'expectedObjectRevision': -1,
+        },
+        {
+          'requestId': 'req-1',
+          'action': 'seat.sit',
+          'objectId': 'furn:a',
+          'controlGen': '7',
+        },
+      ]) {
+        expect(
+          _parse('interact', bad),
+          isA<Street3DInvalidMessage>(),
+          reason: '$bad',
+        );
+      }
+    });
+
+    test('unified reason copy follows the contract table', () {
+      expect(street3dReasonText('seat_occupied'), '这个座位刚有人坐下');
+      expect(street3dReasonText('too_far'), '离得太远');
+      for (final reason in const [
+        'out_of_room',
+        'furniture_collision',
+        'door_zone_blocked',
+        'object_overlap',
+        'no_landing',
+      ]) {
+        expect(street3dReasonText(reason), '这里放不下', reason: reason);
+      }
+      expect(street3dReasonText('stale_object_revision'), '状态已变化，请重试');
+      expect(street3dReasonText('stale_layout'), '房间布局已变化，请重试');
+      expect(street3dReasonText('blocked'), '已没有互动权限');
+      expect(street3dReasonText('host_absent'), '主人不在，稍后再试');
+      expect(street3dReasonText('claim_expired'), '占用已过期，请重试');
+      expect(street3dReasonText('not_a_reason'), '现在不能这样做');
+      expect(street3dReasonText(null), '现在不能这样做');
     });
   });
 }

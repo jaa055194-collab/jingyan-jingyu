@@ -1,4 +1,4 @@
-// node --test for web/src/protocol.js, checked against PROTOCOL.md (bridge protocol v1.0).
+// node --test for web/src/protocol.js, checked against PROTOCOL.md (bridge protocol v1.9).
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -80,9 +80,9 @@ describe('protocol.js agrees with PROTOCOL.md', () => {
       assert.equal(r.ok, true, e.type);
       return r.msg;
     };
-    // The v1.8 example shows the W6 App policy: explicit adaptiveResolution:false at high.
+    // The v1.9 example shows the W5 App policy: explicit interactions:true at high.
     assert.deepEqual(P.validateHelloAck(parsed(ex['hello-ack']).payload),
-      { major: 1, compatible: true, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: false, walk: false, vrm: { enabled: true, url: null, modelId: null } }, errors: [] });
+      { major: 1, compatible: true, config: { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: false, walk: false, interactions: true, vrm: { enabled: true, url: null, modelId: null } }, errors: [] });
     assert.deepEqual(P.validateLayout(parsed(ex.layout).payload), {
       spaces: [{ spaceId: 'demo-home-1', version: 3, style: 'seaside', mainColor: '#4f8fbf', slot: 0, label: ex.layout.payload.spaces[0].label, relation: 'self', roomCount: 0, index: 0 }],
       errors: [],
@@ -223,17 +223,17 @@ describe('page -> host builders', () => {
     assert.deepEqual(JSON.parse(s), { v: 1, type: 'camera', ts: 9, payload: { mode: 'overview' } });
   });
 
-  test('helloPayload advertises v1.8, all caps, the limits and the renderer', () => {
+  test('helloPayload advertises v1.9, all caps, the limits and the renderer', () => {
     assert.deepEqual(P.helloPayload(), {
-      v: '1.8',
-      caps: ['tap', 'camera', 'stats', 'focus', 'theme', 'home', 'vrm', 'interior'],
+      v: '1.9',
+      caps: ['tap', 'camera', 'stats', 'focus', 'theme', 'home', 'vrm', 'interior', 'interact'],
       limits: { maxSpaces: 12, maxResidents: 8, maxResidentsPerMessage: 32 },
       renderer: { three: 'r160', vrm: '3.4.3', webgl: 2 },
     });
     assert.equal(P.helloPayload({ webgl: 1 }).renderer.webgl, 1);
     assert.equal(P.helloPayload({ webgl: 3 }).renderer.webgl, 2);
     P.helloPayload().caps.push('x');
-    assert.equal(P.helloPayload().caps.length, 8);
+    assert.equal(P.helloPayload().caps.length, 9);
   });
 
   test('readyPayload, tapPayload and cameraPayload', () => {
@@ -348,7 +348,7 @@ describe('validatePlayer', () => {
 });
 
 describe('validateHelloAck', () => {
-  const DEFAULTS = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false, vrm: { enabled: true, url: null, modelId: null } };
+  const DEFAULTS = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: false, interactions: false, vrm: { enabled: true, url: null, modelId: null } };
 
   test('the major version decides compatibility; minor upgrades stay compatible', () => {
     for (const [v, major, ok] of [['1.0', 1, true], ['1.9', 1, true], [1, 1, true], ['2.0', 2, false], ['0.9', 0, false], [undefined, null, false], ['one', null, false]]) {
@@ -365,7 +365,7 @@ describe('validateHelloAck', () => {
 
   test('valid config values are applied; unknown fields are ignored', () => {
     const r = P.validateHelloAck({ v: '1.0', config: { theme: 'dark', quality: 'low', maxResidents: 1, statsIntervalMs: 1000, future: true } });
-    assert.deepEqual(r.config, { theme: 'dark', quality: 'low', maxResidents: 1, statsIntervalMs: 1000, adaptiveResolution: true, walk: false, vrm: { enabled: true, url: null, modelId: null } });
+    assert.deepEqual(r.config, { theme: 'dark', quality: 'low', maxResidents: 1, statsIntervalMs: 1000, adaptiveResolution: true, walk: false, interactions: false, vrm: { enabled: true, url: null, modelId: null } });
     assert.deepEqual(r.errors, []);
     assert.deepEqual(P.validateHelloAck({ v: '1.0', config: { maxResidents: 8, statsIntervalMs: 0 } }).errors, []);
   });
@@ -392,7 +392,7 @@ describe('validateHelloAck', () => {
 
   test('each invalid config value falls back to its default with one error', () => {
     for (const bad of [{ theme: 'blue' }, { quality: 'ultra' }, { maxResidents: 0 }, { maxResidents: 9 }, { maxResidents: 2.5 }, { maxResidents: '4' },
-      { statsIntervalMs: 999 }, { statsIntervalMs: 1500.5 }, { statsIntervalMs: -1 }]) {
+      { statsIntervalMs: 999 }, { statsIntervalMs: 1500.5 }, { statsIntervalMs: -1 }, { interactions: 'yes' }]) {
       const r = P.validateHelloAck({ v: '1.0', config: bad });
       assert.deepEqual(r.config, DEFAULTS, JSON.stringify(bad));
       assert.equal(r.errors.length, 1, JSON.stringify(bad));
@@ -583,7 +583,7 @@ describe('v1.7 interior / door messages (all optional)', () => {
 
   test('the new types are listed in PROTOCOL.md sections 4 and 5', () => {
     const spec = readFileSync(new URL('../PROTOCOL.md', import.meta.url), 'utf8');
-    assert.ok(spec.includes('# jingyu_street3d_web 桥接协议 v1.8'));
+    assert.ok(spec.includes('# jingyu_street3d_web 桥接协议 v1.9'));
     const s4 = spec.split(/^## /m).find((part) => part.startsWith('4.'));
     for (const t of ['enter-home', 'door-interact', 'room-change']) assert.ok(s4.includes('`' + t + '`'), t);
     const s5 = spec.split(/^## /m).find((part) => part.startsWith('5.'));

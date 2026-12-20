@@ -91,6 +91,9 @@ class HomeViewState {
     this.revoked = false,
     this.revokeReason,
     this.receivedAt,
+    this.objects = const <WorldObjectState>[],
+    this.objectsKnown = false,
+    this.generation = 0,
   });
 
   final String spaceId;
@@ -99,6 +102,15 @@ class HomeViewState {
   final int tServer;
   final List<WorldPresenceRecord> residents;
   final List<WorldDoor> doors;
+
+  /// R3/W5：交互物全量（`world.snapshot.objects`）；旧宿主无此字段时保留上一份。
+  final List<WorldObjectState> objects;
+
+  /// R3/W5：是否已从宿主快照收到过 `objects`（撤权/旧宿主为 false）。
+  final bool objectsKnown;
+
+  /// R3/W5：空间恢复代次（`world.snapshot.generation`，缺省沿用上一份/0）。
+  final int generation;
 
   /// 宿主离线冻结（快照标记或本地超时/断连判定）。
   final bool frozen;
@@ -129,6 +141,9 @@ class HomeViewState {
     bool? revoked,
     String? revokeReason,
     DateTime? receivedAt,
+    List<WorldObjectState>? objects,
+    bool? objectsKnown,
+    int? generation,
   }) => HomeViewState(
     spaceId: spaceId,
     epoch: epoch,
@@ -142,6 +157,9 @@ class HomeViewState {
     revoked: revoked ?? this.revoked,
     revokeReason: revokeReason ?? this.revokeReason,
     receivedAt: receivedAt ?? this.receivedAt,
+    objects: objects ?? this.objects,
+    objectsKnown: objectsKnown ?? this.objectsKnown,
+    generation: generation ?? this.generation,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -153,6 +171,9 @@ class HomeViewState {
       for (final resident in residents) _presenceRecordToJson(resident),
     ],
     'doors': [for (final door in doors) door.toJson()],
+    'objects': [for (final object in objects) object.toJson()],
+    'objectsKnown': objectsKnown,
+    'generation': generation,
     'frozen': frozen,
     'frozenAt': frozenAt?.toUtc().toIso8601String(),
     'detectedAt': detectedAt?.toUtc().toIso8601String(),
@@ -362,6 +383,9 @@ class HomeSyncController {
         revoked: true,
         revokeReason: snap.reason,
         receivedAt: now,
+        objects: const <WorldObjectState>[],
+        objectsKnown: false,
+        generation: snap.generation ?? prev?.generation ?? 0,
       );
       _setState(next);
       if (!_revocationController.isClosed) {
@@ -404,6 +428,11 @@ class HomeSyncController {
       revoked: false,
       revokeReason: null,
       receivedAt: now,
+      // R3/W5：`objects` 是权威全量；没有该字段的旧宿主帧保留上一份（不误清空）。
+      objects: snap.hasObjects ? snap.objects : (prev?.objects ?? const []),
+      objectsKnown:
+          snap.hasObjects || (prev?.objectsKnown ?? false),
+      generation: snap.generation ?? prev?.generation ?? 0,
     );
     _lastFrameAt[spaceId] = now;
     // 新快照（无论宿主是否标记 frozen）都说明连接/订阅仍在工作：清除本地断连
