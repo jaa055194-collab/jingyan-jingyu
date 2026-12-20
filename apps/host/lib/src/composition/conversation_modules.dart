@@ -35,9 +35,13 @@ import '../storage/image_vision_ports.dart';
 import '../storage/sqlite_audit_log.dart';
 import '../world/action_service.dart';
 import '../world/journey.dart';
+import '../world/journey_store.dart';
 import '../world/database_visit_access_policy.dart';
+import '../world/default_layout.dart';
+import '../world/runtime_store.dart';
 import '../world/sqlite_avatar_registry.dart';
 import '../world/sqlite_doors.dart';
+import '../world/sqlite_interact_store.dart';
 import '../world/sqlite_presence_service.dart';
 import '../world/sqlite_reception_settings_store.dart';
 import '../world/sqlite_space_layout_store.dart';
@@ -292,9 +296,14 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     writeAudit: SqliteAuditLog.recordInTransaction,
     clock: clock,
   );
+  final worldPolicy = DatabaseVisitAccessPolicy(
+    database: storage.database,
+    clock: clock,
+  );
   final presence = SqlitePresenceService(
     database: storage.database,
     clock: clock,
+    policy: worldPolicy,
   );
   // R3/W3：roomMove 需要布局存储（否则 startRoomMove 永远 unavailable）；布局
   // 存储与门仓库都由 journeys 与 WorldModule 共享同一实例，保证门感知 A* 与
@@ -303,21 +312,32 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     database: storage.database,
     clock: clock,
   );
+  // R3/W5：内部消费者（roomMove/动作锚点）读取无保存行空间时按 400㎡ canonical
+  // 默认布局工作；路由层用原始 store + 显式默认回退（保持未知空间 404 口径）。
+  final worldLayoutsWithDefault = DefaultingSpaceLayoutStore(
+    inner: worldLayouts,
+    clock: clock,
+  );
   final worldDoors = SqliteDoorRegistry(
     database: storage.database,
     clock: clock,
   );
+  // R3/W5：每空间恢复代次 + 主人在线计数（world_space_runtime）、交互物账本
+  // （objects/claims/commands）与行程持久化（world_journeys）。
+  final worldRuntime = SqliteSpaceRuntimeStore(database: storage.database);
+  final worldInteractStore = SqliteInteractStore(database: storage.database);
   final journeys = WorldJourneyService(
     presence: presence,
     clock: clock,
-    layouts: worldLayouts,
+    layouts: worldLayoutsWithDefault,
     doors: worldDoors,
+    store: SqliteJourneyStore(database: storage.database),
   );
   // R3/W4：宿主动作服务与 WorldModule、生活心跳共享同一 presence/布局/门仓库，
   // 是 AI 家中动作位置的唯一写入者。
   final actionService = WorldActionService(
     presence: presence,
-    layouts: worldLayouts,
+    layouts: worldLayoutsWithDefault,
     doors: worldDoors,
     clock: clock,
   );
@@ -407,6 +427,12 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
         database: storage.database,
         clock: clock,
       ),
+      interactStore: worldInteractStore,
+      runtime: worldRuntime,
+      policy: worldPolicy,
+      // R3/W5：启动恢复（安全点/claims 释放/拜访与行程结算/generation+1）直接
+      // 在单 SQLite 事务内完成。
+      database: storage.database,
       clock: clock,
     ),
     // v2.1 E8：VRM 好友可见资产库（字节在 dataDir/vrm，media/ 之外；独立模块）。

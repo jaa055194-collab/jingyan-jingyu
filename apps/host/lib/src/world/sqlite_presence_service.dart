@@ -16,11 +16,17 @@ class SqlitePresenceService implements PresenceService, AiLifePresenceWriter {
     required this.database,
     this.clock = const SystemClock(),
     VisitAccessPolicy? policy,
-  }) : _policy = policy ?? DatabaseVisitAccessPolicy(database: database);
+    this.invitationTtl = const Duration(hours: 24),
+    this.visitTtl = const Duration(hours: 2),
+  }) : _policy = policy ?? DatabaseVisitAccessPolicy(database: database, clock: clock);
 
   final Database database;
   final Clock clock;
   final VisitAccessPolicy _policy;
+
+  /// R3/W5：室内邀请有效期（默认 24h）与拜访有效期（默认 2h）。
+  final Duration invitationTtl;
+  final Duration visitTtl;
 
   bool _online = true;
   DateTime? _frozenSince;
@@ -47,6 +53,9 @@ class SqlitePresenceService implements PresenceService, AiLifePresenceWriter {
       raw == VisitLocation.indoor.wire
       ? VisitLocation.indoor
       : VisitLocation.yard;
+
+  static DateTime? _timeOrNull(Object? raw) =>
+      raw is String ? DateTime.tryParse(raw)?.toUtc() : null;
 
   static VisitStatus _status(Object? raw) => switch (raw) {
     'ended' => VisitStatus.ended,
@@ -211,6 +220,8 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
   VisitSession? _toVisit(Map<String, Object?> row) {
     try {
       final endedRaw = row['ended_at'];
+      final expiresRaw = row['expires_at'];
+      final endedReason = row['ended_reason'];
       return VisitSession(
         visitId: row['visit_id'] as String,
         visitorId: row['visitor_id'] as String,
@@ -219,6 +230,12 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
         status: _status(row['status']),
         startedAt: DateTime.parse(row['started_at'] as String),
         endedAt: endedRaw is String ? DateTime.parse(endedRaw) : null,
+        expiresAt: expiresRaw is String ? DateTime.tryParse(expiresRaw) : null,
+        endedReason: endedReason is String && endedReason.isNotEmpty
+            ? endedReason
+            : null,
+        pausedAt: _timeOrNull(row['paused_at']),
+        pausedUntil: _timeOrNull(row['paused_until']),
       );
     } catch (_) {
       return null;
@@ -404,7 +421,7 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
   }) async {
     final rows = await database.query(
       "SELECT * FROM world_visits WHERE visitor_id = ? AND status = 'active' "
-      'ORDER BY started_at',
+      'AND paused_until IS NULL ORDER BY started_at',
       [visitorId],
     );
     for (final row in rows) {
@@ -492,9 +509,15 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
     final now = clock.now().toUtc();
     final token = 'inv_${now.microsecondsSinceEpoch}_${++_seq}';
     await database.execute(
-      'INSERT INTO world_invitations(token, visitor_id, host_owner_id, created_at) '
-      'VALUES(?,?,?,?)',
-      [token, visitorId, hostOwnerId, now.toIso8601String()],
+      'INSERT INTO world_invitations(token, visitor_id, host_owner_id, created_at, '
+      'expires_at) VALUES(?,?,?,?,?)',
+      [
+        token,
+        visitorId,
+        hostOwnerId,
+        now.toIso8601String(),
+        now.add(invitationTtl).toIso8601String(),
+      ],
     );
     return Ok(token);
   }
@@ -510,17 +533,14 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
     } on FormatException {
       return err(FailureCode.invalidArgument, 'bad id');
     }
-    final rows = await database.query(
-      'SELECT COUNT(*) AS c FROM world_invitations '
-      'WHERE host_owner_id = ? AND visitor_id = ?',
-      [hostOwnerId, visitorId],
+    final now = clock.now().toUtc();
+    final removed = await database.execute(
+      'UPDATE world_invitations SET revoked_at = ? '
+      'WHERE host_owner_id = ? AND visitor_id = ? '
+      'AND revoked_at IS NULL AND consumed_at IS NULL',
+      [now.toIso8601String(), hostOwnerId, visitorId],
     );
-    final removed = rows.single['c'] as int;
     if (removed == 0) return const Ok<int>(0);
-    await database.execute(
-      'DELETE FROM world_invitations WHERE host_owner_id = ? AND visitor_id = ?',
-      [hostOwnerId, visitorId],
-    );
     await _log(
       PresenceEventAction.invitationRevoked,
       visitorId,
@@ -570,103 +590,293 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
       );
       return err(FailureCode.forbidden, 'not friends');
     }
-    final countRows = await database.query(
-      "SELECT COUNT(*) AS c FROM world_visits "
-      "WHERE host_owner_id = ? AND status = 'active'",
-      [hostOwnerId],
-    );
-    final activeCount = countRows.single['c'] as int;
-    if (activeCount >= maxVisitorsPerHost) {
-      await _log(
-        PresenceEventAction.visitCapacityRejected,
-        visitorId,
-        hostOwnerId,
-        null,
+    // 策略读取必须在事务外（事务内不可调用外层 Database）；结果作为准入输入。
+    final hostPresent = await _policy.isHostPresent(hostOwnerId);
+    final receptionAllowed =
+        hostPresent || await _policy.aiReceivesWhileAbsent(hostOwnerId);
+
+    final result = await database.transaction<Result<VisitSession>>((tx) async {
+      final now = clock.now().toUtc();
+      final nowIso = now.toIso8601String();
+      final hostSpaceRows = await tx.query(
+        'SELECT home_space_id FROM world_presence WHERE resident_id = ?',
+        [hostOwnerId],
       );
-      return err(FailureCode.conflict, 'visit capacity reached');
-    }
-    if (location == VisitLocation.indoor) {
-      final invitation = invitationToken == null
-          ? const <Map<String, Object?>>[]
-          : await database.query(
-              'SELECT visitor_id, host_owner_id FROM world_invitations WHERE token = ?',
-              [invitationToken],
-            );
-      final valid =
-          invitation.isNotEmpty &&
-          invitation.single['visitor_id'] == visitorId &&
-          invitation.single['host_owner_id'] == hostOwnerId;
-      if (!valid) {
-        await _log(
-          PresenceEventAction.visitDoorLocked,
-          visitorId,
-          hostOwnerId,
-          null,
+      final hostSpace = hostSpaceRows.isEmpty
+          ? hostOwnerId
+          : hostSpaceRows.single['home_space_id'] as String;
+
+      Future<String?> invitationFailure(String? token) async {
+        if (token == null) return 'indoor requires invitation';
+        final rows = await tx.query(
+          'SELECT visitor_id, host_owner_id, expires_at, consumed_at, revoked_at '
+          'FROM world_invitations WHERE token = ?',
+          [token],
         );
-        return err(FailureCode.forbidden, 'indoor requires invitation');
+        if (rows.isEmpty) return 'indoor requires invitation';
+        final row = rows.single;
+        if (row['visitor_id'] != visitorId ||
+            row['host_owner_id'] != hostOwnerId) {
+          return 'indoor requires invitation';
+        }
+        if (row['consumed_at'] != null) return 'invitation_used';
+        if (row['revoked_at'] != null) return 'invitation_revoked';
+        final exp = _timeOrNull(row['expires_at']);
+        if (exp != null && !exp.isAfter(now)) return 'invitation_expired';
+        return null;
       }
-      if (!await _policy.isHostPresent(hostOwnerId)) {
-        if (!await _policy.aiReceivesWhileAbsent(hostOwnerId)) {
-          await _log(
-            PresenceEventAction.visitHostAbsent,
+
+      Future<void> audit(
+        String action,
+        String? visitId, {
+        Map<String, Object?> details = const <String, Object?>{},
+      }) async {
+        await tx.execute(
+          'INSERT INTO world_presence_events('
+          'action, visitor_id, host_owner_id, visit_id, at, details'
+          ') VALUES(?,?,?,?,?,?)',
+          [
+            action,
             visitorId,
             hostOwnerId,
-            null,
+            visitId,
+            nowIso,
+            jsonEncode(details),
+          ],
+        );
+      }
+
+      // R3/W5：同一访客已有 active 拜访（含暂停/重连窗）时不重复占名额。
+      final existingRows = await tx.query(
+        "SELECT * FROM world_visits WHERE visitor_id = ? "
+        "AND host_owner_id = ? AND status = 'active' ORDER BY started_at LIMIT 1",
+        [visitorId, hostOwnerId],
+      );
+      var existing = existingRows.isEmpty ? null : existingRows.single;
+      if (existing != null) {
+        final pausedUntil = _timeOrNull(existing['paused_until']);
+        if (pausedUntil != null && !pausedUntil.isAfter(now)) {
+          // 重连窗已过：结算 timed_out，再走全新准入。
+          await tx.execute(
+            "UPDATE world_visits SET status='timed_out', ended_at=?, "
+            "ended_reason='disconnect_timeout', paused_at=NULL, paused_until=NULL "
+            'WHERE visit_id=?',
+            [nowIso, existing['visit_id']],
           );
+          await audit(
+            PresenceEventAction.visitTimeoutHome,
+            existing['visit_id'] as String?,
+            details: <String, Object?>{'reason': 'disconnect_timeout'},
+          );
+          existing = null;
+        } else if (pausedUntil != null) {
+          // 重连窗内：恢复原会话（可原位升级 yard→indoor），不额外占名额。
+          final existingLocation = _location(existing['location']);
+          var targetLocation = existingLocation;
+          String? newToken;
+          if (location == VisitLocation.indoor) {
+            if (existingLocation == VisitLocation.indoor) {
+              final bound = existing['invitation_token'];
+              final invRows = bound is String
+                  ? await tx.query(
+                      'SELECT expires_at, revoked_at FROM world_invitations '
+                      'WHERE token = ?',
+                      [bound],
+                    )
+                  : const <Map<String, Object?>>[];
+              final inv = invRows.isEmpty ? null : invRows.single;
+              final exp = inv == null ? null : _timeOrNull(inv['expires_at']);
+              if (inv == null ||
+                  inv['revoked_at'] != null ||
+                  (exp != null && !exp.isAfter(now))) {
+                return err(FailureCode.forbidden, 'invitation_revoked');
+              }
+            } else {
+              final failure = await invitationFailure(invitationToken);
+              if (failure != null) {
+                return err(FailureCode.forbidden, failure);
+              }
+            }
+            if (!receptionAllowed) {
+              return err(FailureCode.unavailable, 'host absent');
+            }
+          }
+          if (location == VisitLocation.indoor &&
+              existingLocation != VisitLocation.indoor) {
+            final consumed = await tx.execute(
+              'UPDATE world_invitations SET consumed_at = ? '
+              'WHERE token = ? AND consumed_at IS NULL AND revoked_at IS NULL',
+              [nowIso, invitationToken],
+            );
+            if (consumed == 0) {
+              return err(FailureCode.forbidden, 'invitation_used');
+            }
+            newToken = invitationToken;
+            targetLocation = VisitLocation.indoor;
+          }
+          await tx.execute(
+            'UPDATE world_visits SET location=?, paused_at=NULL, paused_until=NULL, '
+            'last_seen_at=?, invitation_token=COALESCE(?, invitation_token) '
+            'WHERE visit_id=?',
+            [targetLocation.wire, nowIso, newToken, existing['visit_id']],
+          );
+          await tx.execute(
+            'UPDATE world_presence SET space_id=?, x=?, y=?, z=?, motion=?, '
+            'location=?, cell_id=?, yaw=?, updated_at=? WHERE resident_id=?',
+            [
+              hostSpace,
+              existing['paused_x'],
+              existing['paused_y'],
+              existing['paused_z'],
+              PresenceMotion.idle.wire,
+              targetLocation.wire,
+              existing['paused_cell_id'],
+              existing['paused_yaw'],
+              nowIso,
+              visitorId,
+            ],
+          );
+          await audit(
+            PresenceEventAction.visitResumed,
+            existing['visit_id'] as String?,
+          );
+          final rows = await tx.query(
+            'SELECT * FROM world_visits WHERE visit_id = ?',
+            [existing['visit_id']],
+          );
+          return Ok<VisitSession>(_toVisit(rows.single)!);
+        } else {
+          final existingLocation = _location(existing['location']);
+          if (existingLocation == location) {
+            return Ok<VisitSession>(_toVisit(existing)!);
+          }
+          if (existingLocation == VisitLocation.yard &&
+              location == VisitLocation.indoor) {
+            final failure = await invitationFailure(invitationToken);
+            if (failure != null) {
+              return err(FailureCode.forbidden, failure);
+            }
+            if (!receptionAllowed) {
+              return err(FailureCode.unavailable, 'host absent');
+            }
+            final consumed = await tx.execute(
+              'UPDATE world_invitations SET consumed_at = ? '
+              'WHERE token = ? AND consumed_at IS NULL AND revoked_at IS NULL',
+              [nowIso, invitationToken],
+            );
+            if (consumed == 0) {
+              return err(FailureCode.forbidden, 'invitation_used');
+            }
+            await tx.execute(
+              "UPDATE world_visits SET location='indoor', invitation_token=?, "
+              'last_seen_at=? WHERE visit_id=?',
+              [invitationToken, nowIso, existing['visit_id']],
+            );
+            await tx.execute(
+              "UPDATE world_presence SET space_id=?, location='indoor', "
+              "cell_id=NULL, motion='idle', updated_at=? WHERE resident_id=?",
+              [hostSpace, nowIso, visitorId],
+            );
+            final rows = await tx.query(
+              'SELECT * FROM world_visits WHERE visit_id = ?',
+              [existing['visit_id']],
+            );
+            return Ok<VisitSession>(_toVisit(rows.single)!);
+          }
+          return err(FailureCode.conflict, 'visit already active');
+        }
+      }
+
+      if (location == VisitLocation.indoor) {
+        final failure = await invitationFailure(invitationToken);
+        if (failure != null) {
+          return err(FailureCode.forbidden, failure);
+        }
+        if (!receptionAllowed) {
           return err(FailureCode.unavailable, 'host absent');
         }
       }
+      // 容量：同户最多 4 个名额（含暂停重连保留）；计数+插入在同一写事务内原子。
+      final countRows = await tx.query(
+        "SELECT COUNT(*) AS c FROM world_visits "
+        "WHERE host_owner_id = ? AND status = 'active'",
+        [hostOwnerId],
+      );
+      if ((countRows.single['c'] as int) >= maxVisitorsPerHost) {
+        return err(FailureCode.conflict, 'visit capacity reached');
+      }
+      if (location == VisitLocation.indoor && invitationToken != null) {
+        final consumed = await tx.execute(
+          'UPDATE world_invitations SET consumed_at = ? '
+          'WHERE token = ? AND consumed_at IS NULL AND revoked_at IS NULL',
+          [nowIso, invitationToken],
+        );
+        if (consumed == 0) {
+          return err(FailureCode.forbidden, 'invitation_used');
+        }
+      }
+      final visitId = 'visit_${now.microsecondsSinceEpoch}_${++_seq}';
+      await tx.execute(
+        'UPDATE world_presence SET space_id=?, motion=?, location=?, cell_id=NULL, '
+        'updated_at=? WHERE resident_id=?',
+        [
+          hostSpace,
+          PresenceMotion.idle.wire,
+          location.wire,
+          nowIso,
+          visitorId,
+        ],
+      );
+      await tx.execute(
+        'INSERT INTO world_visits('
+        'visit_id, visitor_id, host_owner_id, location, status, started_at, ended_at, '
+        'expires_at, last_seen_at, ended_reason, invitation_token'
+        ') VALUES(?,?,?,?,?,?,NULL,?,?,NULL,?)',
+        [
+          visitId,
+          visitorId,
+          hostOwnerId,
+          location.wire,
+          VisitStatus.active.wire,
+          nowIso,
+          now.add(visitTtl).toIso8601String(),
+          nowIso,
+          location == VisitLocation.indoor ? invitationToken : null,
+        ],
+      );
+      await audit(PresenceEventAction.visitStarted, visitId);
+      return Ok<VisitSession>(
+        VisitSession(
+          visitId: visitId,
+          visitorId: visitorId,
+          hostOwnerId: hostOwnerId,
+          location: location,
+          status: VisitStatus.active,
+          startedAt: now,
+          endedAt: null,
+          expiresAt: now.add(visitTtl),
+        ),
+      );
+    });
+    if (result.isErr) {
+      // 事务外补记失败审计（固定原因码）。
+      final message = result.failureOrNull?.message ?? '';
+      final action = switch (message) {
+        'blocked' => PresenceEventAction.visitBlocked,
+        'not friends' => PresenceEventAction.visitNotFriend,
+        'visit capacity reached' => PresenceEventAction.visitCapacityRejected,
+        'host absent' => PresenceEventAction.visitHostAbsent,
+        'indoor requires invitation' ||
+        'invitation_used' ||
+        'invitation_revoked' ||
+        'invitation_expired' => PresenceEventAction.visitDoorLocked,
+        _ => null,
+      };
+      if (action != null) {
+        await _log(action, visitorId, hostOwnerId, null);
+      }
     }
-    final now = clock.now().toUtc();
-    final visitId = 'visit_${now.microsecondsSinceEpoch}_${++_seq}';
-    final hostRows = await database.query(
-      'SELECT home_space_id FROM world_presence WHERE resident_id = ?',
-      [hostOwnerId],
-    );
-    final hostSpace = hostRows.isEmpty
-        ? hostOwnerId
-        : hostRows.single['home_space_id'] as String;
-    await database.execute(
-      'UPDATE world_presence SET space_id=?, motion=?, location=?, cell_id=NULL, '
-      'updated_at=? WHERE resident_id=?',
-      [
-        hostSpace,
-        PresenceMotion.idle.wire,
-        location.wire,
-        now.toIso8601String(),
-        visitorId,
-      ],
-    );
-    await database.execute(
-      'INSERT INTO world_visits('
-      'visit_id, visitor_id, host_owner_id, location, status, started_at, ended_at'
-      ') VALUES(?,?,?,?,?,?,NULL)',
-      [
-        visitId,
-        visitorId,
-        hostOwnerId,
-        location.wire,
-        VisitStatus.active.wire,
-        now.toIso8601String(),
-      ],
-    );
-    await _log(
-      PresenceEventAction.visitStarted,
-      visitorId,
-      hostOwnerId,
-      visitId,
-    );
-    return Ok(
-      VisitSession(
-        visitId: visitId,
-        visitorId: visitorId,
-        hostOwnerId: hostOwnerId,
-        location: location,
-        status: VisitStatus.active,
-        startedAt: now,
-        endedAt: null,
-      ),
-    );
+    return result;
   }
 
   @override
@@ -685,21 +895,117 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
   }
 
   @override
-  Future<Result<VisitSession>> endVisit(String visitId) =>
-      _finish(visitId, VisitStatus.ended, PresenceEventAction.visitEnded);
+  Future<Result<VisitSession>> endVisit(String visitId, {String? endedReason}) =>
+      _finish(
+        visitId,
+        VisitStatus.ended,
+        PresenceEventAction.visitEnded,
+        endedReason: endedReason,
+      );
 
   @override
-  Future<Result<VisitSession>> timeoutVisit(String visitId) => _finish(
+  Future<Result<VisitSession>> timeoutVisit(
+    String visitId, {
+    String? endedReason,
+  }) => _finish(
     visitId,
     VisitStatus.timedOut,
     PresenceEventAction.visitTimeoutHome,
+    endedReason: endedReason,
   );
+
+  @override
+  Future<List<VisitSession>> expiredActiveVisits({
+    required DateTime now,
+    int limit = 16,
+  }) async {
+    final nowIso = now.toUtc().toIso8601String();
+    final rows = await database.query(
+      "SELECT * FROM world_visits WHERE status = 'active' AND ("
+      '(expires_at IS NOT NULL AND expires_at <= ?) OR '
+      '(paused_until IS NOT NULL AND paused_until <= ?)'
+      ') ORDER BY started_at LIMIT ?',
+      [nowIso, nowIso, limit],
+    );
+    final visits = <VisitSession>[];
+    for (final row in rows) {
+      final visit = _toVisit(row);
+      if (visit != null) visits.add(visit);
+    }
+    return List<VisitSession>.unmodifiable(visits);
+  }
+
+  @override
+  Future<List<VisitSession>> blockedActiveVisits({int limit = 16}) async {
+    final rows = await database.query(
+      "SELECT * FROM world_visits WHERE status = 'active' "
+      'ORDER BY started_at LIMIT ?',
+      [limit],
+    );
+    final out = <VisitSession>[];
+    for (final row in rows) {
+      final visit = _toVisit(row);
+      if (visit == null) continue;
+      try {
+        if (await _policy.isBlocked(visit.visitorId, visit.hostOwnerId)) {
+          out.add(visit);
+        }
+      } catch (_) {
+        // 策略读取失败：跳过本轮，下一 tick 重试。
+      }
+    }
+    return List<VisitSession>.unmodifiable(out);
+  }
+
+  @override
+  Future<bool> hasVisitedSpace({
+    required String visitorId,
+    required String spaceId,
+  }) async {
+    final rows = await database.query(
+      'SELECT 1 FROM world_visits v '
+      'LEFT JOIN world_presence hp ON hp.resident_id = v.host_owner_id '
+      'WHERE v.visitor_id = ? '
+      'AND COALESCE(hp.home_space_id, v.host_owner_id) = ? LIMIT 1',
+      [visitorId, spaceId],
+    );
+    return rows.isNotEmpty;
+  }
+
+  @override
+  Future<void> recordInteract({
+    required String spaceId,
+    required String actorId,
+    required String action,
+    required String objectId,
+    required int objectRevision,
+    String? state,
+    String? claimId,
+    String? reason,
+  }) async {
+    final details = <String, Object?>{
+      'action': action,
+      'objectId': objectId,
+      'objectRevision': objectRevision,
+    };
+    if (state != null) details['state'] = state;
+    if (claimId != null) details['claimId'] = claimId;
+    if (reason != null) details['reason'] = reason;
+    await _log(
+      PresenceEventAction.interactAction,
+      actorId,
+      spaceId,
+      null,
+      details: details,
+    );
+  }
 
   Future<Result<VisitSession>> _finish(
     String visitId,
     VisitStatus status,
-    String action,
-  ) async {
+    String action, {
+    String? endedReason,
+  }) async {
     final rows = await database.query(
       'SELECT * FROM world_visits WHERE visit_id = ?',
       [visitId],
@@ -709,9 +1015,13 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
     if (visit == null) return err(FailureCode.internal, 'corrupt visit row');
     if (!visit.isActive) return err(FailureCode.conflict, 'visit not active');
     final now = clock.now().toUtc();
+    final reason =
+        endedReason ??
+        (status == VisitStatus.timedOut ? 'visit_timeout' : 'visit_ended');
     await database.execute(
-      'UPDATE world_visits SET status=?, ended_at=? WHERE visit_id=?',
-      [status.wire, now.toIso8601String(), visitId],
+      'UPDATE world_visits SET status=?, ended_at=?, ended_reason=?, '
+      'paused_at=NULL, paused_until=NULL WHERE visit_id=?',
+      [status.wire, now.toIso8601String(), reason, visitId],
     );
     final homeRows = await database.query(
       'SELECT home_space_id FROM world_presence WHERE resident_id = ?',
@@ -739,8 +1049,218 @@ x=excluded.x,y=excluded.y,z=excluded.z,motion=excluded.motion,updated_at=exclude
         status: status,
         startedAt: visit.startedAt,
         endedAt: now,
+        expiresAt: visit.expiresAt,
+        endedReason: reason,
       ),
     );
+  }
+
+  @override
+  Future<List<VisitSession>> pauseVisitsForDisconnect({
+    required String visitorId,
+    required DateTime now,
+    required Duration pauseWindow,
+  }) async {
+    final current = now.toUtc();
+    final nowIso = current.toIso8601String();
+    final until = current.add(pauseWindow);
+    return database.transaction((tx) async {
+      final rows = await tx.query(
+        "SELECT * FROM world_visits WHERE visitor_id = ? AND status = 'active' "
+        'AND paused_at IS NULL ORDER BY started_at',
+        [visitorId],
+      );
+      if (rows.isEmpty) return const <VisitSession>[];
+      final presenceRows = await tx.query(
+        'SELECT space_id, home_space_id, x, y, z, cell_id, yaw '
+        'FROM world_presence WHERE resident_id = ?',
+        [visitorId],
+      );
+      final presence = presenceRows.isEmpty ? null : presenceRows.single;
+      final home = presence == null
+          ? visitorId
+          : presence['home_space_id'] as String;
+      final paused = <VisitSession>[];
+      for (final row in rows) {
+        final visit = _toVisit(row);
+        if (visit == null) continue;
+        await tx.execute(
+          'UPDATE world_visits SET paused_at=?, paused_until=?, paused_x=?, '
+          'paused_y=?, paused_z=?, paused_cell_id=?, paused_yaw=? WHERE visit_id=?',
+          [
+            nowIso,
+            until.toIso8601String(),
+            presence?['x'] ?? 0.0,
+            presence?['y'] ?? 0.0,
+            presence?['z'] ?? 0.5,
+            presence?['cell_id'],
+            presence?['yaw'],
+            visit.visitId,
+          ],
+        );
+        await tx.execute(
+          'INSERT INTO world_presence_events('
+          'action, visitor_id, host_owner_id, visit_id, at, details'
+          ') VALUES(?,?,?,?,?,?)',
+          [
+            PresenceEventAction.visitPaused,
+            visitorId,
+            visit.hostOwnerId,
+            visit.visitId,
+            nowIso,
+            jsonEncode(<String, Object?>{
+              'until': until.toIso8601String(),
+            }),
+          ],
+        );
+        paused.add(
+          VisitSession(
+            visitId: visit.visitId,
+            visitorId: visit.visitorId,
+            hostOwnerId: visit.hostOwnerId,
+            location: visit.location,
+            status: visit.status,
+            startedAt: visit.startedAt,
+            endedAt: null,
+            expiresAt: visit.expiresAt,
+            pausedAt: current,
+            pausedUntil: until,
+          ),
+        );
+      }
+      if (paused.isNotEmpty) {
+        // 隐藏离线人：presence 回自家安全兜底（暂停期间不授予访问、重连恢复原位）。
+        await tx.execute(
+          'UPDATE world_presence SET space_id=?, x=0, y=0, z=0.5, motion=?, '
+          'location=NULL, cell_id=NULL, yaw=NULL, updated_at=? '
+          'WHERE resident_id=?',
+          [home, PresenceMotion.idle.wire, nowIso, visitorId],
+        );
+      }
+      return List<VisitSession>.unmodifiable(paused);
+    });
+  }
+
+  @override
+  Future<VisitSession?> pausedVisitInSpace({
+    required String visitorId,
+    required String spaceId,
+  }) async {
+    final rows = await database.query(
+      "SELECT * FROM world_visits WHERE visitor_id = ? AND status = 'active' "
+      'AND paused_until IS NOT NULL ORDER BY started_at',
+      [visitorId],
+    );
+    for (final row in rows) {
+      final visit = _toVisit(row);
+      if (visit == null) continue;
+      final hostRows = await database.query(
+        'SELECT home_space_id FROM world_presence WHERE resident_id = ?',
+        [visit.hostOwnerId],
+      );
+      final hostSpace = hostRows.isEmpty
+          ? visit.hostOwnerId
+          : hostRows.single['home_space_id'] as String;
+      if (hostSpace == spaceId) return visit;
+    }
+    return null;
+  }
+
+  @override
+  Future<Result<VisitSession>> resumePausedVisit({
+    required String visitId,
+    required DateTime now,
+    VisitLocation? location,
+    String? invitationToken,
+  }) async {
+    final current = now.toUtc();
+    final nowIso = current.toIso8601String();
+    return database.transaction((tx) async {
+      final rows = await tx.query(
+        'SELECT * FROM world_visits WHERE visit_id = ?',
+        [visitId],
+      );
+      if (rows.isEmpty) return err(FailureCode.notFound, 'visit not found');
+      final visit = _toVisit(rows.single);
+      if (visit == null) return err(FailureCode.internal, 'corrupt visit row');
+      if (!visit.isActive) return err(FailureCode.conflict, 'visit not active');
+      final pausedUntil = visit.pausedUntil;
+      if (pausedUntil == null) {
+        return err(FailureCode.conflict, 'visit not paused');
+      }
+      if (!pausedUntil.isAfter(current)) {
+        return err(FailureCode.conflict, 'visit reconnect window expired');
+      }
+      final targetLocation = location ?? visit.location;
+      if (targetLocation == VisitLocation.indoor &&
+          visit.location != VisitLocation.indoor &&
+          invitationToken != null) {
+        final consumed = await tx.execute(
+          'UPDATE world_invitations SET consumed_at = ? '
+          'WHERE token = ? AND consumed_at IS NULL AND revoked_at IS NULL',
+          [nowIso, invitationToken],
+        );
+        if (consumed == 0) {
+          return err(FailureCode.forbidden, 'invitation_used');
+        }
+      }
+      await tx.execute(
+        'UPDATE world_visits SET location=?, paused_at=NULL, paused_until=NULL, '
+        'last_seen_at=?, invitation_token=COALESCE(?, invitation_token) '
+        'WHERE visit_id=?',
+        [
+          targetLocation.wire,
+          nowIso,
+          targetLocation == VisitLocation.indoor &&
+                  visit.location != VisitLocation.indoor
+              ? invitationToken
+              : null,
+          visitId,
+        ],
+      );
+      final hostRows = await tx.query(
+        'SELECT home_space_id FROM world_presence WHERE resident_id = ?',
+        [visit.hostOwnerId],
+      );
+      final hostSpace = hostRows.isEmpty
+          ? visit.hostOwnerId
+          : hostRows.single['home_space_id'] as String;
+      final pause = rows.single;
+      await tx.execute(
+        'UPDATE world_presence SET space_id=?, x=?, y=?, z=?, motion=?, '
+        'location=?, cell_id=?, yaw=?, updated_at=? WHERE resident_id=?',
+        [
+          hostSpace,
+          pause['paused_x'] ?? 0.0,
+          pause['paused_y'] ?? 0.0,
+          pause['paused_z'] ?? 0.5,
+          PresenceMotion.idle.wire,
+          targetLocation.wire,
+          pause['paused_cell_id'],
+          pause['paused_yaw'],
+          nowIso,
+          visit.visitorId,
+        ],
+      );
+      await tx.execute(
+        'INSERT INTO world_presence_events('
+        'action, visitor_id, host_owner_id, visit_id, at, details'
+        ') VALUES(?,?,?,?,?,?)',
+        [
+          PresenceEventAction.visitResumed,
+          visit.visitorId,
+          visit.hostOwnerId,
+          visitId,
+          nowIso,
+          '{}',
+        ],
+      );
+      final updatedRows = await tx.query(
+        'SELECT * FROM world_visits WHERE visit_id = ?',
+        [visitId],
+      );
+      return Ok<VisitSession>(_toVisit(updatedRows.single)!);
+    });
   }
 
   @override

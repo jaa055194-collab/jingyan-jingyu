@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:jingyu_core/jingyu_core.dart';
 
 import 'doors.dart';
 import 'indoor_graph.dart';
 import 'indoor_rules.dart';
+import 'journey_store.dart';
 import 'layout_store.dart';
 import 'pathfinding.dart';
 import 'presence.dart';
@@ -101,12 +104,19 @@ final class _JourneyState {
 
   JourneyStatus status;
   String? visitId;
+  DateTime createdAt = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
   DateTime updatedAt = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
   double distance = 0;
   int direction = 1;
   bool active = true;
   bool arrivalAttempted = false;
   Duration activeTime = Duration.zero;
+
+  String get kindWire => switch (kind) {
+    _JourneyKind.visit => 'visit',
+    _JourneyKind.stroll => 'stroll',
+    _JourneyKind.roomMove => 'roomMove',
+  };
 
   WorldJourney snapshot() => WorldJourney(
     journeyId: journeyId,
@@ -131,6 +141,7 @@ final class WorldJourneyService implements AiLifeJourneyService {
     required this.clock,
     SpaceLayoutStore? layouts,
     this.doors,
+    this.store,
     this.aiRoomMoveEnabled = true,
     this.aiVisitEnabled = false,
   }) : _layouts = layouts;
@@ -138,6 +149,9 @@ final class WorldJourneyService implements AiLifeJourneyService {
   final PresenceService presence;
   final Clock clock;
   final SpaceLayoutStore? _layouts;
+
+  /// R3/W5 行程持久化（可选；null 保持旧的纯内存行为）。
+  final JourneyStore? store;
 
   /// 当前注入的布局存储（只读诊断；生产装配与 WorldModule 共享同一实例）。
   SpaceLayoutStore? get layoutStore => _layouts;
@@ -223,7 +237,8 @@ final class WorldJourneyService implements AiLifeJourneyService {
       kind: _JourneyKind.visit,
       path: path,
       status: JourneyStatus.enRoute,
-    )..updatedAt = now;
+    )..createdAt = now
+      ..updatedAt = now;
     return _begin(state);
   }
 
@@ -297,7 +312,8 @@ final class WorldJourneyService implements AiLifeJourneyService {
       kind: _JourneyKind.stroll,
       path: path,
       status: JourneyStatus.strolling,
-    )..updatedAt = now;
+    )..createdAt = now
+      ..updatedAt = now;
     return _begin(state);
   }
 
@@ -388,7 +404,8 @@ final class WorldJourneyService implements AiLifeJourneyService {
       indoor: indoor,
       deadline: _roomMoveDeadline,
       destinationRoomId: targetRoom,
-    )..updatedAt = now;
+    )..createdAt = now
+      ..updatedAt = now;
     return _begin(state);
   }
 
@@ -430,6 +447,7 @@ final class WorldJourneyService implements AiLifeJourneyService {
       _journeys.remove(state.residentId);
       return Err(moved.failureOrNull!);
     }
+    await _persist(state);
     return Ok(state.snapshot());
   }
 
@@ -460,6 +478,7 @@ final class WorldJourneyService implements AiLifeJourneyService {
             state.status = JourneyStatus.timedOut;
             state.active = false;
             state.updatedAt = clock.now().toUtc();
+            await _persist(state);
             continue;
           }
           state.direction = -1;
@@ -467,6 +486,7 @@ final class WorldJourneyService implements AiLifeJourneyService {
               ? JourneyStatus.returning
               : JourneyStatus.timedOut;
           state.updatedAt = clock.now().toUtc();
+          await _persist(state);
           continue;
         }
         await _advance(state);
@@ -527,24 +547,30 @@ final class WorldJourneyService implements AiLifeJourneyService {
     }
     state.distance = nextDistance;
     state.updatedAt = clock.now().toUtc();
-    if (!atEnd) return;
+    if (!atEnd) {
+      await _persist(state);
+      return;
+    }
 
     if (movingHome) {
       state.active = false;
       if (state.kind == _JourneyKind.stroll) {
         state.status = JourneyStatus.completed;
       }
+      await _persist(state);
       return;
     }
     if (state.kind == _JourneyKind.roomMove) {
       // 到达目标房间：completed 并停止（不触发拜访；自家房间移动与拜访无关）。
       state.status = JourneyStatus.completed;
       state.active = false;
+      await _persist(state);
       return;
     }
     if (state.kind == _JourneyKind.stroll) {
       state.direction = -1;
       state.status = JourneyStatus.returning;
+      await _persist(state);
       return;
     }
     if (state.arrivalAttempted) return;
@@ -570,6 +596,7 @@ final class WorldJourneyService implements AiLifeJourneyService {
       state.status = JourneyStatus.denied;
       state.direction = -1;
     }
+    await _persist(state);
   }
 
   /// 运行中的 roomMove 因前方门被关闭且无替代路径：停在当前位置并终止行程
@@ -587,6 +614,7 @@ final class WorldJourneyService implements AiLifeJourneyService {
     } catch (_) {
       // 审计失败不恢复行程：绝不因日志问题穿门。
     }
+    await _persist(state);
   }
 
   /// 本步 [state.distance, nextDistance] 将穿越的铰链门若当前不可通行，返回其
@@ -682,6 +710,73 @@ final class WorldJourneyService implements AiLifeJourneyService {
 
   String _newId() =>
       'journey_${clock.now().toUtc().microsecondsSinceEpoch}_${++_sequence}';
+
+  /// R3/W5 撤权：取消某访客待入室/进行中的 visit 行程（撤邀/拉黑/请出立即阻断）。
+  Future<int> cancelVisitJourneys({
+    required String residentId,
+    required String hostOwnerId,
+    required String reason,
+  }) async {
+    var cancelled = 0;
+    for (final state in _journeys.values.toList(growable: false)) {
+      if (!state.active ||
+          state.kind != _JourneyKind.visit ||
+          state.residentId != residentId ||
+          state.hostOwnerId != hostOwnerId) {
+        continue;
+      }
+      state.active = false;
+      state.status = JourneyStatus.denied;
+      state.updatedAt = clock.now().toUtc();
+      await _persist(state);
+      cancelled += 1;
+    }
+    return cancelled;
+  }
+
+  /// R3/W5：把当前行程状态写入 `world_journeys`（可选；写失败不影响内存行程推进，
+  /// 重启恢复以进程内最终状态为准，审计/恢复兜底由 `WorldRecoveryService` 完成）。
+  Future<void> _persist(_JourneyState state) async {
+    final sink = store;
+    if (sink == null) return;
+    try {
+      final pathJson = jsonEncode(<Map<String, Object?>>[
+        for (final point in state.path)
+          <String, Object?>{
+            'id': point.id,
+            'spaceId': point.spaceId,
+            'x': point.x,
+            'y': point.y,
+            'z': point.z,
+          },
+      ]);
+      final endedAt = state.active ? null : clock.now().toUtc();
+      await sink.save(
+        JourneyRecord(
+          journeyId: state.journeyId,
+          residentId: state.residentId,
+          hostOwnerId: state.hostOwnerId,
+          homeSpaceId: state.homeSpaceId,
+          kind: state.kindWire,
+          location: state.location.wire,
+          status: state.status.wire,
+          destinationRoomId: state.destinationRoomId,
+          visitId: state.visitId,
+          active: state.active,
+          distance: state.distance,
+          direction: state.direction,
+          activeMs: state.activeTime.inMilliseconds,
+          checkpointId: _nodeAtOrBefore(state, state.distance),
+          pathJson: pathJson,
+          createdAt: state.createdAt,
+          updatedAt: state.updatedAt,
+          endedAt: endedAt,
+        ),
+      );
+    } catch (_) {
+      // 行程持久化是恢复取证/诊断；写失败不得阻塞移动或改变内存行为。
+    }
+  }
 }
 
 /// Strict decoder for the client-exported graph. Only route endpoints belonging

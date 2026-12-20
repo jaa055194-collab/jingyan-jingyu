@@ -33,8 +33,11 @@ import 'door_control.dart';
 import 'doors.dart' show DoorRegistry;
 import 'home_sync.dart';
 import 'indoor_rules.dart';
+import 'interact_actions.dart';
+import 'interact_service.dart';
 import 'interior_manifest.dart';
 import 'presence.dart';
+import 'runtime_store.dart';
 
 /// 门状态（内存态权威，首期不建表）。
 abstract final class DoorState {
@@ -66,6 +69,11 @@ abstract final class WorldEventKind {
   static const String doorDenied = 'door.denied';
   static const String visitStarted = 'visit.started';
   static const String visitEnded = 'visit.ended';
+
+  /// R3/W5 交互物事件（`actorId` 脱敏为 spaceId，不泄露占用者身份）。
+  static const String seatOccupied = InteractEventWire.seatOccupied;
+  static const String seatReleased = InteractEventWire.seatReleased;
+  static const String objectChanged = InteractEventWire.objectChanged;
 }
 
 /// R3/W3 事件原因码（固定枚举；与门状态 wire 值区分：延迟关门时门仍为 open，
@@ -166,7 +174,14 @@ final class WorldSyncService implements WorldSyncPort {
     DoorControlService? doorControl,
     this.clock = const SystemClock(),
     String? epoch,
+    VisitAccessPolicy? policy,
+    SpaceRuntimeStore? runtime,
+    WorldInteractService? interact,
+    this.reconnectWindow = WorldInteractDefaults.visitReconnectWindow,
   }) : _doors = doors ?? DoorRegistry(clock: clock),
+       _policy = policy ?? const DefaultVisitAccessPolicy(),
+       _runtime = runtime,
+       _interact = interact,
        epoch = epoch ?? 'w${clock.now().microsecondsSinceEpoch}' {
     _doorControl =
         doorControl ?? DoorControlService(doors: _doors, presence: presence);
@@ -176,9 +191,29 @@ final class WorldSyncService implements WorldSyncPort {
   final DoorRegistry _doors;
   late final DoorControlService _doorControl;
   final Clock clock;
+  final VisitAccessPolicy _policy;
+  final SpaceRuntimeStore? _runtime;
+  final WorldInteractService? _interact;
+
+  /// R3/W5 拜访断线重连窗（默认 30s；测试可注入 FakeClock/常量）。
+  final Duration reconnectWindow;
+
+  /// R3/W5 撤权联动回调（取消待入室行程等；由 WorldModule 注入）。
+  Future<void> Function(String residentId, String hostOwnerId, String reason)?
+  onVisitRevoked;
+
+  /// R3/W5 连接代次：`account/device` → 当前代次；账号 → 当前打开的 device 集合。
+  final Map<String, int> _controlGen = <String, int>{};
+  final Map<String, Set<String>> _openDevices = <String, Set<String>>{};
 
   /// 宿主进程标识；重启即变化，客户端据此整场景重置（不补造中间轨迹）。
   final String epoch;
+
+  /// 连接开/关触发的异步任务链（runtime 在线计数 + 交互 claim grace）。
+  /// 生产 fire-and-forget；测试可 `await sync.pendingConnectionTasks` 收敛。
+  Future<void> _connectionTasks = Future<void>.value();
+  Future<void> get pendingConnectionTasks => _connectionTasks;
+  DateTime? _lastVisitScanAt;
 
   WorldFrameSink? _sink;
   final Map<String, _Watch> _watch = <String, _Watch>{};
@@ -262,14 +297,208 @@ final class WorldSyncService implements WorldSyncPort {
     _home.remove(key);
   }
 
-  /// 连接关闭时由 StreamHub 调用，剪掉订阅避免向死连接扇出。
+  static String _connKey(String accountId, String deviceId) =>
+      '$accountId/$deviceId';
+
+  /// R3/W5 当前连接代次（HTTP 交互命令绑定的 controlGen；未连接为 0）。
+  int currentControlGen(String accountId, String deviceId) =>
+      _controlGen[_connKey(accountId, deviceId)] ?? 0;
+
+  /// 连接建立时由 StreamHub 调用：分配/递增连接代次并绑定订阅/控制动作；
+  /// 刷新主人运行态在线计数；通知交互服务撤旧租约（新控制会话先撤旧租约）。
   @override
-  void onConnectionClosed({required String accountId, required String deviceId}) {
+  int onConnectionOpened({
+    required String accountId,
+    required String deviceId,
+  }) {
+    final key = _connKey(accountId, deviceId);
+    final gen = (_controlGen[key] ?? 0) + 1;
+    _controlGen[key] = gen;
+    _openDevices.putIfAbsent(accountId, () => <String>{}).add(deviceId);
+    final runtime = _runtime;
+    final interact = _interact;
+    if (runtime != null || interact != null) {
+      _connectionTasks = _connectionTasks.then((_) async {
+        try {
+          if (runtime != null) {
+            final now = clock.now().toUtc();
+            final spaceId = await presence.homeSpaceOf(accountId) ?? accountId;
+            await runtime.ownerConnectionOpened(spaceId: spaceId, now: now);
+          }
+        } catch (_) {
+          // 在线计数失败不阻塞连接。
+        }
+        try {
+          await interact?.onControlOpened(
+            accountId: accountId,
+            deviceId: deviceId,
+            controlGen: gen,
+          );
+        } catch (_) {
+          // 旧租约撤销失败：租约 TTL 兜底。
+        }
+      });
+    }
+    return gen;
+  }
+
+  /// 连接关闭时由 StreamHub 调用（带该连接的控制代次）：
+  /// * 先比代次：仅当前代次才清订阅/输入/释放/回正（旧关闭不得清新会话）；
+  /// * 交互服务立即释放该账号+设备当前代次的座位与手持（无 grace）；
+  /// * 最后一条有效访客连接断开 → 拜访暂停 30s（保留 visitId 与容量名额、隐藏
+  ///   离线人、撤订阅；暂停期间不授予访问，重连恢复原会话）。
+  @override
+  void onConnectionClosed({
+    required String accountId,
+    required String deviceId,
+    int? controlGen,
+  }) {
+    final key = _connKey(accountId, deviceId);
+    final current = _controlGen[key] ?? 0;
+    if (controlGen != null && controlGen != current) {
+      return; // 旧连接关闭/迟到回调：影响 0 行、不清新订阅。
+    }
     clearWatch(accountId: accountId, deviceId: deviceId);
+    final devices = _openDevices[accountId];
+    devices?.remove(deviceId);
+    final lastDevice = devices == null || devices.isEmpty;
+    if (devices != null && devices.isEmpty) _openDevices.remove(accountId);
+    final runtime = _runtime;
+    final interact = _interact;
+    _connectionTasks = _connectionTasks.then((_) async {
+      try {
+        if (runtime != null) {
+          final now = clock.now().toUtc();
+          final spaceId = await presence.homeSpaceOf(accountId) ?? accountId;
+          await runtime.ownerConnectionClosed(spaceId: spaceId, now: now);
+        }
+      } catch (_) {
+        // 在线计数失败不影响断线处理。
+      }
+      try {
+        await interact?.onConnectionClosed(
+          accountId: accountId,
+          deviceId: deviceId,
+          controlGen: current,
+        );
+      } catch (_) {
+        // 交互释放失败：由租约 TTL/tick 兜底。
+      }
+      if (!lastDevice) return;
+      try {
+        final paused = await presence.pauseVisitsForDisconnect(
+          visitorId: accountId,
+          now: clock.now().toUtc(),
+          pauseWindow: reconnectWindow,
+        );
+        for (final visit in paused) {
+          final hostSpace =
+              await presence.homeSpaceOf(visit.hostOwnerId) ??
+              visit.hostOwnerId;
+          await _fanoutSpaces(<String>{hostSpace}, force: true);
+        }
+      } catch (_) {
+        // 暂停失败：tick 过期扫描兜底。
+      }
+    });
+  }
+
+  /// R3/W5：拜访超时/拉黑撤权扫描（tick 节流 ≤1s）。
+  ///
+  /// * 过期拜访：`timed_out` + `ended_reason='visit_expired'`，访客回家，释放
+  ///   claims，发 `visit.ended`（reason `visit_timed_out`）+ 撤权终止帧；
+  /// * 拉黑拜访：`ended` + `ended_reason='blocked'`，释放 claims，发终止帧
+  ///   reason `blocked`。
+  Future<void> _scanVisits() async {
+    final now = clock.now().toUtc();
+    final last = _lastVisitScanAt;
+    if (last != null &&
+        now.difference(last) < const Duration(milliseconds: 500)) {
+      return;
+    }
+    _lastVisitScanAt = now;
+    List<VisitSession> expired;
+    List<VisitSession> blocked;
+    try {
+      expired = await presence.expiredActiveVisits(now: now);
+      blocked = await presence.blockedActiveVisits();
+    } catch (_) {
+      return;
+    }
+    for (final visit in expired) {
+      try {
+        final pausedExpired =
+            visit.pausedUntil != null &&
+            !visit.pausedUntil!.isAfter(clock.now().toUtc());
+        final ended = await presence.timeoutVisit(
+          visit.visitId,
+          endedReason: pausedExpired ? 'disconnect_timeout' : 'visit_expired',
+        );
+        if (ended.isErr) continue;
+        await _finishRevokedVisit(
+          visit: visit,
+          reason: WorldRevokeReason.visitTimedOut,
+        );
+      } catch (_) {
+        // 单条失败下一 tick 继续（仍 active 且已过期）。
+      }
+    }
+    for (final visit in blocked) {
+      try {
+        final ended = await presence.endVisit(
+          visit.visitId,
+          endedReason: 'blocked',
+        );
+        if (ended.isErr) continue;
+        await _finishRevokedVisit(
+          visit: visit,
+          reason: WorldRevokeReason.blocked,
+        );
+      } catch (_) {
+        // 同上。
+      }
+    }
+  }
+
+  Future<void> _finishRevokedVisit({
+    required VisitSession visit,
+    required String reason,
+  }) async {
+    final hostSpace =
+        await presence.homeSpaceOf(visit.hostOwnerId) ?? visit.hostOwnerId;
+    // 先取消待入室行程（撤权立即阻断），再释放访客在该空间的 claim（对象事件
+    // 随后），最后发 visit.ended + 撤权终止帧。
+    try {
+      await onVisitRevoked?.call(
+        visit.visitorId,
+        visit.hostOwnerId,
+        reason,
+      );
+    } catch (_) {
+      // 行程取消失败不阻塞撤权。
+    }
+    try {
+      await _interact?.onVisitEnded(
+        spaceId: hostSpace,
+        visitorId: visit.visitorId,
+        reason: reason,
+      );
+    } catch (_) {
+      // 释放失败由交互 tick 对账兜底；撤权仍继续。
+    }
+    await onVisitEnded(
+      spaceId: hostSpace,
+      visitorId: visit.visitorId,
+      visitId: visit.visitId,
+      hostOwnerId: visit.hostOwnerId,
+      reason: reason,
+    );
   }
 
   /// 由 WorldModule 的 250ms tick 调用（单飞守卫在调用方）。
   Future<void> tick() async {
+    // R3/W5：先做拜访超时/拉黑扫描（节流），撤权立即剪订阅/发终止帧。
+    await _scanVisits();
     // R3/W3：先结算延迟关门（即使当前没有任何订阅者，宿主权威也要落库/发事件；
     // 有订阅者时随后由本 tick 的扇出带新快照收敛）。
     await _settlePendingDoors();
@@ -285,18 +514,11 @@ final class WorldSyncService implements WorldSyncPort {
           .add((home: home, accountId: account, deviceId: device));
     }
 
-    // 拜访失效剪订阅：非街区/非自己家的空间必须仍持有效拜访。
+    // 拜访失效剪订阅：非街区/非自己家的空间必须仍持有效拜访（拉黑 fail-closed）。
     for (final watch in _watch.values.toList(growable: false)) {
       for (final space in watch.spaceIds.toList(growable: false)) {
         if (space == 'street' || space == watch.accountId) continue;
-        if (await presence.homeSpaceOf(watch.accountId) == space) continue;
-        if (await presence.activeVisitInSpace(
-              visitorId: watch.accountId,
-              spaceId: space,
-            ) !=
-            null) {
-          continue;
-        }
+        if (await _canWatch(watch.accountId, space)) continue;
         watch.spaceIds.remove(space);
         revoke(space, false, watch.accountId, watch.deviceId);
       }
@@ -408,12 +630,14 @@ final class WorldSyncService implements WorldSyncPort {
     // 构建前后各取一次原始状态签名：仅当快照构建期间状态未变（且没有其它
     // seq 被分配）时，才把本快照记为「已发布」，避免并发变化被签名缓存吞掉。
     final rawBefore = await presence.positions(space);
+    final objectsSigBefore = await _objectSig(space);
     final sigBefore = rawBefore.isOk
         ? _signature(
             rawBefore.value,
             doorsMap,
             frozen: !online,
             frozenSince: frozenSince,
+            objects: objectsSigBefore,
           )
         : null;
     final frame = await _buildFrame(
@@ -454,6 +678,7 @@ final class WorldSyncService implements WorldSyncPort {
         doorsMap,
         frozen: !online,
         frozenSince: frozenSince,
+        objects: await _objectSig(space),
       );
       if (sigBefore == sigAfter &&
           (!othersListening || _lastSig[space] == sigAfter)) {
@@ -708,6 +933,7 @@ final class WorldSyncService implements WorldSyncPort {
       if (raw.isErr) continue;
       final doors = _doorSignature(space);
       final doorsJson = _doorsJson(space);
+      final objectsSig = await _objectSig(space);
       final online = presence.isOnline;
       final frozenSince = online
           ? null
@@ -718,6 +944,7 @@ final class WorldSyncService implements WorldSyncPort {
         doors,
         frozen: !online,
         frozenSince: frozenSince,
+        objects: objectsSig,
       );
       if (!force && sig == _lastSig[space]) continue;
       _lastSig[space] = sig;
@@ -812,6 +1039,8 @@ final class WorldSyncService implements WorldSyncPort {
             .take(WorldSyncLimits.maxResidentsPerSnapshot)
             .map((record) => record.toJson())
             .toList(growable: false);
+    final objects = await _objectsJson(viewerId: viewerId, spaceId: spaceId);
+    final generation = _runtime == null ? null : await _generationOf(spaceId);
     return WorldSnapshotFrame(
       id: 'ws-$spaceId-$seq',
       at: now,
@@ -825,7 +1054,57 @@ final class WorldSyncService implements WorldSyncPort {
       home: home,
       frozen: frozen,
       frozenSince: frozen ? frozenSince : null,
+      objects: objects,
+      generation: generation,
     );
+  }
+
+  /// 对象投影（`world.snapshot.objects`；按观看者计算 `occupiedBySelf`/
+  /// `heldBySelf`，绝不含占用者身份）。
+  Future<List<Map<String, Object?>>> _objectsJson({
+    required String viewerId,
+    required String spaceId,
+  }) async {
+    final interact = _interact;
+    if (interact == null) return const <Map<String, Object?>>[];
+    try {
+      return await interact.snapshotObjects(
+        spaceId: spaceId,
+        viewerId: viewerId,
+      );
+    } catch (_) {
+      return const <Map<String, Object?>>[];
+    }
+  }
+
+  Future<String> _objectSig(String spaceId) async {
+    final interact = _interact;
+    if (interact == null) return '';
+    try {
+      return await interact.signatureFor(spaceId);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<int> _generationOf(String spaceId) async {
+    final runtime = _runtime;
+    if (runtime == null) return 0;
+    try {
+      return await runtime.generation(spaceId);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// 拉黑 fail-closed：任一方向拉黑即视为不可访问；策略异常按拉黑处理。
+  Future<bool> _blockedPair(String accountId, String spaceId) async {
+    try {
+      return await _policy.isBlocked(accountId, spaceId) ||
+          await _policy.isBlocked(spaceId, accountId);
+    } catch (_) {
+      return true;
+    }
   }
 
   int _nextSeq(String space) {
@@ -834,11 +1113,12 @@ final class WorldSyncService implements WorldSyncPort {
     return seq;
   }
 
-  /// 室内订阅权限：空间主人（自己家）或持有效 **indoor** 拜访的访客。
+  /// 室内订阅权限：空间主人（自己家）或持有效 **indoor** 拜访且未被拉黑的访客。
   Future<bool> _canAccessHome(String accountId, String spaceId) async {
     try {
       if (spaceId == accountId) return true;
       if (await presence.homeSpaceOf(accountId) == spaceId) return true;
+      if (await _blockedPair(accountId, spaceId)) return false;
       final visit = await presence.activeVisitInSpace(
         visitorId: accountId,
         spaceId: spaceId,
@@ -1206,6 +1486,7 @@ final class WorldSyncService implements WorldSyncPort {
       if (spaceId == 'street') return true;
       if (spaceId == accountId) return true;
       if (await presence.homeSpaceOf(accountId) == spaceId) return true;
+      if (await _blockedPair(accountId, spaceId)) return false;
       return await presence.activeVisitInSpace(
             visitorId: accountId,
             spaceId: spaceId,
@@ -1214,6 +1495,28 @@ final class WorldSyncService implements WorldSyncPort {
     } catch (_) {
       return false;
     }
+  }
+
+  /// R3/W5：交互物事件（座位占用/释放、对象变更）→ `world.event` + 触发新快照。
+  /// `actorId` 固定为 `spaceId`（脱敏，不向非特权观看者泄露占用者身份）。
+  void notifyInteractEvent({
+    required String spaceId,
+    required String kind,
+    required String objectId,
+    required int objectRevision,
+    String? claimId,
+    String? reason,
+  }) {
+    _emitEvent(
+      spaceId: spaceId,
+      kind: kind,
+      actorId: spaceId,
+      objectId: objectId,
+      objectRevision: objectRevision,
+      claimId: claimId,
+      reason: reason,
+    );
+    _lastSig.remove(spaceId);
   }
 
   /// 记录并扇出一条离散事件：先追加有界事件日志（供游标续传重放），再投递给
@@ -1227,6 +1530,9 @@ final class WorldSyncService implements WorldSyncPort {
     String? visitId,
     String? doorId,
     String? reason,
+    String? objectId,
+    int? objectRevision,
+    String? claimId,
   }) {
     final seq = _nextSeq(spaceId);
     final eventId = 'we-$epoch-${++_eventSequence}';
@@ -1243,6 +1549,9 @@ final class WorldSyncService implements WorldSyncPort {
       doorId: doorId,
       reason: reason,
       epoch: epoch,
+      objectId: objectId,
+      objectRevision: objectRevision,
+      claimId: claimId,
     );
     final encoded = encodeFrame(frame);
     _appendEventLog(spaceId, seq, encoded);
@@ -1287,6 +1596,7 @@ final class WorldSyncService implements WorldSyncPort {
     Map<String, String> doors, {
     bool frozen = false,
     int? frozenSince,
+    String objects = '',
   }) {
     final buffer = StringBuffer();
     for (final r in records) {
@@ -1325,6 +1635,9 @@ final class WorldSyncService implements WorldSyncPort {
       ..write(frozen ? '1' : '0')
       ..write(':')
       ..write(frozenSince ?? '')
+      ..write(';')
+      ..write('O')
+      ..write(objects)
       ..write(';');
     return buffer.toString();
   }

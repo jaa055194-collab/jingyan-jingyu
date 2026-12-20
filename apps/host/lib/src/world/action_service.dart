@@ -9,6 +9,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 
 import 'action_machine.dart';
 import 'doors.dart';
+import 'interact_service.dart';
 import 'layout_store.dart';
 import 'presence.dart';
 
@@ -18,12 +19,33 @@ final class WorldActionService implements AiLifeActionService {
     required this.layouts,
     required this.doors,
     required this.clock,
-  });
+    WorldInteractService? interact,
+  }) : _interact = interact;
 
   final PresenceService presence;
   final SpaceLayoutStore layouts;
   final DoorRegistry doors;
   final Clock clock;
+
+  /// R3/W5（GPT 增量①）：生活活动与实体槽位共用同一 `WorldInteractService`/claim
+  /// 账本（当前接入 study 读书 → StudyChair；其它活动列后续）。
+  WorldInteractService? _interact;
+  final Map<String, String> _seatClaims = <String, String>{};
+
+  /// 模块装配时注入共享交互服务（宿主默认/生产装配共享 presence/claim 账本）。
+  void attachInteract(WorldInteractService interact) {
+    _interact = interact;
+  }
+
+  static String? _seatForSpot(String? spotId) {
+    if (spotId == null) return null;
+    final parts = spotId.split(':');
+    if (parts.length != 3 || parts[0] != 'spot') return null;
+    return switch (parts[1]) {
+      'reading' => 'furn:StudyChair',
+      _ => null,
+    };
+  }
 
   final Map<String, WorldActionMachine> _machines =
       <String, WorldActionMachine>{};
@@ -112,6 +134,10 @@ final class WorldActionService implements AiLifeActionService {
     if (snapshot != null) {
       await _syncPresence(spaceId, residentId, snapshot, force: true);
     }
+    await _releaseSeatClaims(
+      spaceId,
+      (key) => key.startsWith('$spaceId/$residentId/'),
+    );
   }
 
   /// 宿主 250ms tick：推进所有空间的动作状态机，并把有变化的动作位置写入
@@ -131,6 +157,75 @@ final class WorldActionService implements AiLifeActionService {
           await _syncPresence(spaceId, residentId, snapshot);
         }
       }
+      await _reconcileSeatClaims(spaceId, machine, now);
+    }
+  }
+
+  /// R3/W5：读书进入 acting 时向交互服务申请实体座位；被占/落点失败则取消该动作
+  /// （不绕过 claim 账本；生活心跳下一窗口有限重试），终态/取消时释放。
+  Future<void> _reconcileSeatClaims(
+    String spaceId,
+    WorldActionMachine machine,
+    DateTime now,
+  ) async {
+    final interact = _interact;
+    if (interact == null) return;
+    for (final residentId in machine.activeResidents.toList(growable: false)) {
+      final snapshot = machine.snapshotFor(residentId);
+      if (snapshot == null) continue;
+      final seatId = _seatForSpot(snapshot.targetSpotId);
+      if (seatId == null || snapshot.state != WorldActionState.acting) continue;
+      final key = '$spaceId/$residentId/${snapshot.actionId}';
+      if (_seatClaims.containsKey(key)) continue;
+      final outcome = await interact.handleCommand(
+        spaceId: spaceId,
+        actor: InteractActor(kind: 'ai', id: residentId),
+        commandId: 'w4:seat:${snapshot.actionId}',
+        action: 'seat.sit',
+        objectId: seatId,
+      );
+      if (outcome.isOk) {
+        _seatClaims[key] = seatId;
+      } else {
+        // 不绕过占用：该动作按失败取消（生活心跳下一窗口有限重试）。
+        final reason = outcome.json['reason'];
+        final snapshot2 = machine.cancel(
+          residentId,
+          now: now,
+          reason: reason is String ? reason : 'seat_occupied',
+        );
+        if (snapshot2 != null) {
+          await _syncPresence(spaceId, residentId, snapshot2, force: true);
+        }
+      }
+    }
+    await _releaseSeatClaims(spaceId, (key) {
+      if (!key.startsWith('$spaceId/')) return false;
+      for (final residentId in machine.activeResidents) {
+        if (key.startsWith('$spaceId/$residentId/')) return false;
+      }
+      return true;
+    });
+  }
+
+  Future<void> _releaseSeatClaims(
+    String spaceId,
+    bool Function(String key) shouldRelease,
+  ) async {
+    final interact = _interact;
+    if (interact == null) return;
+    for (final key in _seatClaims.keys.toList(growable: false)) {
+      if (!shouldRelease(key)) continue;
+      final seatId = _seatClaims.remove(key)!;
+      final residentId = key.split('/')[1];
+      await interact.handleCommand(
+        spaceId: spaceId,
+        actor: InteractActor(kind: 'ai', id: residentId),
+        commandId: 'w4:seat-release:$key',
+        action: 'seat.stand',
+        objectId: seatId,
+      );
+      // 释放幂等：无论是否 still active，都清掉本地键。
     }
   }
 

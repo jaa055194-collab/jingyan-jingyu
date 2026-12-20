@@ -21,6 +21,15 @@ abstract interface class WorldSyncPort {
   /// 登记传输层的帧投递口。
   void attachSink(WorldFrameSink sink);
 
-  /// 连接关闭时剪掉该账号/设备的 world 订阅。
-  void onConnectionClosed({required String accountId, required String deviceId});
+  /// R3/W5：连接建立回调；返回分配给该连接的连接代次（controlGen）。连接关闭
+  /// 时回传同一代次，旧代次的关闭不得清掉新会话的订阅/占用。
+  int onConnectionOpened({required String accountId, required String deviceId});
+
+  /// 连接关闭时剪掉该账号/设备的 world 订阅（并触发交互 claim 释放/离线计数/
+  /// 拜访暂停）。[controlGen] 为该连接建立时分配的代次；缺省按当前代次处理。
+  void onConnectionClosed({
+    required String accountId,
+    required String deviceId,
+    int? controlGen,
+  });
 }
