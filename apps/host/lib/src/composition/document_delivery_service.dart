@@ -128,9 +128,10 @@ final class DocumentDeliveryService {
       );
       if (rows.isNotEmpty) {
         var row = rows.single;
-        if (row['decision'] == null && (row['expires_at_ms']! as int) < nowMs) {
-          // A pending approval that only ran out of time is renewed in place;
-          // any decision or use is final for this exact binding.
+        if (row['used_at_ms'] == null && (row['expires_at_ms']! as int) < nowMs) {
+          // A pending OR approved-but-unused approval that ran out of time is
+          // renewed in place: expiry never consumes the binding. A denied or
+          // already-delivered approval stays final for this exact binding.
           final renewed = requestOfficialPreviewApproval(
             preview: preview,
             approvalId: row['approval_id']! as String,
@@ -139,7 +140,9 @@ final class DocumentDeliveryService {
           );
           await tx.execute(
             'UPDATE document_delivery_approvals SET created_at_ms = ?, '
-            'expires_at_ms = ?, auth_revision = ? WHERE approval_id = ?',
+            'expires_at_ms = ?, auth_revision = ?, decision = NULL, '
+            'decided_by = NULL, decided_at_ms = NULL '
+            'WHERE approval_id = ? AND used_at_ms IS NULL',
             [
               renewed.createdAtMs,
               renewed.expiresAtMs,

@@ -1,4 +1,4 @@
-# R3/D2（2/2）：宿主真实接线、SQLite 文档库与发送至会话单独审批
+﻿# R3/D2（2/2）：宿主真实接线、SQLite 文档库与发送至会话单独审批
 
 - 单元：R3 批次 2 · D2「文档申请、发布与后续修改」（D/H；前置 D0、D1、A2、G4a、G4b 已合并）。
 - 前置 PR：本 PR 堆叠在 **PR 1/2**（`docs/r3/d2/pipeline.md`：`create_document` 契约补齐 + 纯 Dart `packages/jingyu_document_pipeline`）之上；请按 1/2 → 2/2 顺序合并。
@@ -39,12 +39,12 @@
 | 续改 v2：两个原件（v1 保留、v2 新增）、一张本人卡片刷新为 v2、两个版本各自 A2 引用 | 同上 |
 | 非法参数；生成前撤权、提交前撤权、提交前取消均清理临时区/暂存且零提交；配额与授权拒绝；重启/重开仅一张卡且两原件可读 | 同上 |
 | 卡片/版本路由：owner 私有、撤权 404、未认证 401、A2 跨用户 404、重开路由恢复 | `document_d2_http_test.dart`（3 项） |
-| **验收线程**：生成 v1 → 修改 v2 → 申请+批准 → 首次分享 v2 → 重放/重启 → 重开：2 个原件、1 张卡（v2）、恰好 1 条获准发送的 AI 文件消息、会话内仅 v2（不回填 v1）、`agent_model_usage`=0、重放零新增行 | `document_delivery_test.dart`（5 项） |
-| 审批绑定目标/版本/摘要/授权代次；过期、未批准、拒绝、越权、目标失效、授权代次变化全部拒绝发送 | 同上 |
+| **验收线程**：生成 v1 → 修改 v2 → 申请+批准 → 首次分享 v2 → 重放/重启 → 重开：2 个原件、1 张卡（v2）、恰好 1 条获准发送的 AI 文件消息、会话内仅 v2（不回填 v1）、`agent_model_usage`=0、重放零新增行 | `document_delivery_test.dart`（6 项） |
+| 审批绑定目标/版本/摘要/授权代次；过期、未批准、拒绝、越权、目标失效、授权代次变化全部拒绝发送（已批准但超时未用可重新申请并重新批准后交付） | 同上 |
 | 后续分享必须严格更新；旧版本不回填 | 同上 |
 | >512 KiB（16 MiB 以内）文档流式交付、A1/A2 多分块读回；既有 G4b 512 KiB 路径行为不变 | 同上 |
 
-本机实跑结果：`document_d2_test.dart` 13/13、`document_d2_http_test.dart` 3/3、`document_delivery_test.dart` 5/5（共 **21/21**）；`apps/host` 与 `packages/jingyu_protocol` `dart analyze --fatal-infos` 无问题；架构门禁 `python tool/architecture/check_imports.py --fail-on-new` **0 新增跨模块边**（baseline 106、current 104，较基线少 2 条为 main 既有变化）；回归 13 个宿主测试文件（含 `agent_tools`、`agent_write_policy`、`agent_write_tools`、`agent_policy_store`、`default_assembly_order`、`content_download_http`、`agent_owner_files`、`official_agent_writeback_http`、`owner_direct_history_http`、`host_models_assembly`）通过；完整 `tool/check.ps1` 由 CI 运行。
+本机实跑结果：`document_d2_test.dart` 13/13、`document_d2_http_test.dart` 3/3、`document_delivery_test.dart` 6/6（共 **22/22**）；`apps/host` 与 `packages/jingyu_protocol` `dart analyze --fatal-infos` 无问题；架构门禁 `python tool/architecture/check_imports.py --fail-on-new` **0 新增跨模块边**（baseline 106、current 104，较基线少 2 条为 main 既有变化）；回归 13 个宿主测试文件（含 `agent_tools`、`agent_write_policy`、`agent_write_tools`、`agent_policy_store`、`default_assembly_order`、`content_download_http`、`agent_owner_files`、`official_agent_writeback_http`、`owner_direct_history_http`、`host_models_assembly`）通过；完整 `tool/check.ps1` 由 CI 运行。
 
 ## 4. 边界与限制
 

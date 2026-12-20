@@ -915,6 +915,52 @@ void main() {
     expect(sha256.convert(builder.toBytes()).toString(), big['digest']);
   });
 
+  test('an approved approval that times out unused can be re-requested, re-approved and delivered', () async {
+    final artifact = await publish('expiry-approved-v1', {
+      'format': 'markdown',
+      'name': 'expiry-approved.md',
+      'ir': _markdownIr('批准后超时\n'),
+    });
+    final artifactId = artifact['artifactId']! as String;
+    final before = await messageCount(_group);
+    final first = await requestShare(artifactId, 1, _group);
+    expect(first.code, 200, reason: '${first.json}');
+    final approvalId = first.json!['approvalId']! as String;
+    final decided = await decideShare(artifactId, approvalId, 'once');
+    expect(decided.json!['status'], 'approved');
+
+    // The owner approved, but the 2-minute window passed before delivery.
+    clock.advance(const Duration(minutes: 3));
+    final late = await deliver(artifactId, approvalId);
+    expect(late.code, 409);
+    expect(late.json!['code'], 'approval_expired');
+    expect(await messageCount(_group), before);
+
+    // Re-requesting the same binding renews the unused expired approval and
+    // clears the stale decision: the owner must approve again.
+    final renewed = await requestShare(artifactId, 1, _group);
+    expect(renewed.code, 200, reason: '${renewed.json}');
+    expect(renewed.json!['approvalId'], approvalId);
+    expect(renewed.json!['status'], 'pending');
+    expect(renewed.json!['decision'], isNull);
+    final early = await deliver(artifactId, approvalId);
+    expect(early.code, 409);
+    expect(early.json!['code'], 'approval_required');
+    expect(await messageCount(_group), before);
+
+    final reapproved = await decideShare(artifactId, approvalId, 'once');
+    expect(reapproved.json!['status'], 'approved');
+    final sent = await deliver(artifactId, approvalId);
+    expect(sent.code, 200, reason: '${sent.json}');
+    expect(sent.json!['duplicate'], false);
+    expect(await messageCount(_group), before + 1);
+    // Replaying the delivered approval stays a duplicate and never resends.
+    final replay = await deliver(artifactId, approvalId);
+    expect(replay.code, 200, reason: '${replay.json}');
+    expect(replay.json!['duplicate'], true);
+    expect(await messageCount(_group), before + 1);
+  });
+
   test('G4b 512 KiB delivery paths remain unchanged while D2 streams up to 16 MiB', () async {
     final attachments = AttachmentService(
       database: db,
