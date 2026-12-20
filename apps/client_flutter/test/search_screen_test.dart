@@ -20,7 +20,7 @@ SearchHit _hit({
   Map<String, Object?> body = const {'text': '项目代号鲸落'},
   DateTime? sentAt,
   SearchHitMode mode = SearchHitMode.blind,
-}) => SearchHit(
+}) => MessageHit(
   conversationId: conversationId,
   messageId: messageId,
   seq: seq,
@@ -48,10 +48,14 @@ class _Recorder {
   Future<SearchOutcome> call(
     String query, {
     required int limit,
+    String? conversationId,
     String? senderId,
-    MessageKind? kind,
+    Object? kind,
+    String? tag,
+    String? authorId,
     DateTime? from,
     DateTime? to,
+    String type = 'message',
     bool paged = false,
     String? cursor,
   }) async {
@@ -97,10 +101,7 @@ Future<void> _openSearchRoute(
   final navigator = tester.state<NavigatorState>(find.byType(Navigator));
   navigator.push<void>(
     MaterialPageRoute<void>(
-      builder: (_) => SearchScreen(
-        search: recorder.call,
-        session: session,
-      ),
+      builder: (_) => SearchScreen(search: recorder.call, session: session),
     ),
   );
   await tester.pumpAndSettle();
@@ -112,11 +113,7 @@ Future<void> _pump(
   bool bound = true,
 }) async {
   await tester.pumpWidget(
-    MaterialApp(
-      home: SearchScreen(
-        search: bound ? recorder.call : null,
-      ),
-    ),
+    MaterialApp(home: SearchScreen(search: bound ? recorder.call : null)),
   );
   await tester.pumpAndSettle();
 }
@@ -203,8 +200,7 @@ void main() {
   });
 
   testWidgets('tapping a hit opens nothing', (tester) async {
-    final recorder = _Recorder()
-      ..outcome = SearchLoaded([_hit()]);
+    final recorder = _Recorder()..outcome = SearchLoaded([_hit()]);
     await _pump(tester, recorder);
     await _submit(tester, '鲸落');
     await tester.tap(find.byKey(const Key('search-hit-msg-1')));
@@ -281,8 +277,7 @@ void main() {
   }
 
   testWidgets('zero hits is a distinct honest empty state', (tester) async {
-    final recorder = _Recorder()
-      ..outcome = const SearchLoaded(<SearchHit>[]);
+    final recorder = _Recorder()..outcome = const SearchLoaded(<SearchHit>[]);
     await _pump(tester, recorder);
     await _submit(tester, 'nothing-matches');
     expect(find.byKey(const Key('search-empty')), findsOneWidget);
@@ -351,8 +346,7 @@ void main() {
   testWidgets('the screen never claims an index, ranking or full coverage', (
     tester,
   ) async {
-    final recorder = _Recorder()
-      ..outcome = SearchLoaded([_hit()]);
+    final recorder = _Recorder()..outcome = SearchLoaded([_hit()]);
     await _pump(tester, recorder);
     await _submit(tester, '鲸落');
     // Affirmative capability words that would overclaim the host mechanism.
@@ -560,173 +554,183 @@ void main() {
     },
   );
 
-  testWidgets('a new submit replaces the old page and never reuses its cursor', (
-    tester,
-  ) async {
-    final recorder = _Recorder()
-      ..respond = (query, paged, cursor) async {
-        if (query == 'old') {
-          return SearchLoaded(
-            [_hit(messageId: 'old-1', seq: 1)],
-            hasMore: true,
-            nextCursor: 'old-cursor',
-          );
-        }
-        expect(query, 'new');
-        expect(cursor, isNull);
-        return SearchLoaded([_hit(messageId: 'new-1', seq: 2)]);
-      };
-    await _pump(tester, recorder);
-    await _submit(tester, 'old');
-    expect(find.byKey(const Key('search-hit-old-1')), findsOneWidget);
-    expect(find.byKey(const Key('search-continue')), findsOneWidget);
-    await _submit(tester, 'new');
-    expect(recorder.queries, ['old', 'new']);
-    expect(recorder.cursors, [null, null]);
-    expect(find.byKey(const Key('search-hit-old-1')), findsNothing);
-    expect(find.byKey(const Key('search-hit-new-1')), findsOneWidget);
-    expect(find.byKey(const Key('search-truncated')), findsNothing);
-    expect(find.byKey(const Key('search-continue')), findsNothing);
-  });
+  testWidgets(
+    'a new submit replaces the old page and never reuses its cursor',
+    (tester) async {
+      final recorder = _Recorder()
+        ..respond = (query, paged, cursor) async {
+          if (query == 'old') {
+            return SearchLoaded(
+              [_hit(messageId: 'old-1', seq: 1)],
+              hasMore: true,
+              nextCursor: 'old-cursor',
+            );
+          }
+          expect(query, 'new');
+          expect(cursor, isNull);
+          return SearchLoaded([_hit(messageId: 'new-1', seq: 2)]);
+        };
+      await _pump(tester, recorder);
+      await _submit(tester, 'old');
+      expect(find.byKey(const Key('search-hit-old-1')), findsOneWidget);
+      expect(find.byKey(const Key('search-continue')), findsOneWidget);
+      await _submit(tester, 'new');
+      expect(recorder.queries, ['old', 'new']);
+      expect(recorder.cursors, [null, null]);
+      expect(find.byKey(const Key('search-hit-old-1')), findsNothing);
+      expect(find.byKey(const Key('search-hit-new-1')), findsOneWidget);
+      expect(find.byKey(const Key('search-truncated')), findsNothing);
+      expect(find.byKey(const Key('search-continue')), findsNothing);
+    },
+  );
 
-  testWidgets('editing the field alone does not change what continue searches', (
-    tester,
-  ) async {
-    final recorder = _Recorder()
-      ..respond = (query, paged, cursor) async {
-        expect(query, '鲸落');
-        if (cursor == null) {
-          return SearchLoaded(
-            [_hit(messageId: 'msg-1', seq: 1)],
-            hasMore: true,
-            nextCursor: 'cursor-2',
-          );
-        }
-        return SearchLoaded([_hit(messageId: 'msg-2', seq: 2)]);
-      };
-    await _pump(tester, recorder);
-    await _submit(tester, '鲸落');
-    expect(find.byKey(const Key('search-continue')), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('search-query')), '另一个词');
-    await tester.pump();
-    // The displayed result still belongs to the submitted query; editing the
-    // field alone neither clears it nor re-points the cursor.
-    expect(find.byKey(const Key('search-hit-msg-1')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('search-continue')));
-    await tester.pumpAndSettle();
-    expect(recorder.queries, ['鲸落', '鲸落']);
-    expect(recorder.cursors, [null, 'cursor-2']);
-    expect(find.byKey(const Key('search-hit-msg-2')), findsOneWidget);
-  });
-
-  testWidgets('a lock while continue is in flight discards the page and all results', (
-    tester,
-  ) async {
-    final session = _SearchSession();
-    final pending = Completer<SearchOutcome>();
-    final recorder = _Recorder()
-      ..respond = (query, paged, cursor) {
-        if (cursor == null) {
-          return Future.value(
-            SearchLoaded(
+  testWidgets(
+    'editing the field alone does not change what continue searches',
+    (tester) async {
+      final recorder = _Recorder()
+        ..respond = (query, paged, cursor) async {
+          expect(query, '鲸落');
+          if (cursor == null) {
+            return SearchLoaded(
               [_hit(messageId: 'msg-1', seq: 1)],
               hasMore: true,
               nextCursor: 'cursor-2',
-            ),
-          );
-        }
-        return pending.future;
-      };
-    await _openSearchRoute(tester, recorder, session);
-    await _submit(tester, 'private query');
-    expect(find.byKey(const Key('search-continue')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('search-continue')));
-    await tester.pump();
-    expect(recorder.queries, ['private query', 'private query']);
-    expect(recorder.cursors, [null, 'cursor-2']);
+            );
+          }
+          return SearchLoaded([_hit(messageId: 'msg-2', seq: 2)]);
+        };
+      await _pump(tester, recorder);
+      await _submit(tester, '鲸落');
+      expect(find.byKey(const Key('search-continue')), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('search-query')), '另一个词');
+      await tester.pump();
+      // The displayed result still belongs to the submitted query; editing the
+      // field alone neither clears it nor re-points the cursor.
+      expect(find.byKey(const Key('search-hit-msg-1')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('search-continue')));
+      await tester.pumpAndSettle();
+      expect(recorder.queries, ['鲸落', '鲸落']);
+      expect(recorder.cursors, [null, 'cursor-2']);
+      expect(find.byKey(const Key('search-hit-msg-2')), findsOneWidget);
+    },
+  );
 
-    session.changeLock(true);
-    pending.complete(SearchLoaded([_hit(messageId: 'msg-2', seq: 2)]));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'a lock while continue is in flight discards the page and all results',
+    (tester) async {
+      final session = _SearchSession();
+      final pending = Completer<SearchOutcome>();
+      final recorder = _Recorder()
+        ..respond = (query, paged, cursor) {
+          if (cursor == null) {
+            return Future.value(
+              SearchLoaded(
+                [_hit(messageId: 'msg-1', seq: 1)],
+                hasMore: true,
+                nextCursor: 'cursor-2',
+              ),
+            );
+          }
+          return pending.future;
+        };
+      await _openSearchRoute(tester, recorder, session);
+      await _submit(tester, 'private query');
+      expect(find.byKey(const Key('search-continue')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('search-continue')));
+      await tester.pump();
+      expect(recorder.queries, ['private query', 'private query']);
+      expect(recorder.cursors, [null, 'cursor-2']);
 
-    expect(find.byKey(const Key('search-hit-msg-1')), findsNothing);
-    expect(find.byKey(const Key('search-hit-msg-2')), findsNothing);
-    expect(find.byKey(const Key('search-truncated')), findsNothing);
-    expect(find.byKey(const Key('search-continue')), findsNothing);
-    expect(find.byKey(const Key('search-invalidated')), findsOneWidget);
-    expect(recorder.queries, ['private query', 'private query']);
-    expect(tester.takeException(), isNull);
-  });
+      session.changeLock(true);
+      pending.complete(SearchLoaded([_hit(messageId: 'msg-2', seq: 2)]));
+      await tester.pumpAndSettle();
 
-  testWidgets('a stale continue callback after rapid lock and unlock sends nothing', (
-    tester,
-  ) async {
-    final session = _SearchSession();
-    final recorder = _Recorder()
-      ..outcome = SearchLoaded(
-        [_hit(messageId: 'msg-1', seq: 1)],
-        hasMore: true,
-        nextCursor: 'cursor-2',
-      );
-    await _openSearchRoute(tester, recorder, session);
-    await _submit(tester, 'private query');
-    final continueButton = find.byKey(const Key('search-continue'));
-    expect(continueButton, findsOneWidget);
-    final staleContinue = tester
-        .widget<OutlinedButton>(continueButton)
-        .onPressed!;
+      expect(find.byKey(const Key('search-hit-msg-1')), findsNothing);
+      expect(find.byKey(const Key('search-hit-msg-2')), findsNothing);
+      expect(find.byKey(const Key('search-truncated')), findsNothing);
+      expect(find.byKey(const Key('search-continue')), findsNothing);
+      expect(find.byKey(const Key('search-invalidated')), findsOneWidget);
+      expect(recorder.queries, ['private query', 'private query']);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
-    session.changeLock(true);
-    session.changeLock(false);
-    staleContinue();
-    await tester.pumpAndSettle();
+  testWidgets(
+    'a stale continue callback after rapid lock and unlock sends nothing',
+    (tester) async {
+      final session = _SearchSession();
+      final recorder = _Recorder()
+        ..outcome = SearchLoaded(
+          [_hit(messageId: 'msg-1', seq: 1)],
+          hasMore: true,
+          nextCursor: 'cursor-2',
+        );
+      await _openSearchRoute(tester, recorder, session);
+      await _submit(tester, 'private query');
+      final continueButton = find.byKey(const Key('search-continue'));
+      expect(continueButton, findsOneWidget);
+      final staleContinue = tester
+          .widget<OutlinedButton>(continueButton)
+          .onPressed!;
 
-    expect(recorder.queries, ['private query']);
-    expect(recorder.cursors, [null]);
-    expect(find.byKey(const Key('search-hit-msg-1')), findsNothing);
-    expect(find.byKey(const Key('search-truncated')), findsNothing);
-    expect(find.byKey(const Key('search-continue')), findsNothing);
-    expect(find.byKey(const Key('search-invalidated')), findsOneWidget);
-  });
+      session.changeLock(true);
+      session.changeLock(false);
+      staleContinue();
+      await tester.pumpAndSettle();
 
-  testWidgets('an account switch during continue drops the in-flight next page', (
-    tester,
-  ) async {
-    final session = _SearchSession();
-    final pending = Completer<SearchOutcome>();
-    final recorder = _Recorder()
-      ..respond = (query, paged, cursor) {
-        if (cursor == null) {
-          return Future.value(
-            SearchLoaded(
-              [_hit(messageId: 'msg-1', seq: 1)],
-              hasMore: true,
-              nextCursor: 'cursor-2',
-            ),
-          );
-        }
-        return pending.future;
-      };
-    await _openSearchRoute(tester, recorder, session);
-    await _submit(tester, 'account query');
-    await tester.tap(find.byKey(const Key('search-continue')));
-    await tester.pump();
-    expect(recorder.cursors, [null, 'cursor-2']);
+      expect(recorder.queries, ['private query']);
+      expect(recorder.cursors, [null]);
+      expect(find.byKey(const Key('search-hit-msg-1')), findsNothing);
+      expect(find.byKey(const Key('search-truncated')), findsNothing);
+      expect(find.byKey(const Key('search-continue')), findsNothing);
+      expect(find.byKey(const Key('search-invalidated')), findsOneWidget);
+    },
+  );
 
-    session.changeSession('different-account', 1);
-    pending.complete(SearchLoaded([_hit(messageId: 'msg-2', seq: 2)]));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'an account switch during continue drops the in-flight next page',
+    (tester) async {
+      final session = _SearchSession();
+      final pending = Completer<SearchOutcome>();
+      final recorder = _Recorder()
+        ..respond = (query, paged, cursor) {
+          if (cursor == null) {
+            return Future.value(
+              SearchLoaded(
+                [_hit(messageId: 'msg-1', seq: 1)],
+                hasMore: true,
+                nextCursor: 'cursor-2',
+              ),
+            );
+          }
+          return pending.future;
+        };
+      await _openSearchRoute(tester, recorder, session);
+      await _submit(tester, 'account query');
+      await tester.tap(find.byKey(const Key('search-continue')));
+      await tester.pump();
+      expect(recorder.cursors, [null, 'cursor-2']);
 
-    expect(find.byKey(const Key('search-hit-msg-1')), findsNothing);
-    expect(find.byKey(const Key('search-hit-msg-2')), findsNothing);
-    expect(find.byKey(const Key('search-continue')), findsNothing);
-    expect(find.byKey(const Key('search-invalidated')), findsOneWidget);
-    expect(recorder.queries, ['account query', 'account query']);
-  });
+      session.changeSession('different-account', 1);
+      pending.complete(SearchLoaded([_hit(messageId: 'msg-2', seq: 2)]));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('search-hit-msg-1')), findsNothing);
+      expect(find.byKey(const Key('search-hit-msg-2')), findsNothing);
+      expect(find.byKey(const Key('search-continue')), findsNothing);
+      expect(find.byKey(const Key('search-invalidated')), findsOneWidget);
+      expect(recorder.queries, ['account query', 'account query']);
+    },
+  );
 
   testWidgets('continue is disabled while busy and cannot double-fetch', (
     tester,
   ) async {
+    // The added domain/filter controls take vertical space; keep both pages'
+    // rows built so the assertions exercise behavior rather than lazy layout.
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final pending = Completer<SearchOutcome>();
     final recorder = _Recorder()
       ..respond = (query, paged, cursor) {
@@ -758,9 +762,9 @@ void main() {
     expect(submit.onPressed, isNull);
     expect(again.onPressed, isNull);
     expect(find.text('搜索中…'), findsNWidgets(2));
-    tester.widget<TextField>(find.byKey(const Key('search-query'))).onSubmitted!(
-      'another query',
-    );
+    tester
+        .widget<TextField>(find.byKey(const Key('search-query')))
+        .onSubmitted!('another query');
     await tester.pump();
     expect(recorder.queries, ['鲸落', '鲸落']);
     // The first page stays visible while the next page is in flight.
@@ -781,36 +785,37 @@ void main() {
     ('unavailable', const SearchUnavailable(), 'search-unavailable'),
     ('malformed', const SearchMalformed(), 'search-malformed'),
   ]) {
-    testWidgets('a failed continuation is reported as $label, not as completion', (
-      tester,
-    ) async {
-      final recorder = _Recorder()
-        ..respond = (query, paged, cursor) async {
-          if (cursor == null) {
-            return SearchLoaded(
-              [_hit(messageId: 'msg-1', seq: 1)],
-              hasMore: true,
-              nextCursor: 'cursor-2',
-            );
-          }
-          return outcome;
-        };
-      await _pump(tester, recorder);
-      await _submit(tester, '鲸落');
-      expect(find.byKey(const Key('search-hit-msg-1')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('search-continue')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(Key(key)), findsOneWidget, reason: key);
-      expect(find.byKey(const Key('search-results')), findsNothing);
-      expect(find.byKey(const Key('search-hit-msg-1')), findsNothing);
-      expect(find.byKey(const Key('search-truncated')), findsNothing);
-      expect(find.byKey(const Key('search-continue')), findsNothing);
-      expect(find.byKey(const Key('search-empty')), findsNothing);
-      // Nothing is left half-trusted: an explicit search can start over.
-      await _submit(tester, '鲸落');
-      expect(find.byKey(const Key('search-results')), findsOneWidget);
-      expect(find.byKey(const Key('search-hit-msg-1')), findsOneWidget);
-    });
+    testWidgets(
+      'a failed continuation is reported as $label, not as completion',
+      (tester) async {
+        final recorder = _Recorder()
+          ..respond = (query, paged, cursor) async {
+            if (cursor == null) {
+              return SearchLoaded(
+                [_hit(messageId: 'msg-1', seq: 1)],
+                hasMore: true,
+                nextCursor: 'cursor-2',
+              );
+            }
+            return outcome;
+          };
+        await _pump(tester, recorder);
+        await _submit(tester, '鲸落');
+        expect(find.byKey(const Key('search-hit-msg-1')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('search-continue')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(Key(key)), findsOneWidget, reason: key);
+        expect(find.byKey(const Key('search-results')), findsNothing);
+        expect(find.byKey(const Key('search-hit-msg-1')), findsNothing);
+        expect(find.byKey(const Key('search-truncated')), findsNothing);
+        expect(find.byKey(const Key('search-continue')), findsNothing);
+        expect(find.byKey(const Key('search-empty')), findsNothing);
+        // Nothing is left half-trusted: an explicit search can start over.
+        await _submit(tester, '鲸落');
+        expect(find.byKey(const Key('search-results')), findsOneWidget);
+        expect(find.byKey(const Key('search-hit-msg-1')), findsOneWidget);
+      },
+    );
   }
 
   for (final (code, key) in [
@@ -819,30 +824,31 @@ void main() {
     (FailureCode.forbidden, 'search-denied'),
     (FailureCode.internal, 'search-unavailable'),
   ]) {
-    testWidgets('a host error thrown by continue is classified as ${code.name}', (
-      tester,
-    ) async {
-      final recorder = _Recorder()
-        ..respond = (query, paged, cursor) async {
-          if (cursor == null) {
-            return SearchLoaded(
-              [_hit(messageId: 'msg-1', seq: 1)],
-              hasMore: true,
-              nextCursor: 'cursor-2',
+    testWidgets(
+      'a host error thrown by continue is classified as ${code.name}',
+      (tester) async {
+        final recorder = _Recorder()
+          ..respond = (query, paged, cursor) async {
+            if (cursor == null) {
+              return SearchLoaded(
+                [_hit(messageId: 'msg-1', seq: 1)],
+                hasMore: true,
+                nextCursor: 'cursor-2',
+              );
+            }
+            throw HostRequestException(
+              Failure(code, 'secret-transport-detail-${code.name}'),
             );
-          }
-          throw HostRequestException(
-            Failure(code, 'secret-transport-detail-${code.name}'),
-          );
-        };
-      await _pump(tester, recorder);
-      await _submit(tester, '鲸落');
-      await tester.tap(find.byKey(const Key('search-continue')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(Key(key)), findsOneWidget, reason: code.name);
-      expect(find.byKey(const Key('search-results')), findsNothing);
-      expect(find.byKey(const Key('search-continue')), findsNothing);
-      expect(find.textContaining('secret-transport-detail'), findsNothing);
-    });
+          };
+        await _pump(tester, recorder);
+        await _submit(tester, '鲸落');
+        await tester.tap(find.byKey(const Key('search-continue')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(Key(key)), findsOneWidget, reason: code.name);
+        expect(find.byKey(const Key('search-results')), findsNothing);
+        expect(find.byKey(const Key('search-continue')), findsNothing);
+        expect(find.textContaining('secret-transport-detail'), findsNothing);
+      },
+    );
   }
 }

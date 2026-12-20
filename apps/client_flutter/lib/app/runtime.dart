@@ -6939,6 +6939,48 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     return '新消息';
   }
 
+  /// R3/M4: opens a conversation and locates one message found by global
+  /// search, reusing the notification locate ceiling: the read position is
+  /// capped at [seq] until the chat pane shows the target or reaches the
+  /// newest edge. Returns false without navigating when the session is not
+  /// currently usable or the conversation is not known to this runtime; the
+  /// caller must show an honest unavailable state instead of pretending.
+  ///
+  /// A favorite hit may have no `seq`; passing 0 opens its conversation with
+  /// the message id carried in the request but without a locate ceiling.
+  Future<bool> openSearchHit({
+    required String conversationId,
+    required String messageId,
+    required int seq,
+  }) async {
+    if (!_controllersReady || !authenticated || locked || _sessionRejected) {
+      return false;
+    }
+    final String conversation;
+    final String message;
+    try {
+      conversation = ConversationId.parse(conversationId).value;
+      message = MessageId.parse(messageId).value;
+    } on FormatException {
+      return false;
+    }
+    if (seq < 0) return false;
+    if (!_conversations.any((item) => item.id == conversation)) return false;
+    _notificationLocate = seq > 0
+        ? (conversationId: conversation, seq: seq)
+        : null;
+    _notificationOpenRevision++;
+    _notificationOpenRequest = NotificationOpenRequest(
+      conversationId: conversation,
+      revision: _notificationOpenRevision,
+      messageId: message,
+      seq: seq,
+    );
+    await selectConversation(conversation);
+    notifyListeners();
+    return true;
+  }
+
   /// Opens a consumed notification tap once the session can show it.
   ///
   /// A tap belongs to the account that owned the row: a non-empty account id
