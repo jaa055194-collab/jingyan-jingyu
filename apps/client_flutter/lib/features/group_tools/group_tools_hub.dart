@@ -342,6 +342,10 @@ Future<void> openGroupTools(
                     conversationId: conversationId,
                     canEdit: groupAiEditable,
                     loadSettings: () => api.readSettings(conversationId),
+                    // R3/M4: host status (success counters, effective interval,
+                    // mute state, permission-gated cost). An old host without
+                    // the route answers 404 and the page says 宿主不支持.
+                    loadStats: () => api.readStats(conversationId),
                     saveSettings: ({required baseline, required draft}) =>
                         api.saveSettings(
                           conversationId,
