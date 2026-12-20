@@ -175,6 +175,9 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     database: storage.database,
     store: messages,
     blind: blindIndex,
+    // R3/M4 FR-17：搜索游标 v2 的 HMAC 密钥经宿主列加密封存在
+    // search_index_key（id=search-cursor），消息域与服务路由共用同一把钥匙。
+    cipher: storage.cipher,
   );
   final favoriteBlindIndex = FavoriteBlindIndexService(
     database: storage.database,
@@ -364,6 +367,10 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     acceptedDispatch: acceptedDispatch,
     deletions: SqliteMessageDeletionLog(database: storage.database),
     references: references,
+    // R3/M4 FR-17：六域搜索（会话/链接/动态域与签名游标）接线。
+    moments: moments,
+    database: storage.database,
+    cipher: storage.cipher,
     clock: clock,
   );
   final imageDelivery = GeneratedImageDeliveryService(

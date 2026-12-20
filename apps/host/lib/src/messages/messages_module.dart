@@ -13,8 +13,11 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../message_event_publisher.dart';
 import '../audit/audit_log.dart';
+import '../moments/moments_service.dart';
 import '../references/content_references.dart';
 import '../runtime/single_flight_tick.dart';
+import '../storage/cipher.dart';
+import '../storage/database.dart';
 import 'attachments.dart';
 import 'accepted_message_dispatcher.dart';
 import 'accepted_message_observer.dart';
@@ -29,6 +32,8 @@ import 'pins.dart';
 import 'reactions.dart';
 import 'scheduled.dart';
 import 'search.dart';
+import 'search_cursor.dart';
+import 'search_domains.dart';
 
 /// 会话成员校验。未登记真实策略时拒绝读取和发送。
 abstract class MembershipCheck {
@@ -81,6 +86,9 @@ class MessagesModule extends HostModule {
     AcceptedMessageDispatcher? acceptedDispatch,
     MessageDeletionLog? deletions,
     ContentReferenceService? references,
+    MomentService? moments,
+    Database? database,
+    ColumnCipher? cipher,
     this.clock = const SystemClock(),
   }) : _store = store ?? InMemoryMessageStore(),
        _appendIncoming = appendIncoming,
@@ -95,7 +103,10 @@ class MessagesModule extends HostModule {
        _flash = flash,
        _dispatch = acceptedDispatch,
        _deletions = deletions,
-       _references = references;
+       _references = references,
+       _moments = moments,
+       _database = database,
+       _cipher = cipher;
 
   final MessageStore _store;
   final IncomingMessageAppend? _appendIncoming;
@@ -109,6 +120,17 @@ class MessagesModule extends HostModule {
   final AttachmentService? _attachments;
   final FlashPhotoService? _flash;
   final AcceptedMessageDispatcher? _dispatch;
+
+  /// R3/M4 FR-17：动态域搜索复用 [MomentService] 的可见性规则。
+  final MomentService? _moments;
+
+  /// R3/M4 FR-17：会话/链接域搜索与签名游标需要数据库与列加密；未装配
+  /// （隔离夹具）时会话/链接域返回内部不可用，文件/收藏旧路径不受影响。
+  final Database? _database;
+  final ColumnCipher? _cipher;
+  SearchCursorCodec? _searchCursorCodec;
+  ConversationSearchService? _conversationSearch;
+  LinkSearchService? _linkSearch;
 
   /// 账号离开后的合法删除标记（P1-01）；未装配时保持严格连续语义。
   final MessageDeletionLog? _deletions;
@@ -791,39 +813,270 @@ class MessagesModule extends HostModule {
     return HostResponse.fromResult(result, (items) => {'pins': items});
   }
 
+  /// R3/M4 FR-17：`GET /search` 接受的查询参数（未知参数一律 400）。
+  static const Set<String> _searchParams = {
+    'q',
+    'limit',
+    'type',
+    'paged',
+    'cursor',
+    'from',
+    'to',
+    'conversationId',
+    'senderId',
+    'kind',
+    'tag',
+    'authorId',
+  };
+
+  static const Set<String> _searchTypes = {
+    'message',
+    'conversation',
+    'file',
+    'link',
+    'favorite',
+    'moment',
+  };
+
+  /// 附件 kind 白名单（与 AttachmentService 上传校验一致）。
+  static const Set<String> _fileKinds = {
+    'file',
+    'image',
+    'video',
+    'voice',
+    'text',
+    'live2d',
+  };
+
+  /// 收藏 kind 白名单（与 FavoritesService 一致）。
+  static const Set<String> _favoriteKinds = {'text', 'message', 'link', 'file'};
+
+  HostResponse _invalidSearch(String message) =>
+      HostResponse.failure(Failure(FailureCode.invalidArgument, message));
+
+  SearchCursorCodec get _searchCursors =>
+      _searchCursorCodec ??= SearchCursorCodec(
+        database: _database,
+        cipher: _cipher,
+      );
+
+  Future<int?> _searchFirstVisible(
+    String accountId,
+    String conversationId,
+  ) async {
+    final history = _services.maybeGet<HistoryMembershipCheck>();
+    if (history != null) {
+      return history.firstVisibleSeq(accountId, conversationId);
+    }
+    return await _members.canRead(accountId, conversationId) ? 1 : null;
+  }
+
+  Future<Result<Map<String, Object?>?>> _decodeDomainCursor({
+    required String? cursor,
+    required String accountId,
+    required String type,
+    required String query,
+    required Map<String, Object?> filters,
+  }) async {
+    if (cursor == null) return const Ok(null);
+    final decoded = await _searchCursors.decode(
+      raw: cursor,
+      accountId: accountId,
+      type: type,
+      query: query,
+      filters: filters,
+    );
+    if (decoded.isErr) return Err(decoded.failureOrNull!);
+    return Ok(decoded.value);
+  }
+
+  /// 非 message 域的分页封套：`{type, hits, hasMore, nextCursor?}`；
+  /// `hasMore` 为真时必带非空 `nextCursor`，为假时绝不带。
+  Future<Result<Map<String, Object?>>> _domainPage({
+    required String type,
+    required String accountId,
+    required String query,
+    required Map<String, Object?> filters,
+    required Result<Map<String, Object?>> result,
+  }) async {
+    if (result.isErr) return Err(result.failureOrNull!);
+    final page = result.value;
+    final hits = (page['hits']! as List).cast<Map<String, Object?>>();
+    final hasMore = page['hasMore'] == true;
+    final position = page['position'];
+    if (!hasMore || position is! Map) {
+      return Ok({'type': type, 'hits': hits, 'hasMore': false});
+    }
+    final encoded = await _searchCursors.encode(
+      accountId: accountId,
+      type: type,
+      query: query,
+      filters: filters,
+      position: <String, Object?>{
+        for (final entry in position.entries)
+          if (entry.key is String) entry.key as String: entry.value,
+      },
+    );
+    if (encoded.isErr) return Err(encoded.failureOrNull!);
+    return Ok({
+      'type': type,
+      'hits': hits,
+      'hasMore': true,
+      'nextCursor': encoded.value,
+    });
+  }
+
   Future<HostResponse> _search(HostRequest request) async {
     final principal = request.principal!;
-    final query = request.query['q'];
+    final params = request.query;
+    if (params.keys.any((key) => !_searchParams.contains(key))) {
+      return _invalidSearch('bad parameter');
+    }
+    final query = params['q'];
     if (query == null || query.trim().isEmpty || query.length > 200) {
-      return HostResponse.failure(
-        const Failure(FailureCode.invalidArgument, 'bad query'),
-      );
+      return _invalidSearch('bad query');
     }
-    final limit = int.tryParse(request.query['limit'] ?? '50');
+    final limit = int.tryParse(params['limit'] ?? '50');
     if (limit == null || limit < 1 || limit > 100) {
-      return HostResponse.failure(
-        const Failure(FailureCode.invalidArgument, 'bad limit'),
-      );
+      return _invalidSearch('bad limit');
     }
-    final type = request.query['type'] ?? 'message';
-    if (type != 'message' && type != 'favorite' && type != 'file') {
-      return HostResponse.failure(
-        const Failure(FailureCode.invalidArgument, 'bad type'),
-      );
+    final type = params['type'] ?? 'message';
+    if (!_searchTypes.contains(type)) {
+      return _invalidSearch('bad type');
     }
-    final cursor = request.query['cursor'];
-    final pagedRaw = request.query['paged'];
+    final cursor = params['cursor'];
+    final pagedRaw = params['paged'];
     if (pagedRaw != null && pagedRaw != '1') {
-      return HostResponse.failure(
-        const Failure(FailureCode.invalidArgument, 'bad paged'),
-      );
+      return _invalidSearch('bad paged');
+    }
+    if (cursor != null &&
+        (cursor.isEmpty || cursor.length > SearchCursorCodec.maxCursorLength)) {
+      return _invalidSearch('bad cursor');
     }
     final paged = pagedRaw == '1' || cursor != null;
-    if ((cursor != null || pagedRaw != null) && type != 'message') {
-      return HostResponse.failure(
-        const Failure(FailureCode.invalidArgument, 'bad cursor'),
-      );
+    // 新域（conversation/link/moment）只有分页形态：非分页请求按旧宿主
+    // 口径拒绝（旧宿主同样返回 400），客户端据此提示「旧宿主不支持该搜索域」。
+    if (!paged &&
+        (type == 'conversation' || type == 'link' || type == 'moment')) {
+      return _invalidSearch('bad paged');
     }
+
+    // 全部域通用时间筛选：ISO-8601，UTC，含端点。
+    DateTime? from;
+    DateTime? to;
+    final fromRaw = params['from'];
+    final toRaw = params['to'];
+    if (fromRaw != null) {
+      final parsed = DateTime.tryParse(fromRaw);
+      if (parsed == null) return _invalidSearch('bad from');
+      from = parsed.toUtc();
+    }
+    if (toRaw != null) {
+      final parsed = DateTime.tryParse(toRaw);
+      if (parsed == null) return _invalidSearch('bad to');
+      to = parsed.toUtc();
+    }
+
+    const common = {'q', 'limit', 'type', 'paged', 'cursor', 'from', 'to'};
+    final Set<String> allowed;
+    switch (type) {
+      case 'file':
+        allowed = {...common, 'conversationId', 'senderId', 'kind'};
+      case 'conversation':
+        allowed = {...common, 'kind'};
+      case 'link':
+        allowed = {...common, 'conversationId', 'senderId'};
+      case 'favorite':
+        allowed = {...common, 'kind', 'tag'};
+      case 'moment':
+        allowed = {...common, 'authorId'};
+      default:
+        allowed = {...common, 'conversationId', 'senderId', 'kind'};
+    }
+    if (params.keys.any((key) => !allowed.contains(key))) {
+      return _invalidSearch('bad filter');
+    }
+
+    String? conversationId;
+    final conversationIdRaw = params['conversationId'];
+    if (conversationIdRaw != null) {
+      try {
+        validateId(conversationIdRaw, kind: 'conversation');
+      } on FormatException {
+        return _invalidSearch('bad conversationId');
+      }
+      conversationId = conversationIdRaw;
+    }
+    String? senderId;
+    final senderIdRaw = params['senderId'];
+    if (senderIdRaw != null) {
+      try {
+        validateId(senderIdRaw, kind: 'account');
+      } on FormatException {
+        return _invalidSearch('bad senderId');
+      }
+      senderId = senderIdRaw;
+    }
+    String? authorId;
+    final authorIdRaw = params['authorId'];
+    if (authorIdRaw != null) {
+      try {
+        validateId(authorIdRaw, kind: 'account');
+      } on FormatException {
+        return _invalidSearch('bad authorId');
+      }
+      authorId = authorIdRaw;
+    }
+
+    final fromIso = from?.toIso8601String();
+    final toIso = to?.toIso8601String();
+
+    if (type == 'message') {
+      final search = _searchService;
+      if (search == null) {
+        return HostResponse.failure(
+          const Failure(FailureCode.internal, 'search unavailable'),
+        );
+      }
+      MessageKind? kind;
+      final kindRaw = params['kind'];
+      if (kindRaw != null) {
+        kind = MessageKind.tryParse(kindRaw);
+        if (kind == null) return _invalidSearch('bad kind');
+      }
+      final members = _members;
+      final result = await search.searchPage(
+        accountId: principal.accountId,
+        query: query,
+        canRead: members.canRead,
+        firstVisibleSeq: _searchFirstVisible,
+        conversationId: conversationId,
+        senderId: senderId,
+        kind: kind,
+        from: from,
+        to: to,
+        limit: limit,
+        cursor: cursor,
+      );
+      if (result.isErr) return HostResponse.failure(result.failureOrNull!);
+      final page = result.value;
+      // C-2：闪照消息与撤回占位不进入搜索（服务层已排除，这里防御性复核）。
+      final hits = [
+        for (final hit in (page['hits']! as List).cast<Map<String, Object?>>())
+          if (hit['kind'] != MessageKind.flash.wire &&
+              (hit['body'] is! Map ||
+                  (hit['body']! as Map)['recalled'] != true))
+            hit,
+      ];
+      if (!paged) return HostResponse.ok({'hits': hits});
+      final nextCursor = page['nextCursor'];
+      return HostResponse.ok({
+        'hits': hits,
+        'hasMore': page['hasMore'] == true,
+        if (nextCursor is String) 'nextCursor': nextCursor,
+      });
+    }
+
     if (type == 'file') {
       final attachments = _attachments;
       if (attachments == null) {
@@ -831,24 +1084,70 @@ class MessagesModule extends HostModule {
           const Failure(FailureCode.internal, 'attachments unavailable'),
         );
       }
-      final Set<String>? visibleFiles = _references == null
-          ? null
-          : await _references.visibleAttachmentIds(
-              principal.accountId,
-              ownerAccountId: principal.accountId,
-              purpose: 'search',
-            );
-      final result = await attachments.searchOwn(
-        ownerAccountId: principal.accountId,
+      String? kindFilter;
+      final kindRaw = params['kind'];
+      if (kindRaw != null) {
+        if (!_fileKinds.contains(kindRaw)) return _invalidSearch('bad kind');
+        kindFilter = kindRaw;
+      }
+      if (!paged) {
+        // 旧宿主形状：`{type, hits}`，命中沿用旧字段（id/…），只查本人附件
+        // 的提取正文；新域筛选与 9 键 FileHit 只在分页请求下启用。
+        final references = _references;
+        final Set<String>? visibleFiles = references == null
+            ? null
+            : await references.visibleAttachmentIds(
+                principal.accountId,
+                ownerAccountId: principal.accountId,
+                purpose: 'search',
+              );
+        final result = await attachments.searchOwn(
+          ownerAccountId: principal.accountId,
+          query: query,
+          limit: limit,
+          visibleAttachmentIds: visibleFiles,
+        );
+        return HostResponse.fromResult(
+          result,
+          (items) => {'type': 'file', 'hits': items},
+        );
+      }
+      final filters = <String, Object?>{
+        'conversationId': conversationId,
+        'senderId': senderId,
+        'kind': kindFilter,
+        'from': fromIso,
+        'to': toIso,
+      };
+      final decoded = await _decodeDomainCursor(
+        cursor: cursor,
+        accountId: principal.accountId,
+        type: 'file',
+        query: query,
+        filters: filters,
+      );
+      if (decoded.isErr) return HostResponse.failure(decoded.failureOrNull!);
+      final result = await attachments.searchPage(
+        viewerAccountId: principal.accountId,
         query: query,
         limit: limit,
-        visibleAttachmentIds: visibleFiles,
+        conversationId: conversationId,
+        senderId: senderId,
+        kind: kindFilter,
+        from: from,
+        to: to,
+        after: decoded.value,
       );
-      return HostResponse.fromResult(
-        result,
-        (items) => {'type': 'file', 'hits': items},
+      final page = await _domainPage(
+        type: 'file',
+        accountId: principal.accountId,
+        query: query,
+        filters: filters,
+        result: result,
       );
+      return HostResponse.fromResult(page);
     }
+
     if (type == 'favorite') {
       final favorites = _favorites;
       if (favorites == null) {
@@ -856,93 +1155,206 @@ class MessagesModule extends HostModule {
           const Failure(FailureCode.internal, 'favorites unavailable'),
         );
       }
-      final result = await favorites.search(
+      String? kindFilter;
+      final kindRaw = params['kind'];
+      if (kindRaw != null) {
+        if (!_favoriteKinds.contains(kindRaw)) {
+          return _invalidSearch('bad kind');
+        }
+        kindFilter = kindRaw;
+      }
+      String? tagFilter;
+      final tagRaw = params['tag'];
+      if (tagRaw != null) {
+        final trimmed = tagRaw.trim();
+        if (trimmed.isEmpty || trimmed.length > 50) {
+          return _invalidSearch('bad tag');
+        }
+        tagFilter = trimmed;
+      }
+      if (!paged) {
+        // 旧宿主形状：`{type, hits}`，命中沿用旧收藏渲染字段（无 mode）。
+        final result = await favorites.search(
+          ownerAccountId: principal.accountId,
+          query: query,
+          limit: limit,
+          firstVisibleSeq: _favoriteVisibility,
+        );
+        return HostResponse.fromResult(
+          result,
+          (items) => {'type': 'favorite', 'hits': items},
+        );
+      }
+      final filters = <String, Object?>{
+        'kind': kindFilter,
+        'tag': tagFilter,
+        'from': fromIso,
+        'to': toIso,
+      };
+      final decoded = await _decodeDomainCursor(
+        cursor: cursor,
+        accountId: principal.accountId,
+        type: 'favorite',
+        query: query,
+        filters: filters,
+      );
+      if (decoded.isErr) return HostResponse.failure(decoded.failureOrNull!);
+      final result = await favorites.searchPage(
         ownerAccountId: principal.accountId,
         query: query,
         limit: limit,
+        kind: kindFilter,
+        tag: tagFilter,
+        from: from,
+        to: to,
+        after: decoded.value,
         firstVisibleSeq: _favoriteVisibility,
       );
-      return HostResponse.fromResult(
-        result,
-        (items) => {'type': 'favorite', 'hits': items},
+      final page = await _domainPage(
+        type: 'favorite',
+        accountId: principal.accountId,
+        query: query,
+        filters: filters,
+        result: result,
       );
+      return HostResponse.fromResult(page);
     }
-    final search = _searchService;
-    if (search == null) {
+
+    if (type == 'conversation') {
+      final database = _database;
+      if (database == null) {
+        return HostResponse.failure(
+          const Failure(FailureCode.internal, 'search unavailable'),
+        );
+      }
+      String? kindFilter;
+      final kindRaw = params['kind'];
+      if (kindRaw != null) {
+        if (kindRaw != 'group' && kindRaw != 'direct') {
+          return _invalidSearch('bad kind');
+        }
+        kindFilter = kindRaw;
+      }
+      final filters = <String, Object?>{
+        'kind': kindFilter,
+        'from': fromIso,
+        'to': toIso,
+      };
+      final decoded = await _decodeDomainCursor(
+        cursor: cursor,
+        accountId: principal.accountId,
+        type: 'conversation',
+        query: query,
+        filters: filters,
+      );
+      if (decoded.isErr) return HostResponse.failure(decoded.failureOrNull!);
+      final service =
+          _conversationSearch ??= ConversationSearchService(
+            database: database,
+          );
+      final result = await service.searchPage(
+        accountId: principal.accountId,
+        query: query,
+        limit: limit,
+        kind: kindFilter,
+        from: from,
+        to: to,
+        after: decoded.value,
+      );
+      final page = await _domainPage(
+        type: 'conversation',
+        accountId: principal.accountId,
+        query: query,
+        filters: filters,
+        result: result,
+      );
+      return HostResponse.fromResult(page);
+    }
+
+    if (type == 'link') {
+      final database = _database;
+      if (database == null) {
+        return HostResponse.failure(
+          const Failure(FailureCode.internal, 'search unavailable'),
+        );
+      }
+      final filters = <String, Object?>{
+        'conversationId': conversationId,
+        'senderId': senderId,
+        'from': fromIso,
+        'to': toIso,
+      };
+      final decoded = await _decodeDomainCursor(
+        cursor: cursor,
+        accountId: principal.accountId,
+        type: 'link',
+        query: query,
+        filters: filters,
+      );
+      if (decoded.isErr) return HostResponse.failure(decoded.failureOrNull!);
+      final service = _linkSearch ??= LinkSearchService(
+        store: _store,
+        database: database,
+      );
+      final result = await service.searchPage(
+        accountId: principal.accountId,
+        query: query,
+        canRead: _members.canRead,
+        firstVisibleSeq: _searchFirstVisible,
+        limit: limit,
+        conversationId: conversationId,
+        senderId: senderId,
+        from: from,
+        to: to,
+        after: decoded.value,
+      );
+      final page = await _domainPage(
+        type: 'link',
+        accountId: principal.accountId,
+        query: query,
+        filters: filters,
+        result: result,
+      );
+      return HostResponse.fromResult(page);
+    }
+
+    // type == 'moment'
+    final moments = _moments;
+    if (moments == null) {
       return HostResponse.failure(
         const Failure(FailureCode.internal, 'search unavailable'),
       );
     }
-    MessageKind? kind;
-    final kindRaw = request.query['kind'];
-    if (kindRaw != null) {
-      kind = MessageKind.tryParse(kindRaw);
-      if (kind == null) {
-        return HostResponse.failure(
-          const Failure(FailureCode.invalidArgument, 'bad kind'),
-        );
-      }
-    }
-    DateTime? from;
-    DateTime? to;
-    final fromRaw = request.query['from'];
-    final toRaw = request.query['to'];
-    if (fromRaw != null) {
-      from = DateTime.tryParse(fromRaw);
-      if (from == null) {
-        return HostResponse.failure(
-          const Failure(FailureCode.invalidArgument, 'bad from'),
-        );
-      }
-    }
-    if (toRaw != null) {
-      to = DateTime.tryParse(toRaw);
-      if (to == null) {
-        return HostResponse.failure(
-          const Failure(FailureCode.invalidArgument, 'bad to'),
-        );
-      }
-    }
-    final members = _members;
-    final history = _services.maybeGet<HistoryMembershipCheck>();
-    final result = await search.searchPage(
+    final filters = <String, Object?>{
+      'authorId': authorId,
+      'from': fromIso,
+      'to': toIso,
+    };
+    final decoded = await _decodeDomainCursor(
+      cursor: cursor,
       accountId: principal.accountId,
+      type: 'moment',
       query: query,
-      canRead: members.canRead,
-      firstVisibleSeq: (accountId, conversationId) async {
-        if (history != null) {
-          return history.firstVisibleSeq(accountId, conversationId);
-        }
-        return await members.canRead(accountId, conversationId) ? 1 : null;
-      },
-      senderId: request.query['senderId'],
-      kind: kind,
+      filters: filters,
+    );
+    if (decoded.isErr) return HostResponse.failure(decoded.failureOrNull!);
+    final result = await moments.searchPage(
+      viewerAccountId: principal.accountId,
+      query: query,
+      limit: limit,
+      authorId: authorId,
       from: from,
       to: to,
-      limit: limit,
-      cursor: cursor,
+      after: decoded.value,
     );
-    // C-2：闪照消息不进入搜索（含盲索引与逐页扫描两条路径）。
-    return HostResponse.fromResult(
-      result,
-      (page) {
-        final hits = [
-          for (final hit
-              in (page['hits']! as List).cast<Map<String, Object?>>())
-            if (hit['kind'] != MessageKind.flash.wire &&
-                (hit['body'] is! Map ||
-                    (hit['body']! as Map)['recalled'] != true))
-              hit,
-        ];
-        if (!paged) return {'hits': hits};
-        final nextCursor = page['nextCursor'];
-        return {
-          'hits': hits,
-          'hasMore': page['hasMore'] == true,
-          if (nextCursor is String) 'nextCursor': nextCursor,
-        };
-      },
+    final page = await _domainPage(
+      type: 'moment',
+      accountId: principal.accountId,
+      query: query,
+      filters: filters,
+      result: result,
     );
+    return HostResponse.fromResult(page);
   }
 
   Future<HostResponse> _react(HostRequest request) async {

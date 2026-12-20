@@ -14,6 +14,7 @@ import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_core/official_session.dart'
     show officialWritebackMaxArtifactBytes;
+import 'package:jingyu_protocol/jingyu_protocol.dart' show MessageKind;
 
 import '../lifecycle/quota.dart';
 import '../references/content_references.dart';
@@ -1755,6 +1756,364 @@ class AttachmentService {
       });
     }
     return Ok(items);
+  }
+
+  /// 可见附件搜索（R3/M4 FR-17 文件域）：按 `created_at DESC, id DESC` 稳定
+  /// 键集分页，带 conversationId / senderId（上传者）/ kind / from / to 筛选。
+  ///
+  /// 授权门：装配 [references] 时先取 `visibleAttachmentIds(purpose: 'search')`
+  /// 作为可见集合，再对每条候选按 active 引用逐一复核（`decide`）并只从
+  /// **可见引用**的来源派生显示名；未装配引用服务的隔离夹具退回本人附件。
+  ///
+  /// 匹配范围：文件名 + 可见元数据（kind/mime）对**所有**可见附件生效；提取
+  /// 正文（`extracted_text`）只对**本人**附件解密匹配 —— 其他成员可下载的群
+  /// 文件不因此获得提取正文检索权限（沿用 A1 更窄正文权限）。
+  ///
+  /// 命中为 9 键 FileHit：`attachmentId, conversationId, name, kind, mime,
+  /// size, createdAt, snippet, mode`；`snippet` 无正文命中时恒为 `''`。
+  /// `mode`：`name` 表示命中文件名/元数据，`scan` 表示命中本人附件提取正文。
+  Future<Result<Map<String, Object?>>> searchPage({
+    required String viewerAccountId,
+    required String query,
+    int limit = 50,
+    String? conversationId,
+    String? senderId,
+    String? kind,
+    DateTime? from,
+    DateTime? to,
+    Map<String, Object?>? after,
+  }) async {
+    if (query.trim().isEmpty || query.length > 200 || limit < 1 || limit > 100) {
+      return err(FailureCode.invalidArgument, 'invalid query');
+    }
+    if (kind != null && !_kinds.contains(kind)) {
+      return err(FailureCode.invalidArgument, 'invalid kind');
+    }
+    try {
+      validateId(viewerAccountId, kind: 'account');
+      if (conversationId != null) {
+        validateId(conversationId, kind: 'conversation');
+      }
+      if (senderId != null) validateId(senderId, kind: 'account');
+    } on FormatException {
+      return err(FailureCode.invalidArgument, 'invalid filter');
+    }
+    final fromIso = from?.toUtc().toIso8601String();
+    final toIso = to?.toUtc().toIso8601String();
+    String? positionCreatedAt;
+    String? positionId;
+    if (after != null) {
+      final c = after['c'];
+      final i = after['i'];
+      if (c is! String || i is! String || c.isEmpty || i.isEmpty) {
+        return err(FailureCode.invalidArgument, 'bad cursor');
+      }
+      positionCreatedAt = c;
+      positionId = i;
+    }
+    final refs = references;
+    Set<String>? visibleIds;
+    if (refs != null) {
+      visibleIds = await refs.visibleAttachmentIds(
+        viewerAccountId,
+        purpose: 'search',
+      );
+      // null：引用读取仍在旧模式（切换前/回滚），退回本人附件、失败关闭。
+    }
+    final needle = query.toLowerCase();
+    final hits = <Map<String, Object?>>[];
+    var budget = maxScanBatches;
+    var exhausted = false;
+
+    Map<String, Object?>? position() =>
+        positionCreatedAt == null || positionId == null
+            ? null
+            : {'c': positionCreatedAt, 'i': positionId};
+
+    Future<bool> hasRowsAfter() async {
+      if (positionCreatedAt == null || positionId == null) return false;
+      final clauses = <String>[
+        '(created_at < ? OR (created_at = ? AND id < ?))',
+      ];
+      final args = <Object?>[
+        positionCreatedAt,
+        positionCreatedAt,
+        positionId,
+      ];
+      if (visibleIds == null) {
+        clauses.add('owner_account_id = ?');
+        args.add(viewerAccountId);
+      }
+      if (conversationId != null) {
+        clauses.add('conversation_id = ?');
+        args.add(conversationId);
+      }
+      if (senderId != null) {
+        clauses.add('owner_account_id = ?');
+        args.add(senderId);
+      }
+      if (kind != null) {
+        clauses.add('kind = ?');
+        args.add(kind);
+      }
+      if (fromIso != null) {
+        clauses.add('created_at >= ?');
+        args.add(fromIso);
+      }
+      if (toIso != null) {
+        clauses.add('created_at <= ?');
+        args.add(toIso);
+      }
+      final rows = await _database.query(
+        'SELECT 1 FROM attachments WHERE ${clauses.join(' AND ')} LIMIT 1',
+        args,
+      );
+      return rows.isNotEmpty;
+    }
+
+    while (budget > 0) {
+      final clauses = <String>[];
+      final args = <Object?>[];
+      if (visibleIds == null) {
+        clauses.add('owner_account_id = ?');
+        args.add(viewerAccountId);
+      }
+      if (conversationId != null) {
+        clauses.add('conversation_id = ?');
+        args.add(conversationId);
+      }
+      if (senderId != null) {
+        clauses.add('owner_account_id = ?');
+        args.add(senderId);
+      }
+      if (kind != null) {
+        clauses.add('kind = ?');
+        args.add(kind);
+      }
+      if (fromIso != null) {
+        clauses.add('created_at >= ?');
+        args.add(fromIso);
+      }
+      if (toIso != null) {
+        clauses.add('created_at <= ?');
+        args.add(toIso);
+      }
+      if (positionCreatedAt != null && positionId != null) {
+        clauses.add('(created_at < ? OR (created_at = ? AND id < ?))');
+        args.addAll([positionCreatedAt, positionCreatedAt, positionId]);
+      }
+      final where = clauses.isEmpty ? '' : 'WHERE ${clauses.join(' AND ')} ';
+      args.add(scanBatchSize);
+      final rows = await _database.query(
+        'SELECT * FROM attachments ${where}ORDER BY created_at DESC, id DESC '
+        'LIMIT ?',
+        args,
+      );
+      budget--;
+      if (rows.isEmpty) {
+        exhausted = true;
+        break;
+      }
+      for (final row in rows) {
+        final id = row['id'] as String;
+        final createdAt = row['created_at'] as String;
+        positionCreatedAt = createdAt;
+        positionId = id;
+        if (visibleIds != null && !visibleIds.contains(id)) continue;
+        final owner = row['owner_account_id'] as String;
+        final nameEntry = await _visibleName(viewerAccountId, row);
+        if (nameEntry == null) continue;
+        final name = nameEntry;
+        var matched = false;
+        var mode = 'name';
+        var snippet = '';
+        // 提取正文只对本人附件开放；可见的他人附件仅匹配文件名/元数据。
+        if (owner == viewerAccountId &&
+            row['extraction_status'] == 'extracted' &&
+            row['extracted_text'] != null) {
+          final decoded = _cipher.decrypt(
+            row['extracted_text'] as String,
+            aad: 'attachments:text:$id',
+          );
+          if (decoded.isErr) {
+            return err(
+              FailureCode.internal,
+              'stored attachment text cannot be decoded',
+            );
+          }
+          final text = decoded.value;
+          final at = text.toLowerCase().indexOf(needle);
+          if (at >= 0) {
+            matched = true;
+            mode = 'scan';
+            snippet = _snippet(text, at, needle.length);
+          }
+        }
+        if (!matched &&
+            '$name ${row['kind']} ${row['mime']}'.toLowerCase().contains(needle)) {
+          matched = true;
+          mode = 'name';
+          snippet = '';
+        }
+        if (!matched) continue;
+        hits.add(<String, Object?>{
+          'attachmentId': id,
+          'conversationId': row['conversation_id'],
+          'name': name,
+          'kind': row['kind'],
+          'mime': row['mime'],
+          'size': row['size'],
+          'createdAt': createdAt,
+          'snippet': snippet,
+          'mode': mode,
+        });
+        if (hits.length >= limit) {
+          final more = await hasRowsAfter();
+          return Ok({
+            'hits': hits,
+            'hasMore': more,
+            'position': more ? position() : null,
+          });
+        }
+      }
+      if (rows.length < scanBatchSize) {
+        exhausted = true;
+        break;
+      }
+    }
+    if (hits.length >= limit) {
+      final more = await hasRowsAfter();
+      return Ok({
+        'hits': hits,
+        'hasMore': more,
+        'position': more ? position() : null,
+      });
+    }
+    if (!exhausted) {
+      final more = await hasRowsAfter();
+      return Ok({
+        'hits': hits,
+        'hasMore': more,
+        'position': more ? position() : null,
+      });
+    }
+    return Ok({'hits': hits, 'hasMore': false, 'position': null});
+  }
+
+  /// 分页文件搜索的单批行数与每请求批数预算。
+  static const int scanBatchSize = 200;
+  static const int maxScanBatches = 20;
+
+  /// 返回附件当前可见的显示名；返回 null 表示该附件当前没有任何对调用者
+  /// 可见的 active 引用（已撤权/删除），调用方必须跳过。未装配引用服务的
+  /// 隔离夹具只覆盖本人附件：尽量从引用来源派生名字，取不到时退化为空串。
+  Future<String?> _visibleName(
+    String viewerAccountId,
+    Map<String, Object?> attachmentRow,
+  ) async {
+    final id = attachmentRow['id'] as String;
+    final refs = references;
+    List<Map<String, Object?>> refRows;
+    try {
+      refRows = await _database.query(
+        'SELECT ref_id, source_kind, source_id, attachment_id '
+        "FROM content_refs WHERE attachment_id = ? AND state = 'active' "
+        'ORDER BY ref_id',
+        [id],
+      );
+    } catch (_) {
+      refRows = const [];
+    }
+    var sawVisible = false;
+    String? anyName;
+    for (final refRow in refRows) {
+      if (refs != null) {
+        final refId = refRow['ref_id'];
+        if (refId is! String) continue;
+        final decision = await refs.decide(
+          principal: viewerAccountId,
+          refId: refId,
+          purpose: 'search',
+        );
+        if (!decision.visible) continue;
+      }
+      sawVisible = true;
+      final sourceName = await _visibleSourceName(refRow);
+      if (sourceName != null && sourceName.isNotEmpty) return sourceName;
+      anyName ??= sourceName ?? '';
+    }
+    if (sawVisible) return anyName ?? '';
+    if (refs == null) return '';
+    return null;
+  }
+
+  /// 从可见引用的来源行派生显示名：消息附件取消息 body 的可见 `name`，
+  /// 群文件解密 `group_files.name`，群相册解密 `group_album_items.caption`，
+  /// agent 产物取 `owner_files.name`；动态/生成图没有显示名。
+  Future<String?> _visibleSourceName(Map<String, Object?> refRow) async {
+    final sourceKind = refRow['source_kind'];
+    final sourceId = refRow['source_id'];
+    if (sourceKind is! String || sourceId is! String) return null;
+    switch (sourceKind) {
+      case 'message':
+        final rows = await _database.query(
+          'SELECT kind, body FROM messages WHERE message_id = ?',
+          [sourceId],
+        );
+        if (rows.isEmpty) return null;
+        final messageKind = rows.single['kind'];
+        if (messageKind != MessageKind.image.wire &&
+            messageKind != MessageKind.file.wire) {
+          return null;
+        }
+        final decoded = _cipher.decrypt(
+          rows.single['body'] as String,
+          aad: 'messages:body:$sourceId',
+        );
+        if (decoded.isErr) return null;
+        try {
+          final body = jsonDecode(decoded.value);
+          if (body is! Map) return null;
+          final name = body['name'];
+          return name is String ? name : null;
+        } on FormatException {
+          return null;
+        }
+      case 'group_file':
+        final rows = await _database.query(
+          'SELECT name FROM group_files WHERE id = ?',
+          [sourceId],
+        );
+        if (rows.isEmpty) return null;
+        final sealed = rows.single['name'];
+        if (sealed is! String) return null;
+        final decoded = _cipher.decrypt(sealed, aad: 'groupFile:name:$sourceId');
+        return decoded.isOk ? decoded.value : null;
+      case 'group_album':
+        final rows = await _database.query(
+          'SELECT caption FROM group_album_items WHERE id = ?',
+          [sourceId],
+        );
+        if (rows.isEmpty) return null;
+        final sealed = rows.single['caption'];
+        if (sealed is! String) return null;
+        final decoded = _cipher.decrypt(
+          sealed,
+          aad: 'groupAlbum:caption:$sourceId',
+        );
+        return decoded.isOk ? decoded.value : null;
+      case 'agent_artifact':
+        final attachmentId = refRow['attachment_id'];
+        final rows = await _database.query(
+          'SELECT name FROM owner_files WHERE attachment_id = ? LIMIT 1',
+          [attachmentId is String ? attachmentId : sourceId],
+        );
+        if (rows.isEmpty) return null;
+        final name = rows.single['name'];
+        return name is String ? name : null;
+      default:
+        return null;
+    }
   }
 
   /// 列出本人附件元数据（只读）。仅返回安全元数据：`id/conversationId/kind/

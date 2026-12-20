@@ -6,6 +6,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
 import 'favorite_blind_index.dart';
+import 'searchable_text.dart';
 
 /// Live server-side history boundary. Null denies access before any source decrypt.
 typedef FavoriteVisibility =
@@ -327,11 +328,11 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           firstVisibleSeq,
         );
         if (rendered.isErr) return Err(rendered.failureOrNull!);
-        final item = rendered.value;
-        if (item == null) continue;
-        if (!_matches(item, needle)) continue;
-        item['mode'] = 'blind';
-        hits.add(item);
+        final entry = rendered.value;
+        if (entry == null) continue;
+        if (!entry.matchText.contains(needle)) continue;
+        entry.item['mode'] = 'blind';
+        hits.add(entry.item);
       }
     }
 
@@ -347,21 +348,222 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       if (!seen.add(id)) continue;
       final rendered = await _render(row, ownerAccountId, firstVisibleSeq);
       if (rendered.isErr) return Err(rendered.failureOrNull!);
-      final item = rendered.value;
-      if (item == null) continue;
-      if (!_matches(item, needle)) continue;
-      item['mode'] = 'scan';
-      hits.add(item);
+      final entry = rendered.value;
+      if (entry == null) continue;
+      if (!entry.matchText.contains(needle)) continue;
+      entry.item['mode'] = 'scan';
+      hits.add(entry.item);
     }
     return Ok(hits);
   }
 
-  bool _matches(Map<String, Object?> item, String needle) {
-    final tags = item['tags'];
-    final tagText = tags is List ? tags.join(' ') : '';
-    return '${item['title'] ?? ''} ${item['content']} $tagText ${item['note'] ?? ''}'
-        .toLowerCase()
-        .contains(needle);
+  /// 分页收藏搜索（R3/M4 FR-17）：按 `created_at DESC, id DESC` 稳定键集分页，
+  /// 带 kind/tag/from/to 筛选；每页最多扫描 [maxScanBatches] × [scanBatchSize]
+  /// 行，未查完时返回稳定位置由调用方签名进游标，避免扫描回退一次读完全部
+  /// 收藏。盲索引只用于标记命中来源 `mode`（blind/scan），排序与完整性始终由
+  /// 键集扫描保证；每条命中仍实时复核原消息可见性（撤回/编辑/退群即失效）。
+  Future<Result<Map<String, Object?>>> searchPage({
+    required String ownerAccountId,
+    required String query,
+    int limit = 50,
+    String? kind,
+    String? tag,
+    DateTime? from,
+    DateTime? to,
+    Map<String, Object?>? after,
+    FavoriteVisibility? firstVisibleSeq,
+  }) async {
+    if (query.trim().isEmpty ||
+        query.length > 200 ||
+        limit < 1 ||
+        limit > 100 ||
+        (kind != null && !_kinds.contains(kind))) {
+      return err(FailureCode.invalidArgument, 'Invalid query');
+    }
+    try {
+      validateId(ownerAccountId, kind: 'account');
+    } on FormatException {
+      return err(FailureCode.invalidArgument, 'invalid owner id');
+    }
+    final normalizedTag = tag?.trim().toLowerCase();
+    if (normalizedTag != null && normalizedTag.isEmpty) {
+      return err(FailureCode.invalidArgument, 'Invalid tag');
+    }
+    final fromIso = from?.toUtc().toIso8601String();
+    final toIso = to?.toUtc().toIso8601String();
+    String? positionCreatedAt;
+    String? positionId;
+    if (after != null) {
+      final c = after['c'];
+      final i = after['i'];
+      if (c is! String || i is! String || c.isEmpty || i.isEmpty) {
+        return err(FailureCode.invalidArgument, 'bad cursor');
+      }
+      positionCreatedAt = c;
+      positionId = i;
+    }
+    final needle = query.toLowerCase();
+    // Blind candidates only decide the reported mode; ordering/completeness
+    // always come from the keyset scan below.
+    final candidateIds = <String>{};
+    final blind = _blind;
+    if (blind != null &&
+        FavoriteBlindIndexService.tokensFor(query).isNotEmpty) {
+      final candidates = await blind.candidates(
+        ownerAccountId: ownerAccountId,
+        query: query,
+      );
+      if (candidates.isErr) return Err(candidates.failureOrNull!);
+      candidateIds.addAll(candidates.value);
+    }
+    final hits = <Map<String, Object?>>[];
+    var budget = maxScanBatches;
+    var exhausted = false;
+
+    Map<String, Object?>? position() =>
+        positionCreatedAt == null || positionId == null
+            ? null
+            : {'c': positionCreatedAt, 'i': positionId};
+
+    while (budget > 0) {
+      final clauses = <String>['owner_account_id = ?'];
+      final args = <Object?>[ownerAccountId];
+      if (kind != null) {
+        clauses.add('kind = ?');
+        args.add(kind);
+      }
+      if (fromIso != null) {
+        clauses.add('created_at >= ?');
+        args.add(fromIso);
+      }
+      if (toIso != null) {
+        clauses.add('created_at <= ?');
+        args.add(toIso);
+      }
+      if (positionCreatedAt != null && positionId != null) {
+        clauses.add('(created_at < ? OR (created_at = ? AND id < ?))');
+        args.addAll([positionCreatedAt, positionCreatedAt, positionId]);
+      }
+      args.add(scanBatchSize);
+      final rows = await _database.query(
+        'SELECT * FROM favorites WHERE ${clauses.join(' AND ')} '
+        'ORDER BY created_at DESC, id DESC LIMIT ?',
+        args,
+      );
+      budget--;
+      if (rows.isEmpty) {
+        exhausted = true;
+        break;
+      }
+      for (final row in rows) {
+        final rowId = row['id'] as String;
+        final rowCreatedAt = row['created_at'] as String;
+        positionCreatedAt = rowCreatedAt;
+        positionId = rowId;
+        final rendered = await _render(row, ownerAccountId, firstVisibleSeq);
+        if (rendered.isErr) return Err(rendered.failureOrNull!);
+        final entry = rendered.value;
+        if (entry == null) continue;
+        if (normalizedTag != null) {
+          final tags = entry.item['tags'];
+          if (tags is! List ||
+              !tags.any(
+                (value) =>
+                    value is String && value.toLowerCase() == normalizedTag,
+              )) {
+            continue;
+          }
+        }
+        if (!entry.matchText.contains(needle)) continue;
+        entry.item['mode'] = candidateIds.contains(rowId) ? 'blind' : 'scan';
+        hits.add(entry.item);
+        if (hits.length >= limit) {
+          final more = await _hasRowsAfter(
+            ownerAccountId: ownerAccountId,
+            kind: kind,
+            fromIso: fromIso,
+            toIso: toIso,
+            createdAt: rowCreatedAt,
+            id: rowId,
+          );
+          return Ok({
+            'hits': hits,
+            'hasMore': more,
+            'position': more ? position() : null,
+          });
+        }
+      }
+      if (rows.length < scanBatchSize) {
+        exhausted = true;
+        break;
+      }
+    }
+    if (hits.length >= limit) {
+      final pos = position();
+      final more =
+          pos != null &&
+          await _hasRowsAfter(
+            ownerAccountId: ownerAccountId,
+            kind: kind,
+            fromIso: fromIso,
+            toIso: toIso,
+            createdAt: pos['c']! as String,
+            id: pos['i']! as String,
+          );
+      return Ok({'hits': hits, 'hasMore': more, 'position': more ? pos : null});
+    }
+    if (!exhausted) {
+      // Work budget exhausted before the scan finished.
+      final pos = position();
+      final more =
+          pos != null &&
+          await _hasRowsAfter(
+            ownerAccountId: ownerAccountId,
+            kind: kind,
+            fromIso: fromIso,
+            toIso: toIso,
+            createdAt: pos['c']! as String,
+            id: pos['i']! as String,
+          );
+      return Ok({'hits': hits, 'hasMore': more, 'position': more ? pos : null});
+    }
+    return Ok({'hits': hits, 'hasMore': false, 'position': null});
+  }
+
+  /// 分页扫描的单批行数与每请求批数预算（与消息搜索的 20 页 × 200 同量级）。
+  static const int scanBatchSize = 200;
+  static const int maxScanBatches = 20;
+
+  Future<bool> _hasRowsAfter({
+    required String ownerAccountId,
+    String? kind,
+    String? fromIso,
+    String? toIso,
+    required String createdAt,
+    required String id,
+  }) async {
+    final clauses = <String>[
+      'owner_account_id = ?',
+      '(created_at < ? OR (created_at = ? AND id < ?))',
+    ];
+    final args = <Object?>[ownerAccountId, createdAt, createdAt, id];
+    if (kind != null) {
+      clauses.add('kind = ?');
+      args.add(kind);
+    }
+    if (fromIso != null) {
+      clauses.add('created_at >= ?');
+      args.add(fromIso);
+    }
+    if (toIso != null) {
+      clauses.add('created_at <= ?');
+      args.add(toIso);
+    }
+    final rows = await _database.query(
+      'SELECT 1 FROM favorites WHERE ${clauses.join(' AND ')} LIMIT 1',
+      args,
+    );
+    return rows.isNotEmpty;
   }
 
   Future<Result<List<Map<String, Object?>>>> _read(
@@ -374,21 +576,22 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       'SELECT * FROM favorites WHERE owner_account_id = ? ORDER BY rowid',
       [ownerAccountId],
     );
+    final needle = query?.toLowerCase();
     final items = <Map<String, Object?>>[];
     for (final row in rows) {
       if (limit != null && items.length >= limit) break;
       final rendered = await _render(row, ownerAccountId, firstVisibleSeq);
       if (rendered.isErr) return Err(rendered.failureOrNull!);
-      final item = rendered.value;
-      if (item == null) continue;
-      if (query != null && !_matches(item, query)) continue;
-      items.add(item);
+      final entry = rendered.value;
+      if (entry == null) continue;
+      if (needle != null && !entry.matchText.contains(needle)) continue;
+      items.add(entry.item);
     }
     return Ok(items);
   }
 
   /// 按 id 读一行再渲染（用于盲索引候选，数量少）。
-  Future<Result<Map<String, Object?>?>> _renderById(
+  Future<Result<_Rendered?>> _renderById(
     String ownerAccountId,
     String favoriteId,
     FavoriteVisibility? firstVisibleSeq,
@@ -403,19 +606,24 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 
   /// 渲染一条收藏为对外结构；返回 Ok(null) 表示当前不可见（应跳过），
   /// 返回 Err 表示存储密文损坏（失败关闭，不返回部分数据）。
-  Future<Result<Map<String, Object?>?>> _render(
+  ///
+  /// [matchText] 是用户可见字段的匹配文本：消息引用收藏取原消息的可见正文
+  /// （`searchableMessageText`），不再对 `jsonEncode(body)` 的键名做匹配。
+  Future<Result<_Rendered?>> _render(
     Map<String, Object?> row,
     String ownerAccountId,
     FavoriteVisibility? firstVisibleSeq,
   ) async {
     final favoriteId = row['id'] as String;
     String? content;
+    var visibleContent = '';
     if (row['kind'] == 'message') {
       final conv = row['conversation_id'] as String;
       final first = await firstVisibleSeq?.call(ownerAccountId, conv);
       if (first == null) return const Ok(null);
       final source = await _database.query(
-        'SELECT body, seq, recalled_at FROM messages WHERE conversation_id = ? AND message_id = ?',
+        'SELECT body, seq, recalled_at, kind FROM messages '
+        'WHERE conversation_id = ? AND message_id = ?',
         [conv, row['message_id']],
       );
       if (source.isEmpty ||
@@ -436,6 +644,10 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           return err(FailureCode.internal, 'Invalid source body');
         }
         content = jsonEncode(body);
+        visibleContent = searchableMessageText(
+          source.single['kind'] as String,
+          Map<String, Object?>.from(body),
+        );
       } on FormatException {
         return err(FailureCode.internal, 'Invalid source body');
       }
@@ -448,6 +660,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         return err(FailureCode.internal, 'Stored favorite cannot be decoded');
       }
       content = decoded.value;
+      visibleContent = content;
     }
     String? title;
     if (row['title'] != null) {
@@ -492,7 +705,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       }
       note = decoded.value;
     }
-    return Ok({
+    final item = <String, Object?>{
       'id': favoriteId,
       'kind': row['kind'],
       'messageId': row['message_id'],
@@ -502,6 +715,18 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       'tags': tags,
       'note': note,
       'createdAt': row['created_at'],
-    });
+    };
+    final matchText =
+        '${title ?? ''} $visibleContent ${tags?.join(' ') ?? ''} ${note ?? ''}'
+            .toLowerCase();
+    return Ok(_Rendered(item, matchText));
   }
+}
+
+/// 一条收藏的渲染结果与可见匹配文本（内部使用，不进入响应）。
+final class _Rendered {
+  const _Rendered(this.item, this.matchText);
+
+  final Map<String, Object?> item;
+  final String matchText;
 }
