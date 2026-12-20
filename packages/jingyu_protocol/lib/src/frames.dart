@@ -536,6 +536,35 @@ abstract final class WorldInteractActions {
 }
 
 /// R3/W5 快照对象种类（`world.snapshot.objects[].kind`）。
+/// R3/W5 交互失败/拒绝稳定 reason（`/interactions` 400/403/409 body.reason；
+/// 与宿主 `WorldInteractReason` 常量一一对应，供客户端按 reason 渲染而非猜文案）。
+abstract final class WorldInteractReasons {
+  static const seatOccupied = 'seat_occupied';
+  static const itemHeld = 'item_held';
+  static const objectInUse = 'object_in_use';
+  static const wrongRoom = 'wrong_room';
+  static const tooFar = 'too_far';
+  static const outOfRoom = 'out_of_room';
+  static const furnitureCollision = 'furniture_collision';
+  static const doorZoneBlocked = 'door_zone_blocked';
+  static const objectOverlap = 'object_overlap';
+  static const noLanding = 'no_landing';
+  static const alreadySeated = 'already_seated';
+  static const notSeated = 'not_seated';
+  static const notHolding = 'not_holding';
+  static const claimExpired = 'claim_expired';
+  static const commandReused = 'command_reused';
+  static const staleObjectRevision = 'stale_object_revision';
+  static const staleLayout = 'stale_layout';
+  static const objectNotFound = 'object_not_found';
+  static const hostAbsent = 'host_absent';
+  static const actionNotSupported = 'action_not_supported';
+  static const forbidden = 'forbidden';
+  static const blocked = 'blocked';
+  static const indoorRequiresInvitation = 'indoor_requires_invitation';
+  static const slotNotFound = 'slot_not_found';
+}
+
 abstract final class WorldObjectKinds {
   static const String light = 'light';
   static const String seat = 'seat';
@@ -672,7 +701,7 @@ class WorldSnapshotFrame extends Frame {
         if (frozenSince != null) 'frozenSince': frozenSince,
         if (revoked) 'revoked': true,
         if (reason != null) 'reason': reason,
-        if (objects.isNotEmpty) 'objects': objects,
+        if (!revoked) 'objects': objects,
         if (generation != null) 'generation': generation,
       };
 }

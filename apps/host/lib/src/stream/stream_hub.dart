@@ -227,13 +227,21 @@ class StreamHub
         principal: principal,
       );
       _connections.add(connection);
+      var controlGen = 0;
       try {
+        controlGen =
+            _worldSync?.onConnectionOpened(
+              accountId: connection.accountId,
+              deviceId: connection.principal.deviceId,
+            ) ??
+            0;
         await connection.run();
       } finally {
         _connections.remove(connection);
         _worldSync?.onConnectionClosed(
           accountId: connection.accountId,
           deviceId: connection.principal.deviceId,
+          controlGen: controlGen,
         );
       }
     } catch (_) {

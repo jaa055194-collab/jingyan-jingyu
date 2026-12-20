@@ -9,18 +9,31 @@
 /// `SqliteReceptionSettingsStore` 与路由层写入；未配置过的主人返回默认值 true。
 ///
 /// 契约缺口（未在本切片伪造）：
-/// * `isHostPresent`：宿主没有"在线 presence"信号，这里以账号存在且未禁用作为近似。
+/// * `isHostPresent`：R3/W5 起优先读 `world_space_runtime`（主人 WebSocket 连接
+///   计数 + last_seen TTL）；**无 runtime 行时**保持旧的「账号存在且未禁用」近似
+///   以兼容既有测试/未接线连接回调的装配。
 library;
+
+import 'package:jingyu_core/jingyu_core.dart';
 
 import '../storage/database.dart';
 import 'presence.dart';
 
 class DatabaseVisitAccessPolicy implements VisitAccessPolicy {
-  DatabaseVisitAccessPolicy({required this.database});
+  DatabaseVisitAccessPolicy({
+    required this.database,
+    this.clock = const SystemClock(),
+    this.hostPresentTtl = const Duration(seconds: 60),
+  });
 
   final Database database;
+  final Clock clock;
+
+  /// 主人在线 last_seen 允许的陈旧窗口（连接存活期间由 tick 节流刷新）。
+  final Duration hostPresentTtl;
 
   bool? _hasReceptionTable;
+  bool? _hasRuntimeTable;
 
   static List<String> _pair(String a, String b) =>
       a.compareTo(b) < 0 ? [a, b] : [b, a];
@@ -68,8 +81,40 @@ LIMIT 1
 
   @override
   Future<bool> isHostPresent(String hostOwnerId) async {
-    // GAP: no online-presence signal; approximate with enabled account.
-    return _active(hostOwnerId);
+    final hasRuntime =
+        _hasRuntimeTable ??
+        (await database.query(
+          "SELECT 1 FROM sqlite_master WHERE type='table' "
+          "AND name='world_space_runtime'",
+        )).isNotEmpty;
+    _hasRuntimeTable = hasRuntime;
+    if (!hasRuntime) return _active(hostOwnerId);
+    // 房主空间 = 房主的 home_space_id（未登记时回退账号 id）。
+    var spaceId = hostOwnerId;
+    final homeRows = await database.query(
+      'SELECT home_space_id FROM world_presence WHERE resident_id = ?',
+      [hostOwnerId],
+    );
+    if (homeRows.isNotEmpty && homeRows.single['home_space_id'] is String) {
+      spaceId = homeRows.single['home_space_id'] as String;
+    }
+    final runtimeRows = await database.query(
+      'SELECT owner_online, owner_last_seen_at, owner_connections '
+      'FROM world_space_runtime WHERE space_id = ?',
+      [spaceId],
+    );
+    if (runtimeRows.isEmpty) {
+      // 无 runtime 行：保持旧的「账号未禁用≈在场」近似（兼容既有装配/测试）。
+      return _active(hostOwnerId);
+    }
+    final row = runtimeRows.single;
+    if ((row['owner_online'] as int? ?? 0) != 1) return false;
+    final rawSeen = row['owner_last_seen_at'];
+    if (rawSeen is! String) return false;
+    final lastSeen = DateTime.tryParse(rawSeen)?.toUtc();
+    if (lastSeen == null) return false;
+    return !clock.now().toUtc().difference(lastSeen).isNegative &&
+        clock.now().toUtc().difference(lastSeen) <= hostPresentTtl;
   }
 
   @override

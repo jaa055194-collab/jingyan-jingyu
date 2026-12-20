@@ -9,6 +9,52 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('world.snapshot：objects 空数组也显式写出；revoked 帧不带 objects；codec 接受空数组', () {
+    final at = DateTime.utc(2026, 12, 20, 12);
+    final frame = WorldSnapshotFrame(
+      id: 'f1',
+      at: at,
+      spaceId: 'owner_b',
+      epoch: 'epoch-1',
+      seq: 1,
+      tServer: 1000,
+      residents: const <Map<String, Object?>>[],
+      objects: const <Map<String, Object?>>[],
+    );
+    final payload = frame.payload();
+    expect(payload.containsKey('objects'), isTrue);
+    expect(payload['objects'], isEmpty);
+    final decoded = decodeFrameMap({
+      'v': protocolVersion,
+      'id': 'f1',
+      'at': at.toIso8601String(),
+      'type': 'world.snapshot',
+      'payload': payload,
+    });
+    expect(decoded.isOk, isTrue, reason: decoded.failureOrNull?.message);
+    expect((decoded.value as WorldSnapshotFrame).objects, isEmpty);
+
+    final revoked = WorldSnapshotFrame(
+      id: 'f2',
+      at: at,
+      spaceId: 'owner_b',
+      epoch: 'epoch-1',
+      seq: 2,
+      tServer: 1000,
+      residents: const <Map<String, Object?>>[],
+      revoked: true,
+      reason: WorldRevokeReason.visitEnded,
+    );
+    expect(revoked.payload().containsKey('objects'), isFalse);
+  });
+
+  test('WorldInteractReasons 常量稳定（含 host_absent/action_not_supported/slot_not_found）', () {
+    expect(WorldInteractReasons.hostAbsent, 'host_absent');
+    expect(WorldInteractReasons.actionNotSupported, 'action_not_supported');
+    expect(WorldInteractReasons.slotNotFound, 'slot_not_found');
+    expect(WorldInteractReasons.seatOccupied, 'seat_occupied');
+  });
+
   final at = DateTime.utc(2026, 12, 20, 12);
   Result<Frame> decodeRaw(Map<String, Object?> payload, {String type = 'world.snapshot'}) =>
       decodeFrameMap({

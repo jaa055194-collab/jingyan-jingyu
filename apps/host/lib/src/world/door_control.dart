@@ -150,11 +150,15 @@ final class DoorControlService {
     return result.isOk ? result.value : const <String>[];
   }
 
-  /// 设置/切换门状态（开关/延迟关/清除 pending）。[expectedRevision] 可选 CAS。
+  /// 设置/切换门状态（开关/延迟关/清除 pending/锁定）。[expectedRevision] 可选 CAS。
+  ///
+  /// R3/W5：[locked] 非空时走权威锁定/解锁（`true`→locked、`false`→closed），
+  /// 不做占用延迟关门；locked 门不会被缺省 toggle 或 `open:true` 打开。
   Future<DoorControlResult> set({
     required String spaceId,
     required String doorId,
     bool? open,
+    bool? locked,
     int? expectedRevision,
     String? actorId,
   }) => _run(() async {
@@ -162,9 +166,28 @@ final class DoorControlService {
     if (expectedRevision != null && expectedRevision != current.revision) {
       return DoorControlResult(state: current, changed: false, conflict: true);
     }
+    if (locked != null) {
+      final outcome = await doors.set(
+        spaceId: spaceId,
+        doorId: doorId,
+        locked: locked,
+        expectedRevision: expectedRevision,
+        pendingClose: false,
+        pendingRequestedBy: null,
+      );
+      return DoorControlResult(
+        state: outcome.state,
+        changed: outcome.changed,
+        conflict: outcome.conflict,
+      );
+    }
     // 缺省 toggle：open 状态的延迟关门按「关」处理。
     final wantOpen = open ?? current.status != DoorStatus.open;
     if (wantOpen) {
+      // locked 门不可被打开：保持 locked（无真实变化，不写事件）。
+      if (current.status == DoorStatus.locked) {
+        return DoorControlResult(state: current, changed: false);
+      }
       final outcome = await doors.set(
         spaceId: spaceId,
         doorId: doorId,
@@ -178,8 +201,8 @@ final class DoorControlService {
         conflict: outcome.conflict,
       );
     }
-    // 关门请求：已 closed 直接幂等返回（不留 pending）。
-    if (current.status == DoorStatus.closed) {
+    // 关门请求：已 closed 直接幂等返回（不留 pending）；locked 保持 locked。
+    if (current.status != DoorStatus.open) {
       return DoorControlResult(state: current, changed: false);
     }
     final occupied = await occupantsInZoneResult(
