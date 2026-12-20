@@ -749,8 +749,8 @@ abstract final class Routes {
   ///
   /// body 严格 `{commandId, action, objectId, expectedObjectRevision?, layoutVersion?,
   /// target?:{x,z,yaw?}}`；`action` ∈ `light.toggle | seat.sit | seat.stand |
-  /// item.pick | item.place`；`objectId` = `light:<roomId>:ceiling` 或
-  /// `furn:<furnitureId>`（该空间目录内）。`target` 仅 `item.place` 接受
+  /// item.pick | item.place`；`objectId` = `light:{roomId}:ceiling` 或
+  /// `furn:{furnitureId}`（该空间目录内）。`target` 仅 `item.place` 接受
   ///（由宿主复验，不信任客户端落点）。成功 200 返回 `{commandId, action, objectId,
   /// objectRevision, state, phase:"completed", claimId?, landing?:{roomId,x,z,yaw?},
   /// layoutVersion, duplicate?}`；`(accountId, deviceId, commandId)` 持久幂等：
