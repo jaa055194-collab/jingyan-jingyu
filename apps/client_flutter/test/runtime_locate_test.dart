@@ -676,6 +676,155 @@ void main() {
       await host.close();
     }
   });
+
+  test(
+      'a conversation open publishes no locate ceiling and clears an earlier '
+      'locate', () async {
+    final host = await _Host.start();
+    host.addRows(_g, 1, 80);
+    host.addRows(_h, 1, 5);
+    final runtime = await host.open();
+    try {
+      runtime.setChatVisible(true);
+      await runtime.selectConversation(_g);
+      await _waitFor(() => runtime.shell.readSeqFor(_g) == 80);
+      await _waitFor(
+        () =>
+            host.acks.length == 1 &&
+            runtime.shell.pendingReadReceiptFor(_g) == 0,
+      );
+
+      // Empty, malformed and unknown conversation hits are refused before
+      // anything is published or selected.
+      expect(await runtime.openSearchConversation(conversationId: ''), isFalse);
+      expect(
+        await runtime.openSearchConversation(conversationId: 'bad id'),
+        isFalse,
+      );
+      expect(
+        await runtime.openSearchConversation(
+          conversationId: 'missing-conversation',
+        ),
+        isFalse,
+      );
+      expect(runtime.notificationOpenRequest, isNull);
+
+      // Rows 81..120 arrive while the chat is not visible, so they stay unread.
+      runtime.setChatVisible(false);
+      host.addRows(_g, 81, 120);
+      await runtime.refreshConversations();
+      expect(runtime.shell.readSeqFor(_g), 80);
+      expect(host.acks, hasLength(1));
+
+      // An earlier locate ceiling is active for this conversation.
+      expect(
+        await runtime.openSearchHit(
+          conversationId: _g,
+          messageId: '$_g-95',
+          seq: 95,
+        ),
+        isTrue,
+      );
+      final locate = runtime.notificationOpenRequest!;
+      expect(runtime.messageLocatePhase, MessageLocatePhase.locating);
+      runtime.setChatVisible(true);
+      await _settle();
+      expect(runtime.shell.readSeqFor(_g), 80,
+          reason: 'locating alone never advances the read');
+      runtime.chatLocatedTarget(
+        _g,
+        messageId: '$_g-95',
+        seq: 95,
+        revision: locate.revision,
+      );
+      await _waitFor(() => runtime.shell.readSeqFor(_g) == 95);
+      await _waitFor(
+        () =>
+            host.acks.length == 2 &&
+            runtime.shell.pendingReadReceiptFor(_g) == 0,
+      );
+      expect(runtime.messageLocatePhase, MessageLocatePhase.shown);
+
+      // A newer row arrives while the ceiling holds the read at 95.
+      host.addRows(_g, 121, 121);
+      await runtime.refreshConversations();
+      await _waitFor(() => runtime.shell.lastSeqFor(_g) == 121);
+      await _settle();
+      expect(runtime.shell.readSeqFor(_g), 95);
+      expect(host.acks, hasLength(2));
+
+      // A conversation hit opens it without any locate ceiling.
+      expect(await runtime.openSearchConversation(conversationId: _g), isTrue);
+      expect(runtime.messageLocatePhase, MessageLocatePhase.idle);
+      expect(runtime.messageLocateConversationId, isNull);
+      expect(runtime.messageLocateSeq, 0);
+      expect(runtime.notificationOpenRequest?.conversationId, _g);
+      expect(runtime.notificationOpenRequest?.hasLocate, isFalse);
+      expect(runtime.selectedConversationId, _g);
+      await _waitFor(() => runtime.shell.readSeqFor(_g) == 121);
+      await _waitFor(
+        () =>
+            host.acks.length == 3 &&
+            runtime.shell.pendingReadReceiptFor(_g) == 0,
+      );
+      expect(host.acks.last, (_g, 121));
+
+      // A stale pane callback from the earlier locate cannot re-apply a
+      // ceiling.
+      runtime.chatLocatedTarget(
+        _g,
+        messageId: '$_g-95',
+        seq: 95,
+        revision: locate.revision,
+      );
+      runtime.chatLocateFailed(
+        _g,
+        messageId: '$_g-95',
+        seq: 95,
+        revision: locate.revision,
+      );
+      await _settle();
+      expect(runtime.messageLocatePhase, MessageLocatePhase.idle);
+      expect(runtime.shell.readSeqFor(_g), 121);
+      expect(host.acks, hasLength(3));
+
+      // A locate for another conversation is cleared by a conversation open as
+      // well, and its stale callback never touches the old conversation.
+      expect(
+        await runtime.openSearchHit(
+          conversationId: _g,
+          messageId: '$_g-95',
+          seq: 95,
+        ),
+        isTrue,
+      );
+      final second = runtime.notificationOpenRequest!;
+      expect(runtime.messageLocatePhase, MessageLocatePhase.locating);
+      expect(await runtime.openSearchConversation(conversationId: _h), isTrue);
+      expect(runtime.messageLocatePhase, MessageLocatePhase.idle);
+      expect(runtime.selectedConversationId, _h);
+      expect(runtime.notificationOpenRequest?.conversationId, _h);
+      expect(runtime.notificationOpenRequest?.hasLocate, isFalse);
+      runtime.chatLocatedTarget(
+        _g,
+        messageId: '$_g-95',
+        seq: 95,
+        revision: second.revision,
+      );
+      await _settle();
+      expect(runtime.messageLocatePhase, MessageLocatePhase.idle);
+      await _waitFor(() => runtime.shell.readSeqFor(_h) == 5);
+      await _waitFor(
+        () =>
+            host.acks.length == 4 &&
+            runtime.shell.pendingReadReceiptFor(_h) == 0,
+      );
+      expect(runtime.shell.readSeqFor(_g), 121);
+    } finally {
+      runtime.dispose();
+      await host.close();
+    }
+  });
 }
 
 Future<void> _waitFor(

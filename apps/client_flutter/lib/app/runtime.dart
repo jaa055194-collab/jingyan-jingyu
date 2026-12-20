@@ -3176,19 +3176,58 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         seq: seq,
       );
     } else {
-      // No usable locate target: a conversation-only open. A locate for this
-      // conversation is genuinely over, so its read ceiling is released.
-      if (_locate?.conversationId == conversationId) _clearLocate();
-      final revision = ++_notificationOpenRevision;
-      _notificationOpenRequest = NotificationOpenRequest(
-        conversationId: conversationId,
-        revision: revision,
-        messageId: messageId,
-      );
+      // No usable locate target: a conversation-only open.
+      _publishConversationOpen(conversationId, messageId: messageId);
     }
     await selectConversation(conversationId);
     notifyListeners();
     return true;
+  }
+
+  /// R3/M4: opens a search hit that is a conversation, WITHOUT any locate
+  /// target (the M4-1 conversation domain). It publishes the same navigation
+  /// [NotificationOpenRequest] as [openSearchHit] minus the locate, so the
+  /// shell opens the chat with no read ceiling: any earlier locate state is
+  /// cleared and the ordinary visible-read rules apply.
+  ///
+  /// Returns false when the session cannot open it right now (locked, signed
+  /// out, switching), or [conversationId] is empty / not a valid conversation
+  /// id / not in the conversation list; nothing is selected or marked read.
+  Future<bool> openSearchConversation({
+    required String conversationId,
+  }) async {
+    if (_disposed ||
+        !_controllersReady ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _sessionRejected) {
+      return false;
+    }
+    if (conversationId.isEmpty) return false;
+    try {
+      ConversationId.parse(conversationId);
+    } on FormatException {
+      return false;
+    }
+    if (!_conversations.any((row) => row.id == conversationId)) return false;
+    _publishConversationOpen(conversationId);
+    await selectConversation(conversationId);
+    notifyListeners();
+    return true;
+  }
+
+  /// Publishes a conversation-only open request (no locate target) and ends
+  /// any active locate: a deliberate conversation open is a genuinely new
+  /// request, so no previous read ceiling/phase may survive it.
+  void _publishConversationOpen(String conversationId, {String messageId = ''}) {
+    _clearLocate();
+    final revision = ++_notificationOpenRevision;
+    _notificationOpenRequest = NotificationOpenRequest(
+      conversationId: conversationId,
+      revision: revision,
+      messageId: messageId,
+    );
   }
 
   /// Starts (or replaces) the single active locate and publishes its open
