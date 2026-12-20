@@ -817,7 +817,8 @@ function interactionScopeAllowed(action) {
 function objectContext() {
   const objects = listObjects(objectStore);
   const seat = objects.find((o) => o.kind === 'seat' && o.occupiedBySelf === true);
-  const held = objects.find((o) => o.kind === 'item' && o.heldBySelf === true);
+  // A movable chair is a seat by kind but can still be carried like an item.
+  const held = objects.find((o) => o.heldBySelf === true && o.state === 'held');
   return { seatedObjectId: seat?.objectId ?? null, heldObjectId: held?.objectId ?? null };
 }
 
@@ -875,7 +876,7 @@ function actionLabelFor(action, object) {
   if (action === 'item.pick') return '拿起';
   if (action === 'item.place') return '放下';
   if (object?.kind === 'seat' && object.state === 'occupied') return '座位已有人';
-  if (object?.kind === 'item' && object.state === 'held') return '物件被拿起';
+  if (object?.state === 'held') return '物件被拿起';
   return '不可用';
 }
 
@@ -2098,7 +2099,7 @@ function selectionText(selected) {
     const action = interactionActionFor(object);
     if (action) return `${actionLabelFor(action, object)} · ${objectLabel(object)}`;
     if (object.kind === 'seat' && object.state === 'occupied') return `座位已有人 · ${objectLabel(object)}`;
-    if (object.kind === 'item' && object.state === 'held') return `物件被拿起 · ${objectLabel(object)}`;
+    if (object.state === 'held') return `物件被拿起 · ${objectLabel(object)}`;
     if (homeSnapshot?.visitor && object.kind === 'item') return `访客不能拿放 · ${objectLabel(object)}`;
     return `暂不可用 · ${objectLabel(object)}`;
   }
@@ -2264,7 +2265,7 @@ function onInteract() {
         if (action) requestAction(action, object);
         else if (homeSnapshot?.visitor && object.kind === 'item') setInteractionNotice(reasonText('forbidden'));
         else if (object.kind === 'seat' && object.state === 'occupied') setInteractionNotice(reasonText('seat_occupied'));
-        else if (object.kind === 'item' && object.state === 'held') setInteractionNotice(reasonText('item_held'));
+        else if (object.state === 'held') setInteractionNotice(reasonText('item_held'));
         else setInteractionNotice('现在不能这样做');
         updateHint();
         return;
@@ -2354,7 +2355,7 @@ function interiorTargets() {
   const interactiveFurniture = new Set();
   for (const object of listObjects(objectStore)) {
     if (!cells.has(object.roomId)) continue;
-    if (object.kind === 'item' && (object.heldBySelf === true || object.state === 'held')) continue;
+    if (object.heldBySelf === true || object.state === 'held') continue;
     const spec = objectVisualSpec(object, interiorManifest);
     if (spec.kind === 'light') {
       // A small ceiling fixture sphere: the virtual light must not occlude floor objects behind it.

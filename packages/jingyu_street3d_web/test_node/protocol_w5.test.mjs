@@ -50,10 +50,31 @@ describe('W5 protocol v1.9', () => {
     assert.equal(P.validateObjectStateMessage({ objects: [{ ...objects[0], state: 'occupied' }], layoutVersion: 7, generation: 9 }).objects.length, 0);
   });
 
+  test('a carried movable seat is a valid object state and a seat place receipt accepts available', () => {
+    const heldSeat = {
+      objectId: 'furn:chair', kind: 'seat', roomId: 'ldk', revision: 3, state: 'held', heldBySelf: true,
+      x: 0.9, z: -5.7, yaw: 0.2,
+    };
+    const checked = P.validateObjectState(heldSeat);
+    assert.deepEqual(checked.errors, []);
+    assert.equal(checked.object.state, 'held');
+    assert.equal(checked.object.heldBySelf, true);
+    assert.deepEqual(P.validateObjectStateMessage({ objects: [heldSeat], layoutVersion: 7, generation: 9 }).errors, []);
+    const placed = P.validateInteractState({
+      commandId: 'c-seat-place', action: 'item.place', objectId: 'furn:chair', status: 'completed', state: 'available',
+      objectRevision: 4, layoutVersion: 7, landing: { roomId: 'ldk', x: -2, z: -4, yaw: 0.4 },
+    });
+    assert.deepEqual(placed.errors, []);
+    assert.equal(placed.receipt.state, 'available');
+  });
+
   test('the v1.9 spec includes every frozen message and fixes the hello-ack example typo', () => {
     const spec = readFileSync(new URL('../PROTOCOL.md', import.meta.url), 'utf8');
     assert.ok(spec.includes('桥接协议 v1.9'));
     assert.ok(spec.includes('{v:"1.9", config:'));
     for (const value of ['`interact`', '`interact-state`', '`object-state`', '`seat_occupied`', '`host_restart`', 'locked` 是持久权威状态']) assert.ok(spec.includes(value), value);
+    assert.ok(spec.includes('`available|occupied|held`'));
+    assert.ok(spec.includes('不是宿主进程 `epoch` 字符串'));
+    assert.ok(spec.includes('`controlGen` 是页面本地控制代次'));
   });
 });

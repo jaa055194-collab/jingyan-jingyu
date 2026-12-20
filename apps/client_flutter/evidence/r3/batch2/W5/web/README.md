@@ -63,6 +63,11 @@ After 报告的 `summary.actionsOk=true`，`noConsoleErrors=true`，`noException
 
 如果某张图因相机夹紧只显示角色局部，仍以对应 JSON 的 `pose/seated/held/receipt` 和 HUD 文案作为动作事实；不得把截图外的状态推断成“已看到完整人物”。
 
+## 可搬座椅 held 状态修复
+
+- 跨端审查发现宿主对可搬椅的 `item.pick` 输出 `kind:"seat", state:"held"`、`item.place` 回 `state:"available"`，而页面旧状态表只允许 seat 为 `available|occupied`，会拒绝整帧对象快照。已把 seat 状态扩展为 `available|occupied|held`；`heldBySelf` 的椅子给出 `item.place`，非本人持有的椅子不可操作；放下回执按 kind 落回 seat `available` / item `placed`；对象上下文与目标筛选也识别被拿起的椅子。
+- 本次未重拍 Before/After 截图：现有 After 场景覆盖灯、固定座椅和花盆，不包含可搬椅拿起。该修复由 `test_node/objects.test.mjs`、`test_node/protocol_w5.test.mjs` 的 Node 测试覆盖；页面证据的既有结论不变。
+
 ## 局限与未完成项
 
 - 这是 headless Edge + SwiftShader 的桌面软件渲染证据，不是 Android 真机、不是 Flutter WebView 实机，也没有双设备抢座/掉线/宿主 HTTP 的真实联调。

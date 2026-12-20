@@ -8,7 +8,8 @@
 export const OBJECT_KINDS = Object.freeze(['light', 'seat', 'item']);
 export const OBJECT_STATES = Object.freeze({
   light: Object.freeze(['on', 'off']),
-  seat: Object.freeze(['available', 'occupied']),
+  // Movable chairs are both seats and carryable items: held means the chair is in the actor's hands.
+  seat: Object.freeze(['available', 'occupied', 'held']),
   item: Object.freeze(['placed', 'held']),
 });
 export const MAX_OBJECTS = 96;
@@ -141,7 +142,8 @@ export function applyInteraction(store, receipt) {
     if (!isObj(receipt.landing) || !isNum(receipt.landing.x) || !isNum(receipt.landing.z)) {
       return { store, applied: false };
     }
-    next.state = 'placed';
+    // A placed chair is still a seat: available, not an item's placed state.
+    next.state = next.kind === 'seat' ? 'available' : 'placed';
     next.heldBySelf = false;
     next.x = receipt.landing.x;
     next.z = receipt.landing.z;
@@ -162,6 +164,12 @@ export function actionForObject(object, { seatedObjectId = null, heldObjectId = 
   const allowed = (scope) => !Array.isArray(allowedInteractions) || allowedInteractions.includes(scope);
   if (object.kind === 'light') return allowed('light') ? 'light.toggle' : null;
   if (object.kind === 'seat') {
+    if (object.state === 'held') {
+      // A carried movable chair is placed like an item; a chair held by someone else is untouchable.
+      if (object.heldBySelf !== true) return null;
+      if (heldObjectId && heldObjectId !== object.objectId) return null;
+      return allowed('item') ? 'item.place' : null;
+    }
     // A remote claim must never be resumed by a local guess after disconnect/reload: the page
     // only offers stand when its own authoritative context says it is seated on this slot.
     if (object.occupiedBySelf === true) return seatedObjectId === object.objectId ? 'seat.stand' : null;

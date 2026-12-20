@@ -71,9 +71,30 @@ describe('interaction receipts and action selection', () => {
     assert.deepEqual([object.state, object.heldBySelf, object.x, object.z, object.yaw], ['placed', false, -2.5, -5, 0.4]);
   });
 
+  test('a carried movable seat can be placed and returns to the seat available state', () => {
+    const store = replaceObjects(createObjectStore(), snapshot([seat({ state: 'available', revision: 2 })])).store;
+    const picked = applyInteraction(store, {
+      action: 'item.pick', objectId: 'furn:chair', status: 'completed', state: 'held', objectRevision: 3, layoutVersion: 3,
+    });
+    assert.equal(picked.applied, true);
+    assert.deepEqual([getObject(picked.store, 'furn:chair').state, getObject(picked.store, 'furn:chair').heldBySelf], ['held', true]);
+    const placed = applyInteraction(picked.store, {
+      action: 'item.place', objectId: 'furn:chair', status: 'completed', state: 'available', objectRevision: 4, layoutVersion: 3,
+      landing: { roomId: 'ldk', x: -2, z: -4, yaw: 0.4 },
+    });
+    assert.equal(placed.applied, true);
+    const object = getObject(placed.store, 'furn:chair');
+    assert.deepEqual([object.state, object.heldBySelf, object.x, object.z, object.yaw], ['available', false, -2, -4, 0.4]);
+  });
+
   test('action labels derive from authority instead of optimistic local intent', () => {
     assert.equal(actionForObject(light(), {}), 'light.toggle');
     assert.equal(actionForObject(seat(), {}), 'seat.sit');
+    assert.equal(actionForObject(seat({ state: 'held', heldBySelf: true }), {}), 'item.place');
+    assert.equal(actionForObject(seat({ state: 'held', heldBySelf: true }), { heldObjectId: 'furn:chair' }), 'item.place');
+    assert.equal(actionForObject(seat({ state: 'held' }), {}), null, 'a seat held by someone else is never seated or placed');
+    assert.equal(actionForObject(seat({ state: 'held', heldBySelf: true }), { allowedInteractions: ['door', 'light', 'seat'] }), null, 'visitors cannot place a held seat');
+    assert.equal(actionForObject(seat({ state: 'held', heldBySelf: true }), { heldObjectId: 'furn:plant' }), null, 'another held object blocks placing this seat');
     assert.equal(actionForObject(seat({ state: 'occupied', occupiedBySelf: true }), { seatedObjectId: 'furn:chair' }), 'seat.stand');
     assert.equal(actionForObject(seat({ state: 'occupied', occupiedBySelf: true }), {}), null, 'a remote claim is not resumed without local context');
     assert.equal(actionForObject(seat({ state: 'occupied' }), {}), 'seat.sit', 'contention is decided by the host');
