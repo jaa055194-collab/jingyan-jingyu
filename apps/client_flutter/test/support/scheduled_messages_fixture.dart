@@ -20,6 +20,11 @@ final scheduledInstant = DateTime(2090, 6, 15, 9, 32).toUtc();
 
 /// This replaces only the loopback host's scheduling routes. The application,
 /// authenticated session, group selection, draft and HTTP adapter are real.
+///
+/// R3/M3: the loopback host now implements the paged `status`/`cursor`/`limit`
+/// read contract (the same shape the real host serves), while [legacyHost]
+/// reproduces the old host that rejects any query except `scheduledId` and
+/// returns the newest 50 rows without a cursor.
 class ScheduledMessagesFixture {
   ScheduledMessagesFixture._(this.chat);
   final ChatPinsFixture chat;
@@ -30,6 +35,21 @@ class ScheduledMessagesFixture {
   bool loseCancelReceipt = false;
   bool cancelApplies = true;
   bool hideKnown = false;
+
+  /// Old host: rejects `status`/`cursor`/`limit`/`timeZoneId` with 400 and
+  /// lists the newest 50 rows by insertion order without a cursor.
+  bool legacyHost = false;
+
+  /// Rows whose due delivery wins before a racing cancel: DELETE observes a
+  /// non-pending row (host 400 `invalid_argument`) and the known-ID read
+  /// returns `delivered`.
+  final deliverFirstIds = <String>{};
+
+  /// Malformed continuation knobs (R3/M3): a repeated cursor or a page that
+  /// repeats an already returned row.
+  bool repeatCursor = false;
+  bool duplicateNextPage = false;
+
   Future<void> Function()? beforeResponse;
   bool get hasMutations => calls.any((entry) => entry.$1 != 'GET');
 
@@ -72,13 +92,46 @@ class ScheduledMessagesFixture {
     }
   }
 
-  void seed(String id, String status) {
+  void seed(String id, String status, {DateTime? at}) {
+    final instant = at ?? scheduledInstant;
     rows[id] = {
       'id': id,
       'conversationId': pinsChat,
-      'deliverAt': scheduledInstant.toIso8601String(),
+      'deliverAt': instant.toUtc().toIso8601String(),
       'status': status,
     };
+  }
+
+  static int _atUs(Map<String, Object?> row) =>
+      DateTime.parse(row['deliverAt']! as String).microsecondsSinceEpoch;
+
+  static String _cursor(String status, Map<String, Object?> row) =>
+      base64Url.encode(
+        utf8.encode(
+          jsonEncode({'v': 1, 's': status, 'u': _atUs(row), 'i': row['id']}),
+        ),
+      );
+
+  static ({int us, String id, String status})? _decodeCursor(String raw) {
+    try {
+      final decoded = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(raw))),
+      );
+      if (decoded is! Map<String, dynamic> ||
+          decoded['v'] != 1 ||
+          decoded['s'] is! String ||
+          decoded['u'] is! int ||
+          decoded['i'] is! String) {
+        return null;
+      }
+      return (
+        us: decoded['u'] as int,
+        id: decoded['i'] as String,
+        status: decoded['s'] as String,
+      );
+    } on Object {
+      return null;
+    }
   }
 
   Future<void> _serve(HttpRequest req) async {
@@ -88,19 +141,135 @@ class ScheduledMessagesFixture {
     switch (req.method) {
       case 'GET':
         await beforeResponse?.call();
-        final id = uri.queryParameters['scheduledId'];
+        final q = uri.queryParameters;
+        const allowed = {
+          'scheduledId',
+          'status',
+          'limit',
+          'cursor',
+          'timeZoneId',
+        };
+        final id = q['scheduledId'];
+        final status = q['status'];
+        final cursor = q['cursor'];
+        final limitRaw = q['limit'];
+        final badQuery =
+            q.keys.any((key) => !allowed.contains(key)) ||
+            (legacyHost && q.keys.any((key) => key != 'scheduledId')) ||
+            (cursor != null && status == null) ||
+            (id != null &&
+                (status != null || cursor != null || limitRaw != null));
+        if (badQuery) {
+          await chat.host.reply(req, {
+            'error': 'invalid_argument',
+          }, status: 400);
+          return;
+        }
         if (refuseList ||
             (id != null && (hideKnown || !rows.containsKey(id)))) {
           await chat.host.reply(req, {'error': 'not_found'}, status: 404);
-        } else {
-          final page = id == null
-              ? rows.values.toList().reversed.toList()
-              : [rows[id]!];
-          await chat.host.reply(req, {
-            'scheduledMessages': page.take(50).toList(),
-            'hasMore': page.length > 50,
-          });
+          return;
         }
+        if (id != null) {
+          await chat.host.reply(req, {
+            'scheduledMessages': [rows[id]!],
+            'hasMore': false,
+          });
+          return;
+        }
+        if (status != null) {
+          if (!const {
+            'pending',
+            'delivered',
+            'cancelled',
+            'expired',
+          }.contains(status)) {
+            await chat.host.reply(req, {
+              'error': 'invalid_argument',
+            }, status: 400);
+            return;
+          }
+          final limit = limitRaw == null ? 50 : int.tryParse(limitRaw);
+          if (limit == null || limit < 1 || limit > 100) {
+            await chat.host.reply(req, {
+              'error': 'invalid_argument',
+            }, status: 400);
+            return;
+          }
+          var afterUs = -1;
+          var afterId = '';
+          var hasCursor = false;
+          if (cursor != null) {
+            final decoded = _decodeCursor(cursor);
+            if (decoded == null || decoded.status != status) {
+              await chat.host.reply(req, {
+                'error': 'invalid_argument',
+              }, status: 400);
+              return;
+            }
+            afterUs = decoded.us;
+            afterId = decoded.id;
+            hasCursor = true;
+          }
+          final matching =
+              rows.values
+                  .where((row) => row['status'] == status)
+                  .where(
+                    (row) =>
+                        !hasCursor ||
+                        _atUs(row) > afterUs ||
+                        (_atUs(row) == afterUs &&
+                            (row['id']! as String).compareTo(afterId) > 0),
+                  )
+                  .toList()
+                ..sort((a, b) {
+                  final byTime = _atUs(a).compareTo(_atUs(b));
+                  return byTime != 0
+                      ? byTime
+                      : (a['id']! as String).compareTo(b['id']! as String);
+                });
+          final page = matching.take(limit).toList();
+          final hasMore = matching.length > page.length;
+          if (duplicateNextPage && hasCursor && page.isNotEmpty) {
+            // Inject an already returned row to exercise the UI dedupe guard.
+            final previous = rows['m3-pending-00'];
+            if (previous != null) page[0] = previous;
+          }
+          await chat.host.reply(req, {
+            'scheduledMessages': page,
+            'hasMore': hasMore,
+            if (hasMore)
+              'nextCursor': repeatCursor && hasCursor
+                  ? cursor
+                  : _cursor(status, page.last),
+          });
+          return;
+        }
+        // Legacy list: new host returns pending first (due, id), then terminal
+        // rows newest-first; the old host only returns newest-first by rowid.
+        final all = rows.values.toList();
+        final List<Map<String, Object?>> merged;
+        if (legacyHost) {
+          merged = all.reversed.toList();
+        } else {
+          final pending =
+              all.where((row) => row['status'] == 'pending').toList()
+                ..sort((a, b) {
+                  final byTime = _atUs(a).compareTo(_atUs(b));
+                  return byTime != 0
+                      ? byTime
+                      : (a['id']! as String).compareTo(b['id']! as String);
+                });
+          final rest = all
+              .where((row) => row['status'] != 'pending')
+              .toList()
+              .reversed;
+          merged = [...pending, ...rest];
+        }
+        await chat.host.reply(req, {
+          'scheduledMessages': merged.take(50).toList(),
+          'hasMore': merged.length > 50,
+        });
       case 'POST':
         final body = jsonDecode(raw) as Map<String, Object?>;
         expect(body.keys, unorderedEquals(['kind', 'body', 'deliverAt']));
@@ -124,8 +293,12 @@ class ScheduledMessagesFixture {
           await chat.host.reply(req, rows[id]!);
         }
       case 'DELETE':
-        final row = rows[uri.pathSegments.last];
+        final id = uri.pathSegments.last;
+        final row = rows[id];
         expect(raw, isEmpty);
+        if (deliverFirstIds.remove(id) && row != null) {
+          row['status'] = 'delivered';
+        }
         if (row?['status'] != 'pending') {
           await chat.host.reply(req, {
             'error': 'invalid_argument',
@@ -172,8 +345,42 @@ Future<void> showScheduleChat(
   );
 }
 
+/// Scrolls the schedule ListView until [target] is built and visible. Rows in
+/// long lists are lazily built, so `find.byKey` alone cannot see the 51st row.
+Future<void> revealSchedule(WidgetTester t, Finder target) async {
+  if (target.evaluate().isEmpty) {
+    final list = find.descendant(
+      of: scheduleKey('schedule-list'),
+      matching: find.byType(Scrollable),
+    );
+    if (list.evaluate().isNotEmpty) {
+      try {
+        await t.scrollUntilVisible(
+          target,
+          280,
+          scrollable: list,
+          maxScrolls: 40,
+        );
+      } on StateError {
+        await t.scrollUntilVisible(
+          target,
+          -280,
+          scrollable: list,
+          maxScrolls: 80,
+        );
+      }
+      await t.pumpAndSettle();
+    }
+  }
+  if (target.evaluate().isNotEmpty) {
+    await t.ensureVisible(target);
+    await t.pump();
+  }
+}
+
 Future<void> tapSchedule(WidgetTester t, String key) async {
   final found = scheduleKey(key);
+  await revealSchedule(t, found);
   expect(found, findsOneWidget);
   await t.ensureVisible(found);
   await t.pump();
@@ -203,6 +410,7 @@ Future<void> tapScheduleAndWait(
   if (action == 'open-scheduled-messages') {
     await revealHeaderAction(t, action);
   }
+  await revealSchedule(t, target);
   await t.ensureVisible(target);
   await t.pump();
   expect(target.hitTestable(), findsOneWidget);
@@ -219,6 +427,30 @@ Future<void> tapScheduleAndWait(
       await Future<void>.delayed(const Duration(milliseconds: 12));
     }
     expect(scheduleKey(result), findsOneWidget);
+    expect(scheduleKey('schedule-loading'), findsNothing);
+  });
+  await t.pump(const Duration(milliseconds: 100));
+}
+
+/// Taps 加载更多 and waits for the fixed busy indicator to finish, without
+/// requiring the newly appended row to be on screen yet.
+Future<void> tapLoadMoreAndWait(WidgetTester t) async {
+  final target = scheduleKey('schedule-load-more');
+  await revealSchedule(t, target);
+  expect(target.hitTestable(), findsOneWidget);
+  await t.runAsync(() async {
+    await t.tap(target);
+    await t.pump();
+    final clock = Stopwatch()..start();
+    var sawBusy = false;
+    while (clock.elapsed < const Duration(seconds: 8)) {
+      final busy = scheduleKey('schedule-loading').evaluate().isNotEmpty;
+      if (busy) sawBusy = true;
+      if (sawBusy && !busy) break;
+      await t.pump(const Duration(milliseconds: 16));
+      await Future<void>.delayed(const Duration(milliseconds: 12));
+    }
+    expect(sawBusy, isTrue);
     expect(scheduleKey('schedule-loading'), findsNothing);
   });
   await t.pump(const Duration(milliseconds: 100));
