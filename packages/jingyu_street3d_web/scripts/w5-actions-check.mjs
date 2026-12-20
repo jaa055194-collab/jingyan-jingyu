@@ -217,7 +217,8 @@ try {
     for (const first of candidates) {
       await teleport(first.world.x + 0.8, first.world.z + 0.2, 0);
       const visible = await screenGroundWhere(predicate, 1);
-      const sample = visible[0] ?? null;
+      const exact = await evaluate(`globalThis.__street3d.groundScreen(${first.world.x}, ${first.world.z})`);
+      const sample = exact?.inView ? { x: exact.x, y: exact.y, world: first.world } : (visible[0] ?? null);
       if (!sample) { attempts.push({ first, error: 'no tappable screen pixel after moving actor' }); continue; }
       await tap({ x: sample.x, y: sample.y });
       const result = await waitState((s) => !s.actions?.pending && s.actions?.lastReceipt?.action === 'item.place'

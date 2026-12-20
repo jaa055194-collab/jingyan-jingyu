@@ -207,14 +207,12 @@ export function reduceW5Interact(state, request) {
     nextObject.occupiedBySelf = true;
     landing = { roomId: 'ldk', x: object.x, z: object.z, yaw: object.yaw ?? 0 };
     nextActor = { ...actor, x: object.x, z: object.z, yaw: object.yaw ?? 0 };
-    safePoint = { x: object.x, z: object.z, yaw: object.yaw ?? 0, roomId: 'ldk', cellId: 'ldk' };
   } else if (action === 'seat.stand') {
     nextObject.state = 'available';
     nextObject.occupiedBySelf = false;
     const spot = { x: object.x, z: Math.min(W5_ROOM.maxZ - 0.5, object.z + 1.0), yaw: 0 };
     landing = { roomId: 'ldk', ...spot };
     nextActor = { ...actor, ...spot };
-    safePoint = { ...spot, roomId: 'ldk', cellId: 'ldk' };
   } else if (action === 'item.pick') {
     nextObject.state = 'held';
     nextObject.heldBySelf = true;

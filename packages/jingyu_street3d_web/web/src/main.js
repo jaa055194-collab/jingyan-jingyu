@@ -1286,7 +1286,7 @@ function onObjectState(p, ref) {
   if (!actionState.heldObjectId) { placementGhost = null; interior?.setGhost(null); }
   if (actionState.seatedObjectId) {
     const seat = getObject(objectStore, actionState.seatedObjectId);
-    if (seat && seat.roomId === currentCell) safePoint = restoreSafePoint({ x: seat.x, z: seat.z, yaw: seat.yaw ?? interiorYaw, roomId: seat.roomId, cellId: seat.roomId }, safePoint);
+    if (seat && seat.roomId === currentCell) { /* the host owns safePoint; keep the home value */ }
   }
   syncInteractionVisuals();
   updateInteractionButton();
@@ -1325,11 +1325,9 @@ function onInteractState(p, ref) {
     interior?.setGhost(null);
     if (receipt.action === 'seat.sit') {
       if (receipt.landing) landInteriorActor(receipt.landing);
-      if (receipt.landing) safePoint = restoreSafePoint({ ...receipt.landing, roomId: receipt.landing.roomId ?? currentCell, cellId: receipt.landing.roomId ?? currentCell }, safePoint);
       setInteractionNotice('已坐下');
     } else if (receipt.action === 'seat.stand') {
       if (receipt.landing) landInteriorActor(receipt.landing);
-      if (receipt.landing) safePoint = restoreSafePoint({ ...receipt.landing, roomId: receipt.landing.roomId ?? currentCell, cellId: receipt.landing.roomId ?? currentCell }, safePoint);
       setInteractionNotice('已起身');
     } else if (receipt.action === 'item.pick') {
       selectedTarget = null;

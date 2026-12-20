@@ -247,6 +247,7 @@ export function buildInterior(manifest, states, {
       const object = interactionState.objects.find((o) => o.objectId === id);
       const held = interactionState.heldId === id;
       const root = entry.root;
+      if (!root) continue; // a canonical real GLB node has no proxy to move
       if (held && actor && Number.isFinite(actor.x) && Number.isFinite(actor.z)) {
         const yaw = Number.isFinite(actor.yaw) ? actor.yaw : 0;
         root.position.set(actor.x + Math.sin(yaw) * 0.52, 0.6, actor.z + Math.cos(yaw) * 0.52);
