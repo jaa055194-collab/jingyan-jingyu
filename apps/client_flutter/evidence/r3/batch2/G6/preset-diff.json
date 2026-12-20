@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "standard": "standard",
+  "companionFull": "dsh-go-companion-full",
+  "standardTopLevelCount": 24,
+  "standardExpandedNonGroupCount": 30,
+  "companionFullTopLevelCount": 22,
+  "companionFullExpandedNonGroupCount": 28,
+  "standardOnly": [
+    "persona",
+    "tool-cordis",
+    "tool-document"
+  ],
+  "companionFullOnly": [
+    "companion-full-context"
+  ],
+  "common": [
+    "agent-instructions",
+    "time-context",
+    "tool-bash",
+    "tool-pwsh",
+    "tool-fs",
+    "tool-fs-search",
+    "tool-jobs",
+    "tool-schedule",
+    "skill-filesystem",
+    "tool-skill",
+    "command-goal",
+    "tool-goal",
+    "plan-mode",
+    "compaction-basic",
+    "command-compact",
+    "tool-result-pruner",
+    "tool-subagent-control",
+    "tool-subagent",
+    "tool-subagent-fork",
+    "workflow-ptc",
+    "tool-workflow",
+    "tool-ask-user",
+    "tool-todo",
+    "tool-web",
+    "present",
+    "tool-plugin-manager",
+    "tool-plugin-market"
+  ],
+  "configDiffs": [
+    {
+      "id": "tool-fs",
+      "fields": [
+        "config"
+      ],
+      "standard": {
+        "package": "@deepseek-ai/dsh-tool-fs",
+        "disabled": "false",
+        "config": null
+      },
+      "companionFull": {
+        "package": "@deepseek-ai/dsh-tool-fs",
+        "disabled": "false",
+        "config": "# Set false to drop the apply_patch tool beside edit.\napplyPatch: false"
+      }
+    },
+    {
+      "id": "skill-filesystem",
+      "fields": [
+        "config"
+      ],
+      "standard": {
+        "package": "@deepseek-ai/dsh-skill-filesystem",
+        "disabled": "false",
+        "config": "customSkillDirs:\n  - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')"
+      },
+      "companionFull": {
+        "package": "@deepseek-ai/dsh-skill-filesystem",
+        "disabled": "false",
+        "config": "# Public package lookup also covers runtime packages outside the profile tree.\ncustomSkillDirs: !!js >-\n  (() => {\n    const dir = ctx.get('pluginPackages')?.packageOf('@deepseek-ai/dsh-agent-preset', baseUrl)?.dir;\n    return dir ? [process.getBuiltinModule('node:path').join(dir, 'skills')] : [];\n  })()"
+      }
+    },
+    {
+      "id": "tool-subagent-control",
+      "fields": [
+        "config"
+      ],
+      "standard": {
+        "package": "@deepseek-ai/dsh-tool-subagent-control",
+        "disabled": "false",
+        "config": "interrupt: false"
+      },
+      "companionFull": {
+        "package": "@deepseek-ai/dsh-tool-subagent-control",
+        "disabled": "false",
+        "config": null
+      }
+    }
+  ]
+}

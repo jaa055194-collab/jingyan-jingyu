@@ -1,0 +1,229 @@
+{
+  "schema": 1,
+  "source": "dsh-go-bridge/cordis.patch.yml",
+  "pin": "ee03be9f5a72750c77372148007f22fa22af1e63",
+  "dshVersion": "0.3.0-rc.2",
+  "cordisSha256": "3cbc13c0a37ec07392ee507d8925cbd3aa108a80b7648d0d9f9065360505a950",
+  "presets": {
+    "preset-dsh-go-companion": {
+      "pluginCount": 4,
+      "plugins": [
+        {
+          "id": "persona",
+          "package": "@deepseek-ai/dsh-persona",
+          "capability": "人设（persona）注入",
+          "disabled": "false"
+        },
+        {
+          "id": "compaction",
+          "package": null,
+          "capability": "上下文压缩组（compaction-basic/command-compact/tool-result-pruner）",
+          "disabled": "false"
+        },
+        {
+          "id": "compaction-basic",
+          "package": "@deepseek-ai/dsh-compaction-basic",
+          "capability": "",
+          "disabled": "false"
+        },
+        {
+          "id": "command-compact",
+          "package": "@deepseek-ai/dsh-command-compact",
+          "capability": "",
+          "disabled": "false"
+        }
+      ]
+    },
+    "preset-dsh-go-companion-full": {
+      "pluginCount": 31,
+      "plugins": [
+        {
+          "id": "companion-full-context",
+          "package": "dsh-go-bridge/companion/full-context",
+          "capability": "伙伴完整上下文（persona 前缀+后缀）",
+          "disabled": "false"
+        },
+        {
+          "id": "agent-instructions",
+          "package": "@deepseek-ai/dsh-agent-instructions",
+          "capability": "Agent 指令（AGENTS.md 等）",
+          "disabled": "false"
+        },
+        {
+          "id": "time-context",
+          "package": "@deepseek-ai/dsh-time-context",
+          "capability": "时间上下文注入",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-bash",
+          "package": "@deepseek-ai/dsh-tool-bash",
+          "capability": "bash 命令执行工具",
+          "disabled": "conditional"
+        },
+        {
+          "id": "tool-pwsh",
+          "package": "@deepseek-ai/dsh-tool-pwsh",
+          "capability": "PowerShell 命令执行工具（Windows）",
+          "disabled": "conditional"
+        },
+        {
+          "id": "tool-fs",
+          "package": "@deepseek-ai/dsh-tool-fs",
+          "capability": "文件系统读写工具（read/write/edit）",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-fs-search",
+          "package": "@deepseek-ai/dsh-tool-fs-search",
+          "capability": "文件搜索工具（glob/grep）",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-jobs",
+          "package": "@deepseek-ai/dsh-tool-jobs",
+          "capability": "后台任务工具",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-schedule",
+          "package": "@deepseek-ai/dsh-tool-schedule",
+          "capability": "定时/计划工具",
+          "disabled": "false"
+        },
+        {
+          "id": "skill-filesystem",
+          "package": "@deepseek-ai/dsh-skill-filesystem",
+          "capability": "文件系统技能包",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-skill",
+          "package": "@deepseek-ai/dsh-tool-skill",
+          "capability": "技能调用工具",
+          "disabled": "false"
+        },
+        {
+          "id": "command-goal",
+          "package": "@deepseek-ai/dsh-command-goal",
+          "capability": "/goal 目标命令",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-goal",
+          "package": "@deepseek-ai/dsh-tool-goal",
+          "capability": "目标（goal）工具",
+          "disabled": "false"
+        },
+        {
+          "id": "planning",
+          "package": null,
+          "capability": "",
+          "disabled": "false"
+        },
+        {
+          "id": "plan-mode",
+          "package": "@deepseek-ai/dsh-plan-mode",
+          "capability": "计划模式（plan mode / exit_plan_mode）",
+          "disabled": "false"
+        },
+        {
+          "id": "compaction",
+          "package": null,
+          "capability": "上下文压缩组（compaction-basic/command-compact/tool-result-pruner）",
+          "disabled": "false"
+        },
+        {
+          "id": "compaction-basic",
+          "package": "@deepseek-ai/dsh-compaction-basic",
+          "capability": "",
+          "disabled": "false"
+        },
+        {
+          "id": "command-compact",
+          "package": "@deepseek-ai/dsh-command-compact",
+          "capability": "",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-result-pruner",
+          "package": "@deepseek-ai/dsh-compaction-tool-result-pruner",
+          "capability": "",
+          "disabled": "false"
+        },
+        {
+          "id": "delegation",
+          "package": null,
+          "capability": "子代理与工作流组（subagent/subagent_fork/workflow）",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-subagent-control",
+          "package": "@deepseek-ai/dsh-tool-subagent-control",
+          "capability": "",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-subagent",
+          "package": "@deepseek-ai/dsh-tool-subagent",
+          "capability": "",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-subagent-fork",
+          "package": "@deepseek-ai/dsh-tool-subagent",
+          "capability": "",
+          "disabled": "false"
+        },
+        {
+          "id": "workflow-ptc",
+          "package": "@deepseek-ai/dsh-workflow-ptc",
+          "capability": "",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-workflow",
+          "package": "@deepseek-ai/dsh-tool-workflow",
+          "capability": "",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-ask-user",
+          "package": "@deepseek-ai/dsh-tool-ask-user",
+          "capability": "询问用户工具（ask_user_question）",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-todo",
+          "package": "@deepseek-ai/dsh-tool-todo",
+          "capability": "待办清单工具（todo_write）",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-web",
+          "package": "@deepseek-ai/dsh-tool-web",
+          "capability": "网页获取/搜索工具",
+          "disabled": "false"
+        },
+        {
+          "id": "present",
+          "package": "@deepseek-ai/dsh-tool-present",
+          "capability": "产物呈现工具（present）",
+          "disabled": "false"
+        },
+        {
+          "id": "tool-plugin-manager",
+          "package": "@deepseek-ai/dsh-plugin-manager/tools",
+          "capability": "插件管理工具",
+          "disabled": "conditional"
+        },
+        {
+          "id": "tool-plugin-market",
+          "package": "@deepseek-ai/dsh-plugin-market/tools",
+          "capability": "插件市场工具（默认禁用）",
+          "disabled": "true"
+        }
+      ]
+    }
+  }
+}

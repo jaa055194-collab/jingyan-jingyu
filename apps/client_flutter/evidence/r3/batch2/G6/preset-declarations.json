@@ -1,0 +1,743 @@
+{
+  "schema": 1,
+  "pin": "ee03be9f5a72750c77372148007f22fa22af1e63",
+  "dshVersion": "0.3.0-rc.2",
+  "sources": {
+    "standard": {
+      "path": "@deepseek-ai/dsh-web-app/presets/standard.patch.yml",
+      "sha256": "c218f397bd59dc25064388c06e0940d21d6bf303bb8e2575c23eda283fbb6a2a"
+    },
+    "companionFull": {
+      "path": "dsh-go-bridge/cordis.patch.yml",
+      "sha256": "3cbc13c0a37ec07392ee507d8925cbd3aa108a80b7648d0d9f9065360505a950"
+    }
+  },
+  "presets": {
+    "standard": {
+      "id": "standard",
+      "topLevelCount": 24,
+      "expandedNonGroupCount": 30,
+      "plugins": [
+        {
+          "id": "persona",
+          "path": "persona",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-persona",
+          "group": false,
+          "disabled": "false",
+          "config": "prefix: You are a coding agent powered by the {{model}} model.",
+          "configSha256": "abeda4601a48312ba8e343cfb167d15d886285655191c8ff23249428442da104",
+          "toolNames": []
+        },
+        {
+          "id": "agent-instructions",
+          "path": "agent-instructions",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-agent-instructions",
+          "group": false,
+          "disabled": "false",
+          "config": "maxBytes: 65536",
+          "configSha256": "022ff38f4ff511052cd30abf5a5a5fc62c073bbd0b7f97c269427ad54a358b34",
+          "toolNames": []
+        },
+        {
+          "id": "time-context",
+          "path": "time-context",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-time-context",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-bash",
+          "path": "tool-bash",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-bash",
+          "group": false,
+          "disabled": "!!js process.platform === 'win32'",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-pwsh",
+          "path": "tool-pwsh",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-pwsh",
+          "group": false,
+          "disabled": "!!js process.platform !== 'win32'",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-fs",
+          "path": "tool-fs",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-fs",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-fs-search",
+          "path": "tool-fs-search",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-fs-search",
+          "group": false,
+          "disabled": "false",
+          "config": "sampleOverCapGlobResults: false",
+          "configSha256": "b145c7cf5135dde889aebcf185e5a8960ffe3978354aad43967664b343e8bafa",
+          "toolNames": []
+        },
+        {
+          "id": "tool-jobs",
+          "path": "tool-jobs",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-jobs",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-schedule",
+          "path": "tool-schedule",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-schedule",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "skill-filesystem",
+          "path": "skill-filesystem",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-skill-filesystem",
+          "group": false,
+          "disabled": "false",
+          "config": "customSkillDirs:\n  - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')",
+          "configSha256": "b8614762883d291061f60a90e2504ac33f908131ef1c81b7a5e599790c6078bb",
+          "toolNames": []
+        },
+        {
+          "id": "tool-skill",
+          "path": "tool-skill",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-skill",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "command-goal",
+          "path": "command-goal",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-command-goal",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-goal",
+          "path": "tool-goal",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-goal",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "planning",
+          "path": "planning",
+          "depth": 0,
+          "package": "cordis:group",
+          "group": true,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "plan-mode",
+          "path": "planning/plan-mode",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-plan-mode",
+          "group": false,
+          "disabled": "false",
+          "config": "section: |\n  You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.\n\n  Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.\n\n  The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.\n\n  Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.\n\n  Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.\n\n  When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask \"should I proceed?\" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.",
+          "configSha256": "6f5464d0e6ef82993fbc20b10b80ff59d17c52f840f852538e4f0a9c85158de4",
+          "toolNames": []
+        },
+        {
+          "id": "compaction",
+          "path": "compaction",
+          "depth": 0,
+          "package": "cordis:group",
+          "group": true,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "compaction-basic",
+          "path": "compaction/compaction-basic",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-compaction-basic",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "command-compact",
+          "path": "compaction/command-compact",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-command-compact",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-result-pruner",
+          "path": "compaction/tool-result-pruner",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-compaction-tool-result-pruner",
+          "group": false,
+          "disabled": "false",
+          "config": "thresholdChars: 8192\nheadChars: 4096\ntailChars: 1024",
+          "configSha256": "b9b0460c54921faed95a44092deb6527e0bd3ed5edcae4f5c1e11794aa031c58",
+          "toolNames": []
+        },
+        {
+          "id": "delegation",
+          "path": "delegation",
+          "depth": 0,
+          "package": "cordis:group",
+          "group": true,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-subagent-control",
+          "path": "delegation/tool-subagent-control",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-tool-subagent-control",
+          "group": false,
+          "disabled": "false",
+          "config": "interrupt: false",
+          "configSha256": "e7ed759e974aa2395a49bb5e822a2961d84ceba830b32399330398bd900fdf3c",
+          "toolNames": []
+        },
+        {
+          "id": "tool-subagent",
+          "path": "delegation/tool-subagent",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-tool-subagent",
+          "group": false,
+          "disabled": "false",
+          "config": "provider: spawn\ntoolName: subagent\nmodelSelection: true\nmodelDiscovery: true",
+          "configSha256": "793b6b4addd27f04efe61523d630197ba1cc340f1d147325d892c846f68bad6a",
+          "toolNames": [
+            "subagent"
+          ]
+        },
+        {
+          "id": "tool-subagent-fork",
+          "path": "delegation/tool-subagent-fork",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-tool-subagent",
+          "group": false,
+          "disabled": "false",
+          "config": "provider: fork\ntoolName: subagent_fork",
+          "configSha256": "2a2892451244fc8296b09d77dd9bab5f0b067bf26609928d586be718d9d57a5e",
+          "toolNames": [
+            "subagent_fork"
+          ]
+        },
+        {
+          "id": "workflow-ptc",
+          "path": "delegation/workflow-ptc",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-workflow-ptc",
+          "group": false,
+          "disabled": "false",
+          "config": "provider: spawn",
+          "configSha256": "c310cbdb264ef7c8273b0f5be0f7bbe7df33a1d8bb30e1e20dfbcfa3e65e7000",
+          "toolNames": []
+        },
+        {
+          "id": "tool-workflow",
+          "path": "delegation/tool-workflow",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-tool-workflow",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-ask-user",
+          "path": "tool-ask-user",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-ask-user",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-todo",
+          "path": "tool-todo",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-todo",
+          "group": false,
+          "disabled": "false",
+          "config": "allowParallelInProgress: true",
+          "configSha256": "f26fc4eecd49f8a18fb85a1e0abff13bdc41acd3c68c2c3cb55dfb2b604e6915",
+          "toolNames": []
+        },
+        {
+          "id": "tool-web",
+          "path": "tool-web",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-web",
+          "group": false,
+          "disabled": "false",
+          "config": "fetch: true\nsearchTimeoutMs: 60000",
+          "configSha256": "fada360b93d73dfea4a12a46370660c4a8e1b593e34a99d4eb477bdc883f9656",
+          "toolNames": []
+        },
+        {
+          "id": "tool-cordis",
+          "path": "tool-cordis",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-cordis",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "present",
+          "path": "present",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-present",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-document",
+          "path": "tool-document",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-document",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-plugin-manager",
+          "path": "tool-plugin-manager",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-plugin-manager/tools",
+          "group": false,
+          "disabled": "!!js \"!ctx.get('profileContext')\"",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-plugin-market",
+          "path": "tool-plugin-market",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-plugin-market/tools",
+          "group": false,
+          "disabled": "true",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        }
+      ]
+    },
+    "companionFull": {
+      "id": "dsh-go-companion-full",
+      "topLevelCount": 22,
+      "expandedNonGroupCount": 28,
+      "plugins": [
+        {
+          "id": "companion-full-context",
+          "path": "companion-full-context",
+          "depth": 0,
+          "package": "dsh-go-bridge/companion/full-context",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "agent-instructions",
+          "path": "agent-instructions",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-agent-instructions",
+          "group": false,
+          "disabled": "false",
+          "config": "maxBytes: 65536",
+          "configSha256": "022ff38f4ff511052cd30abf5a5a5fc62c073bbd0b7f97c269427ad54a358b34",
+          "toolNames": []
+        },
+        {
+          "id": "time-context",
+          "path": "time-context",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-time-context",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-bash",
+          "path": "tool-bash",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-bash",
+          "group": false,
+          "disabled": "!!js process.platform === 'win32'",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-pwsh",
+          "path": "tool-pwsh",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-pwsh",
+          "group": false,
+          "disabled": "!!js process.platform !== 'win32'",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-fs",
+          "path": "tool-fs",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-fs",
+          "group": false,
+          "disabled": "false",
+          "config": "# Set false to drop the apply_patch tool beside edit.\napplyPatch: false",
+          "configSha256": "c100a5dae7cfe7b053c163d68661e75391b7341c9eb89d1ce472159e809e7bfb",
+          "toolNames": []
+        },
+        {
+          "id": "tool-fs-search",
+          "path": "tool-fs-search",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-fs-search",
+          "group": false,
+          "disabled": "false",
+          "config": "sampleOverCapGlobResults: false",
+          "configSha256": "b145c7cf5135dde889aebcf185e5a8960ffe3978354aad43967664b343e8bafa",
+          "toolNames": []
+        },
+        {
+          "id": "tool-jobs",
+          "path": "tool-jobs",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-jobs",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-schedule",
+          "path": "tool-schedule",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-schedule",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "skill-filesystem",
+          "path": "skill-filesystem",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-skill-filesystem",
+          "group": false,
+          "disabled": "false",
+          "config": "# Public package lookup also covers runtime packages outside the profile tree.\ncustomSkillDirs: !!js >-\n  (() => {\n    const dir = ctx.get('pluginPackages')?.packageOf('@deepseek-ai/dsh-agent-preset', baseUrl)?.dir;\n    return dir ? [process.getBuiltinModule('node:path').join(dir, 'skills')] : [];\n  })()",
+          "configSha256": "99a1fbaacd294ad81c3c87c4920f745479d052ce820af37d7dd6da05802e34fb",
+          "toolNames": []
+        },
+        {
+          "id": "tool-skill",
+          "path": "tool-skill",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-skill",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "command-goal",
+          "path": "command-goal",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-command-goal",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-goal",
+          "path": "tool-goal",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-goal",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "planning",
+          "path": "planning",
+          "depth": 0,
+          "package": "cordis:group",
+          "group": true,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "plan-mode",
+          "path": "planning/plan-mode",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-plan-mode",
+          "group": false,
+          "disabled": "false",
+          "config": "section: |\n  You are in plan mode. Stay in plan mode until the user approves your plan through exit_plan_mode or switches the session mode. Imperative language to implement changes means plan the implementation, not execute it. A user's conversational agreement — including an answer confirming something you asked — approves nothing and does not end plan mode; fold the confirmed decision into the plan and submit it through exit_plan_mode.\n\n  Explore first. Use non-mutating reads, searches, static analysis, and checks to ground the plan in the actual repository. Do not edit or write files, change configuration, run formatters or code generation that rewrites tracked files, commit, or otherwise carry out the plan. Prefer existing functions and patterns over new machinery.\n\n  The tool catalog stays the same across modes for request-cache stability. These plan-mode rules override any later tool description or guidance that suggests using mutation tools; those tools remain listed to keep the tool catalog unchanged. Do not use todo_write to track this planning phase: it tracks implementation after an approved plan, while the plan itself belongs in exit_plan_mode.\n\n  Resolve discoverable facts by inspection. Use ask_user_question only for user-owned choices or material ambiguity that inspection cannot answer. Do not ask the user where code lives or how current behavior works when you can find out.\n\n  Make the plan decision-complete: state the goal and success criteria; group implementation changes by subsystem; identify public API, schema, and data-flow changes; cover edge cases, failure modes, tests, acceptance criteria, and explicit assumptions. Keep it concise enough to review but detailed enough that another engineer can implement it without making design decisions.\n\n  When ready, call exit_plan_mode with the complete plan markdown, starting with a # title. Make exit_plan_mode the only and final tool call in that assistant response: it presents the plan for approval, and implementation begins only in a later step after approval. Do not paste the final plan as a plain reply or ask \"should I proceed?\" through prose or ask_user_question. If review rejects it, incorporate the feedback and present again. If the review channel is unavailable or aborted, stay in plan mode and ask the user to switch modes manually; do not proceed with implementation.",
+          "configSha256": "6f5464d0e6ef82993fbc20b10b80ff59d17c52f840f852538e4f0a9c85158de4",
+          "toolNames": []
+        },
+        {
+          "id": "compaction",
+          "path": "compaction",
+          "depth": 0,
+          "package": "cordis:group",
+          "group": true,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "compaction-basic",
+          "path": "compaction/compaction-basic",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-compaction-basic",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "command-compact",
+          "path": "compaction/command-compact",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-command-compact",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-result-pruner",
+          "path": "compaction/tool-result-pruner",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-compaction-tool-result-pruner",
+          "group": false,
+          "disabled": "false",
+          "config": "thresholdChars: 8192\nheadChars: 4096\ntailChars: 1024",
+          "configSha256": "b9b0460c54921faed95a44092deb6527e0bd3ed5edcae4f5c1e11794aa031c58",
+          "toolNames": []
+        },
+        {
+          "id": "delegation",
+          "path": "delegation",
+          "depth": 0,
+          "package": "cordis:group",
+          "group": true,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-subagent-control",
+          "path": "delegation/tool-subagent-control",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-tool-subagent-control",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-subagent",
+          "path": "delegation/tool-subagent",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-tool-subagent",
+          "group": false,
+          "disabled": "false",
+          "config": "provider: spawn\ntoolName: subagent\nmodelSelection: true\nmodelDiscovery: true",
+          "configSha256": "793b6b4addd27f04efe61523d630197ba1cc340f1d147325d892c846f68bad6a",
+          "toolNames": [
+            "subagent"
+          ]
+        },
+        {
+          "id": "tool-subagent-fork",
+          "path": "delegation/tool-subagent-fork",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-tool-subagent",
+          "group": false,
+          "disabled": "false",
+          "config": "provider: fork\ntoolName: subagent_fork",
+          "configSha256": "2a2892451244fc8296b09d77dd9bab5f0b067bf26609928d586be718d9d57a5e",
+          "toolNames": [
+            "subagent_fork"
+          ]
+        },
+        {
+          "id": "workflow-ptc",
+          "path": "delegation/workflow-ptc",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-workflow-ptc",
+          "group": false,
+          "disabled": "false",
+          "config": "provider: spawn",
+          "configSha256": "c310cbdb264ef7c8273b0f5be0f7bbe7df33a1d8bb30e1e20dfbcfa3e65e7000",
+          "toolNames": []
+        },
+        {
+          "id": "tool-workflow",
+          "path": "delegation/tool-workflow",
+          "depth": 1,
+          "package": "@deepseek-ai/dsh-tool-workflow",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-ask-user",
+          "path": "tool-ask-user",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-ask-user",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-todo",
+          "path": "tool-todo",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-todo",
+          "group": false,
+          "disabled": "false",
+          "config": "allowParallelInProgress: true",
+          "configSha256": "f26fc4eecd49f8a18fb85a1e0abff13bdc41acd3c68c2c3cb55dfb2b604e6915",
+          "toolNames": []
+        },
+        {
+          "id": "tool-web",
+          "path": "tool-web",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-web",
+          "group": false,
+          "disabled": "false",
+          "config": "fetch: true\nsearchTimeoutMs: 60000",
+          "configSha256": "fada360b93d73dfea4a12a46370660c4a8e1b593e34a99d4eb477bdc883f9656",
+          "toolNames": []
+        },
+        {
+          "id": "present",
+          "path": "present",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-tool-present",
+          "group": false,
+          "disabled": "false",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-plugin-manager",
+          "path": "tool-plugin-manager",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-plugin-manager/tools",
+          "group": false,
+          "disabled": "!!js \"!ctx.get('profileContext')\"",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        },
+        {
+          "id": "tool-plugin-market",
+          "path": "tool-plugin-market",
+          "depth": 0,
+          "package": "@deepseek-ai/dsh-plugin-market/tools",
+          "group": false,
+          "disabled": "true",
+          "config": null,
+          "configSha256": null,
+          "toolNames": []
+        }
+      ]
+    }
+  }
+}

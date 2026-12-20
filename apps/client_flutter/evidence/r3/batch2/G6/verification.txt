@@ -1,0 +1,99 @@
+R3/G6 audit verification
+generated_at_utc: 2026-12-20T19:48:23Z
+repo_root: <repo> (audited in place)
+locked_pin: ee03be9f5a72750c77372148007f22fa22af1e63
+dsh_version: 0.3.0-rc.2
+mode: recompute-from-locked-source
+
+== checks ==
+[PASS] baseline.pin
+[PASS] baseline.androidPatchCount
+[PASS] locked.engineVersion
+[PASS] locked.enginePackageVersion
+[PASS] recompute.preset-declarations.json
+[PASS] recompute.preset-diff.json
+[PASS] recompute.phone-catalog.json
+[PASS] recompute.engine-packages.json
+[PASS] recompute.command-candidates.json
+[PASS] preset.standardTopLevel
+[PASS] preset.standardExpanded
+[PASS] preset.companionFullTopLevel
+[PASS] preset.companionFullExpanded
+[PASS] preset.standardOnly.persona
+[PASS] preset.standardOnly.tool-cordis
+[PASS] preset.standardOnly.tool-document
+[PASS] preset.companionOnly.companion-full-context
+[PASS] preset.configDiff.tool-fs
+[PASS] preset.configDiff.skill-filesystem
+[PASS] preset.configDiff.tool-subagent-control
+[PASS] phone.baseToolCount
+[PASS] phone.candidateCount
+[PASS] phone.taskConditional
+[PASS] phone.companionCount
+[PASS] phone.companionExcluded
+[PASS] phone.companionScreenImageRemoved
+[PASS] phone.guestDynamicMcp
+[PASS] matrix.nonEmpty
+[PASS] matrix.validation
+[PASS] appTools.count
+[PASS] coverage.candidates
+[PASS] coverage.complete
+[PASS] evidence.index
+[PASS] docs.validation
+[PASS] inputs.pin
+[PASS] inputs.dshVersion
+[PASS] inputs.androidPatchCount
+[PASS] inputs.g0InputsSha256
+
+== preset declarations (static) ==
+standard: topLevel=24 expandedNonGroup=30
+companion-full: topLevel=22 expandedNonGroup=28
+standardOnly: ['persona', 'tool-cordis', 'tool-document']
+companionFullOnly: ['companion-full-context']
+configDiffs: ['tool-fs:config', 'skill-filesystem:config', 'tool-subagent-control:config']
+
+== phone catalog (static) ==
+baseTools=17 candidates=18 companionSubset=15 excluded=['diagnostics', 'tap_xy']
+  应用与系统: apps, open, intent, notify
+  数据: clipboard, calendar_list
+  读屏: screen, collect
+  操作: tap, type, scroll, key, tap_xy
+  任务: handoff, run, task
+  系统执行与诊断: android_shell, diagnostics
+
+== coverage ==
+candidates=147 covered=147 missing=0 coverage=100.00%
+  app17+1: 18/18
+  command: 12/12
+  entry: 20/20
+  external-dep: 12/12
+  phone: 18/18
+  preset: 58/58
+  setting: 9/9
+
+== matrix stats ==
+rows=228 categories={'工具': 75, '命令': 13, '设置': 32, '入口': 34, '手机能力': 57, '外部依赖': 17}
+implementationStatus={'已声明': 4, '已接入': 41, '条件启用': 3, '策略禁用': 2, '缺失': 178}
+layer install: {'通过': 68, '失败': 0, '未验证': 138, '不适用': 22}
+layer visible: {'通过': 9, '失败': 0, '未验证': 90, '不适用': 129}
+layer registered: {'通过': 2, '失败': 0, '未验证': 109, '不适用': 117}
+layer e2e: {'通过': 0, '失败': 0, '未验证': 206, '不适用': 22}
+four_layer_fill: 228/228 = 100.00%
+pass_evidence_traceability: 68/68 = 100.00%
+unverified_failed_reasons_and_verification: 207/207 = 100.00%
+pass_rate install: 68/206 = 33.01%
+pass_rate visible: 9/99 = 9.09%
+pass_rate registered: 2/111 = 1.80%
+pass_rate e2e: 0/206 = 0.00%
+failed_rows: []
+unverified_rows_count: 207
+
+== engine packages ==
+count=389
+roles={'内核/基础库': 234, '外部依赖': 14, '宿主/客户端基础库': 20, '入口/界面': 65, '设置': 9, '命令/交互': 8, '手机/设备': 6, '工具': 33}
+
+== notes ==
+locked tree: pin=ee03be9f5a72750c77372148007f22fa22af1e63 engine=0.3.0-rc.2 patchPinsKeys=151
+engine packages linked to capability rows: 88/389
+
+RESULT: PASS (0 issue(s))
