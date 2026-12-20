@@ -1,0 +1,20 @@
+name: jingyu_document_pipeline
+description: R3 D2 文档申请、生成、校验、落库与回执流水线（纯 Dart，复用 D1 文档引擎与 G4a 工具适配器）。
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  crypto: ^3.0.7
+  jingyu_core:
+    path: ../jingyu_core
+  jingyu_documents:
+    path: ../jingyu_documents
+  jingyu_tool_adapter:
+    path: ../jingyu_tool_adapter
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0
