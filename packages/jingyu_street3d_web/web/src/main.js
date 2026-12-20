@@ -1343,13 +1343,13 @@ function onInteractState(p, ref) {
     if (receipt.action === 'item.place' && placementGhost) {
       // Show the rejected ghost in red briefly, then cancel it. The item stays at its authoritative
       // position and the actor recovers to carry; nothing local is moved.
-      placementGhost = { ...placementGhost, valid: false, reject: true, expiresAt: now + 1200 };
+      placementGhost = { ...placementGhost, valid: false, reject: true, expiresAt: now + 5000 };
       interior?.setGhost(placementGhost);
     } else {
       placementGhost = null;
       interior?.setGhost(null);
     }
-    setInteractionNotice(reasonText(receipt.reason), 4200);
+    setInteractionNotice(reasonText(receipt.reason), 6000);
   }
   syncInteractionVisuals();
   updateInteractionButton();
