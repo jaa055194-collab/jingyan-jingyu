@@ -322,10 +322,220 @@ class _Street3DScreenState extends State<Street3DScreen>
   /// 最后一次 home-presence 的居民内容签名（相同内容不重复推送）。
   String _homePresenceSignature = '';
 
+  // ---- R3/W5 交互物 / 固定动作 / 心跳 / 访客内景 / 冷启动恢复 ----------------
+
+  /// 当前在线内景的交互物全量（`home.objects` 与 `world.snapshot.objects`）。
+  List<WorldObjectState> _homeObjects = const <WorldObjectState>[];
+
+  /// 当前布局版本（`enterHome.layoutVersion`，缺省回退布局 version）。
+  int _homeLayoutVersion = 0;
+
+  /// 当前空间恢复代次（`enterHome.generation` / `world.snapshot.generation`）。
+  int _homeGeneration = 0;
+
+  /// 页面控制代次：每次重发 `home` 递增；`interact-state` 回显它，旧代次回包丢弃。
+  int _controlGen = 0;
+
+  /// 每次重发 `home` 递增的页内 epoch（整数，用于页面诊断/排序）。
+  int _homeEpoch = 0;
+
+  /// 最后一次下发 `object-state` 的内容签名（generation + layoutVersion + 对象）。
+  String _objectStateSignature = '';
+
+  /// 当前内景是否为好友家（经授权访客内景）；退出/撤权/切号即清空。
+  bool _homeVisitor = false;
+
+  /// 当前内景主人空间的显示名（访客内景标题/房间条用）。
+  String? _homeHostLabel;
+
+  /// 冷启动恢复读到的宿主安全点（`GET recovery.self`）；离开内景即清空。
+  WorldSafePoint? _recoverySafePoint;
+
+  /// 活跃 claim：claimId -> objectId。座位/手持每 2s 续租；断线立即清空。
+  final Map<String, String> _activeClaims = <String, String>{};
+  bool _claimsSynced = false;
+  Timer? _heartbeatTimer;
+  bool _heartbeatInFlight = false;
+
+  /// 本 home 会话内 `requestId|action|objectId` -> commandId；重试复用同一幂等键。
+  final Map<String, String> _interactCommandIds = <String, String>{};
+  int _interactSerial = 0;
+
+  /// 轻量交互提示（拒绝原因/冻结/恢复）；不新增底部大面板。
+  String? _interactNotice;
+  Timer? _interactNoticeTimer;
+
+  /// 冷启动：本轮街区是否已查过 currentJourney（本地行程为空时也要查一次）。
+  bool _journeyChecked = false;
+  bool _restoringVisit = false;
+
+  /// 冷启动重入只对同一段行程尝试一次（失败/被拒后不在每次轮询重复）。
+  String? _visitRestoreKey;
+
   /// runtime 注入的室内首页控制器（离线/旧源为 null）。
   HomeSyncController? get _homeSync {
     final source = widget.source;
     return source is Street3DHomeSyncSource ? source.homeSync : null;
+  }
+
+  /// 数据源是否具备在线固定交互能力（hello-ack 的 `interactions` 开关）。
+  bool get _sourceSupportsInteract {
+    final source = widget.source;
+    return source is Street3DInteractSource && source.interactAvailable;
+  }
+
+  /// R3/W5：当前是否可把页面动作转发给宿主（在线内景、未冻结、具备交互能力）。
+  bool get _interactEnabled {
+    if (_paused || _home == null || !_homeOnline || _homeFrozen) return false;
+    return _sourceSupportsInteract;
+  }
+
+  /// 轻量提示（拒绝原因/冻结/恢复）；4 秒后自动收起，不新增底部大面板。
+  void _showInteractNotice(String text) {
+    if (!mounted) return;
+    _interactNoticeTimer?.cancel();
+    setState(() => _interactNotice = text);
+    _interactNoticeTimer = Timer(const Duration(seconds: 4), () {
+      _interactNoticeTimer = null;
+      if (mounted && _interactNotice == text) {
+        setState(() => _interactNotice = null);
+      }
+    });
+  }
+
+  void _stopHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+    _heartbeatInFlight = false;
+  }
+
+  /// 离开/失败/切号/退出内景时清空全部交互态（不跨会话保留他人对象或占用）。
+  void _resetInteractSession() {
+    _stopHeartbeat();
+    _activeClaims.clear();
+    _claimsSynced = false;
+    _homeObjects = const <WorldObjectState>[];
+    _homeLayoutVersion = 0;
+    _homeGeneration = 0;
+    _objectStateSignature = '';
+    _interactCommandIds.clear();
+    _homeVisitor = false;
+    _homeHostLabel = null;
+    _recoverySafePoint = null;
+    _interactNoticeTimer?.cancel();
+    _interactNoticeTimer = null;
+    _interactNotice = null;
+  }
+
+  /// 重发 `home` 时下发的宿主权威落位点：恢复安全点 → 最近权威位置 → 自身记录。
+  WorldSafePoint? _safePointForHome() {
+    final home = _home;
+    if (home == null) return null;
+    final recovery = _recoverySafePoint;
+    if (recovery != null) return recovery;
+    final pose = _indoorPose;
+    if (pose != null) {
+      return WorldSafePoint(
+        x: pose.x,
+        z: pose.z,
+        yaw: pose.yaw,
+        roomId: pose.cellId,
+        cellId: pose.cellId,
+      );
+    }
+    final selfId = _selfSpaceId;
+    for (final resident in home.residents) {
+      final record = resident.record;
+      if (record.residentId == selfId && record.spaceId == home.layout.spaceId) {
+        return WorldSafePoint(
+          x: record.x,
+          z: record.z,
+          yaw: record.yaw,
+          roomId: record.cellId,
+          cellId: record.cellId,
+        );
+      }
+    }
+    return null;
+  }
+
+  /// R3/W5 续租：每 2s 续租活跃 claim；首次进入/解冻后用 `claimIds=null` 发现
+  /// 宿主侧仍属于本人的 claim（重连恢复后座位不自动恢复，但既有 claim 仍续租）。
+  Future<void> _heartbeatTick({bool discover = false}) async {
+    if (!mounted || _paused || _homeFrozen || !_acked) return;
+    final home = _home;
+    if (home == null || !_homeOnline) return;
+    final source = widget.source;
+    if (source is! Street3DInteractSource || !source.interactAvailable) return;
+    if (_heartbeatInFlight) return;
+    final ids = _activeClaims.keys.toList(growable: false);
+    if (!discover && _claimsSynced && ids.isEmpty) return;
+    _heartbeatInFlight = true;
+    final spaceId = home.layout.spaceId;
+    final session = _homeRequests;
+    try {
+      final result = await source.interactHeartbeat(
+        spaceId: spaceId,
+        claimIds: discover || ids.isEmpty ? null : ids,
+      );
+      if (!mounted ||
+          _home == null ||
+          _home!.layout.spaceId != spaceId ||
+          _homeRequests != session ||
+          !_homeOnline) {
+        return;
+      }
+      if (result.expired) {
+        // 至少一个 claim 已失效/不属于本人：清空本地预测，页面由随后的
+        // object-state/重新 home 收敛，并提示原因。
+        _activeClaims.clear();
+        _claimsSynced = false;
+        _showInteractNotice(street3dReasonText('claim_expired'));
+        return;
+      }
+      _claimsSynced = true;
+      if (discover || ids.isEmpty) {
+        _activeClaims
+          ..clear()
+          ..addEntries(
+            result.claims.map((claim) => MapEntry(claim.claimId, claim.objectId)),
+          );
+      } else {
+        // 只保留宿主回执里仍存在的 claim；消失的 claim 不再续租。
+        final alive = {for (final claim in result.claims) claim.claimId};
+        _activeClaims.removeWhere((claimId, _) => !alive.contains(claimId));
+      }
+    } catch (_) {
+      // 心跳失败静默；下一轮（或断连冻结）再处理，绝不本地假装成功。
+    } finally {
+      _heartbeatInFlight = false;
+    }
+  }
+
+  void _startHeartbeat() {
+    _stopHeartbeat();
+    if (_home == null || !_homeOnline) return;
+    final source = widget.source;
+    if (source is! Street3DInteractSource || !source.interactAvailable) return;
+    _claimsSynced = false;
+    unawaited(_heartbeatTick(discover: true));
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      unawaited(_heartbeatTick());
+    });
+  }
+
+  /// 断线/宿主冻结：立即清本地座位/持物预测、停止续租并让页面挂起互动。
+  void _suspendInteractionsForFreeze() {
+    _activeClaims.clear();
+    _claimsSynced = false;
+    _stopHeartbeat();
+    if (_acked) _send(_host.pause());
+  }
+
+  /// 解冻：页面恢复后整份重发 `home`（对象/安全点以宿主为准，座位不自动恢复）。
+  void _resumeInteractionsFromFreeze() {
+    if (_acked) _send(_host.resume());
+    _startHeartbeat();
   }
 
   /// 街区在线行走（v1.4）：离线街区与室内场景都不提交街区位置。
@@ -388,12 +598,21 @@ class _Street3DScreenState extends State<Street3DScreen>
     );
   }
 
-  /// 进入（重入）时的初始房间：用宿主回执里自身记录（residentId==spaceId）的
-  /// cellId 选择；有效且存在于布局才采用，否则回退旧行为（第一间房）。
-  int _initialHomeRoomIndex(WorldHomeEntry entry) {
+  /// 进入（重入）时的初始房间：优先恢复安全点的房间，其次宿主回执里自身记录的
+  /// cellId（本人或访客本人）；有效且存在于布局才采用，否则回退第一间房。
+  int _initialHomeRoomIndex(WorldHomeEntry entry, {WorldSafePoint? safe}) {
     final rooms = entry.layout.rooms;
+    for (final id in [safe?.cellId, safe?.roomId]) {
+      if (id == null) continue;
+      final index = rooms.indexWhere((room) => room.roomId == id);
+      if (index >= 0) return index;
+    }
+    final selfId = _selfSpaceId;
     for (final record in entry.positions) {
-      if (record.residentId != entry.layout.spaceId) continue;
+      if (record.residentId != selfId &&
+          record.residentId != entry.layout.spaceId) {
+        continue;
+      }
       final cellId = record.cellId;
       if (cellId == null || cellId.isEmpty) continue;
       final index = rooms.indexWhere((room) => room.roomId == cellId);
@@ -591,6 +810,7 @@ class _Street3DScreenState extends State<Street3DScreen>
     WidgetsBinding.instance.removeObserver(this);
     _stopPolling();
     _stopHomeSync();
+    _resetInteractSession();
     _cancelRoomChangeRetry();
     _detach();
     super.dispose();
@@ -605,6 +825,10 @@ class _Street3DScreenState extends State<Street3DScreen>
       final street = await _readStreet();
       if (!mounted || load != _loads) return;
       _stopHomeSync();
+      _resetInteractSession();
+      _journeyChecked = false;
+      _restoringVisit = false;
+      _visitRestoreKey = null;
       setState(() {
         _street = street;
         _home = null;
@@ -692,6 +916,9 @@ class _Street3DScreenState extends State<Street3DScreen>
         // 响应 seq 必然 ≥ 已应用值；持久门禁挡住重载前的迟到响应。
         _playerEpoch += 1;
         _walkRequestSerial += 1;
+        // R3/W5：新页面会话即新的控制代次；旧会话在途交互回包一律丢弃。
+        _controlGen += 1;
+        _interactCommandIds.clear();
         _send(
           _host.helloAck(
             theme: theme,
@@ -701,6 +928,7 @@ class _Street3DScreenState extends State<Street3DScreen>
             statsIntervalMs: widget.captureStats
                 ? street3dTelemetryIntervalMs
                 : 0,
+            interactions: _sourceSupportsInteract,
           ),
         );
         if (_paused) _send(_host.pause());
@@ -723,6 +951,8 @@ class _Street3DScreenState extends State<Street3DScreen>
         _interactDoorFromPage(door);
       case final Street3DRoomChange room:
         _changeRoomFromPage(room);
+      case final Street3DInteract interact:
+        _interactFromPage(interact);
       case final Street3DTap tap:
         // A resident is followed. Only the signed-in account's villa can enter
         // the interior; all other villa taps retain the page's exterior zoom.
@@ -803,7 +1033,11 @@ class _Street3DScreenState extends State<Street3DScreen>
     );
   }
 
-  Future<void> _startVisit(Street3DSpace target) async {
+  Future<void> _startVisit(
+    Street3DSpace target, {
+    String location = 'yard',
+    String? invitationToken,
+  }) async {
     final street = _street;
     final source = widget.source;
     if (street == null ||
@@ -830,6 +1064,9 @@ class _Street3DScreenState extends State<Street3DScreen>
           residentId: self.layout.spaceId,
           hostOwnerId: target.layout.spaceId,
         ),
+        // R3/W5：受邀入室时透传 indoor 与一次性邀请凭证（不再写死 yard）。
+        location: location,
+        invitationToken: invitationToken,
       );
       if (!mounted) return;
       setState(() {
@@ -849,28 +1086,103 @@ class _Street3DScreenState extends State<Street3DScreen>
     Street3DDataSource source,
   ) async {
     final journey = _journey;
-    if (journey == null ||
-        street.offline ||
+    if (street.offline ||
         source is! Street3DVisitSource ||
-        !source.visitAvailable) {
+        !source.visitAvailable ||
+        _journeyBusy ||
+        _restoringVisit) {
       return;
     }
+    // R3/W5 冷启动：本地行程为空时也先查一次 `currentJourney()`（旧代码在这里
+    // 直接 return，重启后永远恢复不了），之后无行程就不再重复查询。
+    if (journey == null && _journeyChecked) return;
     try {
       final current = await source.currentVisit();
-      if (!mounted || current == null || !identical(_street, street)) return;
+      if (!mounted || !identical(_street, street)) return;
+      _journeyChecked = true;
+      if (current == null) {
+        if (journey != null) setState(() => _journey = null);
+        return;
+      }
       final target = street.spaces
           .where((space) => space.layout.spaceId == current.hostOwnerId)
           .firstOrNull;
+      // 只有行程本身变化时才覆盖提示；否则冷启动恢复/拒绝的提示会被下一次
+      // 轮询的「正在前往/已到达」冲掉。
+      final changed =
+          journey == null ||
+          journey.journeyId != current.journeyId ||
+          journey.status != current.status ||
+          journey.location != current.location ||
+          journey.hostOwnerId != current.hostOwnerId ||
+          journey.visitId != current.visitId;
       setState(() {
         _journey = current;
-        _visitNotice = _journeyNotice(
-          current,
-          target?.label ?? current.hostOwnerId,
-        );
+        if (changed) {
+          _visitNotice = _journeyNotice(
+            current,
+            target?.label ?? current.hostOwnerId,
+          );
+        }
       });
+      // 冷启动恢复：本地没有内景、宿主仍报告有效室内拜访（arrived + indoor +
+      // visitId）时，先读恢复快照核实，再重入并按其安全点落位。
+      if (_home == null &&
+          current.visitId != null &&
+          current.status == 'arrived' &&
+          current.location == 'indoor' &&
+          current.hostOwnerId != _selfSpaceId) {
+        final key = '${current.journeyId}|${current.visitId}';
+        if (_visitRestoreKey != key) {
+          _visitRestoreKey = key;
+          await _restoreIndoorVisit(street, source, current);
+        }
+      }
     } catch (_) {
       // Presence polling already has its own honest failure banner. Keep the
       // last accepted journey state rather than inventing arrival or failure.
+    }
+  }
+
+  /// R3/W5 冷启动重入受邀内景：先读 `recovery`（安全点/代次/已结算拜访），
+  /// 拜访已被宿主结束则只提示原因不重入；仍有效则重新 `enterHome` 鉴权并进入；
+  /// 无权限（403 reason）时退出并提示。
+  Future<void> _restoreIndoorVisit(
+    Street3DStreet street,
+    Street3DDataSource source,
+    WorldJourney journey,
+  ) async {
+    if (_restoringVisit || _home != null) return;
+    final hostId = journey.hostOwnerId;
+    final doorSource = widget.source;
+    if (doorSource is! Street3DDoorSource || !doorSource.doorAvailable) return;
+    _restoringVisit = true;
+    try {
+      WorldSpaceRecovery? recovery;
+      if (source is Street3DRecoverySource && source.recoveryAvailable) {
+        try {
+          recovery = await source.recovery(spaceId: hostId);
+        } catch (_) {
+          recovery = null;
+        }
+      }
+      if (!mounted || !identical(_street, street) || _home != null) return;
+      final visitId = journey.visitId;
+      if (recovery != null) {
+        if (visitId != null && recovery.endedVisitIds.contains(visitId)) {
+          setState(() => _visitNotice = street3dReasonText('host_restart'));
+          return;
+        }
+        if (recovery.self.spaceId != hostId ||
+            recovery.self.location != 'indoor') {
+          // 恢复后本人已不在该空间（已回自家/安全点）：拜访已结算结束。
+          setState(() => _visitNotice = '室内拜访已结束，已返回街区。');
+          return;
+        }
+      }
+      await _enterHomeAt(hostId, recovery: recovery, restore: true);
+    } finally {
+      _restoringVisit = false;
     }
   }
 
@@ -897,6 +1209,9 @@ class _Street3DScreenState extends State<Street3DScreen>
   }
 
   /// v1.6 enter-home：先走本地离线自宅；在线时用宿主 enter 判定与布局。
+  ///
+  /// R3/W5：好友家（受邀/被接待）不再只提示，而是走真实 `enterHome` 并发送
+  /// 经授权的访客 `home` 载荷（viewerId/hostSpaceId/allowedInteractions）。
   Future<void> _enterHomeFromPage(Street3DEnterHome intent) async {
     final repository = widget.homeRepository;
     final requested = intent.spaceId ?? _selfSpaceId;
@@ -908,67 +1223,331 @@ class _Street3DScreenState extends State<Street3DScreen>
       }
       return;
     }
+    await _enterHomeAt(requested, doorId: intent.doorId, repository: repository);
+  }
+
+  /// 向宿主请求进入 [requested] 的内景（本人或经授权访客），成功后打开内景。
+  Future<void> _enterHomeAt(
+    String requested, {
+    String? doorId,
+    OfflineHomeRepository? repository,
+    WorldSpaceRecovery? recovery,
+    bool restore = false,
+  }) async {
+    final source = widget.source;
+    if (source is! Street3DDoorSource || !source.doorAvailable) return;
     final request = ++_homeRequests;
     try {
-      final entry = await source.enterHome(
-        spaceId: requested,
-        doorId: intent.doorId,
-      );
+      final entry = await source.enterHome(spaceId: requested, doorId: doorId);
       if (!mounted || request != _homeRequests) return;
       final street = _street;
       if (street == null) return;
-      // 页面 v1.6 的 home 仍是 self 室内；好友授权记录/门权限已在宿主判定，
-      // 不伪造一个好友内景（页面协议 relation 必须是 self）。
-      if (requested != _selfSpaceId) {
-        setState(() {
-          _visitNotice = '已进入好友室内授权范围；好友内景渲染将在后续接入。';
-        });
-        return;
-      }
-      final residents = <Street3DResident>[
-        for (final record in entry.positions) street.interiorResident(record),
-      ];
-      _clearWalkInput();
-      _cancelRoomChangeRetry();
-      // 页面进入室内时会重置它自己的 player 校正序号；宿主侧的行走水位与
-      // 已应用序号都不回退（新页面被受理的响应 seq ≥ 已应用值），只作废在途
-      // 的旧会话请求并清空旧位置。
-      _playerEpoch += 1;
-      _walkRequestSerial += 1;
-      _indoorPose = null;
-      // 重入时用宿主回执里自身的 cellId 选初始房间（旧宿主无 cellId 回退第一间）。
-      final initialRoom = _initialHomeRoomIndex(entry);
-      // 进入回执的门对象随 home 原子下发；后续变化仍逐条 door-state。
-      _homeDoors = List<WorldDoorState>.unmodifiable(entry.doors);
-      setState(() {
-        _home = OfflineHomeSnapshot(
-          layout: entry.layout,
-          residents: residents,
-          localDefault: false,
-          pendingSync: false,
-        );
-        _homeOnline = true;
-        _homeFrozen = false;
-        _homeRoomIndex = initialRoom;
-        _ready = false;
-      });
-      _stopPolling();
-      _sendHome();
-      _applyHomeEntry(entry);
+      _openOnlineHome(entry, street: street, recovery: recovery);
     } on HostRequestException catch (error) {
       if (!mounted || request != _homeRequests) return;
-      if (repository != null &&
+      if (!restore &&
+          repository != null &&
           requested == repository.selfId &&
           error.failure.code == FailureCode.notFound) {
         await _enterHome();
         return;
       }
-      setState(() => _visitNotice = '当前不能进入室内（需要主人或有效室内邀请）。');
+      // 403 拒绝带机器可读 reason（indoor_requires_invitation/blocked/host_absent/
+      // door_locked…）：按统一文案表提示，不伪造进入内景。
+      final reason = error.failure.details['reason'];
+      final notice =
+          reason is String && street3dInteractReasons.contains(reason)
+          ? street3dReasonText(reason)
+          : '当前不能进入室内（需要主人或有效室内邀请）。';
+      setState(() => _visitNotice = notice);
     } catch (_) {
       if (!mounted || request != _homeRequests) return;
-      if (repository != null && requested == repository.selfId) {
+      if (!restore && repository != null && requested == repository.selfId) {
         await _enterHome();
       }
+    }
+  }
+
+  /// 打开在线内景：本人自宅或经授权的访客内景（标题/房间条显示主人家）。
+  void _openOnlineHome(
+    WorldHomeEntry entry, {
+    required Street3DStreet street,
+    WorldSpaceRecovery? recovery,
+  }) {
+    final selfId = _selfSpaceId;
+    final hostSpaceId = entry.layout.spaceId;
+    final visitor = selfId == null || hostSpaceId != selfId;
+    String? hostLabel;
+    if (visitor) {
+      for (final space in street.spaces) {
+        if (space.layout.spaceId == hostSpaceId) {
+          hostLabel = space.label;
+          break;
+        }
+      }
+      hostLabel ??= street.people[hostSpaceId]?.label ?? hostSpaceId;
+    }
+    final residents = <Street3DResident>[
+      for (final record in entry.positions) street.interiorResident(record),
+    ];
+    final safe = recovery != null && recovery.self.spaceId == hostSpaceId
+        ? recovery.self.toSafePoint()
+        : null;
+    _clearWalkInput();
+    _cancelRoomChangeRetry();
+    // 页面进入室内时会重置它自己的 player 校正序号；宿主侧的行走水位与
+    // 已应用序号都不回退（新页面被受理的响应 seq ≥ 已应用值），只作废在途
+    // 的旧会话请求并清空旧位置。
+    _playerEpoch += 1;
+    _walkRequestSerial += 1;
+    _indoorPose = null;
+    // 重入时用恢复安全点/宿主回执里自身的 cellId 选初始房间（旧宿主回退第一间）。
+    final initialRoom = _initialHomeRoomIndex(entry, safe: safe);
+    // 进入回执的门对象随 home 原子下发；后续变化仍逐条 door-state。
+    _homeDoors = List<WorldDoorState>.unmodifiable(entry.doors);
+    // R3/W5：对象/版本/代次随 home 原子恢复；旧会话的 claim/幂等键全部作废。
+    _homeObjects = List<WorldObjectState>.unmodifiable(entry.objects);
+    _homeLayoutVersion = entry.layoutVersion ?? entry.layout.version;
+    _homeGeneration = entry.generation ?? recovery?.generation ?? 0;
+    _objectStateSignature = '';
+    _activeClaims.clear();
+    _claimsSynced = false;
+    _stopHeartbeat();
+    _interactCommandIds.clear();
+    _homeVisitor = visitor;
+    _homeHostLabel = hostLabel;
+    _recoverySafePoint = safe;
+    _interactNoticeTimer?.cancel();
+    _interactNoticeTimer = null;
+    _interactNotice = null;
+    setState(() {
+      _home = OfflineHomeSnapshot(
+        layout: entry.layout,
+        residents: residents,
+        localDefault: false,
+        pendingSync: false,
+      );
+      _homeOnline = true;
+      _homeFrozen = false;
+      _homeRoomIndex = initialRoom;
+      _ready = false;
+    });
+    _stopPolling();
+    _sendHome();
+    _applyHomeEntry(entry);
+    _startHeartbeat();
+  }
+
+  int _revisionOf(String objectId) {
+    for (final object in _homeObjects) {
+      if (object.objectId == objectId) return object.revision;
+    }
+    return 0;
+  }
+
+  /// 页面 `requestId|action|objectId` 对应的宿主幂等键；同一请求重发时复用。
+  String _commandIdFor(Street3DInteract request) {
+    final key = '${request.requestId}|${request.action}|${request.objectId}';
+    final existing = _interactCommandIds[key];
+    if (existing != null) return existing;
+    final id = 'w5-${++_interactSerial}';
+    if (_interactCommandIds.length >= 32) {
+      _interactCommandIds.remove(_interactCommandIds.keys.first);
+    }
+    _interactCommandIds[key] = id;
+    return id;
+  }
+
+  void _sendInteractState({
+    required Street3DInteract request,
+    required String commandId,
+    required String status,
+    required int objectRevision,
+    String? reason,
+    String? state,
+    String? claimId,
+    WorldInteractLanding? landing,
+    int? layoutVersion,
+    int? controlGen,
+  }) {
+    if (!_acked) return;
+    _send(
+      _host.interactState(
+        requestId: request.requestId,
+        commandId: commandId,
+        action: request.action,
+        objectId: request.objectId,
+        status: status,
+        reason: reason,
+        state: state,
+        objectRevision: objectRevision,
+        claimId: claimId,
+        slotId: request.slotId,
+        landing: landing,
+        layoutVersion: layoutVersion ?? _homeLayoutVersion,
+        generation: _homeGeneration,
+        controlGen: controlGen ?? _controlGen,
+      ),
+    );
+  }
+
+  void _rejectInteract(
+    Street3DInteract request,
+    String commandId,
+    String reason, {
+    int? controlGen,
+  }) {
+    _sendInteractState(
+      request: request,
+      commandId: commandId,
+      status: 'rejected',
+      reason: reason,
+      objectRevision: _revisionOf(request.objectId),
+      controlGen: controlGen,
+    );
+    _showInteractNotice(street3dReasonText(reason));
+  }
+
+  /// R3/W5：转发页面固定动作 → 宿主 HTTP → 回 `interact-state`。
+  ///
+  /// 页面绝不本地落座/搬动：只有宿主回执为 completed 时页面才应用；这里还把
+  /// 拒绝原因按统一文案表显示为轻量提示。commandId 由 Flutter 生成并在同一
+  /// 请求重发时复用；旧控制代次/旧 home 会话的迟到回包一律丢弃。
+  Future<void> _interactFromPage(Street3DInteract request) async {
+    final home = _home;
+    if (home == null || !_homeOnline) {
+      _showInteractNotice(street3dReasonText('offline'));
+      return;
+    }
+    final commandId = _commandIdFor(request);
+    if (!_interactEnabled) {
+      final reason = _homeFrozen || _paused
+          ? 'disconnect'
+          : (_sourceSupportsInteract ? 'pause' : 'offline');
+      _rejectInteract(request, commandId, reason);
+      return;
+    }
+    if (request.controlGen != null && request.controlGen != _controlGen) {
+      // 旧控制代次的迟到请求：页面已进入新会话，静默丢弃。
+      return;
+    }
+    if (request.generation != null && request.generation! < _homeGeneration) {
+      _rejectInteract(request, commandId, 'stale_object_revision');
+      return;
+    }
+    final source = widget.source;
+    if (source is! Street3DInteractSource) return;
+    final spaceId = home.layout.spaceId;
+    final session = _homeRequests;
+    final controlGen = _controlGen;
+    try {
+      final receipt = await source.interact(
+        spaceId: spaceId,
+        commandId: commandId,
+        action: request.action,
+        objectId: request.objectId,
+        slotId: request.slotId,
+        expectedObjectRevision: request.expectedObjectRevision,
+        layoutVersion: request.layoutVersion,
+        target: request.target,
+      );
+      if (!mounted) return;
+      // 离开/重入/切号，或页面重载/重发 home 后的迟到回包：丢弃。
+      if (_home == null ||
+          _home!.layout.spaceId != spaceId ||
+          !_homeOnline ||
+          _homeRequests != session ||
+          controlGen != _controlGen) {
+        return;
+      }
+      if (!receipt.completed) {
+        final reason = receipt.reason ?? 'forbidden';
+        _sendInteractState(
+          request: request,
+          commandId: commandId,
+          status: 'rejected',
+          reason: reason,
+          state: receipt.state,
+          objectRevision: receipt.objectRevision ?? _revisionOf(request.objectId),
+          claimId: receipt.claimId,
+          landing: receipt.landing,
+          layoutVersion: receipt.layoutVersion ?? _homeLayoutVersion,
+          controlGen: controlGen,
+        );
+        _showInteractNotice(street3dReasonText(reason));
+        return;
+      }
+      _sendInteractState(
+        request: request,
+        commandId: commandId,
+        status: 'completed',
+        state: receipt.state,
+        objectRevision: receipt.objectRevision ?? _revisionOf(request.objectId),
+        claimId: receipt.claimId,
+        landing: receipt.landing,
+        layoutVersion: receipt.layoutVersion ?? _homeLayoutVersion,
+        controlGen: controlGen,
+      );
+      final claimId = receipt.claimId;
+      if (claimId != null) {
+        // 新 claim 取代该物件此前的 claim 记录，并纳入 2s 续租。
+        _activeClaims.removeWhere((_, objectId) => objectId == request.objectId);
+        _activeClaims[claimId] = request.objectId;
+        _claimsSynced = true;
+      } else if (receipt.action == 'seat.stand' ||
+          receipt.action == 'item.place') {
+        _activeClaims.removeWhere((_, objectId) => objectId == request.objectId);
+      }
+    } on HostRequestException catch (error) {
+      if (!mounted) return;
+      if (_home == null ||
+          _home!.layout.spaceId != spaceId ||
+          !_homeOnline ||
+          _homeRequests != session ||
+          controlGen != _controlGen) {
+        return;
+      }
+      final detailReason = error.failure.details['reason'];
+      final reason =
+          detailReason is String &&
+              street3dInteractReasons.contains(detailReason)
+          ? detailReason
+          : switch (error.failure.code) {
+              FailureCode.unavailable => 'timeout',
+              FailureCode.rateLimited => 'rate_limited',
+              FailureCode.forbidden => 'forbidden',
+              FailureCode.conflict => 'stale_object_revision',
+              FailureCode.invalidArgument => 'forbidden',
+              FailureCode.notFound => 'object_not_found',
+              _ => 'timeout',
+            };
+      _sendInteractState(
+        request: request,
+        commandId: commandId,
+        status: 'rejected',
+        reason: reason,
+        objectRevision: _revisionOf(request.objectId),
+        controlGen: controlGen,
+      );
+      _showInteractNotice(street3dReasonText(reason));
+    } catch (_) {
+      if (!mounted) return;
+      if (_home == null ||
+          _home!.layout.spaceId != spaceId ||
+          !_homeOnline ||
+          _homeRequests != session ||
+          controlGen != _controlGen) {
+        return;
+      }
+      _sendInteractState(
+        request: request,
+        commandId: commandId,
+        status: 'rejected',
+        reason: 'timeout',
+        objectRevision: _revisionOf(request.objectId),
+        controlGen: controlGen,
+      );
+      _showInteractNotice(street3dReasonText('timeout'));
     }
   }
 
@@ -1159,6 +1738,7 @@ class _Street3DScreenState extends State<Street3DScreen>
       if (!mounted || request != _homeRequests) return;
       _stopPolling();
       _stopHomeSync();
+      _resetInteractSession();
       _resetHomeEchoes();
       _clearWalkInput();
       _cancelRoomChangeRetry();
@@ -1188,17 +1768,36 @@ class _Street3DScreenState extends State<Street3DScreen>
 
   void _sendHome() {
     final home = _home;
-    final repository = widget.homeRepository;
     if (!_acked || home == null) return;
     _stopPolling();
+    final selfId =
+        _selfSpaceId ?? widget.homeRepository?.selfId ?? home.layout.spaceId;
+    final hostSpaceId = home.layout.spaceId;
+    final visitor = _homeVisitor || hostSpaceId != selfId;
+    // 每次重发 home 都是新的控制代次：旧会话的在途交互回包由页面/本端丢弃。
+    _controlGen += 1;
+    _homeEpoch += 1;
     _send(
       _host.home(
-        selfId: repository?.selfId ?? home.layout.spaceId,
+        selfId: selfId,
         layout: home.layout,
         residents: home.residents,
         localDefault: home.localDefault,
         roomId: _homeRoom?.roomId,
         doors: _homeDoors,
+        objects: _homeObjects,
+        safePoint: _safePointForHome(),
+        layoutVersion: _homeOnline ? _homeLayoutVersion : null,
+        generation: _homeOnline ? _homeGeneration : null,
+        epoch: _homeEpoch,
+        controlGen: _controlGen,
+        // 只有在线访客内景带授权访客字段；离线缓存自宅保持原自宅校验形状。
+        hostSpaceId: visitor && _homeOnline ? hostSpaceId : null,
+        viewerId: visitor && _homeOnline ? selfId : null,
+        allowedInteractions: visitor && _homeOnline
+            ? street3dVisitorInteractions
+            : null,
+        hostLabel: visitor && _homeOnline ? _homeHostLabel : null,
       ),
     );
   }
@@ -1212,8 +1811,10 @@ class _Street3DScreenState extends State<Street3DScreen>
 
   void _exitHome() {
     if (_home == null) return;
+    final wasFrozen = _homeFrozen;
     _homeRequests += 1;
     _stopHomeSync();
+    _resetInteractSession();
     _resetHomeEchoes();
     _clearWalkInput();
     _cancelRoomChangeRetry();
@@ -1233,6 +1834,8 @@ class _Street3DScreenState extends State<Street3DScreen>
     _send(_host.homeExit());
     _laidOut = false;
     _sendLayout();
+    // 室内冻结时页面被 pause 挂起（互动/渲染冻结）；离开后恢复街区画面。
+    if (wasFrozen && !_paused) _send(_host.resume());
     // Interior orbit mode has no meaningful street framing to restore. An
     // explicit overview focus moves the same camera back to the street.
     _send(_host.focusOverview());
@@ -1393,8 +1996,13 @@ class _Street3DScreenState extends State<Street3DScreen>
     if (state.spaceId != home.layout.spaceId) return;
     // 撤权清场由 revocations 流统一处理，避免在状态回调里重复退出。
     if (state.revoked) return;
-    if (state.frozen != _homeFrozen) {
+    final wasFrozen = _homeFrozen;
+    if (state.frozen != wasFrozen) {
       setState(() => _homeFrozen = state.frozen);
+      if (state.frozen) {
+        // 断线/宿主冻结：立即清本地座位/持物预测、停止续租并让页面挂起互动。
+        _suspendInteractionsForFreeze();
+      }
     }
     if (state.frozen) {
       // 只有「本地判定」的冻结（断连/超时）才尝试重连订阅；宿主快照自带
@@ -1424,7 +2032,42 @@ class _Street3DScreenState extends State<Street3DScreen>
         pendingClose: door.pendingClose,
       );
     }
+    // R3/W5：对象全量变化/恢复 → `object-state`（页面按 generation/layoutVersion
+    // 与每个对象 revision 应用；旧代次整帧丢弃）。
+    _syncHomeObjects(state);
+    if (wasFrozen && !state.frozen) {
+      // 解冻：恢复页面互动并整份重发 home（对象/安全点以宿主为准；座位不自动恢复）。
+      _resumeInteractionsFromFreeze();
+      _sendHome();
+    }
     _syncHomeResidents(state);
+  }
+
+  /// R3/W5：把控制器收敛出的对象全量转发为 `object-state`（内容不变不重发）。
+  void _syncHomeObjects(HomeViewState state) {
+    if (state.generation > _homeGeneration) {
+      _homeGeneration = state.generation;
+    }
+    if (!state.objectsKnown) {
+      // 旧宿主/旧测试帧没有 objects：保留当前对象，不发 proto 不支持的消息。
+      return;
+    }
+    final objects = List<WorldObjectState>.unmodifiable(state.objects);
+    final signature = jsonEncode([
+      _homeGeneration,
+      _homeLayoutVersion,
+      for (final object in objects) object.toJson(),
+    ]);
+    if (signature == _objectStateSignature) return;
+    _homeObjects = objects;
+    _objectStateSignature = signature;
+    _send(
+      _host.objectState(
+        objects: objects,
+        layoutVersion: _homeLayoutVersion,
+        generation: _homeGeneration,
+      ),
+    );
   }
 
   /// 室内居民更新：只推送内容真正变化的帧，避免 2–5Hz 重复消息。
@@ -1457,6 +2100,8 @@ class _Street3DScreenState extends State<Street3DScreen>
       'visit_ended' => '拜访已结束，已返回街区。',
       'visit_timed_out' => '室内拜访超时，已返回街区。',
       'invitation_revoked' || 'access_revoked' => '室内访问权限已被撤销，已返回街区。',
+      'blocked' => '已被主人拉黑，已离开好友的家。',
+      'host_restart' => '宿主已重启，已回到安全点。',
       _ => '室内访问已结束，已返回街区。',
     };
     setState(() => _visitNotice = notice);
@@ -1743,6 +2388,12 @@ class _Street3DScreenState extends State<Street3DScreen>
     // 失焦/切后台时丢弃未提交的移动意图，恢复后不补发旧方向。
     _clearWalkInput();
     _stopPolling();
+    // R3/W5：页面 pause 会取消本地座位/持物预测；对应 claim 不再续租。
+    if (_home != null && _homeOnline) {
+      _activeClaims.clear();
+      _claimsSynced = false;
+      _stopHeartbeat();
+    }
     if (_acked) _send(_host.pause());
     final surface = _surface;
     if (surface != null) unawaited(surface.pause());
@@ -1753,11 +2404,19 @@ class _Street3DScreenState extends State<Street3DScreen>
     _paused = false;
     final surface = _surface;
     if (surface != null) unawaited(surface.resume());
-    if (_acked) _send(_host.resume());
+    // 宿主冻结中的室内保持页面挂起；解冻由 _onHomeState 负责 resume + 重发 home。
+    final frozenHome = _home != null && _homeOnline && _homeFrozen;
+    if (_acked && !frozenHome) _send(_host.resume());
     _startPolling();
     // 暂停期间到达的室内首页帧被跳过；恢复时从控制器补投最新状态（断连冻结
     // 也会在这里触发有界的重连订阅）。
     if (_homeOnline) _syncHomeFromController();
+    // R3/W5：页面 onResume 不会清除互动挂起（onPause 置位）；恢复后整份重发
+    // home（对象/安全点以宿主为准，座位不自动恢复）并重新发现/续租 claim。
+    if (_homeOnline && _acked && !frozenHome) {
+      _sendHome();
+      _startHeartbeat();
+    }
     // 429 重试在暂停时被推迟：恢复后立刻在合法时隙补发挂起的切房。
     if (_homeOnline &&
         _pendingRoomChangeRoomId != null &&
@@ -1769,6 +2428,7 @@ class _Street3DScreenState extends State<Street3DScreen>
   void _fail(_Problem problem) {
     _stopPolling();
     _stopHomeSync();
+    _resetInteractSession();
     _resetHomeEchoes();
     _clearWalkInput();
     _cancelRoomChangeRetry();
@@ -1866,15 +2526,32 @@ class _Street3DScreenState extends State<Street3DScreen>
     } else {
       final home = _home;
       final banner = home == null ? _bannerText() : null;
-      final homeBanner = home == null
-          ? null
-          : home.localDefault
-          ? '本机默认自宅（未保存）\n仅在本机内存生成，不会自动同步。'
-          : !_homeOnline
-          ? '离线：自己的家来自本机加密缓存，居民位置已冻结。'
-          : _homeFrozen
-          ? '宿主连接已断开，室内画面已冻结；恢复后继续同步。'
-          : null;
+      String? homeBanner;
+      if (home != null) {
+        final lines = <String>[];
+        if (home.localDefault) {
+          lines.add('本机默认自宅（未保存）\n仅在本机内存生成，不会自动同步。');
+          lines.add('离线只读：物件互动已停用。');
+        } else if (!_homeOnline) {
+          // R3/W5 离线只读：缓存内景不提供物件互动，明确提示且不本地假装占用。
+          if (_homeFrozen) {
+            lines.add('宿主连接已断开，室内画面已冻结；恢复后继续同步。');
+          }
+          lines.add('离线：自己的家来自本机加密缓存，居民位置已冻结。');
+          lines.add('离线只读：物件互动已停用。');
+        } else {
+          if (_homeFrozen) {
+            lines.add('宿主连接已断开，室内画面已冻结；恢复后继续同步。');
+          }
+          if (_homeVisitor) {
+            lines.add(
+              '受邀进入 ${_homeHostLabel ?? '好友'} 的家：可以开关门、灯和坐座椅，不能拿放物件。',
+            );
+          }
+        }
+        if (lines.isNotEmpty) homeBanner = lines.join('\n');
+      }
+      final interactNotice = home == null ? null : _interactNotice;
       final her = _herStatuses();
       body = Stack(
         children: [
@@ -1916,6 +2593,7 @@ class _Street3DScreenState extends State<Street3DScreen>
                   room: _homeRoom,
                   roomIndex: _homeRoomIndex,
                   onSelect: _selectHomeRoom,
+                  hostLabel: _homeVisitor ? _homeHostLabel : null,
                 ),
               ),
             )
@@ -1925,6 +2603,15 @@ class _Street3DScreenState extends State<Street3DScreen>
               right: 12,
               bottom: 12,
               child: SafeArea(child: _Banner(banner)),
+            ),
+          if (interactNotice != null)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: 116,
+              child: SafeArea(
+                child: _InteractNotice(text: interactNotice),
+              ),
             ),
         ],
       );
@@ -1940,10 +2627,52 @@ class _Street3DScreenState extends State<Street3DScreen>
                 onPressed: _exitHome,
               ),
         title: Text(
-          _home == null ? '3D 街区' : (_homeOnline ? '我的家' : '我的家（离线）'),
+          _home == null
+              ? '3D 街区'
+              : _homeOnline
+              ? (_homeVisitor
+                    ? '${_homeHostLabel ?? '好友'}的家'
+                    : '我的家')
+              : '我的家（离线）',
         ),
       ),
       body: body,
+    );
+  }
+}
+
+/// R3/W5 轻量交互提示（拒绝原因/冻结/恢复）：不是底部大面板，不遮挡房间条。
+class _InteractNotice extends StatelessWidget {
+  const _InteractNotice({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = theme.colorScheme;
+    return Material(
+      key: const Key('street3d-interact-notice'),
+      color: palette.surfaceContainerHigh.withValues(alpha: 0.96),
+      borderRadius: BorderRadius.circular(12),
+      elevation: 3,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            Icon(Icons.info_outline, size: 18, color: palette.onSurfaceVariant),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: theme.textTheme.bodyMedium,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1975,6 +2704,7 @@ class _HomeControls extends StatelessWidget {
     required this.room,
     required this.roomIndex,
     required this.onSelect,
+    this.hostLabel,
   });
 
   final OfflineHomeSnapshot home;
@@ -1982,10 +2712,14 @@ class _HomeControls extends StatelessWidget {
   final int roomIndex;
   final ValueChanged<int> onSelect;
 
+  /// R3/W5 访客内景：主人家的显示名；null 表示自己的家。
+  final String? hostLabel;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final palette = theme.colorScheme;
+    final host = hostLabel;
     return Material(
       key: const Key('street3d-home-interior'),
       color: palette.surfaceContainerHigh.withValues(alpha: 0.96),
@@ -1998,9 +2732,23 @@ class _HomeControls extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '已进入室内 · ${room?.name ?? '空房间'}',
+              host == null
+                  ? '已进入室内 · ${room?.name ?? '空房间'}'
+                  : '在 $host 的家 · ${room?.name ?? '空房间'}',
+              key: const Key('street3d-home-room-title'),
               style: theme.textTheme.titleSmall,
             ),
+            if (host != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  '受邀访客 · 可开关门、灯和坐座椅',
+                  key: const Key('street3d-visitor-hint'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: palette.onSurfaceVariant,
+                  ),
+                ),
+              ),
             if (home.layout.rooms.length > 1)
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,

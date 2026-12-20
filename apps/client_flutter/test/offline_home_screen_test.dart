@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:client_flutter/app/shell_view_model.dart';
 import 'package:client_flutter/features/world/offline_home.dart';
 import 'package:client_flutter/features/world/offline_home_screen.dart';
+import 'package:client_flutter/features/world/street3d_protocol.dart';
 import 'package:client_flutter/features/world/street3d_quality.dart';
 import 'package:client_flutter/features/world/street3d_screen.dart';
 import 'package:client_flutter/features/world/street3d_telemetry.dart';
@@ -322,4 +323,40 @@ void main() {
     expect(config['statsIntervalMs'], 0);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'R3/W5: offline entry is read-only: interactions disabled, no local faking',
+    (tester) async {
+      final storage = await _seededStorage();
+      final surface = await _open(tester, _repository(storage));
+      final ack = surface.sent.firstWhere((m) => m['type'] == 'hello-ack');
+      final config = (ack['payload'] as Map)['config'] as Map;
+      // The page disables object interaction when the host does not advertise it.
+      expect(config['interactions'], false);
+      final home = surface.payloads('home').single;
+      // Cache-only home never claims object authority or guest scopes.
+      expect(home.containsKey('objects'), isFalse);
+      expect(home.containsKey('allowedInteractions'), isFalse);
+      expect(home.containsKey('viewerId'), isFalse);
+      expect(find.byKey(const Key('offline-home-readonly')), findsOneWidget);
+      expect(find.textContaining('离线只读：物件互动已停用'), findsOneWidget);
+
+      // A stray page interaction is never forwarded or applied locally.
+      final sentBefore = surface.sent.length;
+      surface.say('interact', {
+        'requestId': 'req-1',
+        'action': 'light.toggle',
+        'objectId': 'light:living:ceiling',
+      });
+      await tester.pump();
+      expect(surface.sent.length, sentBefore);
+      expect(find.byKey(const Key('offline-home-notice')), findsOneWidget);
+      expect(
+        find.text(street3dReasonText('offline')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('offline-home-interior')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

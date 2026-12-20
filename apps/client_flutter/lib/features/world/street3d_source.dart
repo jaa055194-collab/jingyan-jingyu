@@ -300,15 +300,54 @@ abstract interface class Street3DHomeResubscribeSource
 
 /// Optional online-only visit capability. Offline/cache sources deliberately do
 /// not implement it, so the screen cannot invent a host-authoritative journey.
+///
+/// R3/W5：[location] 透传 `yard` 或 `indoor`（受邀入室）；[invitationToken]
+/// 是受邀拜访时的一次性邀请凭证，由宿主校验，客户端不伪造。
 abstract interface class Street3DVisitSource implements Street3DDataSource {
   bool get visitAvailable;
 
   Future<WorldJourney> startVisit({
     required String hostOwnerId,
     required Map<String, Object?> graph,
+    String location = 'yard',
+    String? invitationToken,
   });
 
   Future<WorldJourney?> currentVisit();
+}
+
+/// R3/W5 固定交互动作（灯/坐/起/拿/放）在线能力。
+///
+/// 离线/缓存源不实现或返回 false：页面保持只读，绝不在本地假装占用/搬动。
+/// 成功与带原因码的拒绝由 [WorldInteractReceipt] 统一表达；传输失败抛出。
+abstract interface class Street3DInteractSource implements Street3DDataSource {
+  bool get interactAvailable;
+
+  Future<WorldInteractReceipt> interact({
+    required String spaceId,
+    required String commandId,
+    required String action,
+    required String objectId,
+    String? slotId,
+    int? expectedObjectRevision,
+    int? layoutVersion,
+    WorldInteractTarget? target,
+  });
+
+  /// claim 续租；[claimIds] 为 null 表示续租本人全部 claim 并返回清单。
+  Future<WorldInteractHeartbeat> interactHeartbeat({
+    required String spaceId,
+    List<String>? claimIds,
+  });
+}
+
+/// R3/W5 启动恢复快照能力（`GET /world/spaces/{spaceId}/recovery`）。
+///
+/// 冷启动时先读本人恢复数据：有安全点则按宿主落位；被结算结束的拜访不得重入。
+abstract interface class Street3DRecoverySource implements Street3DDataSource {
+  bool get recoveryAvailable;
+
+  Future<WorldSpaceRecovery> recovery({required String spaceId});
 }
 
 /// Optional online-only world push capability (v2.1 §5.6 多人实时动作同步).
@@ -348,7 +387,9 @@ class HostStreet3DDataSource
         Street3DDoorSource,
         Street3DIndoorWalkSource,
         Street3DHomeSyncSource,
-        Street3DHomeResubscribeSource {
+        Street3DHomeResubscribeSource,
+        Street3DInteractSource,
+        Street3DRecoverySource {
   HostStreet3DDataSource({
     required this.selfId,
     required this.readLayout,
@@ -402,6 +443,54 @@ class HostStreet3DDataSource
 
   @override
   bool get homeResubscribeAvailable => worldApi != null;
+
+  @override
+  bool get interactAvailable => worldApi != null;
+
+  @override
+  bool get recoveryAvailable => worldApi != null;
+
+  @override
+  Future<WorldInteractReceipt> interact({
+    required String spaceId,
+    required String commandId,
+    required String action,
+    required String objectId,
+    String? slotId,
+    int? expectedObjectRevision,
+    int? layoutVersion,
+    WorldInteractTarget? target,
+  }) {
+    final api = worldApi;
+    if (api == null) throw StateError('host interact API unavailable');
+    return api.interact(
+      spaceId: spaceId,
+      commandId: commandId,
+      action: action,
+      objectId: objectId,
+      slotId: slotId,
+      expectedObjectRevision: expectedObjectRevision,
+      layoutVersion: layoutVersion,
+      target: target,
+    );
+  }
+
+  @override
+  Future<WorldInteractHeartbeat> interactHeartbeat({
+    required String spaceId,
+    List<String>? claimIds,
+  }) {
+    final api = worldApi;
+    if (api == null) throw StateError('host interact heartbeat API unavailable');
+    return api.interactHeartbeat(spaceId: spaceId, claimIds: claimIds);
+  }
+
+  @override
+  Future<WorldSpaceRecovery> recovery({required String spaceId}) {
+    final api = worldApi;
+    if (api == null) throw StateError('host recovery API unavailable');
+    return api.recovery(spaceId);
+  }
 
   @override
   Future<WorldSubscriptionReceipt> resubscribeHome({
@@ -485,13 +574,16 @@ class HostStreet3DDataSource
   Future<WorldJourney> startVisit({
     required String hostOwnerId,
     required Map<String, Object?> graph,
+    String location = 'yard',
+    String? invitationToken,
   }) {
     final api = worldApi;
     if (api == null) throw StateError('host journey API unavailable');
     return api.startJourney(
       hostOwnerId: hostOwnerId,
-      location: 'yard',
+      location: location,
       graph: graph,
+      invitationToken: invitationToken,
     );
   }
 

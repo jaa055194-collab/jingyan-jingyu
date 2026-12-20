@@ -490,6 +490,23 @@ class HostConnection {
           'category': errorBody!['category'] as String,
         if (errorBody?['dailyCap'] is int)
           'dailyCap': errorBody!['dailyCap'] as int,
+        // R3/W5: 固定交互动作/门/入室的机器可读拒绝字段（白名单、只读原始值，
+        // 由各 DTO 再做类型/取值校验）。绝不透传 error 之外的正文/路径/token。
+        for (final key in const [
+          'reason',
+          'state',
+          'claimId',
+          'slotId',
+          'objectId',
+          'action',
+          'landing',
+          'duplicate',
+        ])
+          if (errorBody?[key] != null) key: errorBody![key],
+        if (errorBody?['objectRevision'] is int)
+          'objectRevision': errorBody!['objectRevision'] as int,
+        if (errorBody?['layoutVersion'] is int)
+          'layoutVersion': errorBody!['layoutVersion'] as int,
       };
       throw HostRequestException(
         Failure(

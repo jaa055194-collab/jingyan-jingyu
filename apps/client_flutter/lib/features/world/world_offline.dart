@@ -27,7 +27,9 @@ class OfflineWorldDataSource
         Street3DDoorSource,
         Street3DIndoorWalkSource,
         Street3DHomeSyncSource,
-        Street3DHomeResubscribeSource {
+        Street3DHomeResubscribeSource,
+        Street3DInteractSource,
+        Street3DRecoverySource {
   OfflineWorldDataSource({
     required ClientPersistence storage,
     required String selfId,
@@ -117,6 +119,46 @@ class OfflineWorldDataSource
 
   @override
   bool get homeResubscribeAvailable => _onlineApi() != null;
+
+  // R3/W5：固定交互与恢复快照同样只在线可用；离线时能力为 false（页面只读，
+  // 不本地假装占用/搬动），真正调用会抛 unavailable。
+  @override
+  bool get interactAvailable => _onlineApi() != null;
+
+  @override
+  bool get recoveryAvailable => _onlineApi() != null;
+
+  @override
+  Future<WorldInteractReceipt> interact({
+    required String spaceId,
+    required String commandId,
+    required String action,
+    required String objectId,
+    String? slotId,
+    int? expectedObjectRevision,
+    int? layoutVersion,
+    WorldInteractTarget? target,
+  }) async => _requireOnlineApi().interact(
+    spaceId: spaceId,
+    commandId: commandId,
+    action: action,
+    objectId: objectId,
+    slotId: slotId,
+    expectedObjectRevision: expectedObjectRevision,
+    layoutVersion: layoutVersion,
+    target: target,
+  );
+
+  @override
+  Future<WorldInteractHeartbeat> interactHeartbeat({
+    required String spaceId,
+    List<String>? claimIds,
+  }) async =>
+      _requireOnlineApi().interactHeartbeat(spaceId: spaceId, claimIds: claimIds);
+
+  @override
+  Future<WorldSpaceRecovery> recovery({required String spaceId}) async =>
+      _requireOnlineApi().recovery(spaceId);
 
   /// R3/W3 重连恢复：重新登记当前室内订阅（带 afterSeq/epoch 续传）。离线时抛
   /// unavailable，页面保持冻结等待连接恢复。
@@ -231,6 +273,8 @@ class OfflineWorldDataSource
   Future<WorldJourney> startVisit({
     required String hostOwnerId,
     required Map<String, Object?> graph,
+    String location = 'yard',
+    String? invitationToken,
   }) async {
     final api = _onlineApi();
     if (api == null) {
@@ -240,8 +284,9 @@ class OfflineWorldDataSource
     }
     return api.startJourney(
       hostOwnerId: hostOwnerId,
-      location: 'yard',
+      location: location,
       graph: graph,
+      invitationToken: invitationToken,
     );
   }
 

@@ -136,6 +136,8 @@ class _VisitSource extends _Source implements Street3DVisitSource {
 
   String? hostOwnerId;
   Map<String, Object?>? graph;
+  String? location;
+  String? invitationToken;
   WorldJourney journey = WorldJourney(
     journeyId: 'j1',
     residentId: 'alice',
@@ -152,9 +154,13 @@ class _VisitSource extends _Source implements Street3DVisitSource {
   Future<WorldJourney> startVisit({
     required String hostOwnerId,
     required Map<String, Object?> graph,
+    String location = 'yard',
+    String? invitationToken,
   }) async {
     this.hostOwnerId = hostOwnerId;
     this.graph = graph;
+    this.location = location;
+    this.invitationToken = invitationToken;
     return journey;
   }
 
@@ -422,6 +428,209 @@ class _ResubscribeSource extends _HomeSyncSource
   }
 }
 
+WorldSpaceLayout _bobLayout() => WorldSpaceLayout(
+  spaceId: 'bob',
+  version: 1,
+  style: 'forest',
+  mainColor: null,
+  rooms: const [
+    WorldRoomLayout(roomId: 'living', name: '客厅', furniture: []),
+    WorldRoomLayout(roomId: 'hall', name: '玄关', furniture: []),
+  ],
+  updatedAt: _now,
+);
+
+WorldSpaceRecovery _recovery({
+  String spaceId = 'bob',
+  String viewerId = 'alice',
+  int generation = 0,
+  int layoutVersion = 1,
+  List<String> endedVisitIds = const [],
+  String? selfSpace,
+  double x = 10.5,
+  double z = -6.0,
+  String? cellId,
+  String? location,
+  bool restarted = false,
+}) => WorldSpaceRecovery(
+  spaceId: spaceId,
+  epoch: 'ep1',
+  generation: generation,
+  recoveredAt: _now,
+  restarted: restarted,
+  self: WorldRecoverySelf(
+    residentId: viewerId,
+    spaceId: selfSpace ?? spaceId,
+    x: x,
+    y: 0,
+    z: z,
+    motion: 'idle',
+    roomId: cellId,
+    cellId: cellId,
+    location: location ?? 'indoor',
+  ),
+  endedVisitIds: endedVisitIds,
+  journeys: const [],
+  layoutVersion: layoutVersion,
+);
+
+/// R3/W5 source: online interaction, heartbeat and recovery, plus visits.
+class _InteractSource extends _HomeSyncSource
+    implements
+        Street3DInteractSource,
+        Street3DRecoverySource,
+        Street3DVisitSource {
+  _InteractSource(super.street);
+
+  final interactCalls = <Map<String, Object?>>[];
+  final heartbeatCalls = <List<String>?>[];
+  final recoveryCalls = <String>[];
+  final visitCalls = <(String, String, String?)>[];
+  WorldJourney? journeyValue;
+
+  Completer<void>? interactGate;
+  Object? interactError;
+  WorldInteractReceipt Function(Map<String, Object?> call)? interactReply;
+  WorldInteractHeartbeat heartbeatReply = const WorldInteractHeartbeat(
+    claims: <WorldInteractClaim>[],
+    layoutVersion: 1,
+  );
+  WorldSpaceRecovery? recoveryValue;
+  Object? recoveryError;
+
+  List<WorldObjectState> entryObjects = const [];
+  int? entryLayoutVersion;
+  int? entryGeneration;
+  Object? enterError;
+  WorldSpaceLayout? guestLayout;
+  List<WorldPresenceRecord> guestPositions = const [];
+
+  @override
+  bool get interactAvailable => true;
+
+  @override
+  bool get recoveryAvailable => true;
+
+  @override
+  bool get visitAvailable => true;
+
+  @override
+  Future<WorldHomeEntry> enterHome({
+    required String spaceId,
+    String? doorId,
+  }) async {
+    enters.add((spaceId, doorId ?? 'front'));
+    final error = enterError;
+    if (error != null) throw error;
+    final guest = spaceId == 'bob' && guestLayout != null;
+    return WorldHomeEntry(
+      layout: guest ? guestLayout! : homeLayout,
+      positions: guest ? guestPositions : entryPositions,
+      doors: entryDoors,
+      epoch: entryEpoch,
+      seq: entrySeq,
+      objects: entryObjects,
+      layoutVersion: entryLayoutVersion,
+      generation: entryGeneration,
+    );
+  }
+
+  @override
+  Future<WorldInteractReceipt> interact({
+    required String spaceId,
+    required String commandId,
+    required String action,
+    required String objectId,
+    String? slotId,
+    int? expectedObjectRevision,
+    int? layoutVersion,
+    WorldInteractTarget? target,
+  }) async {
+    final call = <String, Object?>{
+      'spaceId': spaceId,
+      'commandId': commandId,
+      'action': action,
+      'objectId': objectId,
+      'slotId': slotId,
+      'expectedObjectRevision': expectedObjectRevision,
+      'layoutVersion': layoutVersion,
+      'target': target?.toJson(),
+    };
+    interactCalls.add(call);
+    final gate = interactGate;
+    if (gate != null) await gate.future;
+    final error = interactError;
+    if (error != null) throw error;
+    final reply = interactReply;
+    if (reply != null) return reply(call);
+    return WorldInteractReceipt(
+      commandId: commandId,
+      action: action,
+      objectId: objectId,
+      completed: true,
+      state: switch (action) {
+        'light.toggle' => 'on',
+        'seat.sit' => 'occupied',
+        'seat.stand' => 'available',
+        'item.pick' => 'held',
+        _ => 'placed',
+      },
+      objectRevision: 2,
+      layoutVersion: layoutVersion ?? 1,
+      claimId: action == 'seat.sit'
+          ? 'claim-seat-1'
+          : (action == 'item.pick' ? 'claim-item-1' : null),
+      landing: action == 'seat.sit'
+          ? const WorldInteractLanding(
+              roomId: 'living',
+              x: 1,
+              z: 2,
+              yaw: 0.5,
+            )
+          : null,
+    );
+  }
+
+  @override
+  Future<WorldInteractHeartbeat> interactHeartbeat({
+    required String spaceId,
+    List<String>? claimIds,
+  }) async {
+    heartbeatCalls.add(claimIds);
+    return heartbeatReply;
+  }
+
+  @override
+  Future<WorldSpaceRecovery> recovery({required String spaceId}) async {
+    recoveryCalls.add(spaceId);
+    final error = recoveryError;
+    if (error != null) throw error;
+    return recoveryValue ?? _recovery(spaceId: spaceId);
+  }
+
+  @override
+  Future<WorldJourney> startVisit({
+    required String hostOwnerId,
+    required Map<String, Object?> graph,
+    String location = 'yard',
+    String? invitationToken,
+  }) async {
+    visitCalls.add((hostOwnerId, location, invitationToken));
+    return journeyValue ??
+        WorldJourney(
+          journeyId: 'j1',
+          residentId: 'alice',
+          hostOwnerId: hostOwnerId,
+          location: location,
+          status: 'en_route',
+          updatedAt: _now,
+        );
+  }
+
+  @override
+  Future<WorldJourney?> currentVisit() async => journeyValue;
+}
+
 Map<String, Object?> _homeResident(
   String id, {
   double x = 1,
@@ -447,6 +656,8 @@ Map<String, Object?> _homeSnapshot({
   bool frozen = false,
   int? frozenSince,
   String? reason,
+  List<Map<String, Object?>>? objects,
+  int? generation,
 }) => {
   'spaceId': spaceId,
   'epoch': epoch,
@@ -456,6 +667,8 @@ Map<String, Object?> _homeSnapshot({
   'home': true,
   'residents': residents,
   'doors': doors,
+  if (objects != null) 'objects': objects,
+  'generation': ?generation,
   if (frozen) 'frozen': true,
   'frozenSince': ?frozenSince,
   if (revoked) 'revoked': true,
@@ -2154,6 +2367,866 @@ void main() {
         await settle(tester);
         // Resuming never replays the dropped direction either.
         expect(source.indoorIntents, hasLength(1));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  });
+
+  group('R3/W5 interactions, guest interior and cold-start recovery', () {
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 6; i++) {
+        await tester.pump();
+      }
+    }
+
+    _InteractSource interactSource({
+      bool friend = false,
+      List<WorldObjectState> objects = const [],
+      int? layoutVersion,
+      int? generation,
+      List<WorldPresenceRecord> positions = const [],
+      List<WorldDoorState> doors = const [],
+    }) => _InteractSource(_street(furnished: true, includeFriend: friend))
+      ..entryEpoch = 'ep1'
+      ..entrySeq = 4
+      ..entryDoors = doors
+      ..entryPositions = positions
+      ..entryObjects = objects
+      ..entryLayoutVersion = layoutVersion
+      ..entryGeneration = generation;
+
+    const seat = WorldObjectState(
+      objectId: 'furn:seat-1',
+      kind: 'seat',
+      roomId: 'living',
+      revision: 1,
+      state: 'available',
+      x: 1.5,
+      z: 2.5,
+      yaw: 0.5,
+    );
+    const light = WorldObjectState(
+      objectId: 'light:living:ceiling',
+      kind: 'light',
+      roomId: 'living',
+      revision: 0,
+      state: 'on',
+    );
+
+    Future<_Surface> enterSelf(
+      WidgetTester tester,
+      _InteractSource source,
+    ) async {
+      final page = await _Harness(source).connect(tester);
+      page.say('enter-home', {'spaceId': 'alice'});
+      await settle(tester);
+      expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+      return page;
+    }
+
+    Map<String, Object?> interactPayload(
+      _Surface page, {
+      String requestId = 'req-1',
+      String action = 'seat.sit',
+      String objectId = 'furn:seat-1',
+      int? generation,
+      int? controlGen,
+      String? slotId = '0',
+      int? expectedObjectRevision = 1,
+      int? layoutVersion = 2,
+    }) {
+      final home = page.payloads('home').last;
+      return {
+        'requestId': requestId,
+        'action': action,
+        'objectId': objectId,
+        'slotId': ?slotId,
+        'expectedObjectRevision': ?expectedObjectRevision,
+        'layoutVersion': ?layoutVersion,
+        'generation': ?(generation ?? home['generation'] as int?),
+        'controlGen': ?(controlGen ?? home['controlGen'] as int?),
+      };
+    }
+
+    testWidgets(
+      'enter-home carries objects/safePoint/versions; interact forwards and echoes',
+      (tester) async {
+        final entryPositions = [
+          WorldPresenceRecord(
+            residentId: 'alice',
+            spaceId: 'alice',
+            x: 10.5,
+            y: 0,
+            z: -6.0,
+            motion: 'idle',
+            updatedAt: _now,
+            location: 'indoor',
+            cellId: 'living',
+            yaw: 0.25,
+          ),
+        ];
+        final source = interactSource(
+          objects: const [seat, light],
+          layoutVersion: 2,
+          generation: 3,
+          positions: entryPositions,
+        );
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'alice'});
+        await settle(tester);
+
+        final home = page.payloads('home').single;
+        expect(home['layoutVersion'], 2);
+        expect(home['generation'], 3);
+        expect(home['epoch'], 1);
+        expect(home['controlGen'], isA<int>());
+        final controlGen = home['controlGen'] as int;
+        expect((home['objects'] as List), hasLength(2));
+        expect((home['safePoint'] as Map)['x'], 10.5);
+        expect((home['safePoint'] as Map)['z'], -6.0);
+        expect((home['safePoint'] as Map)['roomId'], 'living');
+        expect(home.containsKey('viewerId'), isFalse);
+        expect(home.containsKey('hostSpaceId'), isFalse);
+        // The page gets the objects atomically in home, not via a late object-state.
+        expect(page.payloads('object-state'), isEmpty);
+        expect(page.payloads('interact-state'), isEmpty);
+
+        page.say(
+          'interact',
+          interactPayload(
+            page,
+            action: 'seat.sit',
+            slotId: '0',
+            expectedObjectRevision: 1,
+            layoutVersion: 2,
+            generation: 3,
+            controlGen: controlGen,
+          )..['target'] = {'x': 1.5, 'z': 2.5, 'yaw': 0.5},
+        );
+        await settle(tester);
+
+        expect(source.interactCalls, hasLength(1));
+        final call = source.interactCalls.single;
+        expect(call['spaceId'], 'alice');
+        expect(call['commandId'], 'w5-1');
+        expect(call['action'], 'seat.sit');
+        expect(call['objectId'], 'furn:seat-1');
+        expect(call['slotId'], '0');
+        expect(call['expectedObjectRevision'], 1);
+        expect(call['layoutVersion'], 2);
+        expect(call['target'], {'x': 1.5, 'z': 2.5, 'yaw': 0.5});
+
+        final receipt = page.payloads('interact-state').single;
+        expect(receipt['requestId'], 'req-1');
+        expect(receipt['commandId'], 'w5-1');
+        expect(receipt['action'], 'seat.sit');
+        expect(receipt['objectId'], 'furn:seat-1');
+        expect(receipt['status'], 'completed');
+        expect(receipt['state'], 'occupied');
+        expect(receipt['objectRevision'], 2);
+        expect(receipt['claimId'], 'claim-seat-1');
+        expect(receipt['slotId'], '0');
+        expect(receipt['landing'], {
+          'roomId': 'living',
+          'x': 1.0,
+          'z': 2.0,
+          'yaw': 0.5,
+        });
+        expect(receipt['layoutVersion'], 2);
+        expect(receipt['generation'], 3);
+        expect(receipt['controlGen'], controlGen);
+
+        // Retrying the same page request reuses the host idempotency key.
+        page.say(
+          'interact',
+          interactPayload(
+            page,
+            action: 'seat.sit',
+            slotId: '0',
+            expectedObjectRevision: 1,
+            layoutVersion: 2,
+            generation: 3,
+            controlGen: controlGen,
+          ),
+        );
+        await settle(tester);
+        expect(source.interactCalls, hasLength(2));
+        expect(source.interactCalls[1]['commandId'], 'w5-1');
+        // A different request gets a fresh commandId.
+        page.say(
+          'interact',
+          interactPayload(
+            page,
+            requestId: 'req-2',
+            action: 'light.toggle',
+            objectId: 'light:living:ceiling',
+            slotId: null,
+            expectedObjectRevision: 0,
+            layoutVersion: 2,
+            generation: 3,
+            controlGen: controlGen,
+          ),
+        );
+        await settle(tester);
+        expect(source.interactCalls, hasLength(3));
+        expect(source.interactCalls[2]['commandId'], 'w5-2');
+        expect(page.payloads('interact-state'), hasLength(3));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'seat only completes on host confirmation; rejected reasons show unified copy',
+      (tester) async {
+        final source = interactSource(objects: const [seat], layoutVersion: 2);
+        final page = await enterSelf(tester, source);
+
+        // While the host has not answered, no seat receipt is fabricated.
+        source.interactGate = Completer<void>();
+        page.say('interact', interactPayload(page));
+        await tester.pump();
+        expect(source.interactCalls, hasLength(1));
+        expect(page.payloads('interact-state'), isEmpty);
+        expect(find.byKey(const Key('street3d-interact-notice')), findsNothing);
+        source.interactGate!.complete();
+        source.interactGate = null;
+        await settle(tester);
+        expect(page.payloads('interact-state').single['status'], 'completed');
+
+        // Host rejections arrive as rejected receipts with the reason and a hint.
+        final cases = <(String, String, String)>[
+          ('seat_occupied', 'seat.sit', '这个座位刚有人坐下'),
+          ('too_far', 'seat.sit', '离得太远'),
+          ('out_of_room', 'item.place', '这里放不下'),
+          ('furniture_collision', 'item.place', '这里放不下'),
+          ('stale_object_revision', 'seat.sit', '状态已变化，请重试'),
+          ('stale_layout', 'light.toggle', '状态已变化，请重试'),
+          ('blocked', 'seat.sit', '已没有互动权限'),
+          ('host_absent', 'light.toggle', '主人不在，稍后再试'),
+          ('claim_expired', 'seat.stand', '占用已过期，请重试'),
+        ];
+        for (var i = 0; i < cases.length; i++) {
+          final (reason, action, copy) = cases[i];
+          source.interactReply = (call) => WorldInteractReceipt(
+            commandId: call['commandId'] as String,
+            action: action,
+            objectId: call['objectId'] as String,
+            completed: false,
+            reason: reason,
+            objectRevision: 5,
+            layoutVersion: 2,
+          );
+          page.say(
+            'interact',
+            interactPayload(
+              page,
+              requestId: 'rej-$i',
+              action: action,
+              objectId: action == 'light.toggle'
+                  ? 'light:living:ceiling'
+                  : 'furn:seat-1',
+              slotId: action.startsWith('seat.') ? '0' : null,
+            ),
+          );
+          await settle(tester);
+          final receipt = page.payloads('interact-state').last;
+          expect(receipt['status'], 'rejected', reason: reason);
+          expect(receipt['reason'], reason);
+          expect(receipt['objectRevision'], 5);
+          expect(find.text(copy), findsOneWidget, reason: reason);
+        }
+        // Unknown transport failures still terminate the page request honestly.
+        source.interactReply = null;
+        source.interactError = const HostRequestException(
+          Failure(FailureCode.unavailable, 'down'),
+        );
+        page.say(
+          'interact',
+          interactPayload(page, requestId: 'net-1', action: 'seat.sit'),
+        );
+        await settle(tester);
+        final net = page.payloads('interact-state').last;
+        expect(net['status'], 'rejected');
+        expect(net['reason'], 'timeout');
+        expect(find.text('宿主没有回应，请重试'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'object-state follows host snapshots by generation/revision and dedupes',
+      (tester) async {
+        final source = interactSource(
+          objects: const [seat, light],
+          layoutVersion: 2,
+          generation: 3,
+        );
+        final page = await enterSelf(tester, source);
+
+        Map<String, Object?> snapshot(
+          int seq, {
+          required List<Map<String, Object?>> objects,
+          int generation = 3,
+        }) => _homeSnapshot(
+          seq: seq,
+          objects: objects,
+          generation: generation,
+          residents: [_homeResident('alice')],
+        );
+        final updated = [
+          {
+            'objectId': 'furn:seat-1',
+            'kind': 'seat',
+            'roomId': 'living',
+            'revision': 2,
+            'state': 'occupied',
+            'occupiedBySelf': true,
+          },
+          {
+            'objectId': 'light:living:ceiling',
+            'kind': 'light',
+            'roomId': 'living',
+            'revision': 1,
+            'state': 'off',
+          },
+        ];
+        source.homeSync.acceptSnapshot(
+          snapshot(5, objects: updated),
+        );
+        await settle(tester);
+        final first = page.payloads('object-state');
+        expect(first, hasLength(1));
+        expect(first.single['generation'], 3);
+        expect(first.single['layoutVersion'], 2);
+        final objectsOut = first.single['objects'] as List;
+        expect(objectsOut, hasLength(2));
+        expect((objectsOut[0] as Map)['occupiedBySelf'], true);
+        expect((objectsOut[1] as Map)['state'], 'off');
+
+        // Identical objects in a newer seq: no duplicate object-state message.
+        source.homeSync.acceptSnapshot(snapshot(6, objects: updated));
+        await settle(tester);
+        expect(page.payloads('object-state'), hasLength(1));
+
+        // Revision change → a new full snapshot.
+        final revised = [
+          {
+            'objectId': 'furn:seat-1',
+            'kind': 'seat',
+            'roomId': 'living',
+            'revision': 3,
+            'state': 'available',
+          },
+          updated[1],
+        ];
+        source.homeSync.acceptSnapshot(snapshot(7, objects: revised));
+        await settle(tester);
+        expect(page.payloads('object-state'), hasLength(2));
+        expect(
+          ((page.payloads('object-state').last['objects'] as List).first
+              as Map)['revision'],
+          3,
+        );
+
+        // Recovery generation bump → full snapshot under the new generation.
+        source.homeSync.acceptSnapshot(
+          snapshot(8, objects: revised, generation: 4),
+        );
+        await settle(tester);
+        expect(page.payloads('object-state'), hasLength(3));
+        expect(page.payloads('object-state').last['generation'], 4);
+
+        // A revoked frame clears the interior; no object-state for it.
+        source.homeSync.acceptSnapshot(
+          _homeSnapshot(seq: 9, revoked: true, reason: 'blocked'),
+        );
+        await settle(tester);
+        expect(page.payloads('object-state'), hasLength(3));
+        expect(find.byKey(const Key('street3d-home-interior')), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'stale controlGen/generation and late receipts are dropped',
+      (tester) async {
+        final source = interactSource(
+          objects: const [seat],
+          layoutVersion: 2,
+          generation: 3,
+        );
+        final page = await enterSelf(tester, source);
+        final home = page.payloads('home').last;
+        final controlGen = home['controlGen'] as int;
+
+        // Old control generation (before the last home) is ignored outright.
+        page.say(
+          'interact',
+          interactPayload(page, controlGen: controlGen - 1),
+        );
+        await settle(tester);
+        expect(source.interactCalls, isEmpty);
+        expect(page.payloads('interact-state'), isEmpty);
+
+        // Older object generation → rejected as stale, no host call.
+        page.say(
+          'interact',
+          interactPayload(page, requestId: 'old-gen', generation: 2),
+        );
+        await settle(tester);
+        expect(source.interactCalls, isEmpty);
+        final stale = page.payloads('interact-state').single;
+        expect(stale['status'], 'rejected');
+        expect(stale['reason'], 'stale_object_revision');
+        expect(find.text('状态已变化，请重试'), findsOneWidget);
+
+        // A receipt arriving after a page reload/home resend is dropped.
+        source.interactGate = Completer<void>();
+        page.say('interact', interactPayload(page, requestId: 'req-late'));
+        await tester.pump();
+        expect(source.interactCalls, hasLength(1));
+        // Page reload: hello increments controlGen and re-sends home.
+        page.say('hello', _hello);
+        await settle(tester);
+        source.interactGate!.complete();
+        source.interactGate = null;
+        await settle(tester);
+        expect(
+          page.payloads('interact-state').where((p) => p['requestId'] == 'req-late'),
+          isEmpty,
+        );
+        expect(page.payloads('interact-state'), hasLength(1));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'active claims renew every 2s; disconnect clears predictions and freezes; unfreeze resends home',
+      (tester) async {
+        final source = interactSource(
+          objects: const [seat],
+          layoutVersion: 2,
+          generation: 3,
+        );
+        final page = await enterSelf(tester, source);
+        // Discovery heartbeat on enter (claimIds = null).
+        expect(source.heartbeatCalls, [null]);
+
+        page.say(
+          'interact',
+          interactPayload(page, requestId: 'sit-1', action: 'seat.sit'),
+        );
+        await settle(tester);
+        expect(page.payloads('interact-state').single['claimId'], 'claim-seat-1');
+
+        // 2s → claim is renewed with its id.
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(source.heartbeatCalls.last, ['claim-seat-1']);
+
+        // A live snapshot arrives; then connection loss freezes the home:
+        // page is paused and claims are dropped.
+        source.homeSync.acceptSnapshot(
+          _homeSnapshot(
+            seq: 5,
+            objects: const [
+              {
+                'objectId': 'furn:seat-1',
+                'kind': 'seat',
+                'roomId': 'living',
+                'revision': 2,
+                'state': 'occupied',
+                'occupiedBySelf': true,
+              },
+            ],
+            generation: 3,
+          ),
+        );
+        await settle(tester);
+        source.homeSync.onConnectionLost();
+        await settle(tester);
+        expect(find.text('宿主连接已断开，室内画面已冻结；恢复后继续同步。'), findsOneWidget);
+        expect(page.payloads('pause'), isNotEmpty);
+        final afterFreeze = source.heartbeatCalls.length;
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(source.heartbeatCalls.length, afterFreeze);
+
+        // Recovery snapshot: page resumes, home is re-sent atomically, and the
+        // claim set is rediscovered (seats never resume without a new claim).
+        final homesBefore = page.payloads('home').length;
+        source.homeSync.acceptSnapshot(
+          _homeSnapshot(
+            seq: 6,
+            objects: const [
+              {
+                'objectId': 'furn:seat-1',
+                'kind': 'seat',
+                'roomId': 'living',
+                'revision': 2,
+                'state': 'available',
+              },
+            ],
+            generation: 3,
+          ),
+        );
+        await settle(tester);
+        expect(find.text('宿主连接已断开，室内画面已冻结；恢复后继续同步。'), findsNothing);
+        expect(page.payloads('resume'), isNotEmpty);
+        expect(page.payloads('home').length, greaterThan(homesBefore));
+        expect(page.payloads('home').last['objects'], hasLength(1));
+        expect(source.heartbeatCalls.last, isNull);
+
+        // A fresh seat request after recovery creates a new claim; an expired
+        // heartbeat then clears local claims with a hint.
+        page.say(
+          'interact',
+          interactPayload(page, requestId: 'sit-2', action: 'seat.sit'),
+        );
+        await settle(tester);
+        expect(page.payloads('interact-state').last['status'], 'completed');
+        source.heartbeatReply = const WorldInteractHeartbeat(
+          claims: <WorldInteractClaim>[],
+          layoutVersion: 2,
+          expired: true,
+        );
+        await tester.pump(const Duration(seconds: 2));
+        await settle(tester);
+        expect(find.text('占用已过期，请重试'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'guest interior: real enterHome, authorized guest home, host title and blocked exit',
+      (tester) async {
+        final source = interactSource(
+          friend: true,
+          objects: const [seat],
+          layoutVersion: 1,
+          generation: 2,
+        )
+          ..guestLayout = _bobLayout()
+          ..guestPositions = [
+            WorldPresenceRecord(
+              residentId: 'bob',
+              spaceId: 'bob',
+              x: 2,
+              y: 0,
+              z: 1,
+              motion: 'idle',
+              updatedAt: _now,
+              location: 'indoor',
+              cellId: 'living',
+            ),
+            WorldPresenceRecord(
+              residentId: 'alice',
+              spaceId: 'bob',
+              x: 3,
+              y: 0,
+              z: 2,
+              motion: 'idle',
+              updatedAt: _now,
+              location: 'indoor',
+              cellId: 'living',
+            ),
+          ];
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'bob'});
+        await settle(tester);
+
+        expect(source.enters, [('bob', 'front')]);
+        expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+        final home = page.payloads('home').single;
+        expect(home['viewerId'], 'alice');
+        expect(home['hostSpaceId'], 'bob');
+        expect(home['allowedInteractions'], ['door', 'light', 'seat']);
+        expect(home['allowedInteractions'], isNot(contains('item')));
+        expect(home['layoutVersion'], 1);
+        expect(home['generation'], 2);
+        expect((home['space'] as Map)['relation'], 'friend');
+        expect((home['space'] as Map)['spaceId'], 'bob');
+        // Residents stay in the host space and lose the unauthorized "other" role.
+        final residentIds = [
+          for (final r in home['residents'] as List) (r as Map)['residentId'],
+        ];
+        expect(residentIds, ['bob', 'alice']);
+
+        expect(find.text('阿青的家'), findsOneWidget);
+        expect(find.text('在 阿青 的家 · 客厅'), findsOneWidget);
+        expect(find.byKey(const Key('street3d-visitor-hint')), findsOneWidget);
+        expect(find.textContaining('受邀进入 阿青 的家'), findsOneWidget);
+
+        // Guest actions forward against the host's space.
+        page.say(
+          'interact',
+          interactPayload(page, action: 'seat.sit', layoutVersion: 1, generation: 2),
+        );
+        await settle(tester);
+        expect(source.interactCalls.single['spaceId'], 'bob');
+        expect(page.payloads('interact-state').single['status'], 'completed');
+
+        // Blocking revokes the guest interior immediately and clears state.
+        source.homeSync.acceptSnapshot(
+          _homeSnapshot(seq: 5, spaceId: 'bob', revoked: true, reason: 'blocked'),
+        );
+        await settle(tester);
+        expect(find.byKey(const Key('street3d-home-interior')), findsNothing);
+        expect(find.text('3D 街区'), findsOneWidget);
+        expect(find.text('已被主人拉黑，已离开好友的家。'), findsOneWidget);
+        final after = page.sent.map((m) => m['type']).toList();
+        expect(after, contains('home-exit'));
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'guest enter-home denial with reason shows the unified copy',
+      (tester) async {
+        final source = interactSource(friend: true)
+          ..guestLayout = _bobLayout()
+          ..enterError = const HostRequestException(
+            Failure(
+              FailureCode.forbidden,
+              'host_absent',
+              details: {'reason': 'host_absent'},
+            ),
+          );
+        final page = await _Harness(source).connect(tester);
+        page.say('enter-home', {'spaceId': 'bob'});
+        await settle(tester);
+        expect(source.enters, [('bob', 'front')]);
+        expect(find.byKey(const Key('street3d-home-interior')), findsNothing);
+        expect(find.text('主人不在，稍后再试'), findsOneWidget);
+        expect(page.payloads('home'), isEmpty);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'cold start: queries currentJourney even when local journey is empty and restores the indoor visit',
+      (tester) async {
+        final source = interactSource(
+          friend: true,
+          objects: const [seat],
+          layoutVersion: 1,
+          generation: 3,
+        )
+          ..guestLayout = _bobLayout()
+          ..guestPositions = [
+            WorldPresenceRecord(
+              residentId: 'bob',
+              spaceId: 'bob',
+              x: 2,
+              y: 0,
+              z: 1,
+              motion: 'idle',
+              updatedAt: _now,
+              location: 'indoor',
+              cellId: 'living',
+            ),
+          ]
+          ..journeyValue = WorldJourney(
+            journeyId: 'j1',
+            residentId: 'alice',
+            hostOwnerId: 'bob',
+            location: 'indoor',
+            status: 'arrived',
+            updatedAt: _now,
+            visitId: 'visit-1',
+          )
+          ..recoveryValue = _recovery(
+            spaceId: 'bob',
+            generation: 3,
+            layoutVersion: 1,
+            selfSpace: 'bob',
+            x: 10.5,
+            z: -6.0,
+            cellId: 'living',
+          );
+        final page = await _Harness(source).connect(tester);
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 600));
+        await settle(tester);
+
+        expect(source.recoveryCalls, ['bob']);
+        expect(source.enters, contains(('bob', 'front')));
+        expect(find.byKey(const Key('street3d-home-interior')), findsOneWidget);
+        expect(find.text('阿青的家'), findsOneWidget);
+        final home = page.payloads('home').last;
+        // Lands on the host recovery safe point, not a client-invented position.
+        expect((home['safePoint'] as Map)['x'], 10.5);
+        expect((home['safePoint'] as Map)['z'], -6.0);
+        expect(home['generation'], 3);
+        expect(home['viewerId'], 'alice');
+        expect(home['hostSpaceId'], 'bob');
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'cold start: a visit ended by host restart is not re-entered',
+      (tester) async {
+        final source = interactSource(friend: true)
+          ..guestLayout = _bobLayout()
+          ..journeyValue = WorldJourney(
+            journeyId: 'j1',
+            residentId: 'alice',
+            hostOwnerId: 'bob',
+            location: 'indoor',
+            status: 'arrived',
+            updatedAt: _now,
+            visitId: 'visit-1',
+          )
+          ..recoveryValue = _recovery(
+            spaceId: 'bob',
+            generation: 4,
+            endedVisitIds: const ['visit-1'],
+            selfSpace: 'alice',
+            location: 'yard',
+          );
+        final page = await _Harness(source).connect(tester);
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 600));
+        await settle(tester);
+
+        expect(source.recoveryCalls, ['bob']);
+        expect(source.enters, isEmpty);
+        expect(page.payloads('home'), isEmpty);
+        expect(find.text('宿主已重启，已回到安全点'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'cold start: losing access exits with the reason instead of inventing an interior',
+      (tester) async {
+        final source = interactSource(friend: true)
+          ..guestLayout = _bobLayout()
+          ..journeyValue = WorldJourney(
+            journeyId: 'j1',
+            residentId: 'alice',
+            hostOwnerId: 'bob',
+            location: 'indoor',
+            status: 'arrived',
+            updatedAt: _now,
+            visitId: 'visit-1',
+          )
+          ..recoveryValue = _recovery(
+            spaceId: 'bob',
+            generation: 3,
+            selfSpace: 'bob',
+            x: 10.5,
+            z: -6.0,
+          )
+          ..enterError = const HostRequestException(
+            Failure(
+              FailureCode.forbidden,
+              'denied',
+              details: {'reason': 'blocked'},
+            ),
+          );
+        final page = await _Harness(source).connect(tester);
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 600));
+        await settle(tester);
+
+        expect(source.enters, contains(('bob', 'front')));
+        expect(page.payloads('home'), isEmpty);
+        expect(find.byKey(const Key('street3d-home-interior')), findsNothing);
+        expect(find.text('3D 街区'), findsOneWidget);
+        expect(find.text('已没有互动权限'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'door locked is authoritative: home/doors carry it and denial keeps the known revision',
+      (tester) async {
+        final source = interactSource(
+          doors: const [
+            WorldDoorState(doorId: 'front', state: 'locked', revision: 5),
+          ],
+        );
+        final page = await enterSelf(tester, source);
+        expect(page.payloads('home').single['doors'], [
+          {'doorId': 'front', 'state': 'locked', 'revision': 5},
+        ]);
+        expect(page.payloads('door-state'), [
+          {'doorId': 'front', 'state': 'locked', 'revision': 5},
+        ]);
+
+        // Opening a locked door is denied with a locked doorState (no revision):
+        // the known authoritative revision is kept and the reason is forwarded.
+        source.doorReply = const WorldDoorState(
+          doorId: 'front',
+          state: 'locked',
+          revision: 0,
+          reason: 'door_locked',
+        );
+        page.say('door-interact', {'doorId': 'front', 'open': true});
+        await settle(tester);
+        expect(source.doors, [('alice', 'front', true)]);
+        expect(page.payloads('door-state').last, {
+          'doorId': 'front',
+          'state': 'locked',
+          'revision': 5,
+          'reason': 'door_locked',
+        });
+
+        // The owner locking/unlocking is a real authoritative change with revision.
+        source.homeSync.acceptSnapshot(
+          _homeSnapshot(
+            seq: 5,
+            doors: const [
+              {'doorId': 'front', 'state': 'locked', 'revision': 6},
+            ],
+          ),
+        );
+        await settle(tester);
+        expect(page.payloads('door-state').last, {
+          'doorId': 'front',
+          'state': 'locked',
+          'revision': 6,
+        });
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+
+    testWidgets(
+      'offline cached home is read-only: interactions stay off and hints never fake occupancy',
+      (tester) async {
+        final repository = OfflineHomeRepository(
+          storage: _EmptyHomePersistence(),
+          selfId: 'alice',
+          ownAis: const [],
+        );
+        final source = _Source(_street(offline: true, furnished: true));
+        final page = await _Harness(
+          source,
+          homeRepository: repository,
+        ).connect(tester);
+        final config =
+            (page.payloads('hello-ack').single['config'] as Map);
+        expect(config['interactions'], false);
+
+        page.say('tap', {'kind': 'villa', 'id': 'alice'});
+        await settle(tester);
+        expect(find.text('我的家（离线）'), findsOneWidget);
+        expect(find.textContaining('离线只读：物件互动已停用'), findsOneWidget);
+        final home = page.payloads('home').single;
+        expect(home.containsKey('objects'), isFalse);
+        expect(home.containsKey('allowedInteractions'), isFalse);
+
+        page.say('interact', {
+          'requestId': 'req-1',
+          'action': 'light.toggle',
+          'objectId': 'light:living:ceiling',
+        });
+        await settle(tester);
+        expect(page.payloads('interact-state'), isEmpty);
+        expect(page.payloads('object-state'), isEmpty);
+        expect(find.text('离线只读：物件互动已停用'), findsWidgets);
         await tester.pumpWidget(const SizedBox());
       },
     );

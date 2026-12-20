@@ -1,4 +1,4 @@
-/// The app's half of the 3D street bridge, PROTOCOL.md v1.0 in
+/// The app's half of the 3D street bridge, PROTOCOL.md v1.9 in
 /// packages/jingyu_street3d_web: builds the envelopes the page expects and
 /// reads the ones it posts. Pure Dart; web/src/protocol.js is the page's half.
 library;
@@ -8,11 +8,108 @@ import 'dart:math' as math;
 
 import '../../net/world_api.dart';
 
-const street3dProtocolVersion = '1.0';
+const street3dProtocolVersion = '1.9';
 const street3dMaxSpaces = 12;
 const street3dMaxResidents = 8;
 const street3dMaxResidentsPerMessage = 32;
 const street3dMaxMessageBytes = 256 * 1024;
+
+/// R3/W5 交互物对象上限（与协议包 `maxWorldSnapshotObjects`/页面一致）。
+const street3dMaxObjects = 96;
+
+/// R3/W5 访客内景允许的交互范围：门/灯/座椅，绝不含 `item`（拿放）。
+const List<String> street3dVisitorInteractions = ['door', 'light', 'seat'];
+
+/// R3/W5 固定交互动作与状态枚举（与页面/宿主共用）。
+const Set<String> street3dInteractActions = {
+  'light.toggle',
+  'seat.sit',
+  'seat.stand',
+  'item.pick',
+  'item.place',
+};
+const Set<String> street3dObjectStates = {
+  'on',
+  'off',
+  'available',
+  'occupied',
+  'placed',
+  'held',
+};
+const Set<String> street3dInteractReasons = {
+  'room_not_found',
+  'object_not_found',
+  'seat_occupied',
+  'item_held',
+  'object_in_use',
+  'stale_object_revision',
+  'stale_layout',
+  'wrong_room',
+  'too_far',
+  'out_of_room',
+  'furniture_collision',
+  'door_zone_blocked',
+  'object_overlap',
+  'no_landing',
+  'already_seated',
+  'not_seated',
+  'not_holding',
+  'claim_expired',
+  'command_reused',
+  'indoor_requires_invitation',
+  'blocked',
+  'forbidden',
+  'host_absent',
+  'rate_limited',
+  // 客户端侧终态原因（断线/暂停/重载/离线/无宿主回应）；与宿主原因共用一张
+  // 文案表，`interact-state.reason` 页面只校验非空 ≤64。
+  'timeout',
+  'disconnect',
+  'pause',
+  'reload',
+  'offline',
+};
+
+/// R3/W5 统一拒绝/中断文案表（与页面 `objects.js` 的 REASON_TEXT 同口径）。
+///
+/// 交互回执、门锁、拜访/进入拒绝、断线/暂停/重载/重启提示都走这一张表，避免
+/// 各入口自造文案。未知原因回退到 [fallback]。
+String street3dReasonText(
+  String? reason, {
+  String fallback = '现在不能这样做',
+}) =>
+    switch (reason) {
+      'seat_occupied' => '这个座位刚有人坐下',
+      'item_held' => '有人正拿着它',
+      'object_in_use' => '动作进行中，请稍候',
+      'already_seated' => '已经坐下了',
+      'not_seated' => '现在没有坐着',
+      'not_holding' => '手里没有这个物件',
+      'stale_object_revision' || 'stale_layout' => '状态已变化，请重试',
+      'wrong_room' => '物件不在这个房间',
+      'too_far' => '离得太远',
+      'out_of_room' ||
+      'furniture_collision' ||
+      'door_zone_blocked' ||
+      'object_overlap' ||
+      'no_landing' ||
+      'room_not_found' => '这里放不下',
+      'object_not_found' => '找不到这个物件',
+      'claim_expired' => '占用已过期，请重试',
+      'command_reused' => '操作已失效，请重试',
+      'forbidden' => '没有权限做这个动作',
+      'indoor_requires_invitation' => '需要主人邀请才能进入',
+      'blocked' => '已没有互动权限',
+      'host_absent' => '主人不在，稍后再试',
+      'timeout' => '宿主没有回应，请重试',
+      'pause' => '已暂停，动作已取消',
+      'disconnect' => '连接中断，位置已冻结；30 秒内可重连',
+      'reload' => '页面重载，动作已取消',
+      'host_restart' => '宿主已重启，已回到安全点',
+      'door_locked' => '门已上锁',
+      'offline' => '离线只读：物件互动已停用',
+      _ => fallback,
+    };
 
 /// The page cuts longer name tags, so they are cut here first.
 const street3dMaxLabelLength = 32;
@@ -28,6 +125,8 @@ const street3dTelemetryWindowLimit = 120;
 const street3dSlotCount = 12;
 
 final _idPattern = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
+final _objectIdPattern = RegExp(r'^[A-Za-z0-9_.:-]{1,64}$');
+final _slotIdPattern = RegExp(r'^[A-Za-z0-9_.:@-]{1,64}$');
 
 /// Whether [id] can name a space or a resident on the page.
 bool isStreet3DId(String id) => _idPattern.hasMatch(id);
@@ -194,6 +293,7 @@ class Street3DHostMessages {
     int statsIntervalMs = 0,
     bool walk = false,
     bool adaptiveResolution = false,
+    bool interactions = false,
   }) => _encode('hello-ack', {
     'v': street3dProtocolVersion,
     'config': {
@@ -208,6 +308,10 @@ class Street3DHostMessages {
           ? 0
           : math.max(statsIntervalMs, street3dTelemetryIntervalMs),
       'adaptiveResolution': adaptiveResolution,
+      // W5：只有在线且宿主具备固定交互能力时才开启物件互动；页面在 false 时
+      // 禁用互动并提示「当前版本不支持物件互动」。显式写出（含 false），与
+      // adaptiveResolution 同口径，旧页面忽略未知键。
+      'interactions': interactions,
       if (walk) 'walk': true,
     },
   });
@@ -279,6 +383,118 @@ class Street3DHostMessages {
       'revision': ?revision,
       'pendingClose': ?pendingClose,
     });
+  }
+
+  /// v1.9 `interact-state`：一次页面固定动作请求的终态回执。
+  ///
+  /// 页面只按匹配的 `requestId` 落座/持物/移动；`status` 为 `completed` 或
+  /// `rejected`。`objectRevision`/`layoutVersion` 是页面校验旧回包的最低要求；
+  /// `generation`/`controlGen` 让页面丢弃旧代次的迟到回包。[reason] 取统一
+  /// 原因码（见 [street3dReasonText]）。
+  String interactState({
+    String? requestId,
+    required String commandId,
+    required String action,
+    required String objectId,
+    required String status,
+    String? reason,
+    String? state,
+    required int objectRevision,
+    String? claimId,
+    String? slotId,
+    WorldInteractLanding? landing,
+    required int layoutVersion,
+    int? generation,
+    int? controlGen,
+  }) {
+    if (requestId != null && !isHomeRenderableId(requestId)) {
+      throw ArgumentError('interact-state requestId is not a bounded home id');
+    }
+    if (!isHomeRenderableId(commandId)) {
+      throw ArgumentError('interact-state commandId is not a bounded home id');
+    }
+    if (!street3dInteractActions.contains(action)) {
+      throw ArgumentError('unknown interact action $action');
+    }
+    if (!_objectIdPattern.hasMatch(objectId)) {
+      throw ArgumentError('interact-state objectId is invalid');
+    }
+    if (status != 'completed' && status != 'rejected') {
+      throw ArgumentError('unknown interact status $status');
+    }
+    if (reason != null &&
+        (reason.isEmpty ||
+            reason.length > 64 ||
+            !street3dInteractReasons.contains(reason))) {
+      throw ArgumentError('unknown interact reason $reason');
+    }
+    if (state != null && !street3dObjectStates.contains(state)) {
+      throw ArgumentError('unknown object state $state');
+    }
+    if (objectRevision < 0 || layoutVersion < 0) {
+      throw ArgumentError('negative revision');
+    }
+    if (claimId != null && !isHomeRenderableId(claimId)) {
+      throw ArgumentError('interact-state claimId is invalid');
+    }
+    if (slotId != null && !_slotIdPattern.hasMatch(slotId)) {
+      throw ArgumentError('interact-state slotId is invalid');
+    }
+    if (generation != null && generation < 0) {
+      throw ArgumentError('negative interaction generation');
+    }
+    if (controlGen != null && controlGen < 0) {
+      throw ArgumentError('negative control generation');
+    }
+    if (status == 'completed' && state == null) {
+      throw ArgumentError('completed interact-state needs a state');
+    }
+    if (status == 'rejected' && reason == null) {
+      throw ArgumentError('rejected interact-state needs a reason');
+    }
+    return _encode('interact-state', {
+      'requestId': ?requestId,
+      'commandId': commandId,
+      'action': action,
+      'objectId': objectId,
+      'status': status,
+      'reason': ?reason,
+      'state': ?state,
+      'objectRevision': objectRevision,
+      'claimId': ?claimId,
+      'slotId': ?slotId,
+      'landing': ?landing?.toJson(),
+      'layoutVersion': layoutVersion,
+      'generation': ?generation,
+      'controlGen': ?controlGen,
+    });
+  }
+
+  /// v1.9 `object-state`：交互物全量快照（任何对象变化/恢复后下发）。
+  ///
+  /// 页面按 `generation`/`layoutVersion` 整帧丢弃旧快照，并按每个对象的
+  /// `revision` 防止单对象回退。空列表是合法的权威清空（例如恢复后无物件）。
+  String objectState({
+    required List<WorldObjectState> objects,
+    required int layoutVersion,
+    required int generation,
+  }) {
+    if (layoutVersion < 0 || generation < 0) {
+      throw ArgumentError('negative object-state generation');
+    }
+    // 超限或非法项在边界拒绝，绝不把半成品发给页面；调用方负责裁剪。
+    if (objects.length > street3dMaxObjects) {
+      throw ArgumentError('object-state has too many objects');
+    }
+    final json = _encode('object-state', {
+      'layoutVersion': layoutVersion,
+      'generation': generation,
+      'objects': [for (final object in objects) object.toJson()],
+    });
+    if (utf8.encode(json).length > street3dMaxMessageBytes) {
+      throw ArgumentError('object-state is larger than 256 KiB');
+    }
+    return json;
   }
 
   /// The whole street; the page removes villas missing from it. The first
@@ -385,9 +601,59 @@ class Street3DHostMessages {
     bool localDefault = false,
     String? roomId,
     List<WorldDoorState> doors = const <WorldDoorState>[],
+    List<WorldObjectState> objects = const <WorldObjectState>[],
+    WorldSafePoint? safePoint,
+    int? layoutVersion,
+    int? generation,
+    int? epoch,
+    int? controlGen,
+    String? hostSpaceId,
+    String? viewerId,
+    List<String>? allowedInteractions,
+    String? hostLabel,
   }) {
-    if (!isStreet3DId(selfId) || layout.spaceId != selfId) {
+    // R3/W5：经授权的访客室内载荷。只有三个访客字段同时给出才按访客处理；
+    // 自宅（relation=self）仍必须是本人空间，且不得夹带访客字段。
+    final visitor =
+        hostSpaceId != null || viewerId != null || allowedInteractions != null;
+    List<String>? scopes;
+    if (visitor) {
+      if (!isStreet3DId(selfId) ||
+          viewerId != selfId ||
+          hostSpaceId == null ||
+          !isStreet3DId(hostSpaceId) ||
+          hostSpaceId != layout.spaceId ||
+          hostSpaceId == selfId) {
+        throw ArgumentError('visitor home needs viewerId and the authorized space');
+      }
+      if (allowedInteractions == null || allowedInteractions.isEmpty) {
+        throw ArgumentError('visitor home needs allowedInteractions');
+      }
+      final seenScopes = <String>{};
+      scopes = [
+        for (final scope in allowedInteractions)
+          if (seenScopes.add(scope)) scope,
+      ];
+      if (scopes.any(
+        (scope) => scope != 'door' && scope != 'light' && scope != 'seat',
+      )) {
+        // 访客不得拿放（item）；页面/宿主同样拒绝。
+        throw ArgumentError('visitor allowedInteractions must be door/light/seat');
+      }
+    } else if (!isStreet3DId(selfId) || layout.spaceId != selfId) {
       throw ArgumentError('home layout must belong to selfId');
+    }
+    if (layoutVersion != null && layoutVersion < 0) {
+      throw ArgumentError('home layoutVersion is negative');
+    }
+    if (generation != null && generation < 0) {
+      throw ArgumentError('home generation is negative');
+    }
+    if (epoch != null && epoch < 0) {
+      throw ArgumentError('home epoch is negative');
+    }
+    if (controlGen != null && controlGen < 0) {
+      throw ArgumentError('home controlGen is negative');
     }
     final renderable = renderableHomeLayout(layout);
     if (roomId != null &&
@@ -395,31 +661,56 @@ class Street3DHostMessages {
       throw ArgumentError('home roomId must exist in the own layout');
     }
     final seen = <String>{};
-    final ownResidents = [
+    const ownRoles = {Street3DRole.self, Street3DRole.ownAi};
+    const visitorRoles = {
+      Street3DRole.self,
+      Street3DRole.ownAi,
+      Street3DRole.friend,
+      Street3DRole.visitor,
+    };
+    final allowedRoles = visitor ? visitorRoles : ownRoles;
+    final keptResidents = [
       for (final resident in residents)
-        if ((resident.role == Street3DRole.self ||
-                resident.role == Street3DRole.ownAi) &&
-            resident.record.spaceId == selfId &&
+        if (allowedRoles.contains(resident.role) &&
+            resident.record.spaceId == layout.spaceId &&
             isStreet3DId(resident.record.residentId) &&
             seen.add(resident.record.residentId))
           resident,
     ].take(street3dMaxResidents).toList(growable: false);
     // Same bounds as the page's home.doors reader: renderable, unique ids.
     final seenDoors = <String>{};
-    final ownDoors = [
+    final keptDoors = [
       for (final door in doors)
         if (isHomeRenderableId(door.doorId) && seenDoors.add(door.doorId)) door,
     ].take(64).toList(growable: false);
+    // R3/W5 对象全量：≤96，唯一 objectId；页面按 generation/layoutVersion 应用。
+    final seenObjects = <String>{};
+    final keptObjects = [
+      for (final object in objects)
+        if (isHomeRenderableId(object.objectId) &&
+            isHomeRenderableId(object.roomId) &&
+            seenObjects.add(object.objectId))
+          object,
+    ].take(street3dMaxObjects).toList(growable: false);
+    if (safePoint != null &&
+        (!safePoint.x.isFinite ||
+            !safePoint.z.isFinite ||
+            (safePoint.yaw != null && !safePoint.yaw!.isFinite))) {
+      throw ArgumentError('home safePoint is not finite');
+    }
+    final space = Street3DSpace(
+      layout: renderable,
+      label: visitor
+          ? (hostLabel ?? '好友的家')
+          : (localDefault ? '本机默认自宅（未保存）' : '我的家'),
+      relation: visitor ? Street3DRelation.friend : Street3DRelation.self,
+    );
     final json = _encode('home', {
-      'space': Street3DSpace(
-        layout: renderable,
-        label: localDefault ? '本机默认自宅（未保存）' : '我的家',
-        relation: Street3DRelation.self,
-      ).toJson(),
-      'residents': [for (final resident in ownResidents) resident.toJson()],
-      if (ownDoors.isNotEmpty)
+      'space': space.toJson(),
+      'residents': [for (final resident in keptResidents) resident.toJson()],
+      if (keptDoors.isNotEmpty)
         'doors': [
-          for (final door in ownDoors)
+          for (final door in keptDoors)
             {
               'doorId': door.doorId,
               'state': door.state,
@@ -428,6 +719,17 @@ class Street3DHostMessages {
               if (door.pendingClose) 'pendingClose': true,
             },
         ],
+      // W5 additive：只有调用方给出对象/版本时才写出，旧自宅形状保持不变。
+      if (keptObjects.isNotEmpty || layoutVersion != null || generation != null)
+        'objects': [for (final object in keptObjects) object.toJson()],
+      if (safePoint != null) 'safePoint': safePoint.toJson(),
+      'layoutVersion': ?layoutVersion,
+      'generation': ?generation,
+      'epoch': ?epoch,
+      'controlGen': ?controlGen,
+      if (visitor) 'viewerId': selfId,
+      if (visitor) 'hostSpaceId': hostSpaceId,
+      if (visitor) 'allowedInteractions': scopes,
       'localDefault': localDefault,
       'roomId': ?roomId,
     });
@@ -561,6 +863,7 @@ sealed class Street3DPageMessage {
         'enter-home' => Street3DEnterHome._fromPayload(payload),
         'door-interact' => Street3DDoorInteract._fromPayload(payload),
         'room-change' => Street3DRoomChange._fromPayload(payload),
+        'interact' => Street3DInteract._fromPayload(payload),
         'camera' => Street3DCamera._fromPayload(payload),
         'error' => Street3DPageError._fromPayload(payload),
         'stats' => Street3DStats._fromPayload(payload),
@@ -768,6 +1071,85 @@ final class Street3DDoorInteract extends Street3DPageMessage {
 
   final String doorId;
   final bool? open;
+}
+
+/// R3/W5 `interact`：页面请求一次固定动作（灯/坐/起/拿/放）。
+///
+/// 页面不发送 commandId：由 Flutter 生成并在重试时复用，作为宿主 HTTP 幂等键。
+/// `target` 只是落点提议；`expectedObjectRevision`/`layoutVersion` 是页面看到的
+/// 权威版本；`generation`/`controlGen` 是页面会话代次，用于丢弃旧代次请求。
+final class Street3DInteract extends Street3DPageMessage {
+  const Street3DInteract({
+    required this.requestId,
+    required this.action,
+    required this.objectId,
+    this.target,
+    this.expectedObjectRevision,
+    this.layoutVersion,
+    this.slotId,
+    this.generation,
+    this.controlGen,
+  });
+
+  factory Street3DInteract._fromPayload(Map<String, Object?> payload) {
+    final requestId = payload['requestId'];
+    if (requestId is! String || !isHomeRenderableId(requestId)) {
+      throw const _BadField('requestId');
+    }
+    final action = payload['action'];
+    if (action is! String || !street3dInteractActions.contains(action)) {
+      throw const _BadField('action');
+    }
+    final objectId = payload['objectId'];
+    if (objectId is! String || !_objectIdPattern.hasMatch(objectId)) {
+      throw const _BadField('objectId');
+    }
+    final rawTarget = payload['target'];
+    WorldInteractTarget? target;
+    if (rawTarget != null) {
+      try {
+        target = WorldInteractTarget.fromJson(rawTarget);
+      } on FormatException {
+        throw const _BadField('target');
+      }
+    }
+    int? optionalCount(String field) {
+      final raw = payload[field];
+      if (raw == null) return null;
+      if (raw is! int || raw < 0) throw _BadField(field);
+      return raw;
+    }
+
+    final slotId = payload['slotId'];
+    if (slotId != null &&
+        (slotId is! String || !_slotIdPattern.hasMatch(slotId))) {
+      throw const _BadField('slotId');
+    }
+    return Street3DInteract(
+      requestId: requestId,
+      action: action,
+      objectId: objectId,
+      target: target,
+      expectedObjectRevision: optionalCount('expectedObjectRevision'),
+      layoutVersion: optionalCount('layoutVersion'),
+      slotId: slotId as String?,
+      generation: optionalCount('generation'),
+      controlGen: optionalCount('controlGen'),
+    );
+  }
+
+  /// 页面会话内唯一的请求号（`req-1` 等）；回执按它匹配。
+  final String requestId;
+
+  /// `light.toggle | seat.sit | seat.stand | item.pick | item.place`。
+  final String action;
+  final String objectId;
+  final WorldInteractTarget? target;
+  final int? expectedObjectRevision;
+  final int? layoutVersion;
+  final String? slotId;
+  final int? generation;
+  final int? controlGen;
 }
 
 /// v1.6 optional `room-change`: player reports entering a different room cell.
@@ -1129,8 +1511,14 @@ final class Street3DStatsActions {
         final kind = _optString(s, 'kind');
         final ms = _optNumber(s, 'ms');
         if (kind == null || ms == null || ms < 0) continue;
-        if (!const {'input', 'door', 'tap', 'enter-home', 'room-change'}
-            .contains(kind)) {
+        if (!const {
+          'input',
+          'door',
+          'tap',
+          'enter-home',
+          'room-change',
+          'interact',
+        }.contains(kind)) {
           continue;
         }
         samples.add(Street3DActionSample(kind: kind, ms: ms));

@@ -689,4 +689,629 @@ void main() {
       );
     });
   });
+
+  group('R3/W5 交互 / 心跳 / 恢复 / 锁门', () {
+    late HttpServer server;
+    late HostConnection connection;
+    late WorldApi api;
+
+    setUp(() async {
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      connection = HostConnection(
+        Uri.parse('http://127.0.0.1:${server.port}'),
+        'fixture',
+      );
+      api = WorldApi(connection);
+    });
+
+    tearDown(() async {
+      await connection.close();
+      await server.close(force: true);
+    });
+
+    test('interact POSTs the exact whitelist body and parses success/rejection', () async {
+      final requests = <(String, String, Map<String, Object?>?)>[];
+      server.listen((r) async {
+        final raw = await utf8.decoder.bind(r).join();
+        requests.add((
+          r.method,
+          r.uri.path,
+          raw.isEmpty ? null : jsonDecode(raw) as Map<String, Object?>,
+        ));
+        switch (requests.length) {
+          case 1:
+            r.response.write(
+              jsonEncode({
+                'commandId': 'w5-1',
+                'action': 'seat.sit',
+                'objectId': 'furn:seat-1',
+                'objectRevision': 4,
+                'state': 'occupied',
+                'phase': 'completed',
+                'claimId': 'claim-1',
+                'landing': {
+                  'roomId': 'ldk',
+                  'x': 1.5,
+                  'z': -2.0,
+                  'yaw': 0.25,
+                },
+                'layoutVersion': 2,
+                'duplicate': true,
+              }),
+            );
+          case 2:
+            r.response.statusCode = 409;
+            r.response.write(
+              jsonEncode({
+                'error': 'conflict',
+                'reason': 'seat_occupied',
+                'objectRevision': 3,
+                'layoutVersion': 2,
+              }),
+            );
+          default:
+            r.response.statusCode = 403;
+            r.response.write(
+              jsonEncode({'error': 'forbidden', 'reason': 'blocked'}),
+            );
+        }
+        await r.response.close();
+      });
+
+      final done = await api.interact(
+        spaceId: 'alice',
+        commandId: 'w5-1',
+        action: 'seat.sit',
+        objectId: 'furn:seat-1',
+        slotId: '0',
+        expectedObjectRevision: 1,
+        layoutVersion: 2,
+        target: const WorldInteractTarget(x: 1.5, z: -2.0, yaw: 0.25),
+      );
+      expect(done.completed, isTrue);
+      expect(done.commandId, 'w5-1');
+      expect(done.action, 'seat.sit');
+      expect(done.objectId, 'furn:seat-1');
+      expect(done.state, 'occupied');
+      expect(done.objectRevision, 4);
+      expect(done.layoutVersion, 2);
+      expect(done.claimId, 'claim-1');
+      expect(done.landing?.roomId, 'ldk');
+      expect(done.landing?.x, 1.5);
+      expect(done.landing?.z, -2.0);
+      expect(done.landing?.yaw, 0.25);
+      expect(done.duplicate, isTrue);
+      expect(done.reason, isNull);
+
+      // Exact route and body: slotId is a page-side hint and is NOT sent (PR1's
+      // request whitelist has no slotId; the host derives the slot itself).
+      expect(requests.single.$1, 'POST');
+      expect(
+        requests.single.$2,
+        Routes.worldInteractions.replaceFirst('{spaceId}', 'alice'),
+      );
+      expect(requests.single.$3, {
+        'commandId': 'w5-1',
+        'action': 'seat.sit',
+        'objectId': 'furn:seat-1',
+        'expectedObjectRevision': 1,
+        'layoutVersion': 2,
+        'target': {'x': 1.5, 'z': -2.0, 'yaw': 0.25},
+      });
+
+      // 409 seat_occupied: parsed as a rejected receipt with host versions.
+      final occupied = await api.interact(
+        spaceId: 'alice',
+        commandId: 'w5-1',
+        action: 'seat.sit',
+        objectId: 'furn:seat-1',
+      );
+      expect(occupied.completed, isFalse);
+      expect(occupied.reason, 'seat_occupied');
+      expect(occupied.objectRevision, 3);
+      expect(occupied.layoutVersion, 2);
+
+      // 403 blocked: parsed, not thrown.
+      final blocked = await api.interact(
+        spaceId: 'alice',
+        commandId: 'w5-1',
+        action: 'seat.sit',
+        objectId: 'furn:seat-1',
+      );
+      expect(blocked.completed, isFalse);
+      expect(blocked.reason, 'blocked');
+      expect(blocked.objectRevision, isNull);
+      expect(requests, hasLength(3));
+      // Absent optional fields are omitted from the body.
+      expect(requests[1].$3, {
+        'commandId': 'w5-1',
+        'action': 'seat.sit',
+        'objectId': 'furn:seat-1',
+      });
+    });
+
+    test('interact validation rejects bad input before any request', () async {
+      var calls = 0;
+      server.listen((r) async {
+        calls += 1;
+        await r.drain<void>();
+        await r.response.close();
+      });
+      final bad = <Future<Object?> Function()>[
+        () => api.interact(
+          spaceId: 'alice',
+          commandId: 'w5-1',
+          action: 'jump',
+          objectId: 'furn:seat-1',
+        ),
+        () => api.interact(
+          spaceId: 'alice',
+          commandId: 'w5-1',
+          action: 'seat.sit',
+          objectId: 'bad object',
+        ),
+        () => api.interact(
+          spaceId: 'alice',
+          commandId: '',
+          action: 'seat.sit',
+          objectId: 'furn:seat-1',
+        ),
+        () => api.interact(
+          spaceId: 'alice',
+          commandId: 'w5-1',
+          action: 'seat.sit',
+          objectId: 'furn:seat-1',
+          slotId: 'bad slot',
+        ),
+        () => api.interact(
+          spaceId: 'alice',
+          commandId: 'w5-1',
+          action: 'seat.sit',
+          objectId: 'furn:seat-1',
+          expectedObjectRevision: -1,
+        ),
+        () => api.interact(
+          spaceId: 'alice',
+          commandId: 'w5-1',
+          action: 'seat.sit',
+          objectId: 'furn:seat-1',
+          layoutVersion: -1,
+        ),
+      ];
+      for (final call in bad) {
+        await expectLater(call(), throwsFormatException);
+      }
+      expect(calls, 0);
+    });
+
+    test('interact heartbeat renews claims and maps 409 claim_expired', () async {
+      final bodies = <Map<String, Object?>?>[];
+      server.listen((r) async {
+        final raw = await utf8.decoder.bind(r).join();
+        bodies.add(raw.isEmpty ? null : jsonDecode(raw) as Map<String, Object?>);
+        if (bodies.length == 1) {
+          r.response.write(
+            jsonEncode({
+              'claims': [
+                {
+                  'claimId': 'claim-1',
+                  'objectId': 'furn:seat-1',
+                  'leaseExpiresAt': '2026-12-20T12:00:00.000Z',
+                  'objectRevision': 4,
+                },
+              ],
+              'layoutVersion': 2,
+            }),
+          );
+        } else {
+          r.response.statusCode = 409;
+          r.response.write(
+            jsonEncode({
+              'error': 'conflict',
+              'reason': 'claim_expired',
+              'layoutVersion': 2,
+            }),
+          );
+        }
+        await r.response.close();
+      });
+
+      final renewed = await api.interactHeartbeat(
+        spaceId: 'alice',
+        claimIds: const ['claim-1'],
+      );
+      expect(renewed.expired, isFalse);
+      expect(renewed.layoutVersion, 2);
+      expect(renewed.claims.single.claimId, 'claim-1');
+      expect(renewed.claims.single.objectId, 'furn:seat-1');
+      expect(renewed.claims.single.objectRevision, 4);
+      expect(
+        renewed.claims.single.leaseExpiresAt,
+        DateTime.utc(2026, 12, 20, 12),
+      );
+      expect(bodies.single, {
+        'claimIds': ['claim-1'],
+      });
+
+      final expired = await api.interactHeartbeat(spaceId: 'alice');
+      expect(expired.expired, isTrue);
+      expect(expired.claims, isEmpty);
+      expect(expired.layoutVersion, 2);
+      expect(bodies[1], <String, Object?>{});
+    });
+
+    test('interact heartbeat validates claim ids and paths locally', () async {
+      var calls = 0;
+      server.listen((r) async {
+        calls += 1;
+        await r.drain<void>();
+        await r.response.close();
+      });
+      await expectLater(
+        api.interactHeartbeat(spaceId: 'alice', claimIds: const []),
+        throwsFormatException,
+      );
+      await expectLater(
+        api.interactHeartbeat(
+          spaceId: 'alice',
+          claimIds: [for (var i = 0; i < 17; i++) 'c$i'],
+        ),
+        throwsFormatException,
+      );
+      await expectLater(
+        api.interactHeartbeat(spaceId: 'alice', claimIds: const ['']),
+        throwsFormatException,
+      );
+      expect(calls, 0);
+    });
+
+    test('recovery GETs /recovery and parses self, ended visits and journeys', () async {
+      final requests = <(String, String)>[];
+      server.listen((r) async {
+        requests.add((r.method, r.uri.path));
+        r.response.write(
+          jsonEncode({
+            'spaceId': 'bob',
+            'epoch': 'ep-1',
+            'generation': 3,
+            'recoveredAt': '2026-12-20T12:00:00.000Z',
+            'restarted': true,
+            'self': {
+              'residentId': 'alice',
+              'spaceId': 'bob',
+              'x': 10.5,
+              'y': 0,
+              'z': -6.0,
+              'roomId': 'foyer',
+              'cellId': 'foyer',
+              'location': 'indoor',
+              'motion': 'idle',
+            },
+            'endedVisitIds': ['visit-1'],
+            'journeys': [
+              {'journeyId': 'j1', 'status': 'arrived'},
+              {
+                'journeyId': 'j2',
+                'status': 'returning',
+                'destinationRoomId': 'ldk',
+              },
+            ],
+            'layoutVersion': 2,
+          }),
+        );
+        await r.response.close();
+      });
+
+      final snapshot = await api.recovery('bob');
+      expect(snapshot.spaceId, 'bob');
+      expect(snapshot.epoch, 'ep-1');
+      expect(snapshot.generation, 3);
+      expect(snapshot.recoveredAt, DateTime.utc(2026, 12, 20, 12));
+      expect(snapshot.restarted, isTrue);
+      expect(snapshot.self.residentId, 'alice');
+      expect(snapshot.self.spaceId, 'bob');
+      expect(snapshot.self.x, 10.5);
+      expect(snapshot.self.z, -6.0);
+      expect(snapshot.self.roomId, 'foyer');
+      expect(snapshot.self.cellId, 'foyer');
+      expect(snapshot.self.location, 'indoor');
+      expect(snapshot.self.toSafePoint().x, 10.5);
+      expect(snapshot.endedVisitIds, ['visit-1']);
+      expect(snapshot.journeys.map((j) => j.journeyId).toList(), ['j1', 'j2']);
+      expect(snapshot.journeys.last.destinationRoomId, 'ldk');
+      expect(snapshot.layoutVersion, 2);
+      expect(requests.single.$1, 'GET');
+      expect(
+        requests.single.$2,
+        Routes.worldSpaceRecovery.replaceFirst('{spaceId}', 'bob'),
+      );
+    });
+
+    test('recovery rejects malformed shapes', () async {
+      server.listen((r) async {
+        await r.drain<void>();
+        r.response.write(jsonEncode({'spaceId': 'bob', 'epoch': 'ep'}));
+        await r.response.close();
+      });
+      await expectLater(api.recovery('bob'), throwsFormatException);
+    });
+
+    test('interactDoor supports locked and keeps 403 denial semantics', () async {
+      final bodies = <Map<String, Object?>?>[];
+      server.listen((r) async {
+        final raw = await utf8.decoder.bind(r).join();
+        bodies.add(raw.isEmpty ? null : jsonDecode(raw) as Map<String, Object?>);
+        if (bodies.length == 1) {
+          r.response.write(
+            jsonEncode({
+              'doorState': {
+                'doorId': 'front',
+                'state': 'locked',
+                'revision': 7,
+              },
+            }),
+          );
+        } else {
+          r.response.statusCode = 403;
+          r.response.write(
+            jsonEncode({
+              'error': 'door_locked',
+              'doorState': {'doorId': 'front', 'state': 'locked'},
+              'reason': 'forbidden',
+            }),
+          );
+        }
+        await r.response.close();
+      });
+
+      final locked = await api.interactDoor(
+        spaceId: 'alice',
+        doorId: 'front',
+        locked: true,
+        expectedRevision: 6,
+        commandId: 'door-1',
+      );
+      expect(locked.state, 'locked');
+      expect(locked.revision, 7);
+      expect(bodies.single, {
+        'locked': true,
+        'expectedRevision': 6,
+        'commandId': 'door-1',
+      });
+
+      final denied = await api.interactDoor(
+        spaceId: 'alice',
+        doorId: 'front',
+        locked: true,
+      );
+      expect(denied.state, 'locked');
+      expect(denied.revision, 0);
+      expect(denied.reason, 'forbidden');
+
+      // open and locked are mutually exclusive locally.
+      await expectLater(
+        api.interactDoor(spaceId: 'alice', doorId: 'front', open: true, locked: true),
+        throwsFormatException,
+      );
+      expect(bodies, hasLength(2));
+    });
+
+    test('enterHome parses additive objects, layoutVersion and generation', () async {
+      server.listen((r) async {
+        await r.drain<void>();
+        r.response.write(
+          jsonEncode({
+            ..._homeEntry(),
+            'epoch': 'ep-1',
+            'seq': 3,
+            'tServer': 1000,
+            'frozen': false,
+            'objects': [
+              {
+                'objectId': 'light:living:ceiling',
+                'kind': 'light',
+                'roomId': 'living',
+                'revision': 0,
+                'state': 'on',
+              },
+              {
+                'objectId': 'furn:seat-1',
+                'kind': 'seat',
+                'roomId': 'living',
+                'revision': 2,
+                'state': 'occupied',
+                'occupiedBySelf': true,
+              },
+              {
+                'objectId': 'furn:item-1',
+                'kind': 'item',
+                'roomId': 'living',
+                'revision': 1,
+                'state': 'placed',
+                'x': 1.5,
+                'z': -2.0,
+                'yaw': 0.5,
+              },
+            ],
+            'layoutVersion': 2,
+            'generation': 3,
+          }),
+        );
+        await r.response.close();
+      });
+      final entry = await api.enterHome(spaceId: 'alice');
+      expect(entry.objects, hasLength(3));
+      expect(entry.objects[1].occupiedBySelf, isTrue);
+      expect(entry.objects[2].x, 1.5);
+      expect(entry.layoutVersion, 2);
+      expect(entry.generation, 3);
+    });
+
+    test('enterHome rejects malformed additive objects/versions', () async {
+      var mode = 0;
+      server.listen((r) async {
+        mode += 1;
+        await r.drain<void>();
+        r.response.write(
+          jsonEncode({
+            ..._homeEntry(),
+            if (mode == 1)
+              'objects': [
+                {'objectId': 'bad object', 'kind': 'light'},
+              ]
+            else
+              'generation': -1,
+          }),
+        );
+        await r.response.close();
+      });
+      await expectLater(api.enterHome(spaceId: 'alice'), throwsFormatException);
+      await expectLater(api.enterHome(spaceId: 'alice'), throwsFormatException);
+    });
+  });
+
+  group('R3/W5 DTO strictness', () {
+    test('WorldSnapshot reads objects/generation and rejects revoked objects', () {
+      final snap = WorldSnapshot.fromJson({
+        'spaceId': 'alice',
+        'epoch': 'ep-1',
+        'seq': 8,
+        'tServer': 1300,
+        'full': true,
+        'home': true,
+        'residents': <Object?>[],
+        'objects': [
+          {
+            'objectId': 'light:ldk:ceiling',
+            'kind': 'light',
+            'roomId': 'ldk',
+            'revision': 1,
+            'state': 'on',
+          },
+          {
+            'objectId': 'furn:seat-1',
+            'kind': 'seat',
+            'roomId': 'ldk',
+            'revision': 2,
+            'state': 'occupied',
+            'occupiedBySelf': true,
+          },
+        ],
+        'generation': 4,
+      });
+      expect(snap.hasObjects, isTrue);
+      expect(snap.generation, 4);
+      expect(snap.objects, hasLength(2));
+      expect(snap.objects.last.occupiedBySelf, isTrue);
+
+      // Old host frame: no objects key → hasObjects false, generation null.
+      final legacy = WorldSnapshot.fromJson({
+        'spaceId': 'alice',
+        'epoch': 'ep-1',
+        'seq': 9,
+        'tServer': 1301,
+        'residents': <Object?>[],
+      });
+      expect(legacy.hasObjects, isFalse);
+      expect(legacy.objects, isEmpty);
+      expect(legacy.generation, isNull);
+
+      final base = <String, Object?>{
+        'spaceId': 'alice',
+        'epoch': 'ep-1',
+        'seq': 10,
+        'tServer': 1302,
+        'full': true,
+        'residents': <Object?>[],
+      };
+      // Revoked frames must not carry objects.
+      expect(
+        () => WorldSnapshot.fromJson({
+          ...base,
+          'revoked': true,
+          'reason': 'blocked',
+          'objects': <Object?>[],
+        }),
+        throwsFormatException,
+      );
+      // Unknown object keys / bad state / bad revision / flag mismatch rejected.
+      for (final object in <Map<String, Object?>>[
+        {
+          'objectId': 'light:ldk:ceiling',
+          'kind': 'light',
+          'roomId': 'ldk',
+          'revision': 0,
+          'state': 'on',
+          'extra': 1,
+        },
+        {
+          'objectId': 'light:ldk:ceiling',
+          'kind': 'light',
+          'roomId': 'ldk',
+          'revision': 0,
+          'state': 'occupied',
+        },
+        {
+          'objectId': 'furn:seat-1',
+          'kind': 'seat',
+          'roomId': 'ldk',
+          'revision': -1,
+          'state': 'available',
+        },
+        {
+          'objectId': 'furn:seat-1',
+          'kind': 'seat',
+          'roomId': 'ldk',
+          'revision': 0,
+          'state': 'available',
+          'occupiedBySelf': true,
+        },
+        {
+          'objectId': 'light:ldk:ceiling',
+          'kind': 'light',
+          'roomId': 'ldk',
+          'revision': 0,
+          'state': 'on',
+          'x': 1,
+        },
+        {
+          'objectId': 'furn:item-1',
+          'kind': 'item',
+          'roomId': 'ldk',
+          'revision': 0,
+          'state': 'placed',
+          'x': 1,
+        },
+      ]) {
+        expect(
+          () => WorldSnapshot.fromJson({
+            ...base,
+            'objects': [object],
+          }),
+          throwsFormatException,
+          reason: '$object',
+        );
+      }
+      expect(
+        () => WorldSnapshot.fromJson({...base, 'generation': -1}),
+        throwsFormatException,
+      );
+      expect(
+        () => WorldSnapshot.fromJson({
+          ...base,
+          'objects': [
+            for (var i = 0; i < 97; i++)
+              {
+                'objectId': 'furn:item-$i',
+                'kind': 'item',
+                'roomId': 'ldk',
+                'revision': 0,
+                'state': 'placed',
+              },
+          ],
+        }),
+        throwsFormatException,
+      );
+    });
+  });
 }
