@@ -117,11 +117,13 @@ class _Source
   Future<WorldJourney> startVisit({
     required String hostOwnerId,
     required Map<String, Object?> graph,
+    String location = 'yard',
+    String? invitationToken,
   }) async => WorldJourney(
     journeyId: 'j1',
     residentId: 'alice',
     hostOwnerId: hostOwnerId,
-    location: 'yard',
+    location: location,
     status: 'en_route',
     updatedAt: _now,
   );

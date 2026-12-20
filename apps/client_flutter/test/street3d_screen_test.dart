@@ -667,7 +667,7 @@ Map<String, Object?> _homeSnapshot({
   'home': true,
   'residents': residents,
   'doors': doors,
-  if (objects != null) 'objects': objects,
+  'objects': ?objects,
   'generation': ?generation,
   if (frozen) 'frozen': true,
   'frozenSince': ?frozenSince,
