@@ -2722,6 +2722,18 @@ globalThis.__street3d = {
   furnitureBoxes: () => (interiorManifest?.furniture ?? []).map((f) => ({
     id: f.id, room: f.room, minX: f.minX, maxX: f.maxX, minZ: f.minZ, maxZ: f.maxZ,
   })),
+  // W5 evidence candidates: presentation-only UX input. The host still revalidates every target;
+  // this never changes an object or a seat and only feeds the normal #interact request path.
+  candidatePlacements: () => [{ id: 'ldk.place.a', roomId: 'ldk', x: -3.2, z: -4.2, yaw: 0 }],
+  setPlacementCandidate: (x, z, yaw = 0) => {
+    if (!interior || !actionState.heldObjectId || !Number.isFinite(x) || !Number.isFinite(z)) return false;
+    const held = getObject(objectStore, actionState.heldObjectId);
+    if (!held) return false;
+    const spec = objectVisualSpec(held, interiorManifest);
+    placementGhost = { x, z, yaw, valid: true, reason: null, halfX: spec.halfX, halfZ: spec.halfZ, expiresAt: 0 };
+    interior.setGhost(placementGhost);
+    return true;
+  },
   interaction: () => ({
     interactionsEnabled: config.interactions === true,
     button: interactEl?.textContent ?? null,

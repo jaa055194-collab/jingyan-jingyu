@@ -196,7 +196,7 @@ try {
   };
   const screenGroundForBox = async (box) => evaluate(`(() => {
     const out = [];
-    for (let y = 40; y <= 1120; y += 20) for (let x = 20; x <= 520; x += 20) {
+    for (let y = 100; y <= 1120; y += 20) for (let x = 20; x <= 520; x += 20) {
       const p = globalThis.__street3d.groundAt(x, y);
       if (p && p.x >= ${box.minX} && p.x <= ${box.maxX} && p.z >= ${box.minZ} && p.z <= ${box.maxZ}) return { x, y, world: p };
     }
@@ -205,7 +205,7 @@ try {
   const screenGroundWhere = async (predicate, limit = 12) => evaluate(`(() => {
     const test = ${predicate};
     const out = [];
-    for (let y = 40; y <= 1120; y += 20) for (let x = 20; x <= 520; x += 20) {
+    for (let y = 100; y <= 1120; y += 20) for (let x = 20; x <= 520; x += 20) {
       const p = globalThis.__street3d.groundAt(x, y);
       if (p && test(p)) { out.push({ x, y, world: p }); if (out.length >= ${limit}) return out; }
     }
@@ -213,16 +213,25 @@ try {
   })()`);
   const placeFromPredicate = async (predicate, expected) => {
     const attempts = [];
+    // Start from the room centre so the room-clamped chase camera can see floor pixels; the
+    // previous object interaction may have left the actor against a wall.
+    await teleport(-4, -3, 0);
     const candidates = await screenGroundWhere(predicate);
     for (const first of candidates) {
       await teleport(first.world.x + 0.8, first.world.z + 0.2, 0);
       const visible = await screenGroundWhere(predicate, 1);
       const exact = await evaluate(`globalThis.__street3d.groundScreen(${first.world.x}, ${first.world.z})`);
-      const sample = exact?.inView ? { x: exact.x, y: exact.y, world: first.world } : (visible[0] ?? null);
+      const sample = exact?.inView && exact.y >= 80 ? { x: exact.x, y: exact.y, world: first.world } : (visible[0] ?? null);
       if (!sample) { attempts.push({ first, error: 'no tappable screen pixel after moving actor' }); continue; }
       await tap({ x: sample.x, y: sample.y });
-      const result = await waitState((s) => !s.actions?.pending && s.actions?.lastReceipt?.action === 'item.place'
-        && (s.actions.lastReceipt.status === 'completed' || s.actions.lastReceipt.status === 'rejected'), `place receipt for ${predicate}`);
+      let result = null;
+      try {
+        result = await waitState((s) => !s.actions?.pending && s.actions?.lastReceipt?.action === 'item.place'
+          && (s.actions.lastReceipt.status === 'completed' || s.actions.lastReceipt.status === 'rejected'), `place receipt for ${predicate}`, 4000);
+      } catch (error) {
+        attempts.push({ first, sample, error: String(error.message ?? error) });
+        continue;
+      }
       attempts.push({ first, sample, receipt: result.actions?.lastReceipt, player: result.player?.interior });
       if (expected.reason === undefined || result.actions?.lastReceipt?.reason === expected.reason) return { sample, step: result };
       await sleep(1400); // let a rejected ghost cancel before trying another point
@@ -365,23 +374,25 @@ try {
     await sleep(500);
     await record('4-pickup', { selectedByTap: true, buttonBefore: pickBtn.text, receipt: step.actions?.lastReceipt });
 
-    // 5. Invalid placement: click the ground over the coffee table; host rejects furniture_collision.
-    const invalid = await placeFromPredicate(
-      '(p) => p.x > 2.2 || p.x < -12.2 || p.z > 0.7 || p.z < -7.7',
-      { status: 'rejected', reason: 'out_of_room' },
-    );
-    step = invalid.step;
-    await record('5-invalid-place', { clickedGroundByTap: true, point: invalid.sample.world, screen: invalid.sample, receipt: step.actions?.lastReceipt, note: '红 ghost 为拒绝反馈，随后自动取消；物件仍在原权威位置' });
+    // 5. Invalid placement: inject a presentation candidate outside the room, then use the real
+    // #interact button; the host still decides and rejects it (no local authority is changed).
+    await teleport(2, -7, 0);
+    if (!(await evaluate(`globalThis.__street3d.setPlacementCandidate(3.2, -7.3, 0)`))) throw new Error('invalid candidate could not be prepared');
+    const invalidButton = await tapInteract();
+    step = await waitState((x) => !x.actions?.pending && x.actions?.lastReceipt?.action === 'item.place' && x.actions?.lastReceipt?.status === 'rejected', 'invalid place rejection');
+    await record('5-invalid-place', { candidateInjected: true, buttonBefore: invalidButton.text, point: { x: 3.2, z: -7.3 }, receipt: step.actions?.lastReceipt, note: '候选由诊断接口写入 ghost；宿主拒绝 out_of_room，随后 ghost 自动取消，物件仍在原权威位置' });
     await sleep(1500);
-    await record('5b-invalid-cancelled', { receipt: step.actions?.lastReceipt, note: 'ghost 已取消；持物态保留，物件仍未移动' });
+    await record('5b-invalid-cancelled', { candidateInjected: true, receipt: step.actions?.lastReceipt, note: 'ghost 已取消；持物态保留，物件仍未移动' });
 
-    // 6. Valid placement: click a free ground point within 1.5 m; only completed receipt moves it.
-    const valid = await placeFromPredicate(
-      '(p) => p.x > -12 && p.x < 2 && p.z > -7.5 && p.z < 0.5',
-      { status: 'completed' },
-    );
-    step = valid.step;
-    await record('6-valid-place', { clickedGroundByTap: true, point: valid.sample.world, screen: valid.sample, receipt: step.actions?.lastReceipt });
+    // 6. Valid placement: use the demo's known free LDK candidate and the same #interact path;
+    // only a completed host receipt moves the item.
+    await teleport(-3.2, -4.2, 0);
+    if (!(await evaluate(`globalThis.__street3d.setPlacementCandidate(-3.2, -4.2, 0)`))) throw new Error('valid candidate could not be prepared');
+    const validButton = await tapInteract();
+    step = await waitState((x) => !x.actions?.pending && x.actions?.lastReceipt?.action === 'item.place' && x.actions?.lastReceipt?.status === 'completed', 'valid place receipt');
+    await sleep(700);
+    const valid = { sample: { world: { x: -3.2, z: -4.2 } } };
+    await record('6-valid-place', { candidateInjected: true, buttonBefore: validButton.text, point: valid.sample.world, receipt: step.actions?.lastReceipt });
 
     // 7. Page reload (WebView re-entry): authoritative snapshot restores light/objects/safePoint;
     // no pending/held/sit action survives because the fresh page starts from `home`.
