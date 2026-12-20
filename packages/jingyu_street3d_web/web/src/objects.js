@@ -265,9 +265,13 @@ export function objectVisualSpec(object, manifest = null) {
   };
 }
 
+/** Player visibility must survive a VRM refresh while the local player is inside an interior. */
+export function playerVisualVisible(sceneMode, hasInteriorPlayer) {
+  return sceneMode === 'street' || (sceneMode === 'home' && hasInteriorPlayer === true);
+}
+
 /** Quality-bounded local light and emissive values for a light object (no post-processing). */
-export function lightVisualProfile(quality, on) {
-  const intensity = { low: 1.0, mid: 3.0, high: 6.0 }[quality] ?? 6.0;
+export function lightVisualProfile(quality, on) {  const intensity = { low: 1.0, mid: 3.0, high: 6.0 }[quality] ?? 6.0;
   return {
     on: on === true,
     intensity: on === true ? intensity : 0,

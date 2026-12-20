@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   actionForObject, applyInteraction, createObjectStore, getObject, lightVisualProfile, listObjects,
-  objectFlags, objectVisualSpec, preflightPlacement, reasonText, replaceObjects, restoreSafePoint,
+  objectFlags, objectVisualSpec, playerVisualVisible, preflightPlacement, reasonText, replaceObjects, restoreSafePoint,
 } from '../web/src/objects.js';
 
 const light = (extra = {}) => ({ objectId: 'light:ldk:ceiling', kind: 'light', roomId: 'ldk', revision: 1, state: 'off', ...extra });
@@ -130,5 +130,12 @@ describe('placement preflight and safe-point restoration', () => {
     assert.equal(lightVisualProfile('high', false).intensity, 0);
     assert.ok(lightVisualProfile('low', true).intensity < lightVisualProfile('mid', true).intensity);
     assert.ok(lightVisualProfile('mid', true).intensity < light.intensity);
+  });
+
+  test('a VRM refresh keeps the local player visible inside an interior', () => {
+    assert.equal(playerVisualVisible('street', false), true);
+    assert.equal(playerVisualVisible('home', true), true);
+    assert.equal(playerVisualVisible('home', false), false);
+    assert.equal(playerVisualVisible('street', true), true);
   });
 });

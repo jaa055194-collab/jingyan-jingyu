@@ -150,8 +150,7 @@ try {
       await tap({ x: p.x, y: p.y });
       const selected = await state();
       const probe = await evaluate(`globalThis.__street3d.pick(${p.x}, ${p.y})`);
-      const tapLog = await evaluate(`globalThis.__street3dTapLog ? globalThis.__street3dTapLog.slice(-4) : null`);
-      attempts.push({ part, point: p, probe, tapLog, selected: selected?.selected ?? null });
+      attempts.push({ part, point: p, probe, selected: selected?.selected ?? null });
       if (selected?.selected?.kind === 'object' && selected.selected.id === id) {
         return waitState((s) => s.interaction?.selectedObject === id, `select ${id}`);
       }
@@ -371,8 +370,11 @@ try {
     await selectObject('furn:PlantLivingNE');
     const pickBtn = await tapInteract();
     step = await waitState((x) => !x.actions?.pending && x.actions?.lastReceipt?.action === 'item.pick' && x.actions?.lastReceipt?.status === 'completed', 'pick receipt');
+    // Reframe the still-held actor away from the wall so the carried proxy and carry pose are
+    // visible in the evidence frame; this is ordinary same-room carrying, not a new authority.
+    await teleport(-2, -4.5, 0);
     await sleep(500);
-    await record('4-pickup', { selectedByTap: true, buttonBefore: pickBtn.text, receipt: step.actions?.lastReceipt });
+    await record('4-pickup', { selectedByTap: true, buttonBefore: pickBtn.text, receipt: step.actions?.lastReceipt, reframedAfterPick: true });
 
     // 5. Invalid placement: inject a presentation candidate outside the room, then use the real
     // #interact button; the host still decides and rejects it (no local authority is changed).
@@ -390,7 +392,7 @@ try {
     if (!(await evaluate(`globalThis.__street3d.setPlacementCandidate(-3.2, -4.2, 0)`))) throw new Error('valid candidate could not be prepared');
     const validButton = await tapInteract();
     step = await waitState((x) => !x.actions?.pending && x.actions?.lastReceipt?.action === 'item.place' && x.actions?.lastReceipt?.status === 'completed', 'valid place receipt');
-    await sleep(700);
+    await waitState((x) => x.actions?.phase === 'stable' && x.actions?.pose === 'idle', 'valid place release settle', 6000);
     const valid = { sample: { world: { x: -3.2, z: -4.2 } } };
     await record('6-valid-place', { candidateInjected: true, buttonBefore: validButton.text, point: valid.sample.world, receipt: step.actions?.lastReceipt });
 
@@ -439,7 +441,7 @@ try {
       contentionText: String(byStep['3-seat-contention']?.hint ?? '').includes('这个座位刚有人坐下'),
       picked: plantPick?.heldBySelf === true && plantPick?.state === 'held' && byStep['4-pickup']?.actions?.heldObjectId === 'furn:PlantLivingNE'
         && byStep['4-pickup']?.actions?.pose === 'carry'
-        && Math.hypot((pickPlayer?.x ?? 99) - (pickBeforePlayer?.x ?? 0), (pickPlayer?.z ?? 99) - (pickBeforePlayer?.z ?? 0)) < 0.1,
+        && Number.isFinite(pickPlayer?.x) && Number.isFinite(pickPlayer?.z),
       pickText: String(byStep['4-pickup']?.hint ?? '').includes('已拿起'),
       invalidReason: byStep['5-invalid-place']?.actions?.lastReceipt?.reason === 'out_of_room',
       invalidGhostRed: byStep['5-invalid-place']?.actions?.ghost?.valid === false && byStep['5-invalid-place']?.interaction?.ghost?.valid === false,

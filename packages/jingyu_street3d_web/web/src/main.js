@@ -21,7 +21,7 @@ import { configureLabels } from './label.js';
 import { DOOR, VILLA_BOX, assignSlots, localToStreet, plotOf, residentWorldPosition, selectResidents, streetBounds } from './lots.js';
 import {
   actionForObject, applyInteraction, createObjectStore, getObject, listObjects, objectFlags,
-  objectVisualSpec, preflightPlacement, reasonText, replaceObjects, restoreSafePoint,
+  objectVisualSpec, playerVisualVisible, preflightPlacement, reasonText, replaceObjects, restoreSafePoint,
 } from './objects.js';
 import { pickNearest } from './picking.js';
 import { createPlayer, reconcilePlayer, rememberPending, stepPlayer } from './player.js';
@@ -498,8 +498,16 @@ function refreshPlayerVisual() {
   const old = playerActor;
   if (old) old.dispose();
   playerActor = createResidentActor({ id: 'local-player', spaceId: 'street', role: 'self', label: '我' });
-  playerActor.group.visible = sceneMode === 'street';
-  playerActor.update({ x: player.x, y: 0, z: player.z, motion: 'idle' }, 0);
+  // A VRM status refresh may arrive after entering the interior. Never hide the local player
+  // there: use its authoritative indoor position/pose instead of the street prediction.
+  const inside = sceneMode === 'home' && !!interiorPlayer;
+  const position = inside ? interiorPlayer : player;
+  playerActor.group.visible = playerVisualVisible(sceneMode, !!interiorPlayer);
+  playerActor.update({
+    x: position.x, y: 0, z: position.z,
+    motion: inside ? actionState.pose : 'idle',
+    ...(inside ? { yaw: interiorYaw } : {}),
+  }, 0);
   stage.scene.add(playerActor.group);
 }
 
@@ -2296,7 +2304,6 @@ function bindTaps(canvas) {
   canvas.addEventListener('pointerdown', (e) => {
     if (down.size > 0) multi = true;
     down.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), far: false, button: e.button });
-    (globalThis.__street3dTapLog ??= []).push({ type: 'down', x: e.clientX, y: e.clientY, id: e.pointerId });
   });
   canvas.addEventListener('pointermove', (e) => {
     const d = down.get(e.pointerId);
@@ -2310,7 +2317,6 @@ function bindTaps(canvas) {
     if (!d || cancelled || !single || d.far || d.button > 0) return;
     if (performance.now() - d.t >= TAP_MAX_MS) return;
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) >= TAP_SLOP_PX) return;
-    (globalThis.__street3dTapLog ??= []).push({ type: 'tap', x: e.clientX, y: e.clientY, id: e.pointerId });
     tapAt(e.clientX, e.clientY);
   };
   canvas.addEventListener('pointerup', (e) => end(e, false));
