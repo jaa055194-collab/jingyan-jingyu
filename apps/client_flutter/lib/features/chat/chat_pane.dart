@@ -780,16 +780,29 @@ class _ChatPaneState extends State<ChatPane> {
   bool _revealAfterOwnSend = false;
   bool _ownSendFinished = false;
 
-  /// R3/N1 locate bookkeeping: each published notification open request is
-  /// consumed once; [_locateTargetId] is the row that may carry a key for
-  /// `ensureVisible` while locating; [_locatedMessageId] is the row that stays
-  /// highlighted for a moment after a real locate. A locate that cannot reach
-  /// the target falls back to the newest edge and never fakes a position.
+  /// R3/N1 locate bookkeeping: each published open request is consumed once;
+  /// [_locateTargetId] is the row that may carry a key for `ensureVisible`
+  /// while locating; [_locatedMessageId] is the row that stays highlighted for
+  /// a moment after a real locate.
+  ///
+  /// R3/M4 three-state locate: [_locateRevision] is the request revision this
+  /// pane is currently locating (a newer request supersedes an older loop and
+  /// stale callbacks are dropped); [_locateAccountId] pins the locate to the
+  /// account that issued it; [_locateUnavailableMessageId] shows the honest
+  /// 「原消息暂不可查看」 notice when the target is still missing after the
+  /// bounded history load or is recalled/deleted. A failed/ongoing locate never
+  /// scrolls to the newest edge and never releases the read position;
+  /// [_locateHoldAtNewest] keeps a failure at the already-visible newest edge
+  /// from releasing it until the user really leaves and returns.
   static const int _maxLocateAttempts = 200;
   static const Duration _locateHighlight = Duration(milliseconds: 1600);
   int _consumedLocateRevision = 0;
+  int _locateRevision = 0;
+  String? _locateAccountId;
   String? _locateTargetId;
   String? _locatedMessageId;
+  String? _locateUnavailableMessageId;
+  bool _locateHoldAtNewest = false;
   Timer? _locateHighlightTimer;
   bool _locateInFlight = false;
   final Map<String, GlobalKey> _locateKeys = <String, GlobalKey>{};
@@ -864,8 +877,22 @@ class _ChatPaneState extends State<ChatPane> {
 
   void _onMessageScroll() {
     if (!messageScroll.hasClients) return;
-    _messageListAtNewest = messageScroll.offset <= _newestEdgeTolerance;
-    if (_messageListAtNewest) _reportNewestEdge();
+    final atNewest = messageScroll.offset <= _newestEdgeTolerance;
+    _messageListAtNewest = atNewest;
+    if (!atNewest) {
+      // The user left the newest edge; a failed locate may be released when
+      // they genuinely come back to it.
+      _locateHoldAtNewest = false;
+      return;
+    }
+    // R3/M4: while locating, the pane itself reports the shown target; a
+    // layout/attach notification at the newest edge must not release the read
+    // ceiling before the target is actually displayed.
+    if (_locateInFlight || _locateHoldAtNewest) return;
+    if (_locateUnavailableMessageId != null) {
+      setState(() => _locateUnavailableMessageId = null);
+    }
+    _reportNewestEdge();
   }
 
   /// R3/N1：聊天回到最新边时释放点击定位的已读上界（运行时才知道是否真有上界）。
@@ -876,40 +903,126 @@ class _ChatPaneState extends State<ChatPane> {
   }
 
   void _scheduleLocate(NotificationOpenRequest request) {
+    _locateHighlightTimer?.cancel();
+    _locateHighlightTimer = null;
+    _locatedMessageId = null;
+    _locateKeys.clear();
+    _locateRevision = request.revision;
+    _locateAccountId = widget.model.connectedAccountId;
     _locateInFlight = true;
+    _locateUnavailableMessageId = null;
+    _locateHoldAtNewest = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
-        _locateInFlight = false;
+        if (_locateRevision == request.revision) _locateInFlight = false;
         return;
       }
       unawaited(_runLocate(request));
     });
   }
 
-  /// Reveals the tapped message. The list is reversed and lazily built, so an
-  /// older target is approached by jumping one viewport at a time until its row
-  /// is built, then aligned with `ensureVisible`. A target that is not loaded
-  /// or cannot be reached falls back to the newest edge without inventing a
-  /// position.
-  Future<void> _runLocate(NotificationOpenRequest request) async {
-    if (!mounted) {
-      _locateInFlight = false;
-      return;
-    }
-    bool stillOwnsPane() =>
-        mounted &&
-        widget.model.selectedConversationId == request.conversationId;
-    if (!stillOwnsPane()) {
-      _locateInFlight = false;
+  /// Whether this pane still owns the locate for [request] on the same account.
+  bool _ownsLocate(NotificationOpenRequest request) =>
+      mounted &&
+      _locateRevision == request.revision &&
+      widget.model.selectedConversationId == request.conversationId &&
+      widget.model.connectedAccountId == _locateAccountId;
+
+  /// Drops the locate loop's local state only when it still owns it; a newer
+  /// request (or a cleared state) is left untouched.
+  void _abandonLocate(NotificationOpenRequest request) {
+    if (_locateRevision != request.revision) return;
+    if (mounted) {
+      setState(_clearLocateState);
+    } else {
       _clearLocateState();
+    }
+  }
+
+  /// Reports that the locate target cannot be displayed. R3/M4: the read
+  /// position is preserved (no newest-edge reveal, no read release), only a
+  /// live-region notice is shown in the pane.
+  void _failLocate(NotificationOpenRequest request) {
+    _locateInFlight = false;
+    if (!mounted || _locateRevision != request.revision) return;
+    setState(() {
+      _locateTargetId = null;
+      _locatedMessageId = null;
+      _locateUnavailableMessageId = request.messageId;
+      _locateHoldAtNewest = _messageListAtNewest;
+    });
+    widget.model.chatLocateFailed(
+      request.conversationId,
+      messageId: request.messageId,
+      seq: request.seq,
+      revision: request.revision,
+    );
+  }
+
+  /// Reveals the located message. The list is reversed and lazily built, so an
+  /// older target is approached by jumping one viewport at a time until its row
+  /// is built, then aligned with `ensureVisible`.
+  ///
+  /// R3/M4 three-state locate:
+  /// - A target that is not loaded yet is first given one bounded history load
+  ///   around its seq; if it is still missing (or it is a recalled/deleted
+  ///   row) the pane reports `unavailable`, shows 「原消息暂不可查看」 and keeps
+  ///   the current read position (never falls back to the newest edge).
+  /// - Only once the target is actually displayed does the pane report `shown`
+  ///   so the runtime commits the read through the target seq.
+  /// - A target at the newest edge is revealed there and reported as shown +
+  ///   newest edge.
+  Future<void> _runLocate(NotificationOpenRequest request) async {
+    // A newer open request supersedes this loop (the state was reset by
+    // `_scheduleLocate`); a disposed pane has nothing to report.
+    if (!mounted || _locateRevision != request.revision) return;
+    if (!_ownsLocate(request)) {
+      _abandonLocate(request);
       return;
     }
-    final messages = widget.model.messages;
-    final index = messages.indexWhere(
+    var messages = widget.model.messages;
+    var index = messages.indexWhere(
       (message) => message.id == request.messageId,
     );
-    if (index < 0 || index == messages.length - 1) {
+    if (index < 0) {
+      bool loaded = false;
+      try {
+        loaded = await widget.model.loadMessageHistoryAround(
+          conversationId: request.conversationId,
+          messageId: request.messageId,
+          seq: request.seq,
+        );
+      } on Object {
+        loaded = false;
+      }
+      if (!mounted || _locateRevision != request.revision) return;
+      if (!_ownsLocate(request)) {
+        _abandonLocate(request);
+        return;
+      }
+      messages = widget.model.messages;
+      index = messages.indexWhere(
+        (message) => message.id == request.messageId,
+      );
+      if (!loaded || index < 0) {
+        _failLocate(request);
+        return;
+      }
+    }
+    if (messages[index].recalled) {
+      // A recalled target is a tombstone, not viewable original content.
+      _failLocate(request);
+      return;
+    }
+    if (index == messages.length - 1) {
+      // The target is the newest row: reveal the newest edge and commit.
       _locateInFlight = false;
+      widget.model.chatLocatedTarget(
+        request.conversationId,
+        messageId: request.messageId,
+        seq: request.seq,
+        revision: request.revision,
+      );
       _revealNewestEdge();
       _reportNewestEdge();
       return;
@@ -918,16 +1031,30 @@ class _ChatPaneState extends State<ChatPane> {
     setState(() => _locateTargetId = request.messageId);
     for (var attempt = 0; attempt < _maxLocateAttempts; attempt++) {
       await WidgetsBinding.instance.endOfFrame;
-      // The pane may have moved to another conversation while locating.
-      if (!stillOwnsPane()) break;
+      if (!mounted || _locateRevision != request.revision) return;
+      if (!_ownsLocate(request)) {
+        _abandonLocate(request);
+        return;
+      }
       // The list may not be attached yet while the shell is still navigating.
       if (!messageScroll.hasClients) continue;
       final target = _locateKeys[request.messageId]?.currentContext;
       if (target != null) {
         if (!target.mounted) break;
         await Scrollable.ensureVisible(target, alignment: 0.5);
-        _locateInFlight = false;
         if (!mounted) return;
+        if (_locateRevision != request.revision) return;
+        if (!_ownsLocate(request)) {
+          _abandonLocate(request);
+          return;
+        }
+        _locateInFlight = false;
+        widget.model.chatLocatedTarget(
+          request.conversationId,
+          messageId: request.messageId,
+          seq: request.seq,
+          revision: request.revision,
+        );
         _highlightLocated(request.messageId);
         return;
       }
@@ -940,15 +1067,14 @@ class _ChatPaneState extends State<ChatPane> {
         math.min(position.pixels + step, position.maxScrollExtent),
       );
     }
-    _locateInFlight = false;
-    if (!stillOwnsPane()) {
-      _clearLocateState();
+    if (!mounted || _locateRevision != request.revision) return;
+    if (!_ownsLocate(request)) {
+      _abandonLocate(request);
       return;
     }
-    if (mounted) setState(() => _locateTargetId = null);
-    _locateKeys.remove(request.messageId);
-    _revealNewestEdge();
-    _reportNewestEdge();
+    // The row was loaded but could not be brought on screen: honest failure,
+    // preserve the read position.
+    _failLocate(request);
   }
 
   void _highlightLocated(String messageId) {
@@ -968,8 +1094,12 @@ class _ChatPaneState extends State<ChatPane> {
     _locateHighlightTimer?.cancel();
     _locateHighlightTimer = null;
     _locateInFlight = false;
+    _locateRevision = 0;
+    _locateAccountId = null;
     _locateTargetId = null;
     _locatedMessageId = null;
+    _locateUnavailableMessageId = null;
+    _locateHoldAtNewest = false;
     _locateKeys.clear();
   }
 
@@ -2061,6 +2191,39 @@ class _ChatPaneState extends State<ChatPane> {
                   },
                 ),
         ),
+        // R3/M4 定位失败：搜索/通知定位的目标在补拉历史后仍不可查看（或已撤回/删除）
+        // 时如实提示，保留当前滚动与阅读位置，绝不回最新边清未读。
+        if (_locateUnavailableMessageId != null)
+          Padding(
+            key: const Key('message-locate-unavailable'),
+            padding: const EdgeInsetsDirectional.fromSTEB(
+              JySpace.lg,
+              JySpace.sm,
+              JySpace.lg,
+              0,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const JyBanner(
+                  kind: JyBannerKind.info,
+                  message: '原消息暂不可查看',
+                  messageKey: Key('message-locate-unavailable-message'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: JySpace.xs),
+                  child: Text(
+                    '目标消息可能已被撤回或删除；已保留当前阅读位置，回到最新消息后才继续推进已读。',
+                    key: const Key('message-locate-unavailable-detail'),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: JyPalette.of(context).text3,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         // 浮动输入胶囊（v3 2.2.4）：overlay 面、左右内缩、离底留白。待发附件
         // 条和「提及 AI 并发送」在胶囊上方，仍沿用原来的控件与文案。
         Padding(

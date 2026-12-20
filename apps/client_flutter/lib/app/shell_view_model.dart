@@ -42,6 +42,39 @@ abstract class ShellViewModel extends ChangeNotifier {
   /// position may advance to the head.
   void chatReachedNewestEdge(String conversationId) {}
 
+  /// R3/M4: the chat pane reports that the locate target is actually displayed
+  /// ([messageId] at [seq], from the open request with [revision]). The runtime
+  /// commits the read only through [seq] and keeps the ceiling until the chat
+  /// really reaches the newest edge. Default is a no-op so view-model doubles
+  /// stay source-compatible.
+  void chatLocatedTarget(
+    String conversationId, {
+    required String messageId,
+    required int seq,
+    required int revision,
+  }) {}
+
+  /// R3/M4: the chat pane reports that the locate target cannot be shown even
+  /// after the bounded history load (missing or recalled/deleted). The runtime
+  /// keeps the previous read position: nothing is marked read and the paused
+  /// state is held until the chat reaches the newest edge or the locate/session
+  /// changes. Default is a no-op so view-model doubles stay source-compatible.
+  void chatLocateFailed(
+    String conversationId, {
+    required String messageId,
+    required int seq,
+    required int revision,
+  }) {}
+
+  /// R3/M4: bounded history load around [seq] before a locate is declared
+  /// unavailable. Returns true only when the target row is now cached. Default
+  /// is false so view-model doubles never invent offline history.
+  Future<bool> loadMessageHistoryAround({
+    required String conversationId,
+    required String messageId,
+    required int seq,
+  }) async => false;
+
   /// False until the first-launch film has been played once on this device.
   /// The default keeps older view-model doubles source-compatible and shows no
   /// film; the runtime overrides it from the device preferences.

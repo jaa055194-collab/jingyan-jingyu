@@ -73,6 +73,36 @@ import 'message_notifications.dart';
 import 'notifications/notification_tap.dart';
 import 'shell_view_model.dart';
 
+/// R3/M4：消息定位三态（搜索命中与通知点击共用同一套定位 / 已读上界机制）。
+///
+/// - [locating]：定位请求已发布但目标尚未真正显示。自动已读推进暂停，已读上界
+///   既不释放也不推进（定位期间到达的新消息不计入已读）。
+/// - [shown]：目标已在聊天中真正显示。本机已读只提交到目标 seq；之后到达的
+///   新消息不会越过该上界，直到聊天真正回到最新边。
+/// - [unavailable]：补拉历史后仍找不到目标，或目标已撤回 / 删除。保留原阅读
+///   位置：不推进、不释放，也不回最新边清未读；聊天真正回到最新边、切换会话
+///   或发起下一次定位时才结束。
+enum MessageLocatePhase { idle, locating, shown, unavailable }
+
+/// 一次定位请求（搜索或通知）的会话、目标、修订与当前阶段。
+///
+/// [revision] 与发布的 [NotificationOpenRequest.revision] 相同：聊天面板回报
+/// 「目标已显示 / 无法显示」时必须带回它，迟到的旧定位结果会被忽略。
+class _LocateSession {
+  _LocateSession({
+    required this.conversationId,
+    required this.messageId,
+    required this.seq,
+    required this.revision,
+  });
+
+  final String conversationId;
+  final String messageId;
+  final int seq;
+  final int revision;
+  MessageLocatePhase phase = MessageLocatePhase.locating;
+}
+
 class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   ClientRuntime({VaultRecordStore? localVault})
     : _localVault =
@@ -241,11 +271,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   NotificationTapTarget? _pendingNotificationTarget;
 
   /// The last published open request; the shell and chat pane consume each
-  /// revision once. [_notificationLocate] is the read ceiling that keeps a
-  /// located message from marking newer rows read before they were seen.
+  /// revision once. [_locate] is the three-state read bound that keeps a
+  /// located message from marking newer rows read before they were seen and
+  /// preserves the previous read position when the target cannot be shown.
   NotificationOpenRequest? _notificationOpenRequest;
   int _notificationOpenRevision = 0;
-  ({String conversationId, int seq})? _notificationLocate;
+  _LocateSession? _locate;
 
   bool _voiceNativeResumed = false;
   int? _voiceForegroundEpoch;
@@ -3092,14 +3123,285 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   NotificationOpenRequest? get notificationOpenRequest =>
       _notificationOpenRequest;
 
-  /// R3/N1: the chat pane reached the newest edge, so a read ceiling set while
-  /// locating a tapped message is released and the read may advance to head.
+  /// R3/M4: the current locate phase for the active locate request (search hit
+  /// or notification tap). [MessageLocatePhase.idle] when no locate is active.
+  MessageLocatePhase get messageLocatePhase =>
+      _locate?.phase ?? MessageLocatePhase.idle;
+
+  /// Conversation of the active locate request, or null when idle.
+  String? get messageLocateConversationId => _locate?.conversationId;
+
+  /// Target sequence of the active locate request, or 0 when idle.
+  int get messageLocateSeq => _locate?.seq ?? 0;
+
+  /// R3/M4: unified locate entry for search hits and notification taps.
+  ///
+  /// With a usable target ([messageId] and [seq] >= 1) it opens
+  /// [conversationId] and publishes the same [NotificationOpenRequest] a
+  /// consumed notification tap uses, so the shell navigates to the chat and
+  /// the chat pane performs the three-state locate (locating -> shown /
+  /// unavailable). Read advancement is paused until the chat pane reports the
+  /// target as actually displayed; only then is the read committed through
+  /// [seq], and the ceiling holds until the chat really reaches the newest
+  /// edge.
+  ///
+  /// Without a usable target ([seq] < 1, e.g. a favorite hit whose original
+  /// message has no seq) it only opens the conversation and publishes a
+  /// conversation-only open request: no locate state, no read ceiling.
+  ///
+  /// Returns false when the session cannot open it right now (locked, signed
+  /// out, switching, or the conversation is not in the list) or the arguments
+  /// are invalid (empty [messageId] with a positive [seq], or a negative
+  /// [seq]); the caller must report that honestly and nothing is marked read.
+  Future<bool> openSearchHit({
+    required String conversationId,
+    required String messageId,
+    required int seq,
+  }) async {
+    if (_disposed ||
+        !_controllersReady ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _sessionRejected) {
+      return false;
+    }
+    if (conversationId.isEmpty || seq < 0) return false;
+    if (seq >= 1 && messageId.isEmpty) return false;
+    if (!_conversations.any((row) => row.id == conversationId)) return false;
+    if (seq >= 1) {
+      _beginLocate(
+        conversationId: conversationId,
+        messageId: messageId,
+        seq: seq,
+      );
+    } else {
+      // No usable locate target: a conversation-only open. A locate for this
+      // conversation is genuinely over, so its read ceiling is released.
+      if (_locate?.conversationId == conversationId) _clearLocate();
+      final revision = ++_notificationOpenRevision;
+      _notificationOpenRequest = NotificationOpenRequest(
+        conversationId: conversationId,
+        revision: revision,
+        messageId: messageId,
+      );
+    }
+    await selectConversation(conversationId);
+    notifyListeners();
+    return true;
+  }
+
+  /// Starts (or replaces) the single active locate and publishes its open
+  /// request. The previous read ceiling/phase never survives a new locate.
+  void _beginLocate({
+    required String conversationId,
+    required String messageId,
+    required int seq,
+  }) {
+    final revision = ++_notificationOpenRevision;
+    _locate = _LocateSession(
+      conversationId: conversationId,
+      messageId: messageId,
+      seq: seq,
+      revision: revision,
+    );
+    _notificationOpenRequest = NotificationOpenRequest(
+      conversationId: conversationId,
+      revision: revision,
+      messageId: messageId,
+      seq: seq,
+    );
+  }
+
+  void _clearLocate() {
+    _locate = null;
+  }
+
+  /// R3/M4: the chat pane really displayed the locate target.
+  ///
+  /// Only now is the read committed through the target sequence (not the
+  /// head); the ceiling stays at [seq] for messages that arrive later until
+  /// [chatReachedNewestEdge]. A stale revision/message is ignored, and a
+  /// target already reported as shown is idempotent.
+  @override
+  void chatLocatedTarget(
+    String conversationId, {
+    required String messageId,
+    required int seq,
+    required int revision,
+  }) {
+    final locate = _locate;
+    if (locate == null ||
+        locate.conversationId != conversationId ||
+        locate.messageId != messageId ||
+        locate.seq != seq ||
+        locate.revision != revision) {
+      return;
+    }
+    if (locate.phase == MessageLocatePhase.shown ||
+        locate.phase == MessageLocatePhase.unavailable) {
+      return;
+    }
+    locate.phase = MessageLocatePhase.shown;
+    notifyListeners();
+    unawaited(_markConversationRead(conversationId, throughSeq: seq));
+  }
+
+  /// R3/M4: the locate target cannot be shown (still missing after the bounded
+  /// history load, or recalled/deleted). The previous read position is kept:
+  /// nothing is marked read and the paused state stays until the chat really
+  /// reaches the newest edge or the locate/session changes.
+  @override
+  void chatLocateFailed(
+    String conversationId, {
+    required String messageId,
+    required int seq,
+    required int revision,
+  }) {
+    final locate = _locate;
+    if (locate == null ||
+        locate.conversationId != conversationId ||
+        locate.messageId != messageId ||
+        locate.seq != seq ||
+        locate.revision != revision) {
+      return;
+    }
+    // A target that was really shown never becomes unavailable afterwards.
+    if (locate.phase == MessageLocatePhase.shown ||
+        locate.phase == MessageLocatePhase.unavailable) {
+      return;
+    }
+    locate.phase = MessageLocatePhase.unavailable;
+    notifyListeners();
+  }
+
+  /// R3/N1: the chat pane reached the newest edge, so a read ceiling/phase set
+  /// while locating or after a failed locate is released and the read may
+  /// advance to head (only while the chat is actually on screen).
   @override
   void chatReachedNewestEdge(String conversationId) {
-    final locate = _notificationLocate;
+    final locate = _locate;
     if (locate == null || locate.conversationId != conversationId) return;
-    _notificationLocate = null;
+    _clearLocate();
     unawaited(_advanceVisibleRead(conversationId));
+  }
+
+  /// R3/M4: bounded history load the chat pane runs before declaring a locate
+  /// target unavailable.
+  ///
+  /// 1. If [seq] is beyond the local sync cursor, first runs the ordinary
+  ///    differential sync for this conversation, bounded to the page that
+  ///    contains [seq] (it never walks to head).
+  /// 2. If the target row is still absent, reads the target row and one bounded
+  ///    older context page around it from the host's visible history
+  ///    (`fetchVisibleRows` enforces this account's visibility floor and flash
+  ///    filtering) and merges only rows below the committed cursor via
+  ///    `mergeBackfilledRows`; cached rows and newer revisions are never
+  ///    replaced.
+  ///
+  /// Returns true only when the row is now in the cache. A conversation /
+  /// account / connection switch, lock, offline state or any read failure
+  /// returns false without advancing the read position or inventing a row.
+  @override
+  Future<bool> loadMessageHistoryAround({
+    required String conversationId,
+    required String messageId,
+    required int seq,
+  }) async {
+    if (seq < 1 || conversationId.isEmpty || messageId.isEmpty) return false;
+    if (_disposed ||
+        !_controllersReady ||
+        locked ||
+        _switching ||
+        _sessionRejected ||
+        !authenticated ||
+        !_online ||
+        _selected != conversationId) {
+      return false;
+    }
+    final transport = connection;
+    if (transport == null) return false;
+    if (!_conversations.any((row) => row.id == conversationId)) return false;
+    final generation = _generation;
+    final epoch = _historySyncEpoch;
+    final sessionShell = shell;
+    bool current() =>
+        _current(generation) &&
+        _canSync(generation, epoch) &&
+        identical(connection, transport) &&
+        identical(shell, sessionShell) &&
+        _selected == conversationId;
+    bool cached() => sessionShell
+        .messagesFor(conversationId)
+        .any((row) => row.messageId == messageId && row.seq == seq);
+    if (cached()) return true;
+    // 1) Catch the cache up to at most the page containing [seq].
+    if (sessionShell.lastSeqFor(conversationId) < seq) {
+      try {
+        await _syncConversation(
+          transport,
+          sessionShell,
+          SyncRequestFrame(
+            id: 'locate-${DateTime.now().microsecondsSinceEpoch}',
+            at: DateTime.now().toUtc(),
+            conversationId: conversationId,
+            afterSeq: sessionShell.lastSeqFor(conversationId),
+          ),
+          generation,
+          epoch,
+          stopAtSeq: seq,
+        );
+      } catch (_) {
+        // A failed read leaves the locate unavailable; nothing is advanced.
+      }
+      if (!current()) return false;
+      if (cached()) {
+        notifyListeners();
+        return true;
+      }
+    }
+    // 2) Bounded older context and the exact target row, below the cursor.
+    const contextWindow = 100;
+    final contextAfter = seq > contextWindow + 1 ? seq - contextWindow - 1 : 0;
+    final rows = <MessageEventFrame>[];
+    try {
+      final context = await transport.fetchVisibleRows(
+        conversationId,
+        afterSeq: contextAfter,
+        limit: seq - contextAfter,
+      );
+      if (!current()) return false;
+      rows.addAll(context);
+      // Hidden flash rows before the target can push it beyond the bounded
+      // context page; after seq-1 the first visible row is the target only when
+      // it is still visible to this account.
+      if (!rows.any((row) => row.messageId == messageId && row.seq == seq)) {
+        final exact = await transport.fetchVisibleRows(
+          conversationId,
+          afterSeq: seq - 1,
+          limit: 1,
+        );
+        if (!current()) return false;
+        rows.addAll(exact);
+      }
+    } catch (_) {
+      return false;
+    }
+    if (rows.isEmpty) return false;
+    try {
+      await sessionShell.mergeBackfilledRows(
+        conversationId,
+        rows,
+        checkActive: () {
+          if (!current()) throw const _SyncInterrupted();
+        },
+      );
+    } catch (_) {
+      return false;
+    }
+    if (!current()) return false;
+    if (cached()) notifyListeners();
+    return cached();
   }
 
   /// The last Android notification permission this process observed. `null`
@@ -3955,7 +4257,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     // (older rows) or a tap that arrived before the session was restored (the
     // cold-start guest snapshot) survives and is applied when the shell is ready.
     _notificationOpenRequest = null;
-    _notificationLocate = null;
+    _clearLocate();
     final pendingTarget = _pendingNotificationTarget;
     if (pendingTarget != null &&
         notificationAccount != null &&
@@ -4172,7 +4474,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _syncNotificationCandidates.clear();
     _pendingNotificationTarget = null;
     _notificationOpenRequest = null;
-    _notificationLocate = null;
+    _clearLocate();
     appLock.lock();
     notifyListeners();
     final clear = _secureOperation(() => native.invoke<void>('clearSession'));
@@ -4321,10 +4623,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     ClientShellController sessionShell,
     SyncRequestFrame frame,
     int generation,
-    int epoch,
-  ) async {
+    int epoch, {
+    int? stopAtSeq,
+  }) async {
     void checkActive() {
       if (!_canSync(generation, epoch)) throw const _SyncInterrupted();
+      if (stopAtSeq != null &&
+          sessionShell.lastSeqFor(frame.conversationId) >= stopAtSeq) {
+        throw const _SyncInterrupted();
+      }
     }
 
     try {
@@ -5918,18 +6225,27 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// Advances the local read position (and merges its pending receipt) only
   /// while [conversationId] is actually on screen. Background, hidden, covered,
   /// locked or unselected conversations never advance this device's read here.
+  ///
+  /// R3/M4 定位三态：定位中（目标尚未显示）与定位失败（不可查看）都保持原阅读
+  /// 位置，不推进也不释放；目标真正显示后只推进到目标 seq；只有聊天真正回到
+  /// 最新边（[chatReachedNewestEdge] 或没有定位）才推进到头部。
   Future<void> _advanceVisibleRead(String? conversationId) async {
     if (conversationId == null || conversationId.isEmpty) return;
     if (!_chatOnScreen(conversationId)) return;
-    // R3/N1：点击定位期间只把已读推进到被定位的消息，回到最新边才推进到头部，
-    // 这样更晚到达的消息不会因为定位旧消息而被提前记为已读。
-    final locate = _notificationLocate;
-    final ceiling = locate != null &&
-            locate.conversationId == conversationId &&
-            locate.seq > 0
-        ? locate.seq
-        : null;
-    await _markConversationRead(conversationId, throughSeq: ceiling);
+    final locate = _locate;
+    if (locate != null && locate.conversationId == conversationId) {
+      switch (locate.phase) {
+        case MessageLocatePhase.locating:
+        case MessageLocatePhase.unavailable:
+          return;
+        case MessageLocatePhase.shown:
+          await _markConversationRead(conversationId, throughSeq: locate.seq);
+          return;
+        case MessageLocatePhase.idle:
+          break;
+      }
+    }
+    await _markConversationRead(conversationId);
   }
 
   @override
@@ -5942,11 +6258,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _invalidateSharedTextContext();
       unawaited(_clearAttachmentSelection());
     }
-    // R3/N1: a read ceiling from a located notification message belongs to its
-    // own conversation only.
-    final locate = _notificationLocate;
+    // R3/N1: a read ceiling from a located message belongs to its own
+    // conversation only. R3/M4: switching to another conversation ends the
+    // three-state locate (a pending pane callback for the old conversation is
+    // then stale and ignored).
+    final locate = _locate;
     if (locate != null && locate.conversationId != id) {
-      _notificationLocate = null;
+      _clearLocate();
     }
     _selected = id;
     _draft = shell.draftFor(id);
@@ -6939,76 +7257,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     return '新消息';
   }
 
-  /// R3/M4: opens a conversation found by global search without locating a
-  /// message. It publishes the same navigation request the notification path
-  /// uses, so the shell actually reveals the chat surface. Returns false when
-  /// the session cannot currently open it.
-  Future<bool> openSearchConversation({
-    required String conversationId,
-  }) async {
-    if (!_controllersReady || !authenticated || locked || _sessionRejected) {
-      return false;
-    }
-    final String conversation;
-    try {
-      conversation = ConversationId.parse(conversationId).value;
-    } on FormatException {
-      return false;
-    }
-    if (!_conversations.any((item) => item.id == conversation)) return false;
-    _notificationLocate = null;
-    _notificationOpenRevision++;
-    _notificationOpenRequest = NotificationOpenRequest(
-      conversationId: conversation,
-      revision: _notificationOpenRevision,
-    );
-    await selectConversation(conversation);
-    notifyListeners();
-    return true;
-  }
-
-  /// R3/M4: opens a conversation and locates one message found by global
-  /// search, reusing the notification locate ceiling: the read position is
-  /// capped at [seq] until the chat pane shows the target or reaches the
-  /// newest edge. Returns false without navigating when the session is not
-  /// currently usable or the conversation is not known to this runtime; the
-  /// caller must show an honest unavailable state instead of pretending.
-  ///
-  /// A favorite hit may have no `seq`; passing 0 opens its conversation with
-  /// the message id carried in the request but without a locate ceiling.
-  Future<bool> openSearchHit({
-    required String conversationId,
-    required String messageId,
-    required int seq,
-  }) async {
-    if (!_controllersReady || !authenticated || locked || _sessionRejected) {
-      return false;
-    }
-    final String conversation;
-    final String message;
-    try {
-      conversation = ConversationId.parse(conversationId).value;
-      message = MessageId.parse(messageId).value;
-    } on FormatException {
-      return false;
-    }
-    if (seq < 0) return false;
-    if (!_conversations.any((item) => item.id == conversation)) return false;
-    _notificationLocate = seq > 0
-        ? (conversationId: conversation, seq: seq)
-        : null;
-    _notificationOpenRevision++;
-    _notificationOpenRequest = NotificationOpenRequest(
-      conversationId: conversation,
-      revision: _notificationOpenRevision,
-      messageId: message,
-      seq: seq,
-    );
-    await selectConversation(conversation);
-    notifyListeners();
-    return true;
-  }
-
   /// Opens a consumed notification tap once the session can show it.
   ///
   /// A tap belongs to the account that owned the row: a non-empty account id
@@ -7043,16 +7291,23 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       return;
     }
     _pendingNotificationTarget = null;
-    _notificationLocate = target.hasLocate
-        ? (conversationId: target.conversationId, seq: target.seq)
-        : null;
-    _notificationOpenRevision++;
-    _notificationOpenRequest = NotificationOpenRequest(
-      conversationId: target.conversationId,
-      revision: _notificationOpenRevision,
-      messageId: target.messageId,
-      seq: target.seq,
-    );
+    if (target.hasLocate) {
+      _beginLocate(
+        conversationId: target.conversationId,
+        messageId: target.messageId,
+        seq: target.seq,
+      );
+    } else {
+      // A legacy conversation-only tap has no locate target: any previous
+      // ceiling for this conversation is genuinely over. It still publishes an
+      // open request so the shell opens the chat.
+      if (_locate?.conversationId == target.conversationId) _clearLocate();
+      final revision = ++_notificationOpenRevision;
+      _notificationOpenRequest = NotificationOpenRequest(
+        conversationId: target.conversationId,
+        revision: revision,
+      );
+    }
     await selectConversation(target.conversationId);
     notifyListeners();
   }
