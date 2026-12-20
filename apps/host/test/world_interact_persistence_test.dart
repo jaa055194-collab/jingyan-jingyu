@@ -5,11 +5,10 @@ library;
 
 import 'dart:io';
 
-import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/world/interact_service.dart';
 import 'package:jingyu_host/src/world/presence.dart';
-import 'package:jingyu_host/src/world/world_recovery_service.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
+import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:test/test.dart';
 
 import 'world_interact_test_support.dart';
@@ -324,7 +323,15 @@ void main() {
     expect(chair.containsKey('residentId'), isFalse);
     final guestObjects = w.sink.snapshots('guest1', 'owner_b').last.objects;
     expect(guestObjects.firstWhere((o) => o['objectId'] == 'furn:LivingArmchair').containsKey('occupiedBySelf'), isFalse);
-    final seatEvents = w.sink.events('owner_b').where((e) => e.kind == 'seat.occupied').toList();
+    final seatEvents = w.sink.delivered
+        .where(
+          (d) =>
+              d.accountId == 'owner_b' &&
+              d.frame is WorldEventFrame &&
+              (d.frame as WorldEventFrame).kind == 'seat.occupied',
+        )
+        .map((d) => d.frame as WorldEventFrame)
+        .toList();
     expect(seatEvents, hasLength(1));
     expect(seatEvents.single.actorId, 'owner_b');
     expect(seatEvents.single.objectId, 'furn:LivingArmchair');

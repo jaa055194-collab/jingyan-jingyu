@@ -186,8 +186,8 @@ void main() {
     );
     // 撞其它在地可搬物：CoffeeTable 中心 (-0.5,-2.0)。
     expect(check(-0.5, -2.0), 'object_overlap');
-    // 忽略自身（把 CoffeeTable 当作待放对象）后可放。
-    final table = catalog.lookup('furn:PlantTea')!;
+    // 忽略自身（把 LivingArmchair 当作待放对象）后可放。
+    final table = catalog.lookup('furn:LivingArmchair')!;
     expect(
       landing.validatePlacement(
         roomId: 'ldk',

@@ -7,7 +7,6 @@ import 'dart:io';
 
 import 'package:jingyu_host/src/world/interior_manifest.dart';
 import 'package:jingyu_host/src/world/journey.dart';
-import 'package:jingyu_host/src/world/journey_store.dart';
 import 'package:jingyu_host/src/world/layout_store.dart';
 import 'package:jingyu_host/src/world/presence.dart';
 import 'package:test/test.dart';
@@ -29,6 +28,8 @@ Future<void> _saveLayout(InteractSqliteWorld w) async {
     manifestSha256: manifest.sha256Hex,
   );
   assert(saved.isOk);
+  await w.doors.set(spaceId: 'owner_b', doorId: 'ldk_corridor', open: true);
+  await w.doors.set(spaceId: 'owner_b', doorId: 'study', open: true);
 }
 
 Future<List<Map<String, Object?>>> _journeys(InteractSqliteWorld w) =>
@@ -93,6 +94,15 @@ void main() {
     expect(done['status'], anyOf('completed', 'timed_out', 'denied'));
     expect(done['ended_at'], isNotNull);
 
+    // 回 foyer 后再发起下一段（当前已在 study，同目标房间会 Ok(null)）。
+    await w.presence.move(
+      residentId: 'owner_b',
+      spaceId: 'owner_b',
+      position: const Position(10.5, 0, -6.0),
+      motion: PresenceMotion.idle,
+      location: VisitLocation.indoor,
+      cellId: 'foyer',
+    );
     // 下一段行程不被 resident 唯一 active 索引阻塞。
     final second = await journeys.startRoomMove(
       residentId: 'owner_b',
@@ -141,18 +151,19 @@ void main() {
     final receipts = await w.db.query('SELECT COUNT(*) AS c FROM world_command_receipts');
     expect(receipts.single['c'], 0);
 
-    // presence 回自宅 foyer 安全点（合法、不在门洞占用区）。
+    // 活动行程可恢复（当前在家合法点）：保留在最后合法点（不续走），不重置到 foyer；
+    // 非法/非自家/无有效行程的居民才会统一落 foyer 安全点（见 world_recovery_test）。
     final record = (await w.presence.record('owner_b')).value;
     expect(record.motion, PresenceMotion.idle);
     expect(record.location, VisitLocation.indoor);
-    expect(record.cellId, 'foyer');
-    expect(record.position.x, closeTo(10.5, 1e-9));
-    expect(record.position.z, closeTo(-6.0, 1e-9));
+    expect(record.cellId, 'ldk');
+    expect(record.position.x, closeTo(0.9, 1e-9));
+    expect(record.position.z, closeTo(-4.5, 1e-9));
 
     // 重启后内存行程为空，旧 commandId 不再 duplicate。
     final replay = await w.command(_owner, 'owner_b', 'light.toggle', 'light:ldk:ceiling', commandId: 'l1');
     expect(replay.status, 200);
-    expect(replay.json!['duplicate'], isNull);
+    expect((replay.json! as Map<String, Object?>)['duplicate'], isNull);
   });
 
   test('未注入 store 时保持旧内存行为（不落 world_journeys 行）', () async {

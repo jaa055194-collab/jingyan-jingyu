@@ -2,13 +2,12 @@
 /// WorldModule 路由 + WorldSyncService/WorldInteractService + 捕获帧 sink。
 library;
 
-import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
-import 'package:jingyu_host/src/world/doors.dart';
 import 'package:jingyu_host/src/world/interact_service.dart';
+import 'package:jingyu_host/src/world/journey.dart';
 import 'package:jingyu_host/src/world/journey_store.dart';
 import 'package:jingyu_host/src/world/presence.dart';
 import 'package:jingyu_host/src/world/runtime_store.dart';
@@ -107,9 +106,17 @@ class InteractSqliteWorld {
     final doors = SqliteDoorRegistry(database: db, clock: fakeClock);
     final interactStore = SqliteInteractStore(database: db);
     final runtime = SqliteSpaceRuntimeStore(database: db);
+    final journeys = WorldJourneyService(
+      presence: presence,
+      clock: fakeClock,
+      layouts: layouts,
+      doors: doors,
+      store: SqliteJourneyStore(database: db),
+    );
     final module = WorldModule(
       layouts: layouts,
       presence: presence,
+      journeys: journeys,
       doors: doors,
       interactStore: interactStore,
       runtime: runtime,
@@ -175,19 +182,22 @@ class InteractSqliteWorld {
     Map<String, Object?>? target,
     int? expected,
     int? layoutVersion,
-  }) => call(
-    'POST',
-    '/api/v1/world/spaces/$spaceId/interactions',
-    principal: principal,
-    body: <String, Object?>{
+  }) {
+    final body = <String, Object?>{
       'commandId': commandId,
       'action': action,
       'objectId': objectId,
-      if (expected != null) 'expectedObjectRevision': expected,
-      if (layoutVersion != null) 'layoutVersion': layoutVersion,
-      if (target != null) 'target': target,
-    },
-  );
+    };
+    if (expected != null) body['expectedObjectRevision'] = expected;
+    if (layoutVersion != null) body['layoutVersion'] = layoutVersion;
+    if (target != null) body['target'] = target;
+    return call(
+      'POST',
+      '/api/v1/world/spaces/$spaceId/interactions',
+      principal: principal,
+      body: body,
+    );
+  }
 
   Future<HostResponse> enter(Principal principal, String spaceId) => call(
     'POST',
@@ -222,6 +232,12 @@ class InteractSqliteWorld {
 
   Future<String> visit(String visitorId, String hostOwnerId) async {
     policy.befriend(visitorId, hostOwnerId);
+    if ((await presence.record(visitorId)).isErr) {
+      await presence.registerResident(
+        residentId: visitorId,
+        homeSpaceId: 'villa_$visitorId',
+      );
+    }
     final token = (await presence.grantInvitation(
       hostOwnerId: hostOwnerId,
       visitorId: visitorId,

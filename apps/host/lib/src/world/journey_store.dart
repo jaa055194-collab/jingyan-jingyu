@@ -139,7 +139,7 @@ class SqliteJourneyStore implements JourneyStore {
       'status, destination_room_id, visit_id, active, distance, direction, '
       'active_ms, checkpoint_id, path_json, '
       'recovery_state, created_at, updated_at, ended_at'
-      ') VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) '
+      ') VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) '
       'ON CONFLICT(journey_id) DO UPDATE SET '
       'status=excluded.status, destination_room_id=excluded.destination_room_id, '
       'visit_id=excluded.visit_id, active=excluded.active, '

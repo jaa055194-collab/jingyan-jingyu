@@ -304,6 +304,10 @@ final class WorldSyncService implements WorldSyncPort {
   int currentControlGen(String accountId, String deviceId) =>
       _controlGen[_connKey(accountId, deviceId)] ?? 0;
 
+  /// R3/W5：该账号当前是否还有打开的（已就绪）连接；重连窗恢复的前置条件。
+  bool hasOpenConnection(String accountId) =>
+      _openDevices[accountId]?.isNotEmpty ?? false;
+
   /// 连接建立时由 StreamHub 调用：分配/递增连接代次并绑定订阅/控制动作；
   /// 刷新主人运行态在线计数；通知交互服务撤旧租约（新控制会话先撤旧租约）。
   @override

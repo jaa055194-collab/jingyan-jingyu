@@ -128,8 +128,10 @@ class WorldRecoveryService {
     required this.presence,
     required this.runtime,
     required this.clock,
+    VisitAccessPolicy? policy,
     InteriorManifest? manifest,
-  }) : manifest = manifest ?? InteriorManifest.canonical {
+  }) : policy = policy,
+       manifest = manifest ?? InteriorManifest.canonical {
     catalog = InteractableCatalog(manifest: this.manifest);
     landing = InteractLanding(manifest: this.manifest);
   }
@@ -138,6 +140,9 @@ class WorldRecoveryService {
   final PresenceService presence;
   final SpaceRuntimeStore runtime;
   final Clock clock;
+
+  /// 注入的访问策略（模块共享；null 时回退 DB 策略）。
+  final VisitAccessPolicy? policy;
   final InteriorManifest manifest;
   late final InteractableCatalog catalog;
   late final InteractLanding landing;
@@ -365,7 +370,8 @@ class WorldRecoveryService {
     }
 
     // ---- 活动拜访有效性（策略在事务外查询）-----------------------------------
-    final policy = DatabaseVisitAccessPolicy(database: db, clock: clock);
+    final policy =
+        this.policy ?? DatabaseVisitAccessPolicy(database: db, clock: clock);
     final keptVisits = <Map<String, Object?>>[];
     final endedVisits = <Map<String, Object?>>[];
     for (final row in activeVisitRows) {

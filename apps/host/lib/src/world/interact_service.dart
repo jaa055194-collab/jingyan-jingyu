@@ -397,6 +397,7 @@ class WorldInteractService {
     required DateTime now,
     String? hostEpoch,
     int controlGen = 0,
+    String? actionId,
   }) => InteractClaim(
     claimId: _nextClaimId(),
     spaceId: spaceId,
@@ -406,6 +407,7 @@ class WorldInteractService {
     holderKind: actor.kind == 'ai' ? 'ai' : 'account',
     holderId: actor.id,
     deviceId: actor.isAi ? null : actor.deviceId,
+    actionId: actionId,
     hostEpoch: hostEpoch,
     controlGen: actor.isAi ? 0 : controlGen,
     acquiredAt: now,
@@ -428,6 +430,7 @@ class WorldInteractService {
     InteractTarget? target,
     String? hostEpoch,
     int controlGen = 0,
+    String? actionId,
   }) => _run(() => _handleCommand(
     spaceId: spaceId,
     actor: actor,
@@ -439,6 +442,7 @@ class WorldInteractService {
     target: target,
     hostEpoch: hostEpoch,
     controlGen: controlGen,
+    actionId: actionId,
   ));
 
   Future<InteractCommandOutcome> _handleCommand({
@@ -452,6 +456,7 @@ class WorldInteractService {
     InteractTarget? target,
     String? hostEpoch,
     int controlGen = 0,
+    String? actionId,
   }) async {
     // ---- 纯参数校验（400 invalidArgument）-----------------------------------
     try {
@@ -780,6 +785,7 @@ class WorldInteractService {
               now: now,
               hostEpoch: hostEpoch,
               controlGen: controlGen,
+              actionId: actionId,
             );
             final inserted = await tx.insertClaim(claim);
             if (!inserted) {
@@ -981,6 +987,7 @@ class WorldInteractService {
               now: now,
               hostEpoch: hostEpoch,
               controlGen: controlGen,
+              actionId: actionId,
             );
             final inserted = await tx.insertClaim(claim);
             if (!inserted) {
@@ -1299,6 +1306,29 @@ class WorldInteractService {
       // 补偿失败：tick 对账/租约到期会兜底释放，绝不吞掉原错误。
     }
   }
+
+  /// 生活活动/AI 动作的显式座位释放（不依赖 actor 当前房间；终态/取消时调用）。
+  Future<void> releaseSeat({
+    required String spaceId,
+    required String residentId,
+    required String objectId,
+    String? actionId,
+    String reason = 'activity_done',
+  }) => _run(() async {
+    final now = clock.now().toUtc();
+    final claims = await store.readActiveClaimsByHolder(
+      residentId,
+      spaceId: spaceId,
+      anyDevice: true,
+    );
+    for (final claim in claims) {
+      if (claim.resourceId != objectId || claim.resourceKind != 'seat') {
+        continue;
+      }
+      if (actionId != null && claim.actionId != actionId) continue;
+      await _releaseClaim(claimId: claim.claimId, reason: reason, now: now);
+    }
+  });
 
   // ---------------------------------------------------------------------------
   // 心跳 / 断线 / tick / 拜访结束

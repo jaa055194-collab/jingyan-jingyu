@@ -140,6 +140,7 @@ class WorldModule extends HostModule {
       presence: _presence,
       runtime: _runtime,
       clock: clock,
+      policy: _policy,
     );
   }
 
@@ -719,6 +720,10 @@ class WorldModule extends HostModule {
       spaceId: spaceId,
     );
     if (paused == null) return null;
+    // 重连窗内仍离线（没有当前连接）时不授予访问：只有新连接建立后才能恢复。
+    if (!_sync.hasOpenConnection(principal.accountId)) {
+      return const Failure(FailureCode.forbidden, 'indoor_requires_invitation');
+    }
     final now = clock.now().toUtc();
     final until = paused.pausedUntil;
     if (until == null || !until.isAfter(now)) {

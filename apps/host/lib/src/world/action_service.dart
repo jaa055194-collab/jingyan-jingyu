@@ -183,6 +183,7 @@ final class WorldActionService implements AiLifeActionService {
         commandId: 'w4:seat:${snapshot.actionId}',
         action: 'seat.sit',
         objectId: seatId,
+        actionId: snapshot.actionId,
       );
       if (outcome.isOk) {
         _seatClaims[key] = seatId;
@@ -218,12 +219,11 @@ final class WorldActionService implements AiLifeActionService {
       if (!shouldRelease(key)) continue;
       final seatId = _seatClaims.remove(key)!;
       final residentId = key.split('/')[1];
-      await interact.handleCommand(
+      await interact.releaseSeat(
         spaceId: spaceId,
-        actor: InteractActor(kind: 'ai', id: residentId),
-        commandId: 'w4:seat-release:$key',
-        action: 'seat.stand',
+        residentId: residentId,
         objectId: seatId,
+        reason: 'activity_done',
       );
       // 释放幂等：无论是否 still active，都清掉本地键。
     }

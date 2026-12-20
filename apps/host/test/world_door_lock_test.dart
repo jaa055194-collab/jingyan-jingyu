@@ -4,8 +4,8 @@ library;
 
 import 'dart:io';
 
-import 'package:jingyu_host/src/world/doors.dart';
 import 'package:jingyu_host/src/world/interior_manifest.dart';
+import 'package:jingyu_host/src/world/journey.dart';
 import 'package:jingyu_host/src/world/layout_store.dart';
 import 'package:jingyu_host/src/world/presence.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
@@ -174,12 +174,24 @@ void main() {
     expect(move.isOk, isTrue);
     expect(move.value, isNull);
 
-    // 解锁后路径恢复。
+    // 解锁后打开该门，W4 roomMove 路径恢复（W3 仅 open 门可通行）。
     await w.call(
       'POST',
       '/api/v1/world/spaces/owner_b/doors/study',
       principal: _owner,
       body: {'locked': false},
+    );
+    await w.call(
+      'POST',
+      '/api/v1/world/spaces/owner_b/doors/study',
+      principal: _owner,
+      body: {'open': true},
+    );
+    await w.call(
+      'POST',
+      '/api/v1/world/spaces/owner_b/doors/ldk_corridor',
+      principal: _owner,
+      body: {'open': true},
     );
     final unlocked = await journeys.startRoomMove(
       residentId: 'owner_b',
@@ -191,6 +203,8 @@ void main() {
   });
 
   test('锁门/解锁写 door.changed 审计与 world.event（state=locked/closed）', () async {
+    // 先订阅再锁门，world.event 才有接收者。
+    await w.enter(_owner, 'owner_b');
     await w.call(
       'POST',
       '/api/v1/world/spaces/owner_b/doors/study',
