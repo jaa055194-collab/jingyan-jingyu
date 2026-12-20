@@ -30,6 +30,8 @@ import 'src/composition/owner_about_me_context_adapter.dart';
 import 'src/composition/owner_direct_turns_module.dart';
 import 'src/composition/owner_direct_turns_service.dart';
 import 'src/composition/document_module.dart';
+import 'src/composition/document_delivery_module.dart';
+import 'src/composition/document_delivery_service.dart';
 import 'src/composition/owner_history_context_adapter.dart';
 import 'src/composition/platform_modules.dart';
 import 'src/composition/voice_modules.dart';
@@ -304,6 +306,17 @@ List<HostModule> defaultModules(
     attachments: conversation.attachments,
     references: conversation.references,
   );
+  // R3/D2 separate send-to-conversation approval + G4b-compatible delivery:
+  // owner-only decisions bound to target/version/digest/auth revision, then an
+  // AI file message reusing agent_artifact_versions/receipts for dedupe.
+  final documentDelivery = DocumentDeliveryService(
+    database: platform.storage.database,
+    documents: agent.documents,
+    attachments: conversation.attachments,
+    messages: conversation.messages,
+    references: conversation.references,
+    publisher: eventPublisher,
+  );
   final brain = composeBrain((
     storage: platform.storage,
     clock: clock,
@@ -441,6 +454,8 @@ List<HostModule> defaultModules(
     // R3/D2：本人文档卡片与不可变版本只读路由（创建走 create_document 工具，
     // 字节经 A2 content-refs 下载），追加在末尾，不改既有模块顺序。
     DocumentModule(agent.documents),
+    // R3/D2：发送至会话的单独审批与文件交付（流式 >512KiB、首分享 v2、G4b 去重）。
+    DocumentDeliveryModule(documentDelivery),
   ];
 }
 

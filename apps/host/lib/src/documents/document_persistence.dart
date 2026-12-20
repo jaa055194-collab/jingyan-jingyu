@@ -456,7 +456,7 @@ final class HostDocumentPersistence implements DocumentPersistence {
       'ORDER BY version ASC',
       [ownerId, aiProfileId, artifactId],
     );
-    return [for (final row in rows) _versionFromRow(row)];
+    return [for (final row in rows) versionFromRow(row)];
   }
 
   /// Staged (uploaded but not yet committed) blob count, for recovery tests.
@@ -570,7 +570,9 @@ final class HostDocumentPersistence implements DocumentPersistence {
     );
   }
 
-  DocumentArtifactVersion _versionFromRow(Map<String, Object?> row) {
+  /// Maps one `document_artifact_versions` row (decrypts its display name).
+  /// Public so the delivery service can read a row inside its own transaction.
+  DocumentArtifactVersion versionFromRow(Map<String, Object?> row) {
     final ownerId = row['owner_id']! as String;
     final aiId = row['ai_id']! as String;
     final artifactId = row['artifact_id']! as String;
