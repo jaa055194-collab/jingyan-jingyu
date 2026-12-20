@@ -382,11 +382,17 @@ void presenceServiceContract(String label, PresenceFixture Function() create) {
       await service.endVisit(received.value.visitId);
 
       policy.aiReceives = false;
+      // R3/W5：一次性邀请，上一张 token 已被消费，重新签发。
+      final rejectedToken = (await service.grantInvitation(
+        hostOwnerId: 'owner_b',
+        visitorId: 'ai_a',
+      ))
+          .value;
       final rejected = await service.requestVisit(
         visitorId: 'ai_a',
         hostOwnerId: 'owner_b',
         location: VisitLocation.indoor,
-        invitationToken: token,
+        invitationToken: rejectedToken,
       );
       expect(rejected.isErr, isTrue);
       expect(rejected.failureOrNull?.code, FailureCode.unavailable);

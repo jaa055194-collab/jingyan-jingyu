@@ -119,15 +119,20 @@ class DoorRegistry {
     updatedAt: clock.now().toUtc(),
   );
 
-  /// 按目标状态设置/切换；[open] 缺省为切换当前状态。
+  /// 按目标状态设置/切换；[open] 缺省为切换当前状态（仅 open/closed 之间）。
   ///
   /// * [expectedRevision]：CAS 对象版本（缺省不做 CAS）。
   /// * [pendingClose]：延迟关门标记；门变 open 时缺省保留原标记，变 closed 时
-  ///   总是清除。[pendingRequestedBy] 记录发起延迟关门的账号（审计/自动关门用）。
+  ///   总是清除。
+  /// * [locked]（R3/W5）：`true` → `locked`；`false` → 解锁回 `closed`。与
+  ///   [open] 互斥（同时给出由调用方拒绝，此处锁定优先）。**locked 是持久权威
+  ///   状态**：缺省 open 切换与 `open:true` 都不能把 locked 门打开（状态不变）；
+  ///   `open:false` 也保持 locked（仍不可通行）。
   Future<DoorOutcome> set({
     required String spaceId,
     required String doorId,
     bool? open,
+    bool? locked,
     int? expectedRevision,
     bool? pendingClose,
     String? pendingRequestedBy,
@@ -136,13 +141,27 @@ class DoorRegistry {
     if (expectedRevision != null && expectedRevision != current.revision) {
       return DoorOutcome(current, false, conflict: true);
     }
-    final nextStatus = open == null
-        ? (current.status == DoorStatus.open
-              ? DoorStatus.closed
-              : DoorStatus.open)
-        : open
-        ? DoorStatus.open
-        : DoorStatus.closed;
+    final DoorStatus nextStatus;
+    if (locked != null) {
+      nextStatus = locked ? DoorStatus.locked : DoorStatus.closed;
+    } else if (open == null) {
+      nextStatus = switch (current.status) {
+        DoorStatus.open => DoorStatus.closed,
+        // locked 不可被 toggle 打开（保持 locked，幂等无变化）。
+        DoorStatus.locked => DoorStatus.locked,
+        DoorStatus.closed => DoorStatus.open,
+      };
+    } else if (open) {
+      // open:true 不能打开 locked 门；其余置 open。
+      nextStatus = current.status == DoorStatus.locked
+          ? DoorStatus.locked
+          : DoorStatus.open;
+    } else {
+      // 关门：locked 门保持 locked（仍不可通行）；其余置 closed。
+      nextStatus = current.status == DoorStatus.locked
+          ? DoorStatus.locked
+          : DoorStatus.closed;
+    }
     final nextPending = nextStatus == DoorStatus.open
         ? (pendingClose ?? current.pendingClose)
         : false;

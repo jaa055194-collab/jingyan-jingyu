@@ -552,6 +552,134 @@ Result<List<Map<String, Object?>>> _asMapList(Object? value, String key) {
   return Ok<List<Map<String, Object?>>>(out);
 }
 
+final RegExp _worldObjectIdPattern = RegExp(r'^[A-Za-z0-9_.:-]{1,64}$');
+
+/// R3/W5 `world.snapshot.objects[]` 严格校验（字段白名单 + 上限 + 形状约束）。
+Result<List<Map<String, Object?>>> _decodeWorldObjects(Object? value) {
+  if (value is! List) {
+    return err<List<Map<String, Object?>>>(
+      FailureCode.invalidArgument,
+      'objects 必须是数组',
+    );
+  }
+  if (value.length > maxWorldSnapshotObjects) {
+    return err<List<Map<String, Object?>>>(
+      FailureCode.invalidArgument,
+      'objects 超过单帧上限',
+    );
+  }
+  final out = <Map<String, Object?>>[];
+  for (var i = 0; i < value.length; i++) {
+    final raw = value[i];
+    if (raw is! Map) {
+      return err<List<Map<String, Object?>>>(
+        FailureCode.invalidArgument,
+        'objects[$i] 必须是对象',
+      );
+    }
+    final map = raw.cast<String, Object?>();
+    for (final key in map.keys) {
+      if (!worldObjectFieldNames.contains(key)) {
+        return err<List<Map<String, Object?>>>(
+          FailureCode.invalidArgument,
+          'objects[$i] 含未知字段 $key',
+        );
+      }
+    }
+    final objectId = map['objectId'];
+    final kind = map['kind'];
+    final roomId = map['roomId'];
+    final revision = map['revision'];
+    final state = map['state'];
+    if (objectId is! String || !_worldObjectIdPattern.hasMatch(objectId)) {
+      return err<List<Map<String, Object?>>>(
+        FailureCode.invalidArgument,
+        'objects[$i].objectId 非法',
+      );
+    }
+    if (kind is! String || !WorldObjectKinds.all.contains(kind)) {
+      return err<List<Map<String, Object?>>>(
+        FailureCode.invalidArgument,
+        'objects[$i].kind 非法',
+      );
+    }
+    if (roomId is! String ||
+        roomId.isEmpty ||
+        roomId.length > 64 ||
+        roomId.codeUnits.any((u) => u < 0x20 || u == 0x7f)) {
+      return err<List<Map<String, Object?>>>(
+        FailureCode.invalidArgument,
+        'objects[$i].roomId 非法',
+      );
+    }
+    if (revision is! int || revision < 0) {
+      return err<List<Map<String, Object?>>>(
+        FailureCode.invalidArgument,
+        'objects[$i].revision 必须是非负整数',
+      );
+    }
+    if (state is! String || !WorldObjectStates.all.contains(state)) {
+      return err<List<Map<String, Object?>>>(
+        FailureCode.invalidArgument,
+        'objects[$i].state 非法',
+      );
+    }
+    final occupiedBySelf = map['occupiedBySelf'];
+    final heldBySelf = map['heldBySelf'];
+    if (occupiedBySelf != null && occupiedBySelf is! bool) {
+      return err<List<Map<String, Object?>>>(
+        FailureCode.invalidArgument,
+        'objects[$i].occupiedBySelf 必须是布尔',
+      );
+    }
+    if (heldBySelf != null && heldBySelf is! bool) {
+      return err<List<Map<String, Object?>>>(
+        FailureCode.invalidArgument,
+        'objects[$i].heldBySelf 必须是布尔',
+      );
+    }
+    if (occupiedBySelf == true && state != WorldObjectStates.occupied) {
+      return err<List<Map<String, Object?>>>(
+        FailureCode.invalidArgument,
+        'objects[$i].occupiedBySelf 需要 state=occupied',
+      );
+    }
+    if (heldBySelf == true && state != WorldObjectStates.held) {
+      return err<List<Map<String, Object?>>>(
+        FailureCode.invalidArgument,
+        'objects[$i].heldBySelf 需要 state=held',
+      );
+    }
+    final hasX = map.containsKey('x');
+    final hasZ = map.containsKey('z');
+    final hasYaw = map.containsKey('yaw');
+    if (hasX != hasZ) {
+      return err<List<Map<String, Object?>>>(
+        FailureCode.invalidArgument,
+        'objects[$i] 的 x/z 必须成对出现',
+      );
+    }
+    if (kind == WorldObjectKinds.light && (hasX || hasYaw)) {
+      return err<List<Map<String, Object?>>>(
+        FailureCode.invalidArgument,
+        'objects[$i] 灯对象不得携带坐标',
+      );
+    }
+    for (final key in const ['x', 'z', 'yaw']) {
+      if (!map.containsKey(key)) continue;
+      final v = map[key];
+      if (v is! num || !v.isFinite) {
+        return err<List<Map<String, Object?>>>(
+          FailureCode.invalidArgument,
+          'objects[$i].$key 必须是有限数值',
+        );
+      }
+    }
+    out.add(map);
+  }
+  return Ok<List<Map<String, Object?>>>(out);
+}
+
 Result<Frame> _decodeWorldSnapshot({
   required String id,
   required DateTime at,
@@ -587,6 +715,22 @@ Result<Frame> _decodeWorldSnapshot({
       ? _asMapList(payload['visits'], 'visits')
       : const Ok<List<Map<String, Object?>>>(<Map<String, Object?>>[]);
   if (visits is Err<List<Map<String, Object?>>>) return Err<Frame>(visits.failure);
+
+  // R3/W5 仅追加可选字段：objects（≤96，字段白名单）与 generation（非负整数）。
+  final objects = payload.containsKey('objects')
+      ? _decodeWorldObjects(payload['objects'])
+      : const Ok<List<Map<String, Object?>>>(<Map<String, Object?>>[]);
+  if (objects is Err<List<Map<String, Object?>>>) {
+    return Err<Frame>(objects.failure);
+  }
+  int? generation;
+  final rawGeneration = payload['generation'];
+  if (rawGeneration != null) {
+    if (rawGeneration is! int || rawGeneration < 0) {
+      return err<Frame>(FailureCode.invalidArgument, 'generation 必须是非负整数');
+    }
+    generation = rawGeneration;
+  }
 
   // R3/W2 仅追加可选字段：旧发送方缺省 => 默认值；类型/取值非法整帧拒绝。
   final home = payload.containsKey('home')
@@ -642,6 +786,12 @@ Result<Frame> _decodeWorldSnapshot({
       'revoked 终止帧必须 full=true 且 residents/doors/visits 为空',
     );
   }
+  if (revoked.value && payload.containsKey('objects')) {
+    return err<Frame>(
+      FailureCode.invalidArgument,
+      'revoked 终止帧不得携带 objects',
+    );
+  }
 
   return Ok<Frame>(WorldSnapshotFrame(
     id: id,
@@ -659,6 +809,8 @@ Result<Frame> _decodeWorldSnapshot({
     frozenSince: frozenSince,
     revoked: revoked.value,
     reason: reason,
+    objects: objects.value,
+    generation: generation,
   ));
 }
 
@@ -690,12 +842,17 @@ Result<Frame> _decodeWorldEvent({
   final String? doorId;
   final String? reason;
   final String? epoch;
+  final String? objectId;
+  final String? claimId;
+  int? objectRevision;
   try {
     targetId = optionalString('targetId');
     visitId = optionalString('visitId');
     doorId = optionalString('doorId');
     reason = optionalString('reason');
     epoch = optionalString('epoch');
+    objectId = optionalString('objectId');
+    claimId = optionalString('claimId');
   } on FormatException catch (error) {
     return err<Frame>(FailureCode.invalidArgument, error.message);
   }
@@ -704,6 +861,44 @@ Result<Frame> _decodeWorldEvent({
   }
   if (epoch != null && (epoch.isEmpty || epoch.length > 64)) {
     return err<Frame>(FailureCode.invalidArgument, 'epoch 长度非法');
+  }
+  if (kind.value.isEmpty || kind.value.length > 64) {
+    return err<Frame>(FailureCode.invalidArgument, 'kind 长度非法');
+  }
+  // R3/W5：对象事件可选字段严格校验（objectId/claimId 长度与字符集；revision 非负）。
+  if (objectId != null &&
+      (objectId.isEmpty ||
+          objectId.length > maxWorldObjectIdLength ||
+          !_worldObjectIdPattern.hasMatch(objectId))) {
+    return err<Frame>(FailureCode.invalidArgument, 'objectId 非法');
+  }
+  if (claimId != null &&
+      (claimId.isEmpty ||
+          claimId.length > maxWorldClaimIdLength ||
+          claimId.codeUnits.any((u) => u < 0x20 || u == 0x7f))) {
+    return err<Frame>(FailureCode.invalidArgument, 'claimId 非法');
+  }
+  final rawObjectRevision = payload['objectRevision'];
+  if (rawObjectRevision != null) {
+    if (rawObjectRevision is! int || rawObjectRevision < 0) {
+      return err<Frame>(
+        FailureCode.invalidArgument,
+        'objectRevision 必须是非负整数',
+      );
+    }
+    objectRevision = rawObjectRevision;
+  }
+  const objectEventKinds = {
+    'seat.occupied',
+    'seat.released',
+    'object.changed',
+  };
+  if (objectEventKinds.contains(kind.value) &&
+      (objectId == null || objectRevision == null)) {
+    return err<Frame>(
+      FailureCode.invalidArgument,
+      '对象事件需要 objectId 与 objectRevision',
+    );
   }
 
   return Ok<Frame>(WorldEventFrame(
@@ -719,5 +914,8 @@ Result<Frame> _decodeWorldEvent({
     doorId: doorId,
     reason: reason,
     epoch: epoch,
+    objectId: objectId,
+    objectRevision: objectRevision,
+    claimId: claimId,
   ));
 }

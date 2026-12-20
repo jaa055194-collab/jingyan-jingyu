@@ -713,6 +713,10 @@ abstract final class Routes {
   ///
   /// R3/W2 起同时登记本设备的室内帧订阅并重放初始全量快照：响应追加
   /// `epoch/seq/tServer/frozen/frozenSince?` 供客户端对齐。
+  ///
+  /// R3/W5 追加可选 `objects?`（交互物全量，按观看者计算 self 标记）、
+  /// `layoutVersion`（布局版本；无保存行时为 400㎡ 默认布局 version=1）与
+  /// `generation`（每空间恢复代次）。
   static const String worldSpaceEnter = '$prefix/world/spaces/{spaceId}/enter';
 
   /// R3/W2 室内帧订阅（`POST`，body 严格 `{afterSeq?, epoch?}`）：先登记订阅，
@@ -720,14 +724,19 @@ abstract final class Routes {
   static const String worldSpaceHomeSubscribe =
       '$prefix/world/spaces/{spaceId}/home/subscribe';
 
-  /// v1.6 门交互：`POST {open?, commandId?, expectedRevision?}`，缺省切换。owner
-  /// 可开/关自己家门；他人室内门同样要求有效 indoor 拜访。返回宿主权威
-  /// `doorState`（R3/W3 追加 `revision` 对象版本与可选 `pendingClose`）。
+  /// v1.6 门交互：`POST {open?, locked?, commandId?, expectedRevision?}`，缺省
+  /// 切换。owner 可开/关自己家门；他人室内门同样要求有效 indoor 拜访。返回宿主
+  /// 权威 `doorState`（R3/W3 追加 `revision` 对象版本与可选 `pendingClose`）。
   ///
   /// R3/W3：关门时若 canonical 门洞占用区内有人，门保持 open 并记待关闭
   ///（`doorState.pendingClose=true`、顶层 `deferred:true`），tick 清空后自动
   /// 落 closed 并发 `door.changed` + 新快照；`expectedRevision` 可选 CAS，
   /// 不匹配返回 409 且不改门。
+  ///
+  /// R3/W5：`locked` 成为持久权威门状态（`world_doors.state='locked'`）。仅 owner
+  /// 可 `locked:true/false`（非 owner 403）；`open` 与 `locked` 同时给出 → 400；
+  /// `locked:false` 解锁回 `closed`；locked 门不可被 open/toggle 打开、不可穿越
+  ///（W4 动作路线/室内行走阻断）。CAS `expectedRevision` 沿用。
   static const String worldSpaceDoor =
       '$prefix/world/spaces/{spaceId}/doors/{doorId}';
 
@@ -735,6 +744,39 @@ abstract final class Routes {
   ///
   /// R3/W3：每项含 `doorId/state/revision`，延迟关门时另含 `pendingClose:true`。
   static const String worldSpaceDoors = '$prefix/world/spaces/{spaceId}/doors';
+
+  /// R3/W5 固定交互动作（POST）：灯开关/坐/起/拿/放走固定动作库，不做实时仿真。
+  ///
+  /// body 严格 `{commandId, action, objectId, expectedObjectRevision?, layoutVersion?,
+  /// target?:{x,z,yaw?}}`；`action` ∈ `light.toggle | seat.sit | seat.stand |
+  /// item.pick | item.place`；`objectId` = `light:{roomId}:ceiling` 或
+  /// `furn:{furnitureId}`（该空间目录内）。`target` 仅 `item.place` 接受
+  ///（由宿主复验，不信任客户端落点）。成功 200 返回 `{commandId, action, objectId,
+  /// objectRevision, state, phase:"completed", claimId?, landing?:{roomId,x,z,yaw?},
+  /// layoutVersion, duplicate?}`；`(accountId, deviceId, commandId)` 持久幂等：
+  /// 重放返回首次结果 + `duplicate:true`，同 id 异 body → 409 `command_reused`。
+  /// 失败带 `error` + 机器可读 `reason`（见 `WorldInteractReason` 固定枚举）+
+  /// 当前 `objectRevision`/`layoutVersion`。
+  static const String worldInteractions =
+      '$prefix/world/spaces/{spaceId}/interactions';
+
+  /// R3/W5 交互 claim 续租（POST）：body `{claimIds?}`（≤16；缺省续本账号/设备
+  /// 全部 claim）→ 200 `{claims:[{claimId, objectId, leaseExpiresAt,
+  /// objectRevision}], layoutVersion}`；失效/非本人 claim → 409 `claim_expired`。
+  ///
+  /// 人类 claim 租约 6s（客户端约每 2s 续租）；当前连接代次的显式断开立即释放
+  /// 该账号+设备 claim（旧代次迟到 close/release 不影响任何行）；无心跳过 TTL
+  /// 由 250ms tick 释放。
+  static const String worldInteractHeartbeat =
+      '$prefix/world/spaces/{spaceId}/interactions/heartbeat';
+
+  /// R3/W5 启动恢复快照（GET）：`{spaceId, epoch, generation, recoveredAt,
+  /// restarted, self:{residentId, spaceId, x, y, z, roomId?, cellId?,
+  /// location?, motion}, endedVisitIds:[...], journeys:[{journeyId, status,
+  /// destinationRoomId?}], layoutVersion}`。**只返回调用者本人信息**（owner 或
+  /// 曾在该空间有拜访记录者；其余 404 不泄露存在性）。
+  static const String worldSpaceRecovery =
+      '$prefix/world/spaces/{spaceId}/recovery';
 
   /// v2.1 多人实时动作（§5.6）：幂等离散动作上行。
   ///

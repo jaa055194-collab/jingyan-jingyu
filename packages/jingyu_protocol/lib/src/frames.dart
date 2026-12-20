@@ -497,7 +497,7 @@ const int maxWorldEventReasonLength = 64;
 /// `world.snapshot.reason` 的固定原因码长度上限（与事件原因码一致）。
 const int maxWorldSnapshotReasonLength = 64;
 
-/// R3/W2 撤权/终止原因码（固定枚举，绝不带正文/路径/token）。
+/// R3/W5 撤权/终止原因码（固定枚举，绝不带正文/路径/token）。
 abstract final class WorldRevokeReason {
   /// 拜访正常结束（访客/主人请出）。
   static const String visitEnded = 'visit_ended';
@@ -510,7 +510,106 @@ abstract final class WorldRevokeReason {
 
   /// 宿主兜底发现订阅已无权（例如访问策略变化）；fail-closed 停止扇出。
   static const String accessRevoked = 'access_revoked';
+
+  /// R3/W5：宿主重启，拜访由启动恢复结算（访客回安全点）。
+  static const String hostRestart = 'host_restart';
+
+  /// R3/W5：访客被拉黑（撤权立即终止拜访/订阅）。
+  static const String blocked = 'blocked';
 }
+
+/// R3/W5 固定交互动作线值（`interactions` 请求/回执与桥接消息共用）。
+abstract final class WorldInteractActions {
+  static const String lightToggle = 'light.toggle';
+  static const String seatSit = 'seat.sit';
+  static const String seatStand = 'seat.stand';
+  static const String itemPick = 'item.pick';
+  static const String itemPlace = 'item.place';
+
+  static const Set<String> all = {
+    lightToggle,
+    seatSit,
+    seatStand,
+    itemPick,
+    itemPlace,
+  };
+}
+
+/// R3/W5 快照对象种类（`world.snapshot.objects[].kind`）。
+/// R3/W5 交互失败/拒绝稳定 reason（`/interactions` 400/403/409 body.reason；
+/// 与宿主 `WorldInteractReason` 常量一一对应，供客户端按 reason 渲染而非猜文案）。
+abstract final class WorldInteractReasons {
+  static const seatOccupied = 'seat_occupied';
+  static const itemHeld = 'item_held';
+  static const objectInUse = 'object_in_use';
+  static const wrongRoom = 'wrong_room';
+  static const tooFar = 'too_far';
+  static const outOfRoom = 'out_of_room';
+  static const furnitureCollision = 'furniture_collision';
+  static const doorZoneBlocked = 'door_zone_blocked';
+  static const objectOverlap = 'object_overlap';
+  static const noLanding = 'no_landing';
+  static const alreadySeated = 'already_seated';
+  static const notSeated = 'not_seated';
+  static const notHolding = 'not_holding';
+  static const claimExpired = 'claim_expired';
+  static const commandReused = 'command_reused';
+  static const staleObjectRevision = 'stale_object_revision';
+  static const staleLayout = 'stale_layout';
+  static const objectNotFound = 'object_not_found';
+  static const hostAbsent = 'host_absent';
+  static const actionNotSupported = 'action_not_supported';
+  static const forbidden = 'forbidden';
+  static const blocked = 'blocked';
+  static const indoorRequiresInvitation = 'indoor_requires_invitation';
+  static const slotNotFound = 'slot_not_found';
+}
+
+abstract final class WorldObjectKinds {
+  static const String light = 'light';
+  static const String seat = 'seat';
+  static const String item = 'item';
+
+  static const Set<String> all = {light, seat, item};
+}
+
+/// R3/W5 快照对象状态（`world.snapshot.objects[].state`）。
+abstract final class WorldObjectStates {
+  static const String available = 'available';
+  static const String occupied = 'occupied';
+  static const String on = 'on';
+  static const String off = 'off';
+  static const String placed = 'placed';
+  static const String held = 'held';
+
+  static const Set<String> all = {
+    available,
+    occupied,
+    on,
+    off,
+    placed,
+    held,
+  };
+}
+
+/// R3/W5 对象事件/对象快照上限与字段长度。
+const int maxWorldSnapshotObjects = 96;
+const int maxWorldObjectIdLength = 64;
+const int maxWorldClaimIdLength = 64;
+
+/// R3/W5 `world.snapshot.objects[]` 的单对象字段白名单（严格 codec 校验）。
+const Set<String> worldObjectFieldNames = {
+  'objectId',
+  'kind',
+  'roomId',
+  'revision',
+  'state',
+  'occupiedBySelf',
+  'heldBySelf',
+  'x',
+  'z',
+  'yaw',
+};
 
 /// 世界状态快照（宿主 → 客户端，v2.1 §5.6 多人实时动作同步）。
 ///
@@ -527,6 +626,12 @@ abstract final class WorldRevokeReason {
 /// * `revoked`/`reason`（R3/W2 新增，可选）为撤权终止帧：`full=true` 且
 ///   residents/doors/visits 为空，客户端据此立即清内景并停止该空间帧；此后不再
 ///   有该订阅的帧。`reason` 取 [WorldRevokeReason] 的固定原因码（≤64）。
+/// * `objects`（R3/W5 新增，可选）：交互物全量（≤96；`{objectId, kind, roomId,
+///   revision, state, occupiedBySelf?, heldBySelf?, x?, z?, yaw?}`），**不含占用者
+///   身份**；`occupiedBySelf`/`heldBySelf` 按观看者计算。`revoked=true` 帧必须
+///   不带 `objects`。
+/// * `generation`（R3/W5 新增，可选）：每空间恢复代次（宿主启动恢复 +1；与进程
+///   `epoch` 正交，`epoch` 变重置整场景，`generation` 变以恢复快照重建对象）。
 class WorldSnapshotFrame extends Frame {
   const WorldSnapshotFrame({
     required super.id,
@@ -544,6 +649,8 @@ class WorldSnapshotFrame extends Frame {
     this.frozenSince,
     this.revoked = false,
     this.reason,
+    this.objects = const <Map<String, Object?>>[],
+    this.generation,
   });
 
   final String spaceId;
@@ -554,6 +661,12 @@ class WorldSnapshotFrame extends Frame {
   final List<Map<String, Object?>> residents;
   final List<Map<String, Object?>> doors;
   final List<Map<String, Object?>> visits;
+
+  /// R3/W5：交互物全量（≤96；不含占用者身份；revoked 帧必须为空/不携带）。
+  final List<Map<String, Object?>> objects;
+
+  /// R3/W5：每空间恢复代次（可选；旧发送方缺省）。
+  final int? generation;
 
   /// R3/W2：室内帧（enterHome/subscribeHome 订阅）。
   final bool home;
@@ -588,15 +701,20 @@ class WorldSnapshotFrame extends Frame {
         if (frozenSince != null) 'frozenSince': frozenSince,
         if (revoked) 'revoked': true,
         if (reason != null) 'reason': reason,
+        if (!revoked) 'objects': objects,
+        if (generation != null) 'generation': generation,
       };
 }
 
 /// 世界离散事件（宿主 → 客户端，v2.1 §5.6）。
 ///
-/// `kind` 取固定枚举（`visit.*`/`door.*`/`action`）；`eventId` 全局唯一供去重；
+/// `world.event` 的 `kind` 取固定枚举（`visit.*`/`door.*`/`action`，R3/W5 追加
+/// `seat.occupied`/`seat.released`/`object.changed`）；`eventId` 全局唯一供去重；
 /// `reason` 只放固定原因码，绝不带正文/路径/token。事件是表现提示，状态以快照收敛。
 /// `epoch`（R3/W2 新增，可选）是宿主进程标识：`eventId` 含 epoch，客户端据
 /// epoch 变化重置去重表（宿主重启后不复用旧事件身份）。
+/// R3/W5 追加可选 `objectId`/`objectRevision`/`claimId`（对象事件；`actorId` 脱敏
+/// 为 spaceId，不向非特权观看者暴露占用者身份）。
 class WorldEventFrame extends Frame {
   const WorldEventFrame({
     required super.id,
@@ -611,6 +729,9 @@ class WorldEventFrame extends Frame {
     this.doorId,
     this.reason,
     this.epoch,
+    this.objectId,
+    this.objectRevision,
+    this.claimId,
   });
 
   final String spaceId;
@@ -625,6 +746,11 @@ class WorldEventFrame extends Frame {
 
   /// R3/W2：宿主 epoch；旧宿主/旧实现缺省为 null。
   final String? epoch;
+
+  /// R3/W5：对象事件关联的交互物 id / 对象版本 / claim id（可选）。
+  final String? objectId;
+  final int? objectRevision;
+  final String? claimId;
 
   @override
   FrameType get type => FrameType.worldEvent;
@@ -641,6 +767,9 @@ class WorldEventFrame extends Frame {
         if (doorId != null) 'doorId': doorId,
         if (reason != null) 'reason': reason,
         if (epoch != null) 'epoch': epoch,
+        if (objectId != null) 'objectId': objectId,
+        if (objectRevision != null) 'objectRevision': objectRevision,
+        if (claimId != null) 'claimId': claimId,
       };
 }
 

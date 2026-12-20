@@ -199,4 +199,135 @@ CREATE TABLE world_doors (
 );
 CREATE INDEX idx_world_doors_space ON world_doors(space_id);
 '''),
+  // R3/W5：交互物（灯/座椅/可搬物）动态状态。默认对象不落行，首次真实变化插入；
+  // revision 每次真实变化 +1，跨重启单调（CAS 与快照投影用）。safe_* 是掉线/重启
+  // 恢复用的最近合法位（可搬物）；灯/座位可为 NULL。
+  Migration(913, 'world interact objects', '''
+CREATE TABLE world_object_state (
+  space_id TEXT NOT NULL,
+  object_id TEXT NOT NULL,
+  revision INTEGER NOT NULL CHECK(revision >= 1),
+  state TEXT NOT NULL CHECK(state IN ('available','occupied','on','off','placed','held')),
+  room_id TEXT NOT NULL,
+  x REAL,
+  z REAL,
+  yaw REAL,
+  safe_room_id TEXT,
+  safe_x REAL,
+  safe_z REAL,
+  safe_yaw REAL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY(space_id, object_id)
+);
+'''),
+  // R3/W5：通用独占资源预约/租约账本（W5 座位/物件；W4 未来活动点位可迁入）。
+  // 占用键 = (space_id, object_id, slot_id)：单椅 slot='0'，整件搬动用保留槽
+  // '@carry'。同一 slot 由部分唯一索引保证最多一条 active claim；整件搬动与
+  // 任意座位槽互斥、整件持有与任意座位互斥由服务在同一事务内校验。
+  // 释放谓词带 holder/device/claim/host_epoch/control_gen（GPT 交接稿）。
+  Migration(914, 'world resource claims', '''
+CREATE TABLE world_interaction_leases (
+  lease_id TEXT PRIMARY KEY NOT NULL,
+  space_id TEXT NOT NULL,
+  resource_kind TEXT NOT NULL CHECK(resource_kind IN ('seat','item','activity_spot')),
+  object_id TEXT NOT NULL,
+  slot_id TEXT NOT NULL,
+  holder_kind TEXT NOT NULL CHECK(holder_kind IN ('account','ai')),
+  resident_id TEXT NOT NULL,
+  device_id TEXT,
+  action_id TEXT,
+  phase TEXT NOT NULL DEFAULT 'active',
+  host_epoch TEXT,
+  control_gen INTEGER NOT NULL DEFAULT 0,
+  acquired_at TEXT NOT NULL,
+  expires_ms INTEGER,
+  released_at TEXT,
+  release_reason TEXT
+);
+CREATE UNIQUE INDEX ux_world_interaction_leases_slot
+  ON world_interaction_leases(space_id, object_id, slot_id) WHERE released_at IS NULL;
+CREATE INDEX idx_world_interaction_leases_holder
+  ON world_interaction_leases(resident_id, device_id, released_at);
+CREATE INDEX idx_world_interaction_leases_lease
+  ON world_interaction_leases(expires_ms) WHERE released_at IS NULL;
+CREATE INDEX idx_world_interaction_leases_object
+  ON world_interaction_leases(space_id, object_id, released_at);
+'''),
+  // R3/W5：交互命令持久幂等回执（PK account+device+commandId）。重放返回首次
+  // 结果 + duplicate；同 id 异 body 拒绝；TTL 10 分钟由 tick 清理；启动恢复清空。
+  Migration(915, 'world interact commands', '''
+CREATE TABLE world_command_receipts (
+  account_id TEXT NOT NULL,
+  device_id TEXT NOT NULL,
+  command_id TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  result_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  PRIMARY KEY(account_id, device_id, command_id)
+);
+CREATE INDEX idx_world_command_receipts_expiry ON world_command_receipts(expires_at);
+'''),
+  // R3/W5：行程持久化（启动恢复后不续走）。active 唯一索引按 resident：同一居民
+  // 同时最多一段进行中行程；recovery_state 标 `recovered_host_restart`。
+  Migration(916, 'world journeys', '''
+CREATE TABLE world_journeys (
+  journey_id TEXT PRIMARY KEY NOT NULL,
+  resident_id TEXT NOT NULL,
+  host_owner_id TEXT NOT NULL,
+  home_space_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('visit','stroll','roomMove')),
+  location TEXT NOT NULL CHECK(location IN ('yard','indoor')),
+  status TEXT NOT NULL,
+  destination_room_id TEXT,
+  visit_id TEXT,
+  active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+  distance REAL NOT NULL DEFAULT 0,
+  direction INTEGER NOT NULL DEFAULT 1,
+  active_ms INTEGER NOT NULL DEFAULT 0,
+  checkpoint_id TEXT,
+  path_json TEXT NOT NULL,
+  recovery_state TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  ended_at TEXT
+);
+CREATE UNIQUE INDEX ux_world_journeys_active_resident
+  ON world_journeys(resident_id) WHERE active = 1;
+CREATE INDEX idx_world_journeys_space_active ON world_journeys(host_owner_id, active);
+'''),
+  // R3/W5：拜访/邀请恢复列（append-only ALTER）：邀请一次性/过期/撤销；拜访
+  // 有效期/最近活跃/结束原因（timed_out/blocked/host_restart）。
+  Migration(917, 'world visit recovery', '''
+ALTER TABLE world_invitations ADD COLUMN expires_at TEXT;
+ALTER TABLE world_invitations ADD COLUMN consumed_at TEXT;
+ALTER TABLE world_invitations ADD COLUMN revoked_at TEXT;
+ALTER TABLE world_visits ADD COLUMN expires_at TEXT;
+ALTER TABLE world_visits ADD COLUMN last_seen_at TEXT;
+ALTER TABLE world_visits ADD COLUMN ended_reason TEXT;
+ALTER TABLE world_visits ADD COLUMN invitation_token TEXT;
+ALTER TABLE world_visits ADD COLUMN paused_at TEXT;
+ALTER TABLE world_visits ADD COLUMN paused_until TEXT;
+ALTER TABLE world_visits ADD COLUMN paused_x REAL;
+ALTER TABLE world_visits ADD COLUMN paused_y REAL;
+ALTER TABLE world_visits ADD COLUMN paused_z REAL;
+ALTER TABLE world_visits ADD COLUMN paused_cell_id TEXT;
+ALTER TABLE world_visits ADD COLUMN paused_yaw REAL;
+ALTER TABLE world_visits ADD COLUMN greeting_sent_at TEXT;
+CREATE INDEX idx_world_visits_status_expires ON world_visits(status, expires_at);
+CREATE INDEX idx_world_visits_paused ON world_visits(status, paused_until);
+CREATE INDEX idx_world_invitations_pair_created ON world_invitations(host_owner_id, visitor_id, created_at);
+'''),
+  // R3/W5：每空间恢复代次 + 主人在线信号（连接计数 + last_seen TTL）。
+  // 无行时拜访策略保持旧的「账号未禁用≈在场」近似。
+  Migration(918, 'world space runtime', '''
+CREATE TABLE world_space_runtime (
+  space_id TEXT PRIMARY KEY NOT NULL,
+  recovery_generation INTEGER NOT NULL DEFAULT 0,
+  recovered_at TEXT,
+  owner_online INTEGER NOT NULL DEFAULT 0 CHECK(owner_online IN (0,1)),
+  owner_connections INTEGER NOT NULL DEFAULT 0,
+  owner_last_seen_at TEXT
+);
+'''),
 ];

@@ -121,6 +121,10 @@ class VisitSession {
     required this.status,
     required this.startedAt,
     required this.endedAt,
+    this.expiresAt,
+    this.endedReason,
+    this.pausedAt,
+    this.pausedUntil,
   });
 
   final String visitId;
@@ -130,6 +134,18 @@ class VisitSession {
   final VisitStatus status;
   final DateTime startedAt;
   final DateTime? endedAt;
+
+  /// R3/W5：拜访有效期（到期由 tick 节流扫描结算为 timed_out）。
+  final DateTime? expiresAt;
+
+  /// R3/W5：结束原因码（`visit_expired` / `blocked` / `host_restart` 等）。
+  final String? endedReason;
+
+  /// R3/W5：断线暂停时刻 / 30s 重连窗截止（暂停期间不授予访问、保留容量名额）。
+  final DateTime? pausedAt;
+  final DateTime? pausedUntil;
+
+  bool get isPaused => pausedAt != null;
 
   bool get isActive => status == VisitStatus.active;
 
@@ -141,6 +157,8 @@ class VisitSession {
     'status': status.wire,
     'startedAt': startedAt.toUtc().toIso8601String(),
     'endedAt': endedAt?.toUtc().toIso8601String(),
+    if (expiresAt != null) 'expiresAt': expiresAt!.toUtc().toIso8601String(),
+    if (endedReason != null) 'endedReason': endedReason,
   };
 }
 
@@ -166,6 +184,18 @@ abstract final class PresenceEventAction {
 
   /// R3/W2 主人撤销室内邀请（details 带 count）：审计留痕，不静默。
   static const String invitationRevoked = 'visit.invitation_revoked';
+
+  /// R3/W5 固定交互动作/占用释放审计（details 带 action/objectId/objectRevision）。
+  static const String interactAction = 'interact.action';
+
+  /// R3/W5 启动恢复审计：安全点落位、保留的拜访、恢复的行程。
+  static const String recoverySafePoint = 'recovery.safe_point';
+  static const String visitRecovered = 'visit.recovered';
+  static const String journeyRecovered = 'journey.recovered';
+
+  /// R3/W5 拜访断线暂停/重连恢复（30s 重连窗，保留 visitId 与容量名额）。
+  static const String visitPaused = 'visit.paused';
+  static const String visitResumed = 'visit.resumed';
 }
 
 /// 一条 presence 日志（不含正文；只记录动作与参与方）。
@@ -480,11 +510,74 @@ abstract interface class PresenceService {
     required String spaceId,
   });
 
-  /// 正常结束拜访，访客回家。
-  Future<Result<VisitSession>> endVisit(String visitId);
+  /// 正常结束拜访，访客回家。[endedReason] 可选稳定原因码（如 `blocked`）。
+  Future<Result<VisitSession>> endVisit(String visitId, {String? endedReason});
 
   /// 寻路卡住/超时回自家，并记日志（FR-36，不静默）。
-  Future<Result<VisitSession>> timeoutVisit(String visitId);
+  Future<Result<VisitSession>> timeoutVisit(
+    String visitId, {
+    String? endedReason,
+  });
+
+  /// R3/W5 拜访超时扫描：`expires_at <= now` 或暂停重连窗 `paused_until <= now`
+  /// 的 active 拜访（有界）。
+  Future<List<VisitSession>> expiredActiveVisits({
+    required DateTime now,
+    int limit = 16,
+  });
+
+  /// R3/W5 拉黑撤权扫描：访客与主人之间存在拉黑（含 AI→operator 继承）的
+  /// active 拜访（含暂停会话；有界；策略异常按未拉黑跳过，下一 tick 重试）。
+  Future<List<VisitSession>> blockedActiveVisits({int limit = 16});
+
+  /// R3/W5 断线暂停：最后一条有效访客连接断开时，把该访客全部 active 拜访置为
+  /// 暂停（保留 visitId 与容量名额 `pauseWindow`，立即隐藏离线人：presence 回
+  /// 自家、清 indoor；暂停期间 `activeVisitInSpace` 不授予访问）。
+  Future<List<VisitSession>> pauseVisitsForDisconnect({
+    required String visitorId,
+    required DateTime now,
+    required Duration pauseWindow,
+  });
+
+  /// R3/W5：访客在某空间的暂停拜访（重连窗内；无则 null）。
+  Future<VisitSession?> pausedVisitInSpace({
+    required String visitorId,
+    required String spaceId,
+  });
+
+  /// R3/W5 重连恢复原会话：校验 `paused_until > now` 后清暂停、恢复 presence 到
+  /// 主人空间的原暂停位置；可选 `location`/`invitationToken` 用于小院原位升级。
+  Future<Result<VisitSession>> resumePausedVisit({
+    required String visitId,
+    required DateTime now,
+    VisitLocation? location,
+    String? invitationToken,
+  });
+
+  /// R3/W5 FR-37 接待问候持久去重：仅当该 visit 尚无 greeting_sent_at 时写入并
+  /// 返回 true（同一 visitId 至多一条问候；跨重启生效）。
+  Future<bool> markGreetingSent(String visitId, DateTime now);
+
+  /// 投递失败时释放去重占位，允许后续重试。
+  Future<bool> clearGreetingSent(String visitId);
+
+  /// R3/W5 恢复路由鉴权：该访客是否曾在该空间有拜访记录（本人信息，不泄露他人）。
+  Future<bool> hasVisitedSpace({
+    required String visitorId,
+    required String spaceId,
+  });
+
+  /// R3/W5 交互动作/占用释放审计（`world_presence_events`，固定字段）。
+  Future<void> recordInteract({
+    required String spaceId,
+    required String actorId,
+    required String action,
+    required String objectId,
+    required int objectRevision,
+    String? state,
+    String? claimId,
+    String? reason,
+  });
 
   /// 日志，可按主人过滤。
   Future<List<PresenceEvent>> events({String? hostOwnerId});
@@ -542,6 +635,8 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
     this.clock = const SystemClock(),
     VisitAccessPolicy? policy,
     String Function()? newId,
+    this.invitationTtl = const Duration(hours: 24),
+    this.visitTtl = const Duration(hours: 2),
   }) : _policy = policy ?? const DefaultVisitAccessPolicy(),
        _newId = newId ?? _counterIds();
 
@@ -549,13 +644,30 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
   final VisitAccessPolicy _policy;
   final String Function() _newId;
 
+  /// R3/W5：室内邀请有效期（默认 24h，可配置；过期拒绝）。
+  final Duration invitationTtl;
+
+  /// R3/W5：拜访有效期（默认 2h；到期由 tick 扫描结算为 timed_out）。
+  final Duration visitTtl;
+
   bool _online = true;
   DateTime? _frozenSince;
   final Map<String, String> _home = <String, String>{};
   final Map<String, PresenceRecord> _records = <String, PresenceRecord>{};
   final Map<String, VisitSession> _visits = <String, VisitSession>{};
-  final Map<String, ({String visitorId, String hostOwnerId})> _invitations =
-      <String, ({String visitorId, String hostOwnerId})>{};
+
+  /// R3/W5：暂停拜访的落点/截止（重连恢复用；visitId → 暂停信息）。
+  final Map<String, ({DateTime at, DateTime until, double x, double y, double z, String? cellId, double? yaw})>
+  _visitPauses = <String, ({DateTime at, DateTime until, double x, double y, double z, String? cellId, double? yaw})>{};
+
+  /// R3/W5：拜访绑定的邀请 token（一次性消费后仍用于重连绑定校验）。
+  final Map<String, String> _visitInvitations = <String, String>{};
+
+  /// R3/W5：FR-37 接待问候已发送的 visitId（每 visit 至多一条）。
+  final Set<String> _greetingSent = <String>{};
+  final Map<String, ({String visitorId, String hostOwnerId, DateTime? expiresAt, DateTime? consumedAt, DateTime? revokedAt})>
+  _invitations =
+      <String, ({String visitorId, String hostOwnerId, DateTime? expiresAt, DateTime? consumedAt, DateTime? revokedAt})>{};
   final List<PresenceEvent> _events = <PresenceEvent>[];
   final Map<String, ({String? label, String? status})> _lifeMeta =
       <String, ({String? label, String? status})>{};
@@ -743,6 +855,8 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
   }) async {
     for (final visit in _visits.values) {
       if (!visit.isActive || visit.visitorId != visitorId) continue;
+      // 暂停（重连窗）期间不授予访问。
+      if (_visitPauses.containsKey(visit.visitId)) continue;
       // 访客被放进的房主空间 = homeSpaceId(hostOwnerId)，没有就回退 hostOwnerId。
       final hostSpace = _home[visit.hostOwnerId] ?? visit.hostOwnerId;
       if (hostSpace == spaceId) return visit;
@@ -792,7 +906,13 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       return err(FailureCode.invalidArgument, 'bad id');
     }
     final token = 'inv_${_newId()}';
-    _invitations[token] = (visitorId: visitorId, hostOwnerId: hostOwnerId);
+    _invitations[token] = (
+      visitorId: visitorId,
+      hostOwnerId: hostOwnerId,
+      expiresAt: clock.now().toUtc().add(invitationTtl),
+      consumedAt: null,
+      revokedAt: null,
+    );
     return Ok(token);
   }
 
@@ -808,13 +928,21 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       return err(FailureCode.invalidArgument, 'bad id');
     }
     var removed = 0;
-    _invitations.removeWhere((_, invitation) {
+    final now = clock.now().toUtc();
+    _invitations.updateAll((token, invitation) {
       if (invitation.hostOwnerId != hostOwnerId ||
-          invitation.visitorId != visitorId) {
-        return false;
+          invitation.visitorId != visitorId ||
+          invitation.revokedAt != null) {
+        return invitation;
       }
       removed += 1;
-      return true;
+      return (
+        visitorId: invitation.visitorId,
+        hostOwnerId: invitation.hostOwnerId,
+        expiresAt: invitation.expiresAt,
+        consumedAt: invitation.consumedAt,
+        revokedAt: now,
+      );
     });
     if (removed > 0) {
       _log(
@@ -826,6 +954,44 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       );
     }
     return Ok(removed);
+  }
+
+  /// 室内邀请校验：返回 null 表示有效（并返回 token 行）；否则返回失败原因码。
+  String? _invitationFailure(String? token, String visitorId, String hostOwnerId, DateTime now) {
+    final invitation = token == null ? null : _invitations[token];
+    if (invitation == null ||
+        invitation.visitorId != visitorId ||
+        invitation.hostOwnerId != hostOwnerId) {
+      return 'indoor requires invitation';
+    }
+    if (invitation.consumedAt != null) return 'invitation_used';
+    if (invitation.revokedAt != null) return 'invitation_revoked';
+    if (invitation.expiresAt != null && !invitation.expiresAt!.isAfter(now)) {
+      return 'invitation_expired';
+    }
+    return null;
+  }
+
+  void _consumeInvitation(String token, DateTime now) {
+    final invitation = _invitations[token]!;
+    _invitations[token] = (
+      visitorId: invitation.visitorId,
+      hostOwnerId: invitation.hostOwnerId,
+      expiresAt: invitation.expiresAt,
+      consumedAt: now,
+      revokedAt: invitation.revokedAt,
+    );
+  }
+
+  VisitSession? _activeVisitOf(String visitorId, String hostOwnerId) {
+    for (final visit in _visits.values) {
+      if (visit.isActive &&
+          visit.visitorId == visitorId &&
+          visit.hostOwnerId == hostOwnerId) {
+        return visit;
+      }
+    }
+    return null;
   }
 
   @override
@@ -854,43 +1020,168 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       _log(PresenceEventAction.visitNotFriend, visitorId, hostOwnerId, null);
       return err(FailureCode.forbidden, 'not friends');
     }
-    final activeCount = _visits.values
-        .where((v) => v.hostOwnerId == hostOwnerId && v.isActive)
-        .length;
-    if (activeCount >= maxVisitorsPerHost) {
-      _log(
-        PresenceEventAction.visitCapacityRejected,
+    var now = clock.now().toUtc();
+    final hostSpace = _home[hostOwnerId] ?? hostOwnerId;
+
+    // R3/W5：同一访客已有 active 拜访（含暂停/重连窗）时不重复占名额。
+    var existing = _activeVisitOf(visitorId, hostOwnerId);
+    if (existing != null) {
+      final pause = _visitPauses[existing.visitId];
+      if (pause != null && !pause.until.isAfter(now)) {
+        // 重连窗已过：结算为 timed_out，再走全新准入。
+        await _finish(
+          existing.visitId,
+          VisitStatus.timedOut,
+          PresenceEventAction.visitTimeoutHome,
+          endedReason: 'disconnect_timeout',
+        );
+        existing = null;
+      } else if (pause != null) {
+        // 重连窗内：恢复原会话（可原位升级 yard→indoor），不额外占名额。
+        if (location == VisitLocation.indoor) {
+          if (existing.location == VisitLocation.indoor) {
+            final bound = _visitInvitations[existing.visitId];
+            final inv = bound == null ? null : _invitations[bound];
+            if (inv == null ||
+                inv.revokedAt != null ||
+                (inv.expiresAt != null && !inv.expiresAt!.isAfter(now))) {
+              _log(PresenceEventAction.visitDoorLocked, visitorId, hostOwnerId, null);
+              return err(FailureCode.forbidden, 'invitation_revoked');
+            }
+          } else {
+            final failure = _invitationFailure(
+              invitationToken,
+              visitorId,
+              hostOwnerId,
+              now,
+            );
+            if (failure != null) {
+              _log(PresenceEventAction.visitDoorLocked, visitorId, hostOwnerId, null);
+              return err(FailureCode.forbidden, failure);
+            }
+          }
+          if (!await _policy.isHostPresent(hostOwnerId)) {
+            if (!await _policy.aiReceivesWhileAbsent(hostOwnerId)) {
+              _log(PresenceEventAction.visitHostAbsent, visitorId, hostOwnerId, null);
+              return err(FailureCode.unavailable, 'host absent');
+            }
+          }
+        }
+        if (location == VisitLocation.indoor &&
+            existing.location != VisitLocation.indoor) {
+          _consumeInvitation(invitationToken!, now);
+          _visitInvitations[existing.visitId] = invitationToken;
+        }
+        _visitPauses.remove(existing.visitId);
+        final updated = VisitSession(
+          visitId: existing.visitId,
+          visitorId: existing.visitorId,
+          hostOwnerId: existing.hostOwnerId,
+          location: location,
+          status: VisitStatus.active,
+          startedAt: existing.startedAt,
+          endedAt: null,
+          expiresAt: existing.expiresAt,
+        );
+        _visits[existing.visitId] = updated;
+        _records[visitorId] = PresenceRecord(
+          residentId: visitorId,
+          spaceId: hostSpace,
+          position: Position(pause.x, pause.y, pause.z),
+          motion: PresenceMotion.idle,
+          updatedAt: now,
+          location: location,
+          cellId: pause.cellId,
+          yaw: pause.yaw,
+        );
+        _log(
+          PresenceEventAction.visitResumed,
+          visitorId,
+          hostOwnerId,
+          existing.visitId,
+        );
+        return Ok(updated);
+      } else {
+        // 已有未暂停的 active 拜访：同层级幂等返回；小院原位升级为室内不占新名额。
+        if (existing.location == location) return Ok(existing);
+        if (existing.location == VisitLocation.yard &&
+            location == VisitLocation.indoor) {
+          final failure = _invitationFailure(
+            invitationToken,
+            visitorId,
+            hostOwnerId,
+            now,
+          );
+          if (failure != null) {
+            _log(PresenceEventAction.visitDoorLocked, visitorId, hostOwnerId, null);
+            return err(FailureCode.forbidden, failure);
+          }
+          if (!await _policy.isHostPresent(hostOwnerId)) {
+            if (!await _policy.aiReceivesWhileAbsent(hostOwnerId)) {
+              _log(PresenceEventAction.visitHostAbsent, visitorId, hostOwnerId, null);
+              return err(FailureCode.unavailable, 'host absent');
+            }
+          }
+          _consumeInvitation(invitationToken!, now);
+          _visitInvitations[existing.visitId] = invitationToken;
+          final updated = VisitSession(
+            visitId: existing.visitId,
+            visitorId: existing.visitorId,
+            hostOwnerId: existing.hostOwnerId,
+            location: VisitLocation.indoor,
+            status: VisitStatus.active,
+            startedAt: existing.startedAt,
+            endedAt: null,
+            expiresAt: existing.expiresAt,
+          );
+          _visits[existing.visitId] = updated;
+          final current = _records[visitorId];
+          if (current != null) {
+            _records[visitorId] = PresenceRecord(
+              residentId: visitorId,
+              spaceId: hostSpace,
+              position: current.position,
+              motion: PresenceMotion.idle,
+              updatedAt: now,
+              location: VisitLocation.indoor,
+            );
+          }
+          return Ok(updated);
+        }
+        return err(FailureCode.conflict, 'visit already active');
+      }
+    }
+
+    if (location == VisitLocation.indoor) {
+      final failure = _invitationFailure(
+        invitationToken,
         visitorId,
         hostOwnerId,
-        null,
+        now,
       );
-      return err(FailureCode.conflict, 'visit capacity reached');
-    }
-    if (location == VisitLocation.indoor) {
-      final invitation = invitationToken == null
-          ? null
-          : _invitations[invitationToken];
-      final valid =
-          invitation != null &&
-          invitation.visitorId == visitorId &&
-          invitation.hostOwnerId == hostOwnerId;
-      if (!valid) {
+      if (failure != null) {
         _log(PresenceEventAction.visitDoorLocked, visitorId, hostOwnerId, null);
-        return err(FailureCode.forbidden, 'indoor requires invitation');
+        return err(FailureCode.forbidden, failure);
       }
       if (!await _policy.isHostPresent(hostOwnerId)) {
         if (!await _policy.aiReceivesWhileAbsent(hostOwnerId)) {
-          _log(
-            PresenceEventAction.visitHostAbsent,
-            visitorId,
-            hostOwnerId,
-            null,
-          );
+          _log(PresenceEventAction.visitHostAbsent, visitorId, hostOwnerId, null);
           return err(FailureCode.unavailable, 'host absent');
         }
       }
     }
-    final now = clock.now().toUtc();
+    // 容量：同户最多 4 个名额（含暂停重连保留）；在单线程准入临界区内计数+插入。
+    final activeCount = _visits.values
+        .where((v) => v.hostOwnerId == hostOwnerId && v.isActive)
+        .length;
+    if (activeCount >= maxVisitorsPerHost) {
+      _log(PresenceEventAction.visitCapacityRejected, visitorId, hostOwnerId, null);
+      return err(FailureCode.conflict, 'visit capacity reached');
+    }
+    now = clock.now().toUtc();
+    if (location == VisitLocation.indoor && invitationToken != null) {
+      _consumeInvitation(invitationToken, now);
+    }
     final visit = VisitSession(
       visitId: 'visit_${_newId()}',
       visitorId: visitorId,
@@ -899,9 +1190,12 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       status: VisitStatus.active,
       startedAt: now,
       endedAt: null,
+      expiresAt: now.add(visitTtl),
     );
     _visits[visit.visitId] = visit;
-    final hostSpace = _home[hostOwnerId] ?? hostOwnerId;
+    if (location == VisitLocation.indoor && invitationToken != null) {
+      _visitInvitations[visit.visitId] = invitationToken;
+    }
     _records[visitorId] = PresenceRecord(
       residentId: visitorId,
       spaceId: hostSpace,
@@ -910,12 +1204,7 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       updatedAt: now,
       location: location,
     );
-    _log(
-      PresenceEventAction.visitStarted,
-      visitorId,
-      hostOwnerId,
-      visit.visitId,
-    );
+    _log(PresenceEventAction.visitStarted, visitorId, hostOwnerId, visit.visitId);
     return Ok(visit);
   }
 
@@ -930,24 +1219,257 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
   }
 
   @override
-  Future<Result<VisitSession>> endVisit(String visitId) =>
-      _finish(visitId, VisitStatus.ended, PresenceEventAction.visitEnded);
+  Future<Result<VisitSession>> endVisit(String visitId, {String? endedReason}) =>
+      _finish(
+        visitId,
+        VisitStatus.ended,
+        PresenceEventAction.visitEnded,
+        endedReason: endedReason,
+      );
 
   @override
-  Future<Result<VisitSession>> timeoutVisit(String visitId) => _finish(
+  Future<Result<VisitSession>> timeoutVisit(
+    String visitId, {
+    String? endedReason,
+  }) => _finish(
     visitId,
     VisitStatus.timedOut,
     PresenceEventAction.visitTimeoutHome,
+    endedReason: endedReason,
   );
+
+  @override
+  Future<List<VisitSession>> expiredActiveVisits({
+    required DateTime now,
+    int limit = 16,
+  }) async {
+    final current = now.toUtc();
+    final list =
+        _visits.values
+            .where(
+              (v) =>
+                  v.isActive &&
+                  ((v.expiresAt != null &&
+                          !v.expiresAt!.toUtc().isAfter(current)) ||
+                      (_visitPauses[v.visitId] != null &&
+                          !_visitPauses[v.visitId]!.until.isAfter(current))),
+            )
+            .toList()
+          ..sort((a, b) => a.startedAt.compareTo(b.startedAt));
+    return List<VisitSession>.unmodifiable(list.take(limit));
+  }
+
+  @override
+  Future<List<VisitSession>> pauseVisitsForDisconnect({
+    required String visitorId,
+    required DateTime now,
+    required Duration pauseWindow,
+  }) async {
+    final current = now.toUtc();
+    final paused = <VisitSession>[];
+    final record = _records[visitorId];
+    for (final visit in _visits.values.toList(growable: false)) {
+      if (!visit.isActive || visit.visitorId != visitorId) continue;
+      if (_visitPauses.containsKey(visit.visitId)) continue;
+      final until = current.add(pauseWindow);
+      final position = record?.position ?? const Position(0, 0, 0.5);
+      _visitPauses[visit.visitId] = (
+        at: current,
+        until: until,
+        x: position.x,
+        y: position.y,
+        z: position.z,
+        cellId: record?.cellId,
+        yaw: record?.yaw,
+      );
+      final updated = VisitSession(
+        visitId: visit.visitId,
+        visitorId: visit.visitorId,
+        hostOwnerId: visit.hostOwnerId,
+        location: visit.location,
+        status: visit.status,
+        startedAt: visit.startedAt,
+        endedAt: null,
+        expiresAt: visit.expiresAt,
+        pausedAt: current,
+        pausedUntil: until,
+      );
+      _visits[visit.visitId] = updated;
+      paused.add(updated);
+    }
+    if (paused.isNotEmpty) {
+      final home = _home[visitorId] ?? visitorId;
+      _records[visitorId] = PresenceRecord(
+        residentId: visitorId,
+        spaceId: home,
+        position: const Position(0, 0, 0.5),
+        motion: PresenceMotion.idle,
+        updatedAt: current,
+      );
+      for (final visit in paused) {
+        _log(
+          PresenceEventAction.visitPaused,
+          visitorId,
+          visit.hostOwnerId,
+          visit.visitId,
+          details: <String, Object?>{
+            'until': visit.pausedUntil!.toUtc().toIso8601String(),
+          },
+        );
+      }
+    }
+    return List<VisitSession>.unmodifiable(paused);
+  }
+
+  @override
+  Future<VisitSession?> pausedVisitInSpace({
+    required String visitorId,
+    required String spaceId,
+  }) async {
+    for (final visit in _visits.values) {
+      if (!visit.isActive || visit.visitorId != visitorId) continue;
+      if (!_visitPauses.containsKey(visit.visitId)) continue;
+      final hostSpace = _home[visit.hostOwnerId] ?? visit.hostOwnerId;
+      if (hostSpace == spaceId) return visit;
+    }
+    return null;
+  }
+
+  @override
+  Future<Result<VisitSession>> resumePausedVisit({
+    required String visitId,
+    required DateTime now,
+    VisitLocation? location,
+    String? invitationToken,
+  }) async {
+    final visit = _visits[visitId];
+    if (visit == null) return err(FailureCode.notFound, 'visit not found');
+    if (!visit.isActive) return err(FailureCode.conflict, 'visit not active');
+    final pause = _visitPauses[visitId];
+    if (pause == null) return err(FailureCode.conflict, 'visit not paused');
+    final current = now.toUtc();
+    if (!pause.until.isAfter(current)) {
+      return err(FailureCode.conflict, 'visit reconnect window expired');
+    }
+    final targetLocation = location ?? visit.location;
+    if (targetLocation == VisitLocation.indoor &&
+        visit.location != VisitLocation.indoor &&
+        invitationToken != null) {
+      _consumeInvitation(invitationToken, current);
+      _visitInvitations[visitId] = invitationToken;
+    }
+    _visitPauses.remove(visitId);
+    final updated = VisitSession(
+      visitId: visit.visitId,
+      visitorId: visit.visitorId,
+      hostOwnerId: visit.hostOwnerId,
+      location: targetLocation,
+      status: VisitStatus.active,
+      startedAt: visit.startedAt,
+      endedAt: null,
+      expiresAt: visit.expiresAt,
+    );
+    _visits[visitId] = updated;
+    final hostSpace = _home[visit.hostOwnerId] ?? visit.hostOwnerId;
+    _records[visit.visitorId] = PresenceRecord(
+      residentId: visit.visitorId,
+      spaceId: hostSpace,
+      position: Position(pause.x, pause.y, pause.z),
+      motion: PresenceMotion.idle,
+      updatedAt: current,
+      location: targetLocation,
+      cellId: pause.cellId,
+      yaw: pause.yaw,
+    );
+    _log(
+      PresenceEventAction.visitResumed,
+      visit.visitorId,
+      visit.hostOwnerId,
+      visitId,
+    );
+    return Ok(updated);
+  }
+
+  @override
+  Future<List<VisitSession>> blockedActiveVisits({int limit = 16}) async {
+    final active = _visits.values.where((v) => v.isActive).toList()
+      ..sort((a, b) => a.startedAt.compareTo(b.startedAt));
+    final out = <VisitSession>[];
+    for (final visit in active) {
+      if (out.length >= limit) break;
+      try {
+        if (await _policy.isBlocked(visit.visitorId, visit.hostOwnerId)) {
+          out.add(visit);
+        }
+      } catch (_) {
+        // 策略读取失败：跳过本轮，下一 tick 重试。
+      }
+    }
+    return List<VisitSession>.unmodifiable(out);
+  }
+
+  @override
+  Future<bool> hasVisitedSpace({
+    required String visitorId,
+    required String spaceId,
+  }) async {
+    for (final visit in _visits.values) {
+      if (visit.visitorId != visitorId) continue;
+      final hostSpace = _home[visit.hostOwnerId] ?? visit.hostOwnerId;
+      if (hostSpace == spaceId) return true;
+    }
+    return false;
+  }
+
+  @override
+  Future<bool> markGreetingSent(String visitId, DateTime now) async {
+    final visit = _visits[visitId];
+    if (visit == null || !visit.isActive) return false;
+    return _greetingSent.add(visitId);
+  }
+
+  @override
+  Future<bool> clearGreetingSent(String visitId) async =>
+      _greetingSent.remove(visitId);
+
+  @override
+  Future<void> recordInteract({
+    required String spaceId,
+    required String actorId,
+    required String action,
+    required String objectId,
+    required int objectRevision,
+    String? state,
+    String? claimId,
+    String? reason,
+  }) async {
+    final details = <String, Object?>{
+      'action': action,
+      'objectId': objectId,
+      'objectRevision': objectRevision,
+    };
+    if (state != null) details['state'] = state;
+    if (claimId != null) details['claimId'] = claimId;
+    if (reason != null) details['reason'] = reason;
+    _log(
+      PresenceEventAction.interactAction,
+      actorId,
+      spaceId,
+      null,
+      details: details,
+    );
+  }
 
   Future<Result<VisitSession>> _finish(
     String visitId,
     VisitStatus status,
-    String action,
-  ) async {
+    String action, {
+    String? endedReason,
+  }) async {
     final visit = _visits[visitId];
     if (visit == null) return err(FailureCode.notFound, 'visit not found');
     if (!visit.isActive) return err(FailureCode.conflict, 'visit not active');
+    _visitPauses.remove(visitId);
     final ended = VisitSession(
       visitId: visit.visitId,
       visitorId: visit.visitorId,
@@ -956,6 +1478,10 @@ class InMemoryPresenceService implements PresenceService, AiLifePresenceWriter {
       status: status,
       startedAt: visit.startedAt,
       endedAt: clock.now().toUtc(),
+      expiresAt: visit.expiresAt,
+      endedReason:
+          endedReason ??
+          (status == VisitStatus.timedOut ? 'visit_timeout' : 'visit_ended'),
     );
     _visits[visitId] = ended;
     final home = _home[visit.visitorId];
