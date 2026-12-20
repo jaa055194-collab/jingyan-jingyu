@@ -59,7 +59,7 @@
   - 工具注册：2/111 = 1.80%（仅 `read`/`write` 在 G0 x86_64 会话日志中的实际调用）
   - **端到端：0/206 = 0.00%**（无任何能力在公开层完成端到端闭环）
   - 失败项：0（未验证 207 行，无「失败」判定项；已知失败/限制见 `gaps.md` §4）
-- **实现状态分布**：已接入 41、已声明 4、条件启用 3、策略禁用 3、缺失 177。
+- **实现状态分布**：已接入 41、已声明 4、条件启用 3、策略禁用 2、缺失 178。
 
 ### 4.1 预设联合核对（静态声明数，非运行时注册数）
 
@@ -128,7 +128,7 @@ python tool/audit_r3_g6.py --dshgo <path/to/locked-dshgo> --write
 |---|---|---|
 | 锁定基线与预设/手机/引擎包重算 | `python tool/audit_r3_g6.py --dshgo <locked>` | PASS（0 issue）；standard 24/30、companion-full 22/28、phone 17+task、companion 15、excluded diagnostics/tap_xy、389 包 |
 | 矩阵校验与覆盖统计 | 同上（含 `--repo-root .`） | PASS：147/147 候选覆盖；228/228 四层填写；68/68 通过项可追溯；207/207 未验证/失败项原因与补验完整 |
-| 文档与证据索引校验 | 同上 | PASS：4 个文档存在；evidence-index 31 条路径全部存在；dependency-appendix 389 包 |
+| 文档与证据索引校验 | 同上 | PASS：5 个文档存在；evidence-index 36 条路径全部存在；dependency-appendix 389 包 |
 | 真机测试 | — | 未新增；按工单口径跳过并标注未验证 |
 
 CI 说明：仓库 CI 对 `**/*.md` 走 `paths-ignore`；本 PR 因新增 `tool/audit_r3_g6.py` 与 `.json` 证据会触发完整套件（不改生产代码，套件应全绿）。
