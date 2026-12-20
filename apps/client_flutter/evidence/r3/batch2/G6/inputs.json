@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "unit": "R3/G6 official DSH Go capability inventory and gap matrix",
+  "lockedSource": {
+    "dshGoPin": "ee03be9f5a72750c77372148007f22fa22af1e63",
+    "dshVersion": "0.3.0-rc.2",
+    "androidPatchCount": 119,
+    "excludedPatchCount": 0,
+    "g0Inputs": "apps/client_flutter/evidence/r3/batch0/G0/inputs.json",
+    "g0InputsSha256": "ac9601166a2f0dba85633c631ccf944b6659b6cc297a90f581444b6509456c57"
+  },
+  "staticArtifacts": {
+    "presetDeclarationsSha256": "4ba643fb7ef02ab61a7ad9a74b6d2d01129e862859a41c9e14cf7d38e96fe486",
+    "presetDiffSha256": "defbf9c70f68eeb79dd68d6f60a90868e20268ae1f74fd4d55e718fd7b840ed6",
+    "phoneCatalogSha256": "560dc01667b3e15bddfce185206c9ae3754f8468699d8d685c150c21afe565e8",
+    "commandCandidatesSha256": "656b51821ff720021d77704940ced475b62ba5c088bd7266b3dc9e06322a7e31",
+    "enginePackagesSha256": "00f0487e44cc80034cc2c8c402f38a4d525d28844f86c245d8942c928ae1f76b"
+  },
+  "generatedBy": "tool/audit_r3_g6.py",
+  "lockedSourceHashes": {
+    "cordis.patch.yml": "3cbc13c0a37ec07392ee507d8925cbd3aa108a80b7648d0d9f9065360505a950",
+    "standard.patch.yml": "c218f397bd59dc25064388c06e0940d21d6bf303bb8e2575c23eda283fbb6a2a",
+    "PhoneToolCatalog.kt": "af96f5fb588825853bd5af6a1e15fa5e28e0b1595dba9502e1a0c6d1eddf2bbe"
+  }
+}

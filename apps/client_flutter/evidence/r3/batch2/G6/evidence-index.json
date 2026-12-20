@@ -1,0 +1,258 @@
+{
+  "schema": 1,
+  "unit": "R3/G6 evidence index — each entry keeps its own scope; reusing evidence outside that scope is not allowed (GPT大人 2026-12-21)",
+  "entries": [
+    {
+      "id": "G0-install-runtime",
+      "path": "apps/client_flutter/evidence/r3/batch0/G0/README.md",
+      "scope": "x86_64 私有构建：APK/根文件系统摘要、安装 20.5s、解包、引擎启动与版本 r17-dsh0.3.0-rc.2-node24.22.3-ubuntu24.04.5-9160fccc425a",
+      "layer": "install",
+      "limits": "仅 x86_64 AVD（API 36）；arm64 真机按业主指示跳过；不是鲸言私有集成版构建"
+    },
+    {
+      "id": "G0-device-json",
+      "path": "apps/client_flutter/evidence/r3/batch0/G0/device.json",
+      "scope": "三档 ABI 结论：x86_64 verified、arm64-v8a skipped-per-owner-instruction、armeabi-v7a unsupported-runtime；冷启动 17663ms、峰值 PSS 623602KiB",
+      "layer": "install",
+      "limits": "null 字段表示未执行或未测量，不得当作通过"
+    },
+    {
+      "id": "G0-host-browser-chain",
+      "path": "apps/client_flutter/evidence/r3/batch0/G0/data/session-transcript.md",
+      "scope": "宿主浏览器链路：官方首屏、两轮历史、只读工具 read、获批写入（只读拒绝→approval→allowed-once）、/permission 命令",
+      "layer": "visible+registered+e2e(原生链路)",
+      "limits": "仅 x86_64；驱动方式是宿主脚本；不等于鲸言入口或 arm64 结论"
+    },
+    {
+      "id": "G0-inapp-chain",
+      "path": "apps/client_flutter/evidence/r3/batch0/G0/data/in-app-trial.md",
+      "scope": "应用内链路：内置 WebView 渲染官方首屏与同会话历史；应用原生输入框完成两轮发送、读写工具与审批",
+      "layer": "visible+registered",
+      "limits": "两条路径证据范围不同，必须分开引用"
+    },
+    {
+      "id": "G0-webview-send-limits",
+      "path": "apps/client_flutter/evidence/r3/batch0/G0/data/webview-attempts.md",
+      "scope": "应用内置 WebView「发送」在自动化触屏下未提交消息（点按/长按/IME 回车均试过）",
+      "layer": "e2e",
+      "limits": "这是失败限制，不得记为通过或据此推断其它触屏路径可用"
+    },
+    {
+      "id": "G0-emulator-crashes",
+      "path": "apps/client_flutter/evidence/r3/batch0/G0/data/emulator-crashes.md",
+      "scope": "打开「添加供应商」表单或模型选择器时 qemu 崩溃记录（改 GPU 配置后未复现）",
+      "layer": "visible",
+      "limits": "官方 provider/模型表单边界仍未实现"
+    },
+    {
+      "id": "G0-isolation-static",
+      "path": "apps/client_flutter/evidence/r3/batch0/G0/isolation-review.md",
+      "scope": "锁定源码静态核对：本机服务入口、启动方式、桥路由、工作区与 SAF、完整预设工具、凭据与日志脱敏",
+      "layer": "registered(声明)",
+      "limits": "仅静态核对，未运行验证；不构成隔离结论"
+    },
+    {
+      "id": "G0-nfr-trace",
+      "path": "apps/client_flutter/evidence/r3/batch0/G0/nfr-05-06-traceability.md",
+      "scope": "NFR-05/06 私有版规范差异与待验证项（provider baseURL 边界、凭据明文存放）",
+      "layer": "e2e",
+      "limits": "多项标受阻/未实现，本单继承为未验证"
+    },
+    {
+      "id": "G1-runtime-coordinator",
+      "path": "apps/client_flutter/evidence/r3/batch1/G1/README.md",
+      "scope": "开关/安装状态机、串行协调器、快速开关、安装中关闭、慢退出、强停后无残留；DshService 手机任务通知动作映射与 stopPhoneTask（假驱动）",
+      "layer": "registered+e2e(契约)",
+      "limits": "真实手机任务需私有驱动 PhoneGuest 接入后才复用同一动作"
+    },
+    {
+      "id": "G1-stop-exit",
+      "path": "apps/client_flutter/evidence/r3/batch1/G1/stop-exit.json",
+      "scope": "停服退出跟踪与残留检查证据",
+      "layer": "e2e(契约)",
+      "limits": "假驱动契约层，不等于真机行为"
+    },
+    {
+      "id": "G2-official-web-shell",
+      "path": "apps/client_flutter/evidence/r3/batch1/G2/README.md",
+      "scope": "官方 Web 全屏壳：真实 Android WebView 容器、会话定位、一键返回、重入、关闭、清存储；Before/After 与模拟器走查",
+      "layer": "visible",
+      "limits": "走查页面是本地测试样例页（assets/testing/official_web_fixture.html，画面标注非官方 DSH 页面）；只证明壳层/容器/桥接与零输入，不证明官方会话内容"
+    },
+    {
+      "id": "G2-emulator-walkthrough",
+      "path": "apps/client_flutter/evidence/r3/batch1/G2/emulator/02-ready-revealed.png",
+      "scope": "模拟器就绪揭遮罩截图（开→就绪→返回→重进→弹层→系统返回→重试→关闭）",
+      "layer": "visible",
+      "limits": "同上，替身页面；非官方页截图"
+    },
+    {
+      "id": "G3a-persona-injection",
+      "path": "apps/client_flutter/evidence/r3/batch1/G3a/README.md",
+      "scope": "本机建档、人格与时间注入、jingyu-persona 绑定与白名单投影、请求中人格/历史/时间各一次",
+      "layer": "registered(声明)+e2e(契约)",
+      "limits": "真实私有 DSH provider 接线与预设展开清单未在公开层验证"
+    },
+    {
+      "id": "G3b-history-seed",
+      "path": "apps/client_flutter/evidence/r3/batch1/G3b/README.md",
+      "scope": "Host 历史 seed、映射、增量与换代、撤权后旧代失效",
+      "layer": "e2e(契约)",
+      "limits": "官方页面内的真实历史边界与换代以真机/私有集成为准"
+    },
+    {
+      "id": "G3c-local-model",
+      "path": "apps/client_flutter/evidence/r3/batch1/G3c/README.md",
+      "scope": "本机模型与联网切换、Qwen2.5 Hermes 模板、tool_calls 解析与回填、只读工具 + 合成回执、预算与终止、飞行模式禁网计数",
+      "layer": "registered(契约)+e2e(fixture)",
+      "limits": "模型输出为确定性 fixture；真实 GGUF 推理、真实工具成功率、真实文档二次修改属集成待验（G6 待验矩阵）"
+    },
+    {
+      "id": "G3c-native-build",
+      "path": "apps/client_flutter/evidence/r3/batch1/G3c/native-build.json",
+      "scope": "jingyu_llama_android ARM64 原生库构建/C ABI/符号校验（NDK 28.2、android-26、arm64-v8a）",
+      "layer": "install(构建)",
+      "limits": "本机 Windows x64 无法加载该库，未跑真机推理"
+    },
+    {
+      "id": "G3c-acceptance",
+      "path": "apps/client_flutter/evidence/r3/batch1/G3c/acceptance-matrix.md",
+      "scope": "公开已验证 / 集成待验 分列；第 11 行飞行模式先读文件→生成文档→按产物 ID 二次修改标 G6 联调",
+      "layer": "e2e",
+      "limits": "本单继承该待验项，不新增真机测试"
+    },
+    {
+      "id": "G4a-tool-contract",
+      "path": "docs/r3/g4a/README.md",
+      "scope": "共享工具契约 17+1（含 create_document）、ToolAdapter 参考实现、调用记录含代次与授权版本、结果未知先对账",
+      "layer": "registered(自研契约)",
+      "limits": "生产仍走 flutter_agent_harness 工具循环，未替换为 DSH/ToolAdapter；自研工具不等于 DSH 工具注册"
+    },
+    {
+      "id": "G4b-writeback",
+      "path": "apps/client_flutter/evidence/r3/batch1/G4b/README.md",
+      "scope": "绑定私聊回写幂等（commitTurn 唯一键）、跨代重放零新增、独立会话默认不写回、两页 RTF 周报夹具",
+      "layer": "e2e(公开层夹具)",
+      "limits": "真实 DOCX/XLSX 二次修改与供应商扣费对账留待 G6/真机；写回夹具为公开 RTF 非真实文档引擎"
+    },
+    {
+      "id": "G5-scheduling",
+      "path": "docs/r3/g5/README.md",
+      "scope": "宿主调度代次栅栏、排队改期、显式改期入口；客户端本机槽位账本、WorkManager 补偿、N1 任务通知与点击不唤醒、续办双次确认",
+      "layer": "e2e(契约/状态机)",
+      "limits": "锁屏/Doze 实际触发、厂商后台限制、强停后 WorkManager 不运行、真机通知冷/热启动等真机项未冒认（§8）"
+    },
+    {
+      "id": "D1-five-formats",
+      "path": "docs/r3/d1/reader.md",
+      "scope": "五格式（DOCX/XLSX/PPTX/HTML/MD）安全读取器与恶意输入拒绝；互开样件",
+      "layer": "e2e(生成/读取)",
+      "limits": "真实 Office/LibreOffice 互开在样件层；官方 DSH 页面内二次修改未验证"
+    },
+    {
+      "id": "D2-pipeline",
+      "path": "docs/r3/d2/README.md",
+      "scope": "create_document 契约与纯 Dart 文档流水线、宿主真实接线、文档库、A2 下载、发送至会话单独审批",
+      "layer": "registered(自研)+e2e(宿主测试)",
+      "limits": "私有 DSH 工具适配与 Android 离线真机联验交 G6；鲸言 create_document ≠ DSH tool-document"
+    },
+    {
+      "id": "T4-usage",
+      "path": "apps/client_flutter/evidence/r3/batch2/T4/README.md",
+      "scope": "统一计量账本、预留↔结算↔待核实、对账读接口与客户端「用量与对账」只读页（含 Before/After）",
+      "layer": "visible+e2e(宿主/页面)",
+      "limits": "供应商实际账单与扣费对账需可查询用量/回执补验（G4b/T4 均标注）"
+    },
+    {
+      "id": "N1-notification",
+      "path": "apps/client_flutter/evidence/r3/batch2/N1",
+      "scope": "统一通知意图、渠道、去重键与最大修订；点击定位、真实已读推进、撤回/已读联动；设置「Agent 通知」",
+      "layer": "visible+e2e(状态机)",
+      "limits": "系统推送、离线补偿、强停/Doze 属 N2 真机待验"
+    },
+    {
+      "id": "W5-interaction",
+      "path": "apps/client_flutter/evidence/r3/batch2/W5",
+      "scope": "宿主交互物、占用释放、拜访恢复；Flutter/Three.js 固定动作库与交互入口",
+      "layer": "e2e(契约)",
+      "limits": "获准世界交互作为 Agent 调用入口的官方 DSH 侧注册未验证"
+    },
+    {
+      "id": "G6-preset-declarations",
+      "path": "apps/client_flutter/evidence/r3/batch2/G6/preset-declarations.json",
+      "scope": "两套预设（standard / dsh-go-companion-full）递归解析结果：顶层数、展开非组数、每项 id/package/group/disabled/config",
+      "layer": "registered(静态声明)",
+      "limits": "静态声明数，不是运行时注册数；运行时快照需私有环境采集"
+    },
+    {
+      "id": "G6-preset-diff",
+      "path": "apps/client_flutter/evidence/r3/batch2/G6/preset-diff.json",
+      "scope": "standard 独有 persona/tool-cordis/tool-document；companion-full 独有 companion-full-context；同名 config 差异 tool-fs/skill-filesystem/tool-subagent-control",
+      "layer": "registered(静态声明)",
+      "limits": "差异比较基于 config 规范化文本，!!js 原样保留"
+    },
+    {
+      "id": "G6-phone-catalog",
+      "path": "apps/client_flutter/evidence/r3/batch2/G6/phone-catalog.json",
+      "scope": "PhoneToolCatalog 17 基础工具 + task 共 18 候选、伙伴侧 15 个（排除 diagnostics/tap_xy、移除 screen.image）、PhoneGuest 动态 MCP 注入与 failOnStartupError=false、task 可见性门控",
+      "layer": "registered(静态声明)",
+      "limits": "来自锁定原生源码解析；鲸言实际运行时注册未验证"
+    },
+    {
+      "id": "G6-tool-registry",
+      "path": "apps/client_flutter/evidence/r3/batch2/G6/tool-registry.json",
+      "scope": "dsh-go-bridge/cordis.patch.yml 两个伙伴预设插件清单与源文件 sha256（早期切片，保留作对照）",
+      "layer": "registered(静态声明)",
+      "limits": "已被 preset-declarations.json 的完整递归解析覆盖"
+    },
+    {
+      "id": "G6-engine-packages",
+      "path": "apps/client_flutter/evidence/r3/batch2/G6/engine-packages.json",
+      "scope": "锁定 dsh-prefix 的 @deepseek-ai/* 包名/版本/归类清单（依赖清单附件）",
+      "layer": "registered(静态)",
+      "limits": "包存在不等于能力已注册或可用"
+    },
+    {
+      "id": "G6-capability-matrix",
+      "path": "apps/client_flutter/evidence/r3/batch2/G6/capability-matrix.json",
+      "scope": "统一能力母表 228 行（工具 75 / 命令 13 / 设置 32 / 入口 34 / 手机能力 57 / 外部依赖 17），含稳定 capabilityId、四层状态与原因、实现状态、证据路径、差距、补验条件、责任人；人读视图见 docs/r3/g6/capability-matrix.md",
+      "layer": "meta",
+      "limits": "清点与判定记录，不等于能力通过；四层通过需各自证据"
+    },
+    {
+      "id": "G6-command-candidates",
+      "path": "apps/client_flutter/evidence/r3/batch2/G6/command-candidates.json",
+      "scope": "命令候选：dsh-commands builtin 6 个（goal/plan/feedback/compact/permission/export）、dsh-timeline 1 个、DSH Go App 级 5 个（new/model/export/terminal/features）",
+      "layer": "registered(静态声明)",
+      "limits": "App 级命令不随引擎提供，鲸言 WebView 不继承"
+    },
+    {
+      "id": "G6-gaps-doc",
+      "path": "docs/r3/g6/gaps.md",
+      "scope": "缺口清单与补验路径：已验证成立清单、未验证项原因/差距/补验条件、两条联调用例（飞行模式、宿主关闭但设备联网）、已知失败与限制、建议另开单的生产缺口",
+      "layer": "meta",
+      "limits": "未验证项未冒认为通过；端到端通过 0 项"
+    },
+    {
+      "id": "G6-dependency-appendix",
+      "path": "docs/r3/g6/dependency-appendix.md",
+      "scope": "389 个 @deepseek-ai/* 引擎包依赖附录（包名/版本/归类/关联 capabilityId）",
+      "layer": "registered(静态)",
+      "limits": "内部基础库按所属能力归组；包存在 ≠ 能力已注册或可用"
+    },
+    {
+      "id": "G6-audit-script",
+      "path": "tool/audit_r3_g6.py",
+      "scope": "可复核校验脚本：锁定基线、预设递归解析与差异、PhoneToolCatalog 提取、命令/设置/入口/17+1/手机/外部依赖候选、矩阵校验、覆盖率与通过率统计",
+      "layer": "meta",
+      "limits": "无 --dshgo 时校验已提交证据与矩阵自洽；带 --dshgo 时从锁定源码重算并比对"
+    },
+    {
+      "id": "G6-verification",
+      "path": "apps/client_flutter/evidence/r3/batch2/G6/verification.txt",
+      "scope": "本单校验输出：静态重算一致性、预设差异、手机目录、覆盖率与通过率、四层填写率、证据可追溯率、未验证原因完整性",
+      "layer": "meta",
+      "limits": "校验只保证矩阵自洽与链接存在，不证明真机能力"
+    }
+  ]
+}

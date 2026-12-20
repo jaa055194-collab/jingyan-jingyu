@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "candidates": [
+    {
+      "id": "CMD-GOAL",
+      "kind": "引擎内置斜杠命令",
+      "tokens": [
+        "/goal"
+      ],
+      "source": "dsh-commands/src/builtin.ts"
+    },
+    {
+      "id": "CMD-PLAN",
+      "kind": "引擎内置斜杠命令",
+      "tokens": [
+        "/plan"
+      ],
+      "source": "dsh-commands/src/builtin.ts"
+    },
+    {
+      "id": "CMD-FEEDBACK",
+      "kind": "引擎内置斜杠命令",
+      "tokens": [
+        "/feedback"
+      ],
+      "source": "dsh-commands/src/builtin.ts"
+    },
+    {
+      "id": "CMD-COMPACT",
+      "kind": "引擎内置斜杠命令",
+      "tokens": [
+        "/compact"
+      ],
+      "source": "dsh-commands/src/builtin.ts"
+    },
+    {
+      "id": "CMD-PERMISSION",
+      "kind": "引擎内置斜杠命令",
+      "tokens": [
+        "/permission"
+      ],
+      "source": "dsh-commands/src/builtin.ts"
+    },
+    {
+      "id": "CMD-EXPORT",
+      "kind": "引擎内置斜杠命令",
+      "tokens": [
+        "/export"
+      ],
+      "source": "dsh-commands/src/builtin.ts"
+    },
+    {
+      "id": "CMD-TIMELINE",
+      "kind": "实验斜杠命令（默认关闭）",
+      "tokens": [
+        "/timeline"
+      ],
+      "source": "dsh-timeline/src/command.ts"
+    },
+    {
+      "id": "CMD-APP-NEW",
+      "kind": "DSH Go App 级斜杠命令（不随引擎）",
+      "tokens": [
+        "/new"
+      ],
+      "source": "app/lib/state/commands_state.dart"
+    },
+    {
+      "id": "CMD-APP-MODEL",
+      "kind": "DSH Go App 级斜杠命令（不随引擎）",
+      "tokens": [
+        "/model"
+      ],
+      "source": "app/lib/state/commands_state.dart"
+    },
+    {
+      "id": "CMD-APP-EXPORT",
+      "kind": "DSH Go App 级斜杠命令（不随引擎）",
+      "tokens": [
+        "/export"
+      ],
+      "source": "app/lib/state/commands_state.dart"
+    },
+    {
+      "id": "CMD-APP-TERMINAL",
+      "kind": "DSH Go App 级斜杠命令（不随引擎）",
+      "tokens": [
+        "/terminal"
+      ],
+      "source": "app/lib/state/commands_state.dart"
+    },
+    {
+      "id": "CMD-APP-FEATURES",
+      "kind": "DSH Go App 级斜杠命令（不随引擎）",
+      "tokens": [
+        "/features"
+      ],
+      "source": "app/lib/state/commands_state.dart"
+    }
+  ]
+}

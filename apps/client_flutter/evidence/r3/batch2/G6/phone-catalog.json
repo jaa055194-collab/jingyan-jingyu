@@ -1,0 +1,307 @@
+{
+  "schema": 1,
+  "sources": {
+    "PhoneToolCatalog.kt": {
+      "sha256": "af96f5fb588825853bd5af6a1e15fa5e28e0b1595dba9502e1a0c6d1eddf2bbe",
+      "path": "app/android/.../phone/PhoneToolCatalog.kt"
+    },
+    "CompanionPhoneBridge.kt": {
+      "sha256": "9168c47f9e6595a48fe4a2963a294b635349aa6961c90d0cd42aa5e5c0946717",
+      "path": "app/android/.../phone/CompanionPhoneBridge.kt"
+    },
+    "PhoneGuest.kt": {
+      "sha256": "96b784a9a216ccd0cf64bd8ae8a7debf2a123367e1026706c300255d1447dac8",
+      "path": "app/android/.../phone/PhoneGuest.kt"
+    },
+    "PhoneControl.kt": {
+      "sha256": "0c8d5833f63fe883fbd2fec6854ca3a31fc0f15c19eb4cfde90d47cfc13437d7",
+      "path": "app/android/.../phone/PhoneControl.kt"
+    }
+  },
+  "engineExposedPrefix": "mcp__phone__",
+  "baseToolCount": 17,
+  "candidateCount": 18,
+  "listJsonAppendsTask": true,
+  "baseTools": [
+    "android_shell",
+    "apps",
+    "open",
+    "intent",
+    "notify",
+    "clipboard",
+    "screen",
+    "collect",
+    "tap",
+    "type",
+    "scroll",
+    "key",
+    "tap_xy",
+    "handoff",
+    "diagnostics",
+    "calendar_list",
+    "run"
+  ],
+  "tools": [
+    {
+      "name": "android_shell",
+      "category": "系统执行与诊断",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "apps",
+      "category": "应用与系统",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "open",
+      "category": "应用与系统",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "intent",
+      "category": "应用与系统",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "notify",
+      "category": "应用与系统",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "clipboard",
+      "category": "数据",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "screen",
+      "category": "读屏",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "collect",
+      "category": "读屏",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "tap",
+      "category": "操作",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "type",
+      "category": "操作",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "scroll",
+      "category": "操作",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "key",
+      "category": "操作",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "tap_xy",
+      "category": "操作",
+      "inBaseCatalog": true,
+      "companion": false,
+      "conditional": false
+    },
+    {
+      "name": "handoff",
+      "category": "任务",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "diagnostics",
+      "category": "系统执行与诊断",
+      "inBaseCatalog": true,
+      "companion": false,
+      "conditional": false
+    },
+    {
+      "name": "calendar_list",
+      "category": "数据",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "run",
+      "category": "任务",
+      "inBaseCatalog": true,
+      "companion": true,
+      "conditional": false
+    },
+    {
+      "name": "task",
+      "category": "任务",
+      "inBaseCatalog": false,
+      "companion": false,
+      "conditional": true,
+      "condition": "配置操作模型（flutter.phone_operator_model 同时有 provider 与 model）后才可用；未配置时 PhoneOperatorBridge.unavailable()"
+    }
+  ],
+  "categories": {
+    "应用与系统": [
+      "apps",
+      "open",
+      "intent",
+      "notify"
+    ],
+    "数据": [
+      "clipboard",
+      "calendar_list"
+    ],
+    "读屏": [
+      "screen",
+      "collect"
+    ],
+    "操作": [
+      "tap",
+      "type",
+      "scroll",
+      "key",
+      "tap_xy"
+    ],
+    "任务": [
+      "handoff",
+      "run",
+      "task"
+    ],
+    "系统执行与诊断": [
+      "android_shell",
+      "diagnostics"
+    ],
+    "未分类": []
+  },
+  "taskGate": {
+    "source": "app/android/.../phone/PhoneControl.kt",
+    "ref": "PhoneControl.kt:301",
+    "key": "flutter.phone_operator_model",
+    "condition": "PhoneToolCatalog.hasOperatorModel(selection) 为真（同时配置 provider 与 model）才可用",
+    "hiddenResult": "PhoneOperatorBridge.unavailable()"
+  },
+  "companionSubset": {
+    "source": "app/android/.../phone/CompanionPhoneBridge.kt",
+    "ref": "CompanionPhoneBridge.kt:40",
+    "count": 15,
+    "tools": [
+      "android_shell",
+      "apps",
+      "open",
+      "intent",
+      "notify",
+      "clipboard",
+      "screen",
+      "collect",
+      "tap",
+      "type",
+      "scroll",
+      "key",
+      "handoff",
+      "calendar_list",
+      "run"
+    ],
+    "excluded": [
+      "diagnostics",
+      "tap_xy"
+    ],
+    "screenImageRemoved": true
+  },
+  "guestDynamicMcp": {
+    "source": "app/android/.../phone/PhoneGuest.kt",
+    "patchId": "dsh-app-phone",
+    "mcpClient": "@deepseek-ai/dsh-mcp-client",
+    "serverName": "phone",
+    "failOnStartupError": false,
+    "patchLine": 61,
+    "failOnStartupErrorLine": 76,
+    "note": "手机 MCP 补丁随启动参数动态注入；failOnStartupError=false 表示主引擎启动成功时手机 MCP 仍可能连接失败。"
+  },
+  "screenTools": [
+    "screen",
+    "collect",
+    "tap",
+    "type",
+    "scroll",
+    "key",
+    "tap_xy",
+    "handoff",
+    "run"
+  ],
+  "enums": {
+    "INTENT_KINDS": [
+      "alarm",
+      "timer",
+      "calendar",
+      "dial",
+      "sms_draft",
+      "share",
+      "navigate",
+      "settings"
+    ],
+    "SETTINGS_PAGES": [
+      "home",
+      "wifi",
+      "bluetooth",
+      "mobile_network",
+      "airplane",
+      "display",
+      "sound",
+      "battery",
+      "location",
+      "date",
+      "language",
+      "storage",
+      "nfc",
+      "app_notifications"
+    ],
+    "KEYS": [
+      "back",
+      "home",
+      "recents",
+      "notifications"
+    ],
+    "DIRECTIONS": [
+      "up",
+      "down",
+      "left",
+      "right"
+    ],
+    "NAV_MODES": [
+      "drive",
+      "transit",
+      "walk",
+      "ride"
+    ]
+  }
+}
