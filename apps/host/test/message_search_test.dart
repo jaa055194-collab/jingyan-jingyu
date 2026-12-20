@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
@@ -149,7 +150,12 @@ void main() {
     final module = MessagesModule(
       store: messages,
       authenticate: DbAuthenticator(accounts).call,
-      search: MessageSearchService(database: db, store: messages, blind: blind),
+      search: MessageSearchService(
+        database: db,
+        store: messages,
+        blind: blind,
+        cipher: cipher,
+      ),
       blind: blind,
       clock: clock,
     );
@@ -372,5 +378,497 @@ VALUES(?,?,?,?,?,'text',?,?)''',
       (await search(tokens['member'], query: {'q': 'x', 'from': 'bad'})).status,
       400,
     );
+    expect(
+      (await search(tokens['member'], query: {'q': 'x', 'unknown': '1'})).status,
+      400,
+    );
+    expect(
+      (await search(tokens['member'], query: {'q': 'x', 'tag': 't'})).status,
+      400,
+    );
+    expect(
+      (await search(tokens['member'], query: {
+        'q': 'x',
+        'conversationId': 'not a valid id',
+      })).status,
+      400,
+    );
+  });
+
+  test('only user-visible fields match; internal keys never do', () async {
+    final group = (await conversations.createGroup(
+      ownerAccountId: ids['member']!.value,
+      name: 'Visible fields',
+    )).value;
+    await sendMessage(group.id, tokens['member']!, 'v1', 'hello world');
+    await sendMessage(group.id, tokens['member']!, 'v2', 'attachmentId');
+    await sendMessage(group.id, tokens['member']!, 'v3', 'recalled');
+    await sendMessage(group.id, tokens['member']!, 'v4', 'text');
+    await sendMessage(group.id, tokens['member']!, 'v5', 'caption');
+    for (final q in ['attachmentId', 'recalled', 'text', 'caption']) {
+      final result = await search(tokens['member'], query: {'q': q});
+      final seqs = hits(result).map((hit) => hit['seq'] as int).toList();
+      // 只有正文里真的出现该词的消息命中；键名本身不产生命中。
+      expect(seqs, [q == 'attachmentId' ? 2 : q == 'recalled' ? 3 : q == 'text' ? 4 : 5], reason: q);
+    }
+    // 附件可见文件名参与匹配，attachmentId 值不参与（直接落库，避免上传夹具）。
+    await db.execute(
+      'INSERT INTO messages(message_id,conversation_id,seq,sender_id,'
+      "client_msg_id,kind,body,sent_at) VALUES(?,?,?,?,?,'file',?,?)",
+      [
+        'visible-file',
+        group.id,
+        6,
+        ids['member']!.value,
+        'v6',
+        cipher.encrypt(
+          jsonEncode({
+            'attachmentId': 'att-secret-token',
+            'name': '季度报告.txt',
+          }),
+          aad: 'messages:body:visible-file',
+        ),
+        clock.now().toUtc().toIso8601String(),
+      ],
+    );
+    await db.execute(
+      'UPDATE message_heads SET seq=6 WHERE conversation_id=?',
+      [group.id],
+    );
+    final byName = await search(tokens['member'], query: {'q': '季度报告'});
+    expect(hits(byName).map((hit) => hit['seq']), [6]);
+    final byAttachmentId = await search(tokens['member'], query: {
+      'q': 'att-secret-token',
+    });
+    expect(hits(byAttachmentId), isEmpty);
+  });
+
+  test('conversationId filter scopes message search', () async {
+    final first = (await conversations.createGroup(
+      ownerAccountId: ids['member']!.value,
+      name: 'First',
+    )).value;
+    final second = (await conversations.createGroup(
+      ownerAccountId: ids['member']!.value,
+      name: 'Second',
+    )).value;
+    await sendMessage(first.id, tokens['member']!, 'c1', 'needle');
+    await sendMessage(second.id, tokens['member']!, 'c2', 'needle');
+    final filtered = await search(tokens['member'], query: {
+      'q': 'needle',
+      'conversationId': second.id,
+    });
+    expect(hits(filtered).single['conversationId'], second.id);
+    // 续查游标绑定 conversationId：换会话筛选即 400。
+    final paged = await search(tokens['member'], query: {
+      'q': 'needle',
+      'conversationId': second.id,
+      'limit': '1',
+      'paged': '1',
+    });
+    final cursor = (paged.json! as Map)['nextCursor'] as String?;
+    if (cursor != null) {
+      expect(
+        (await search(tokens['member'], query: {
+          'q': 'needle',
+          'conversationId': first.id,
+          'limit': '1',
+          'paged': '1',
+          'cursor': cursor,
+        })).status,
+        400,
+      );
+    }
+  });
+
+  test('v2 cursors are signed and bound to account/query/filters', () async {
+    final group = (await conversations.createGroup(
+      ownerAccountId: ids['member']!.value,
+      name: 'Cursor binding',
+    )).value;
+    for (var i = 0; i < 3; i++) {
+      await sendMessage(group.id, tokens['member']!, 'cb$i', 'needle');
+    }
+    final first = await search(tokens['member'], query: {
+      'q': 'needle',
+      'limit': '1',
+      'paged': '1',
+    });
+    final cursor = (first.json! as Map)['nextCursor']! as String;
+    expect(cursor.startsWith('v2.'), true);
+    // 篡改。
+    expect(
+      (await search(tokens['member'], query: {
+        'q': 'needle',
+        'limit': '1',
+        'paged': '1',
+        'cursor': '${cursor.substring(0, cursor.length - 2)}xy',
+      })).status,
+      400,
+    );
+    // 换账号。
+    expect(
+      (await search(tokens['other'], query: {
+        'q': 'needle',
+        'limit': '1',
+        'paged': '1',
+        'cursor': cursor,
+      })).status,
+      400,
+    );
+    // 换关键词。
+    expect(
+      (await search(tokens['member'], query: {
+        'q': 'other',
+        'limit': '1',
+        'paged': '1',
+        'cursor': cursor,
+      })).status,
+      400,
+    );
+    // 换筛选。
+    expect(
+      (await search(tokens['member'], query: {
+        'q': 'needle',
+        'limit': '1',
+        'paged': '1',
+        'cursor': cursor,
+        'kind': 'text',
+      })).status,
+      400,
+    );
+    // 正确续查仍然有效。
+    final next = await search(tokens['member'], query: {
+      'q': 'needle',
+      'limit': '1',
+      'paged': '1',
+      'cursor': cursor,
+    });
+    expect(next.status, 200);
+    expect(hits(next).single['seq'], 2);
+  });
+
+  test('legacy v1 cursor is accepted only with identical query/filters',
+      () async {
+    final group = (await conversations.createGroup(
+      ownerAccountId: ids['member']!.value,
+      name: 'Legacy cursor',
+    )).value;
+    for (var i = 0; i < 3; i++) {
+      await sendMessage(group.id, tokens['member']!, 'lc$i', 'needle');
+    }
+    String legacyCursor(int afterSeq) => base64Url.encode(
+      utf8.encode(
+        jsonEncode({
+          'v': 1,
+          'p': 'blind',
+          'c': group.id,
+          'a': afterSeq,
+          'q': 'needle',
+          's': null,
+          'k': null,
+          'f': null,
+          't': null,
+        }),
+      ),
+    );
+    final resumed = await search(tokens['member'], query: {
+      'q': 'needle',
+      'limit': '1',
+      'paged': '1',
+      'cursor': legacyCursor(1),
+    });
+    expect(resumed.status, 200, reason: '${resumed.json}');
+    expect(hits(resumed).single['seq'], 2);
+    // 新发出的游标一律 v2。
+    expect(
+      ((resumed.json! as Map)['nextCursor'] as String?)?.startsWith('v2.'),
+      anyOf(isNull, isTrue),
+    );
+    // 换关键词/筛选即拒绝。
+    expect(
+      (await search(tokens['member'], query: {
+        'q': 'other',
+        'limit': '1',
+        'paged': '1',
+        'cursor': legacyCursor(1),
+      })).status,
+      400,
+    );
+    expect(
+      (await search(tokens['member'], query: {
+        'q': 'needle',
+        'kind': 'text',
+        'limit': '1',
+        'paged': '1',
+        'cursor': legacyCursor(1),
+      })).status,
+      400,
+    );
+    // 带 conversationId 的新筛选不接受 v1 游标。
+    expect(
+      (await search(tokens['member'], query: {
+        'q': 'needle',
+        'conversationId': group.id,
+        'limit': '1',
+        'paged': '1',
+        'cursor': legacyCursor(1),
+      })).status,
+      400,
+    );
+  });
+
+  test('same-millisecond hits keep stable seq ordering across pages', () async {
+    final group = (await conversations.createGroup(
+      ownerAccountId: ids['member']!.value,
+      name: 'Same millisecond',
+    )).value;
+    // 同一 sent_at 下混合索引/未索引消息。
+    await db.transaction((tx) async {
+      for (var i = 1; i <= 6; i++) {
+        await tx.execute(
+          'INSERT INTO messages(message_id,conversation_id,seq,sender_id,'
+          "client_msg_id,kind,body,sent_at) VALUES(?,?,?,?,?,'text',?,?)",
+          [
+            'same-$i',
+            group.id,
+            i,
+            ids['member']!.value,
+            'same-c$i',
+            cipher.encrypt(
+              '{"text":"needle"}',
+              aad: 'messages:body:same-$i',
+            ),
+            clock.now().toUtc().toIso8601String(),
+          ],
+        );
+      }
+      await tx.execute('INSERT INTO message_heads VALUES (?,6)', [group.id]);
+    });
+    final blind = BlindIndexService(database: db, cipher: cipher);
+    for (var i = 1; i <= 6; i += 2) {
+      await blind.indexMessage(
+        messageId: 'same-$i',
+        conversationId: group.id,
+        body: {'text': 'needle'},
+      );
+    }
+    final seen = <int>[];
+    String? cursor;
+    do {
+      final page = await search(tokens['member'], query: {
+        'q': 'needle',
+        'limit': '2',
+        'paged': '1',
+        'cursor': ?cursor,
+      });
+      expect(page.status, 200, reason: '${page.json}');
+      seen.addAll(hits(page).map((hit) => hit['seq'] as int));
+      cursor = (page.json! as Map)['nextCursor'] as String?;
+    } while (cursor != null);
+    expect(seen, [1, 3, 5, 2, 4, 6]);
+  });
+
+  test('mid-search revocation, leave and join-floor take effect on continuation',
+      () async {
+    final group = (await conversations.createGroup(
+      ownerAccountId: ids['member']!.value,
+      name: 'Revocation',
+      historyVisibility: HistoryVisibility.joined,
+    )).value;
+    await conversations.addMember(
+      actorAccountId: ids['member']!.value,
+      conversationId: group.id,
+      memberAccountId: ids['other']!.value,
+    );
+    for (var i = 0; i < 4; i++) {
+      await sendMessage(group.id, tokens['member']!, 'rv$i', 'needle');
+    }
+    final first = await search(tokens['other'], query: {
+      'q': 'needle',
+      'limit': '1',
+      'paged': '1',
+    });
+    expect(hits(first), hasLength(1));
+    final cursor = (first.json! as Map)['nextCursor'] as String?;
+    expect(cursor, isNotNull);
+    // 退群后续页不再返回任何内容。
+    await conversations.leave(
+      actorId: ids['other']!.value,
+      conversationId: group.id,
+    );
+    final afterLeave = await search(tokens['other'], query: {
+      'q': 'needle',
+      'limit': '1',
+      'paged': '1',
+      'cursor': cursor!,
+    });
+    expect(afterLeave.status, 200);
+    expect(hits(afterLeave), isEmpty);
+    expect((afterLeave.json! as Map)['hasMore'], false);
+    // 重新入群（joined 历史下界）只可见入群之后的消息。
+    await conversations.addMember(
+      actorAccountId: ids['member']!.value,
+      conversationId: group.id,
+      memberAccountId: ids['other']!.value,
+    );
+    await sendMessage(group.id, tokens['member']!, 'rv-new', 'needle');
+    final rejoined = await search(tokens['other'], query: {
+      'q': 'needle',
+      'limit': '10',
+      'paged': '1',
+    });
+    final seqs = hits(rejoined).map((hit) => hit['seq'] as int).toList();
+    expect(seqs, [5]);
+  });
+
+  test('high-frequency token stays bounded and continues correctly', () async {
+    final group = (await conversations.createGroup(
+      ownerAccountId: ids['member']!.value,
+      name: 'High frequency',
+    )).value;
+    const total = 12000;
+    // 1.2 万条消息全部包含同一个高频 token：旧实现会先 GROUP BY 全量候选。
+    await db.transaction((tx) async {
+      for (var i = 1; i <= total; i++) {
+        await tx.execute(
+          'INSERT INTO messages(message_id,conversation_id,seq,sender_id,'
+          "client_msg_id,kind,body,sent_at) VALUES(?,?,?,?,?,'text',?,?)",
+          [
+            'hf-$i',
+            group.id,
+            i,
+            ids['member']!.value,
+            'hf-c$i',
+            cipher.encrypt(
+              '{"text":"common"}',
+              aad: 'messages:body:hf-$i',
+            ),
+            clock.now().toUtc().toIso8601String(),
+          ],
+        );
+      }
+      await tx.execute('INSERT INTO message_heads VALUES (?,?)', [
+        group.id,
+        total,
+      ]);
+    });
+    final blind = BlindIndexService(database: db, cipher: cipher);
+    // 只索引一部分：未索引行由扫描阶段补齐，续查不能丢。
+    for (var i = 1; i <= total; i += 3) {
+      await blind.indexMessage(
+        messageId: 'hf-$i',
+        conversationId: group.id,
+        body: {'text': 'common'},
+      );
+    }
+    final service = MessageSearchService(
+      database: db,
+      store: messages,
+      blind: blind,
+      cipher: cipher,
+    );
+    final seen = <int>[];
+    String? cursor;
+    var pages = 0;
+    do {
+      final before = blind.debugRowsExamined;
+      final page = await service.searchPage(
+        accountId: ids['member']!.value,
+        query: 'common',
+        canRead: (_, _) async => true,
+        firstVisibleSeq: (_, _) async => 1,
+        conversationId: group.id,
+        limit: 100,
+        cursor: cursor,
+      );
+      expect(page.isOk, isTrue, reason: '${page.failureOrNull}');
+      // 有界窗口：单个请求最多 20 页 × 200 行，不随全表候选数增长。
+      expect(blind.debugRowsExamined - before, lessThanOrEqualTo(4000));
+      final value = page.value;
+      seen.addAll(
+        (value['hits']! as List).map((hit) => (hit as Map)['seq'] as int),
+      );
+      cursor = value['nextCursor'] as String?;
+      pages++;
+      expect(pages, lessThan(200));
+    } while (cursor != null);
+    expect(seen.length, total);
+    expect(seen.toSet().length, total);
+    expect(seen.first, 1);
+    expect(seen.last, total);
+    // 高频路径走的是有界 seq 窗口，而不是全量 GROUP BY 锚点。
+    expect(blind.debugWindowBatches, greaterThan(0));
+    expect(blind.debugAnchorBatches, 0);
+  });
+
+  test('sparse high-frequency hits advance by last scanned seq', () async {
+    final group = (await conversations.createGroup(
+      ownerAccountId: ids['member']!.value,
+      name: 'Sparse',
+    )).value;
+    const total = 5000;
+    await db.transaction((tx) async {
+      for (var i = 1; i <= total; i++) {
+        await tx.execute(
+          'INSERT INTO messages(message_id,conversation_id,seq,sender_id,'
+          "client_msg_id,kind,body,sent_at) VALUES(?,?,?,?,?,'text',?,?)",
+          [
+            'sp-$i',
+            group.id,
+            i,
+            ids['member']!.value,
+            'sp-c$i',
+            cipher.encrypt(
+              i == total ? '{"text":"common"}' : '{"text":"other"}',
+              aad: 'messages:body:sp-$i',
+            ),
+            clock.now().toUtc().toIso8601String(),
+          ],
+        );
+      }
+      await tx.execute('INSERT INTO message_heads VALUES (?,?)', [
+        group.id,
+        total,
+      ]);
+    });
+    final blind = BlindIndexService(database: db, cipher: cipher);
+    // 高频 token 出现在所有行（other 也含 common 的索引 token 由调用方构造），
+    // 但只有最后一行正文匹配：验证游标按实际扫描位置推进而不是停在首页。
+    for (var i = 1; i <= total; i++) {
+      await blind.indexMessage(
+        messageId: 'sp-$i',
+        conversationId: group.id,
+        body: {'text': 'common'},
+      );
+    }
+    final service = MessageSearchService(
+      database: db,
+      store: messages,
+      blind: blind,
+      cipher: cipher,
+    );
+    final seen = <int>[];
+    String? cursor;
+    var pages = 0;
+    do {
+      final page = await service.searchPage(
+        accountId: ids['member']!.value,
+        query: 'common',
+        canRead: (_, _) async => true,
+        firstVisibleSeq: (_, _) async => 1,
+        conversationId: group.id,
+        limit: 10,
+        cursor: cursor,
+      );
+      expect(page.isOk, isTrue);
+      seen.addAll(
+        (page.value['hits']! as List).map((hit) => (hit as Map)['seq'] as int),
+      );
+      cursor = page.value['nextCursor'] as String?;
+      pages++;
+      expect(pages, lessThan(50));
+    } while (cursor != null);
+    expect(seen, [total]);
   });
 }

@@ -6,7 +6,6 @@ import 'package:client_flutter/net/search_api.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_core/jingyu_core.dart';
-import 'package:jingyu_protocol/jingyu_protocol.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Before/After evidence for the search invalid-argument and unbound copies
@@ -19,10 +18,14 @@ class _Recorder {
   Future<SearchOutcome> call(
     String query, {
     required int limit,
+    String? conversationId,
     String? senderId,
-    MessageKind? kind,
+    Object? kind,
+    String? tag,
+    String? authorId,
     DateTime? from,
     DateTime? to,
+    String type = 'message',
     bool paged = false,
     String? cursor,
   }) async {

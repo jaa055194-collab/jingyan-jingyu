@@ -310,7 +310,7 @@ class DeveloperSettingsScreen extends StatelessWidget {
                 key: const Key('open-message-search'),
                 icon: Icons.manage_search_outlined,
                 title: '消息搜索',
-                subtitle: '按关键词显式搜索宿主已存消息；不建立客户端索引，不保证覆盖全部历史',
+                subtitle: '按关键词分域搜索会话、消息、文件、链接、收藏与动态；不建立客户端索引，不保证覆盖全部历史',
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) {
@@ -321,11 +321,56 @@ class DeveloperSettingsScreen extends StatelessWidget {
                               !runtime.locked
                           ? runtime.connection
                           : null;
+                      Future<void> openConversation(String id) async {
+                        if (runtime is! ClientRuntime) return;
+                        final opened = await runtime.openSearchConversation(
+                          conversationId: id,
+                        );
+                        if (!opened) {
+                          throw StateError('search target unavailable');
+                        }
+                      }
+
+                      Future<void> openHit(SearchHit hit) async {
+                        if (runtime is! ClientRuntime) return;
+                        final bool opened;
+                        switch (hit) {
+                          case MessageHit():
+                            opened = await runtime.openSearchHit(
+                              conversationId: hit.conversationId,
+                              messageId: hit.messageId,
+                              seq: hit.seq,
+                            );
+                          case LinkHit():
+                            opened = await runtime.openSearchHit(
+                              conversationId: hit.conversationId,
+                              messageId: hit.messageId,
+                              seq: hit.seq,
+                            );
+                          case FavoriteHit(
+                                :final conversationId,
+                                :final messageId,
+                              )
+                              when hit.hasSourceMessage:
+                            opened = await runtime.openSearchHit(
+                              conversationId: conversationId!,
+                              messageId: messageId!,
+                              seq: 0,
+                            );
+                          default:
+                            throw StateError('unsupported search hit');
+                        }
+                        if (!opened) throw StateError('search target unavailable');
+                      }
+
                       return SearchScreen(
                         search: connection == null
                             ? null
                             : SearchApi(connection).searchMessages,
                         session: connection == null ? null : model,
+                        onOpenConversation: openConversation,
+                        onOpenHit: openHit,
+                        closeOnOpen: true,
                       );
                     },
                   ),

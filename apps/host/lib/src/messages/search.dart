@@ -3,31 +3,44 @@ import 'dart:convert';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../storage/cipher.dart';
 import '../storage/database.dart';
 import 'blind_index.dart';
 import 'message_store.dart';
+import 'search_cursor.dart';
+import 'searchable_text.dart';
 
 /// 全局消息搜索（FR-17 / AC-20 的服务端子集）。
 ///
 /// 正文在库内加密，无法直接建立明文 FTS 索引；这里对“当前账号可见”的会话
-/// 逐页解密扫描，按发送者/类型/时间过滤并限制返回条数。可见性完全由注入的
-/// 成员策略判定，绝不返回非成员或早于入群历史的正文。
+/// 逐页解密扫描，按发送者/类型/时间/会话过滤并限制返回条数。可见性完全由
+/// 注入的成员策略判定，绝不返回非成员或早于入群历史的正文。
 ///
 /// 搜索分两个有界阶段：先按会话读取盲索引候选（每批上限 200，按 seq 游标
 /// 续页），再扫描未被索引候选覆盖的消息（英文词内子串、旧索引和未索引行）。
 /// 两阶段共享一个每请求 20 页的工作预算；用尽时返回稳定游标，客户端可继续。
+///
+/// 候选命中只按用户可见字段复核（[searchableMessageText]）：`attachmentId`、
+/// `text`、`recalled` 等内部键名不再参与匹配；闪照（C-2）与撤回占位永远排除。
+/// 续查游标 v2 使用 HMAC 签名并绑定账号/域/关键词/规范化筛选摘要，旧 v1
+/// base64url JSON 游标仅在 message 域且筛选完全一致时继续接受。
 class MessageSearchService {
   MessageSearchService({
     required Database database,
     required MessageStore store,
     BlindIndexService? blind,
+    ColumnCipher? cipher,
+    SearchCursorCodec? cursorCodec,
   }) : _database = database,
        _store = store,
-       _blind = blind;
+       _blind = blind,
+       _cursors =
+           cursorCodec ?? SearchCursorCodec(database: database, cipher: cipher);
 
   final Database _database;
   final MessageStore _store;
   final BlindIndexService? _blind;
+  final SearchCursorCodec _cursors;
 
   static const int _maxPagesPerRequest = 20;
   static const int _scanPageSize = 200;
@@ -41,6 +54,7 @@ class MessageSearchService {
     canRead,
     required Future<int?> Function(String accountId, String conversationId)
     firstVisibleSeq,
+    String? conversationId,
     String? senderId,
     MessageKind? kind,
     DateTime? from,
@@ -52,6 +66,7 @@ class MessageSearchService {
       query: query,
       canRead: canRead,
       firstVisibleSeq: firstVisibleSeq,
+      conversationId: conversationId,
       senderId: senderId,
       kind: kind,
       from: from,
@@ -63,7 +78,7 @@ class MessageSearchService {
   }
 
   /// 有界分页搜索。`hasMore` 与 `nextCursor` 始终成对出现；游标绑定当前
-  /// 查询与筛选条件，不接受来自另一次查询的游标。
+  /// 账号、查询与筛选条件，不接受来自另一次查询或另一个账号的游标。
   Future<Result<Map<String, Object?>>> searchPage({
     required String accountId,
     required String query,
@@ -71,6 +86,7 @@ class MessageSearchService {
     canRead,
     required Future<int?> Function(String accountId, String conversationId)
     firstVisibleSeq,
+    String? conversationId,
     String? senderId,
     MessageKind? kind,
     DateTime? from,
@@ -84,6 +100,13 @@ class MessageSearchService {
     final hits = <Map<String, Object?>>[];
     final seen = <String>{};
     final access = <String, int?>{};
+    final filters = <String, Object?>{
+      'conversationId': conversationId,
+      'senderId': senderId,
+      'kind': kind?.wire,
+      'from': fromUtc?.toIso8601String(),
+      'to': toUtc?.toIso8601String(),
+    };
 
     Future<int?> visibleFloor(String conversationId) async {
       if (access.containsKey(conversationId)) return access[conversationId];
@@ -101,32 +124,66 @@ class MessageSearchService {
       String kindWire,
       DateTime sentAt,
     ) {
+      // C-2：闪照与撤回占位不进入搜索（含盲索引与逐页扫描两条路径）。
+      if (kindWire == MessageKind.flash.wire || body['recalled'] == true) {
+        return false;
+      }
       if (senderId != null && sender != senderId) return false;
       if (kind != null && kind.wire != kindWire) return false;
       if (fromUtc != null && sentAt.toUtc().isBefore(fromUtc)) return false;
       if (toUtc != null && sentAt.toUtc().isAfter(toUtc)) return false;
-      return jsonEncode(body).toLowerCase().contains(needle);
+      final visible = searchableMessageText(kindWire, body);
+      if (visible.isEmpty) return false;
+      return visible.toLowerCase().contains(needle);
     }
 
-    final cursorResult = _decodeCursor(
+    final cursorResult = await _decodeCursor(
       cursor,
+      accountId: accountId,
       query: query,
-      senderId: senderId,
-      kind: kind,
-      from: fromUtc,
-      to: toUtc,
+      filters: filters,
+      legacySenderId: senderId,
+      legacyKind: kind,
+      legacyFrom: fromUtc,
+      legacyTo: toUtc,
+      legacyConversationId: conversationId,
     );
     if (cursorResult.isErr) return Err(cursorResult.failureOrNull!);
     final resume = cursorResult.value;
 
-    final conversationRows = await _database.query(
-      'SELECT DISTINCT conversation_id FROM messages ORDER BY conversation_id',
-    );
-    final conversations = [
-      for (final row in conversationRows)
-        row['conversation_id'] as String,
-    ];
+    final List<String> conversations;
+    if (conversationId != null) {
+      conversations = [conversationId];
+    } else {
+      final conversationRows = await _database.query(
+        'SELECT DISTINCT conversation_id FROM messages ORDER BY conversation_id',
+      );
+      conversations = [
+        for (final row in conversationRows)
+          row['conversation_id'] as String,
+      ];
+    }
     final blind = _blind;
+
+    Future<Result<Map<String, Object?>>> pageWithCursor(
+      String phase,
+      String conversationId,
+      int afterSeq,
+    ) async {
+      final encoded = await _cursors.encode(
+        accountId: accountId,
+        type: 'message',
+        query: query,
+        filters: filters,
+        position: {
+          'ph': phase,
+          'c': conversationId,
+          's': afterSeq,
+        },
+      );
+      if (encoded.isErr) return Err(encoded.failureOrNull!);
+      return Ok(_page(hits, nextCursor: encoded.value));
+    }
 
     if (resume != null && !conversations.contains(resume.conversationId)) {
       return Ok(_page(hits, nextCursor: null));
@@ -164,45 +221,39 @@ class MessageSearchService {
             if (afterSeq < floor - 1) afterSeq = floor - 1;
             while (hits.length < limit) {
               if (budget <= 0) {
-                return Ok(
-                  _page(
-                    hits,
-                    nextCursor: _encodeCursor(
-                      phase: 'blind',
-                      conversationId: conversationId,
-                      afterSeq: afterSeq,
-                      query: query,
-                      senderId: senderId,
-                      kind: kind,
-                      from: fromUtc,
-                      to: toUtc,
-                    ),
-                  ),
-                );
+                return pageWithCursor('blind', conversationId, afterSeq);
               }
-              final candidatePage = await blind.candidatesInConversation(
+              final candidateResult = await blind.candidatesInConversation(
                 conversationId: conversationId,
                 query: query,
                 afterSeq: afterSeq,
                 limit: _candidateBatchSize,
               );
-              if (candidatePage.isErr) return Err(candidatePage.failureOrNull!);
+              if (candidateResult.isErr) {
+                return Err(candidateResult.failureOrNull!);
+              }
               budget--;
-              final entries = candidatePage.value;
-              if (entries.isEmpty) break;
+              final batch = candidateResult.value;
+              if (batch.candidates.isEmpty) {
+                // 窗口/锚点内没有候选：按实际扫描到的最后 seq 推进，避免
+                // 高频常见词在稀疏命中时回退成逐条解密。
+                afterSeq = batch.lastSeq;
+                if (batch.exhausted) break;
+                continue;
+              }
               final ids = [
-                for (final entry in entries) entry['messageId'] as String,
+                for (final entry in batch.candidates)
+                  entry['messageId'] as String,
               ];
               final resolved = await blind.resolve(ids);
               resolved.sort(
                 (a, b) => (a['seq'] as int).compareTo(b['seq'] as int),
               );
-              var lastSeq = afterSeq;
               for (final row in resolved) {
-                lastSeq = row['seq'] as int;
+                final processedSeq = row['seq'] as int;
                 final conversation = row['conversationId'] as String;
                 final first = await visibleFloor(conversation);
-                if (first == null || lastSeq < first) continue;
+                if (first == null || processedSeq < first) continue;
                 final body = (row['body'] as Map).cast<String, Object?>();
                 final kindWire = row['kind'] as String;
                 final sentAt = DateTime.parse(row['sentAt'] as String);
@@ -214,37 +265,20 @@ class MessageSearchService {
                 hits.add({
                   'conversationId': conversation,
                   'messageId': id,
-                  'seq': lastSeq,
+                  'seq': processedSeq,
                   'senderId': row['senderId'],
                   'kind': kindWire,
                   'body': body,
                   'sentAt': sentAt.toIso8601String(),
                   'mode': 'blind',
                 });
-                if (hits.length >= limit) break;
+                if (hits.length >= limit) {
+                  return pageWithCursor('blind', conversationId, processedSeq);
+                }
               }
-              afterSeq =
-                  resolved.isEmpty
-                      ? entries.last['seq'] as int
-                      : lastSeq;
-              if (hits.length >= limit) {
-                return Ok(
-                  _page(
-                    hits,
-                    nextCursor: _encodeCursor(
-                      phase: 'blind',
-                      conversationId: conversationId,
-                      afterSeq: afterSeq,
-                      query: query,
-                      senderId: senderId,
-                      kind: kind,
-                      from: fromUtc,
-                      to: toUtc,
-                    ),
-                  ),
-                );
-              }
-              if (entries.length < _candidateBatchSize) break;
+              // 本批候选已全部处理：推进到该批实际覆盖的最后 seq。
+              afterSeq = batch.lastSeq;
+              if (batch.exhausted) break;
             }
             resumeAfterSeq = null;
           }
@@ -274,21 +308,7 @@ class MessageSearchService {
           if (afterSeq < floor - 1) afterSeq = floor - 1;
           while (hits.length < limit) {
             if (budget <= 0) {
-              return Ok(
-                _page(
-                  hits,
-                  nextCursor: _encodeCursor(
-                    phase: 'scan',
-                    conversationId: conversationId,
-                    afterSeq: afterSeq,
-                    query: query,
-                    senderId: senderId,
-                    kind: kind,
-                    from: fromUtc,
-                    to: toUtc,
-                  ),
-                ),
-              );
+              return pageWithCursor('scan', conversationId, afterSeq);
             }
             final page = await _store.since(
               conversationId: conversationId,
@@ -329,25 +349,13 @@ class MessageSearchService {
                 'sentAt': message.sentAt.toIso8601String(),
                 'mode': 'scan',
               });
-              if (hits.length >= limit) break;
+              if (hits.length >= limit) {
+                return pageWithCursor('scan', conversationId, message.seq);
+              }
             }
             afterSeq = lastProcessedSeq;
             if (hits.length >= limit) {
-              return Ok(
-                _page(
-                  hits,
-                  nextCursor: _encodeCursor(
-                    phase: 'scan',
-                    conversationId: conversationId,
-                    afterSeq: afterSeq,
-                    query: query,
-                    senderId: senderId,
-                    kind: kind,
-                    from: fromUtc,
-                    to: toUtc,
-                  ),
-                ),
-              );
+              return pageWithCursor('scan', conversationId, afterSeq);
             }
             if (!page.value.hasMore) break;
           }
@@ -368,41 +376,54 @@ class MessageSearchService {
     'nextCursor': ?nextCursor,
   };
 
-  String _encodeCursor({
-    required String phase,
-    required String conversationId,
-    required int afterSeq,
-    required String query,
-    required String? senderId,
-    required MessageKind? kind,
-    required DateTime? from,
-    required DateTime? to,
-  }) => base64Url.encode(
-    utf8.encode(
-      jsonEncode({
-        'v': 1,
-        'p': phase,
-        'c': conversationId,
-        'a': afterSeq,
-        'q': query,
-        's': senderId,
-        'k': kind?.wire,
-        'f': from?.toUtc().toIso8601String(),
-        't': to?.toUtc().toIso8601String(),
-      }),
-    ),
-  );
-
-  Result<_SearchCursor?> _decodeCursor(
+  Future<Result<_SearchCursor?>> _decodeCursor(
     String? raw, {
+    required String accountId,
     required String query,
-    required String? senderId,
-    required MessageKind? kind,
-    required DateTime? from,
-    required DateTime? to,
-  }) {
+    required Map<String, Object?> filters,
+    required String? legacySenderId,
+    required MessageKind? legacyKind,
+    required DateTime? legacyFrom,
+    required DateTime? legacyTo,
+    required String? legacyConversationId,
+  }) async {
     if (raw == null) return const Ok(null);
-    if (raw.isEmpty || raw.length > 4096) {
+    if (raw.isEmpty || raw.length > SearchCursorCodec.maxCursorLength) {
+      return err(FailureCode.invalidArgument, 'bad cursor');
+    }
+    if (raw.startsWith(SearchCursorCodec.prefix)) {
+      final decoded = await _cursors.decode(
+        raw: raw,
+        accountId: accountId,
+        type: 'message',
+        query: query,
+        filters: filters,
+      );
+      if (decoded.isErr) return Err(decoded.failureOrNull!);
+      final position = decoded.value;
+      final phase = position['ph'];
+      final cid = position['c'];
+      final afterSeq = position['s'];
+      if ((phase != 'blind' && phase != 'scan') ||
+          cid is! String ||
+          cid.isEmpty ||
+          afterSeq is! int ||
+          afterSeq < 0 ||
+          (legacyConversationId != null && cid != legacyConversationId)) {
+        return err(FailureCode.invalidArgument, 'bad cursor');
+      }
+      return Ok(
+        _SearchCursor(
+          phase: phase as String,
+          conversationId: cid,
+          afterSeq: afterSeq,
+        ),
+      );
+    }
+    // Legacy v1 base64url JSON cursor: message only, no account binding and no
+    // signature. Accepted only when the query and every filter are identical;
+    // any new v2-only filter (conversationId) rejects it.
+    if (legacyConversationId != null) {
       return err(FailureCode.invalidArgument, 'bad cursor');
     }
     try {
@@ -422,10 +443,10 @@ class MessageSearchService {
         throw const FormatException();
       }
       if (decoded['q'] != query ||
-          decoded['s'] != senderId ||
-          decoded['k'] != kind?.wire ||
-          decoded['f'] != from?.toUtc().toIso8601String() ||
-          decoded['t'] != to?.toUtc().toIso8601String()) {
+          decoded['s'] != legacySenderId ||
+          decoded['k'] != legacyKind?.wire ||
+          decoded['f'] != legacyFrom?.toIso8601String() ||
+          decoded['t'] != legacyTo?.toIso8601String()) {
         throw const FormatException();
       }
       return Ok(

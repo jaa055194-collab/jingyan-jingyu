@@ -700,6 +700,29 @@ INSERT INTO moments(
     return const Ok(null);
   });
 
+  /// 可见性 WHERE 片段：feed 与搜索共用同一套规则 —— 作者本人，或
+  /// friends/all 且无任一方向拉黑（friends 还需双向好友）。参数顺序：viewer ×5。
+  static const String _visibleMomentWhereSql = '''
+(
+  m.author_account_id=?
+  OR (
+    m.visibility IN ('friends','all')
+    AND NOT EXISTS (
+      SELECT 1 FROM account_blocks b
+      WHERE (b.blocker=? AND b.target=m.author_account_id)
+         OR (b.blocker=m.author_account_id AND b.target=?)
+    )
+    AND (
+      m.visibility='all'
+      OR EXISTS (
+        SELECT 1 FROM friendships f
+        WHERE f.account_low=MIN(?, m.author_account_id)
+          AND f.account_high=MAX(?, m.author_account_id)
+      )
+    )
+  )
+)''';
+
   /// 可见信息流：最新优先，`afterSeq` 是向下翻页游标（只返回 seq 更小的更早
   /// 动态），`limit` 1..50，`topic` 精确匹配且最多扫描 [maxTopicScan] 行。
   /// 本片只做拉取，不做实时增量推送（FR-27 的推送为缺口）。
@@ -731,25 +754,7 @@ SELECT m.id, m.author_account_id, m.visibility, m.body, m.seq, m.created_at,
        author.display_name AS author_name
 FROM moments m
 JOIN account author ON author.id=m.author_account_id AND author.disabled=0
-WHERE (
-  m.author_account_id=?
-  OR (
-    m.visibility IN ('friends','all')
-    AND NOT EXISTS (
-      SELECT 1 FROM account_blocks b
-      WHERE (b.blocker=? AND b.target=m.author_account_id)
-         OR (b.blocker=m.author_account_id AND b.target=?)
-    )
-    AND (
-      m.visibility='all'
-      OR EXISTS (
-        SELECT 1 FROM friendships f
-        WHERE f.account_low=MIN(?, m.author_account_id)
-          AND f.account_high=MAX(?, m.author_account_id)
-      )
-    )
-  )
-)
+WHERE $_visibleMomentWhereSql
 ${afterSeq == null ? '' : 'AND m.seq < ?'}
 ORDER BY m.seq DESC
 LIMIT ?
@@ -822,6 +827,209 @@ LIMIT ?
       });
     });
   }
+
+  /// 分页搜索当前可见动态（R3/M4 FR-17 动态域）。
+  ///
+  /// 可见性直接复用信息流的 [_visibleMomentWhereSql]：作者本人、活跃作者、
+  /// 任一方向拉黑不可见、self 仅作者、friends 需双向好友、all 圈内可见。
+  /// 匹配解密正文 + 话题 + 作者显示名（大小写不敏感子串）；按
+  /// `created_at DESC, id DESC` 稳定键集分页，每请求最多扫描
+  /// [searchMaxBatches] × [searchBatchSize] 行，未查完时返回稳定位置交调用方
+  /// 签名进游标。命中 7 键：momentId, authorId, authorName, text, topics,
+  /// createdAt, mode（恒为 scan；动态域不使用盲索引）。
+  Future<Result<Map<String, Object?>>> searchPage({
+    required String viewerAccountId,
+    required String query,
+    int limit = 50,
+    String? authorId,
+    DateTime? from,
+    DateTime? to,
+    Map<String, Object?>? after,
+  }) async {
+    if (!_validId(viewerAccountId) ||
+        query.trim().isEmpty ||
+        query.length > 200 ||
+        limit < 1 ||
+        limit > 100 ||
+        (authorId != null && !_validId(authorId))) {
+      return _invalid();
+    }
+    final fromMs = from?.toUtc().millisecondsSinceEpoch;
+    final toMs = to?.toUtc().millisecondsSinceEpoch;
+    int? positionCreatedAt;
+    String? positionId;
+    if (after != null) {
+      final c = after['c'];
+      final i = after['i'];
+      if (c is! int || i is! String || i.isEmpty) return _invalid();
+      positionCreatedAt = c;
+      positionId = i;
+    }
+    final needle = query.toLowerCase();
+    return _database.transaction((tx) async {
+      if (await _activeAccount(tx, viewerAccountId) == null) {
+        return _notFound();
+      }
+      final hits = <Map<String, Object?>>[];
+      var budget = searchMaxBatches;
+      var exhausted = false;
+
+      Map<String, Object?>? position() =>
+          positionCreatedAt == null || positionId == null
+              ? null
+              : {'c': positionCreatedAt, 'i': positionId};
+
+      Future<bool> hasRowsAfter() async {
+        if (positionCreatedAt == null || positionId == null) return false;
+        final clauses = <String>[
+          _visibleMomentWhereSql,
+          '(m.created_at < ? OR (m.created_at = ? AND m.id < ?))',
+        ];
+        final args = <Object?>[
+          viewerAccountId,
+          viewerAccountId,
+          viewerAccountId,
+          viewerAccountId,
+          viewerAccountId,
+          positionCreatedAt,
+          positionCreatedAt,
+          positionId,
+        ];
+        if (authorId != null) {
+          clauses.add('m.author_account_id = ?');
+          args.add(authorId);
+        }
+        if (fromMs != null) {
+          clauses.add('m.created_at >= ?');
+          args.add(fromMs);
+        }
+        if (toMs != null) {
+          clauses.add('m.created_at <= ?');
+          args.add(toMs);
+        }
+        final rows = await tx.query(
+          'SELECT 1 FROM moments m '
+          'JOIN account author ON author.id=m.author_account_id '
+          'AND author.disabled=0 '
+          'WHERE ${clauses.join(' AND ')} LIMIT 1',
+          args,
+        );
+        return rows.isNotEmpty;
+      }
+
+      while (budget > 0) {
+        final clauses = <String>[_visibleMomentWhereSql];
+        final args = <Object?>[
+          viewerAccountId,
+          viewerAccountId,
+          viewerAccountId,
+          viewerAccountId,
+          viewerAccountId,
+        ];
+        if (authorId != null) {
+          clauses.add('m.author_account_id = ?');
+          args.add(authorId);
+        }
+        if (fromMs != null) {
+          clauses.add('m.created_at >= ?');
+          args.add(fromMs);
+        }
+        if (toMs != null) {
+          clauses.add('m.created_at <= ?');
+          args.add(toMs);
+        }
+        if (positionCreatedAt != null && positionId != null) {
+          clauses.add('(m.created_at < ? OR (m.created_at = ? AND m.id < ?))');
+          args.addAll([positionCreatedAt, positionCreatedAt, positionId]);
+        }
+        args.add(searchBatchSize);
+        final rows = await tx.query(
+          '''
+SELECT m.id, m.author_account_id, m.body, m.created_at,
+       author.display_name AS author_name
+FROM moments m
+JOIN account author ON author.id=m.author_account_id AND author.disabled=0
+WHERE ${clauses.join(' AND ')}
+ORDER BY m.created_at DESC, m.id DESC
+LIMIT ?
+''',
+          args,
+        );
+        budget--;
+        if (rows.isEmpty) {
+          exhausted = true;
+          break;
+        }
+        for (final row in rows) {
+          final momentId = row['id'] as String;
+          final author = row['author_account_id'] as String;
+          final authorName = row['author_name'] as String;
+          final createdAtMs = row['created_at'] as int;
+          positionCreatedAt = createdAtMs;
+          positionId = momentId;
+          final topics = await _decodeTopics(tx, momentId);
+          if (topics.isErr) return Err(topics.failureOrNull!);
+          final text = _cipher.decrypt(
+            row['body'] as String,
+            aad: _momentAad(author, momentId),
+          );
+          if (text.isErr) return _undecodable();
+          final matched =
+              text.value.toLowerCase().contains(needle) ||
+              authorName.toLowerCase().contains(needle) ||
+              topics.value.any(
+                (topic) => topic.toLowerCase().contains(needle),
+              );
+          if (!matched) continue;
+          hits.add(<String, Object?>{
+            'momentId': momentId,
+            'authorId': author,
+            'authorName': authorName,
+            'text': text.value,
+            'topics': topics.value,
+            'createdAt': DateTime.fromMillisecondsSinceEpoch(
+              createdAtMs,
+              isUtc: true,
+            ).toIso8601String(),
+            'mode': 'scan',
+          });
+          if (hits.length >= limit) {
+            final more = await hasRowsAfter();
+            return Ok({
+              'hits': hits,
+              'hasMore': more,
+              'position': more ? position() : null,
+            });
+          }
+        }
+        if (rows.length < searchBatchSize) {
+          exhausted = true;
+          break;
+        }
+      }
+      if (hits.length >= limit) {
+        final more = await hasRowsAfter();
+        return Ok({
+          'hits': hits,
+          'hasMore': more,
+          'position': more ? position() : null,
+        });
+      }
+      if (!exhausted) {
+        final more = await hasRowsAfter();
+        return Ok({
+          'hits': hits,
+          'hasMore': more,
+          'position': more ? position() : null,
+        });
+      }
+      return Ok({'hits': hits, 'hasMore': false, 'position': null});
+    });
+  }
+
+  /// 分页搜索的单批行数与每请求批数预算（与消息搜索 20 页 × 200 同量级）。
+  static const int searchBatchSize = 200;
+  static const int searchMaxBatches = 20;
 
   Future<Result<Map<String, Object?>>> like({
     required String actorAccountId,
