@@ -12,7 +12,7 @@ import { MAX_RESIDENTS, MOTIONS, helloPayload, parseEnvelope, validateHelloAck, 
 const SPEC = readFileSync(new URL('../PROTOCOL.md', import.meta.url), 'utf8');
 const section = (n) => SPEC.split(/^## /m).find((part) => part.startsWith(`${n}.`)) ?? '';
 const WALL = Date.UTC(2026, 10, 26, 4); // the demo host's wall clock
-const DEFAULT_CONFIG = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: true, vrm: { enabled: true, url: null, modelId: null } };
+const DEFAULT_CONFIG = { theme: 'light', quality: 'high', maxResidents: 8, statsIntervalMs: 0, adaptiveResolution: true, walk: true, interactions: false, vrm: { enabled: true, url: null, modelId: null } };
 const types = (msgs) => msgs.map((m) => m.type);
 const tOf = (msgs) => msgs.filter((m) => m.type === 'presence').map((m) => m.payload.t);
 

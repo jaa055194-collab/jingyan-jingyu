@@ -1,6 +1,6 @@
-# jingyu_street3d_web 桥接协议 v1.8
+# jingyu_street3d_web 桥接协议 v1.9
 
-状态：v1.8，2026-12-20。
+状态：v1.9，2026-12-20。
 
 本协议的两端：
 - 宿主：Flutter 客户端里的 3D 街区页面（Dart 侧）。
@@ -32,7 +32,7 @@
 | `ts` | int | 发送方墙钟时间，Unix 毫秒。只用于日志，页面不用它插值。 |
 | `payload` | object | 缺省时按 `{}` 处理。 |
 
-完整版本号是 `"1.8"`（major.minor）。minor 升级只增加可选字段或可选消息类型，双方都忽略不认识的字段。
+完整版本号是 `"1.9"`（major.minor）。minor 升级只增加可选字段或可选消息类型，双方都忽略不认识的字段。
 
 ## 3. 握手与生命周期
 
@@ -42,13 +42,13 @@
 4. 页面处理完 `hello-ack` 和第一条 `layout`、画出首帧后发 `ready`。
 5. 主版本不符：`hello-ack.payload.v` 的 major 不是 1 时，页面发 `error`（`protocol_mismatch`，致命），之后只显示错误提示，忽略后续消息。宿主不支持 `hello.payload.v` 的主版本时，不回 `hello-ack`，也不再发任何消息，直接改显示原生降级界面（提示版本不一致）。宿主收到任何致命 `error` 后，同样改显示原生降级界面。
 6. WebGL 上下文丢失：页面调用 `preventDefault()`，停止渲染循环，发 `error`（`context_lost`，非致命）。上下文恢复后，页面用内存里的 layout 和 presence 重建 GPU 资源，然后发 `ready`（`restored: true`）。宿主不必重发数据，重发也没有副作用。
-7. 宿主界面不可见（切到后台、被别的路由盖住）时发 `pause`，回到前台时发 `resume`。`pause` 期间宿主不发 `presence`。此外，页面在 `document.hidden` 时也会自行停止渲染循环。
+7. 宿主界面不可见（切到后台、被别的路由盖住）时发 `pause`，回到前台时发 `resume`。`pause` 期间宿主不发 `presence`。此外，页面在 `document.hidden` 时也会自行停止渲染循环。1.9 起 `pause`/断线还会清空未完成的对象动作请求与本地预测，保留已由宿主确认的坐姿/持物画面；重连收到的新 `home` 或 `object-state` 再按权威快照原子恢复，旧 `requestId` 的迟到回执丢弃。
 
 ## 4. 页面 → 宿主
 
 | type | payload | 说明 |
 |---|---|---|
-| `hello` | `{v:"1.8", caps:[...], limits:{maxSpaces:12, maxResidents:8, maxResidentsPerMessage:32}, renderer:{three:"r160", vrm:"3.4.3", webgl:1或2}}` | `caps` 列出页面支持的可选能力：`tap`、`camera`、`stats`、`focus`、`theme`、`home`、`vrm`、`interior`。`renderer.vrm` 是页面内置的 three-vrm 版本。 |
+| `hello` | `{v:"1.9", caps:[...], limits:{maxSpaces:12, maxResidents:8, maxResidentsPerMessage:32}, renderer:{three:"r160", vrm:"3.4.3", webgl:1或2}}` | `caps` 列出页面支持的可选能力：`tap`、`camera`、`stats`、`focus`、`theme`、`home`、`vrm`、`interior`、`interact`。`renderer.vrm` 是页面内置的 three-vrm 版本。 |
 | `ready` | `{restored:bool, spaces:int, residents:int}` | 发送时机见第 3 节。 |
 | `tap` | `{kind:"villa"或"resident", id, spaceId?}` | 点别墅时 `id` 是 spaceId；点居民时 `id` 是 residentId，`spaceId` 是居民所在的空间。单指、移动小于 10 px、按下到抬起不到 300 ms 才算点击，其余都算拖动镜头。点地面不上报。 |
 | `camera` | `{mode:"overview"或"villa", spaceId?}` | 可选。镜头飞到一栋别墅或回到全景后报一次，拖动过程中不报。 |
@@ -65,12 +65,13 @@
 | `fps`, `p50Ms`, `p95Ms`, `p99Ms`, `worstMs`, `meanMs`, `slow1MeanMs`, `low1Fps`, `low1Unavailable` | 由 `intervalsUs` 推导的节奏诊断：`fps = 1000 × N / ΣΔt`；P50/P95/P99 用最近秩（第 `ceil(p×N)` 个）；`slow1MeanMs` 为最慢 `ceil(0.01×N)` 个间隔的均值（毫秒）；`low1Fps = 1000 / slow1MeanMs`，仅当 `N ≥ 100` 时给出，否则为 `null` 且 `low1Unavailable="sample_below_100"`。 |
 | `cpuStepMeanMs`, `cpuStepPeakMs`, `callsMean`, `callsPeak`, `triangles`, `geometries`, `textures`, `programs` | 本窗口 `step()` 的 CPU 耗时均值/峰值、draw call 均值/峰值，以及提交后的 three.js 计数。 |
 
-`stats.profile` = `{quality, profileVersion, adaptiveResolution, pixelRatio, renderScale, bufferWidth, bufferHeight, antialias, shadowMapSize, pageEpochMs}`，记录**实际生效**画质档与渲染缓冲；`stats.assets` = `{mode, shellReady, currentCellReady, loadedCells, doorLeaves, loadedVrm, visibleActors, vrmInstances}`；`stats.milestones` 记录页面纪元起的毫秒数 `{pageReadyMs, homeReceivedMs, shellAttachedMs, cellAttachedMs, firstContentSubmitMs, visualConfirmedMs, interactiveReadyMs}`：`firstContentSubmitMs` 是首个包含真实 shell 与当前 cell 的提交帧（旧单间占位不计），`visualConfirmedMs` 是其后下一帧 rAF 的代理时间（物理显示需外部同框录像核对），`interactiveReadyMs` 为可操作帧；`stats.actions` = `{submitted, applied, failed, pending, samples:[{kind, ms}]}` 是页面侧动作往返诊断（`kind` 取 `input`、`door`、`tap`、`enter-home`、`room-change`；`ms` 为页面发起至收到对应权威回执/状态应用的时间；双机主指标仍以发起端操作到另一端可见为准，本字段不替代）。
+`stats.profile` = `{quality, profileVersion, adaptiveResolution, pixelRatio, renderScale, bufferWidth, bufferHeight, antialias, shadowMapSize, pageEpochMs}`，记录**实际生效**画质档与渲染缓冲；`stats.assets` = `{mode, shellReady, currentCellReady, loadedCells, doorLeaves, loadedVrm, visibleActors, vrmInstances}`；`stats.milestones` 记录页面纪元起的毫秒数 `{pageReadyMs, homeReceivedMs, shellAttachedMs, cellAttachedMs, firstContentSubmitMs, visualConfirmedMs, interactiveReadyMs}`：`firstContentSubmitMs` 是首个包含真实 shell 与当前 cell 的提交帧（旧单间占位不计），`visualConfirmedMs` 是其后下一帧 rAF 的代理时间（物理显示需外部同框录像核对），`interactiveReadyMs` 为可操作帧；`stats.actions` = `{submitted, applied, failed, pending, samples:[{kind, ms}]}` 是页面侧动作往返诊断（`kind` 取 `input`、`door`、`tap`、`enter-home`、`room-change`、`interact`；`ms` 为页面发起至收到对应权威回执/状态应用的时间；双机主指标仍以发起端操作到另一端可见为准，本字段不替代）。
 | `input` | `{seq, move:{x,z}, pos?:{x,z}, indoor?:true, cellId?}` | 1.4 新增，可选。轮盘走动时最多每秒 5 条，且只在 `hello-ack.config.walk` 为 true 时发送。`move` 是长度 0–1 的地面向量，`pos` 是页面预测位置；页面不把它当权威坐标。1.7 起室内输入带 `indoor:true` 与当前 `cellId`，坐标为房间局部坐标。 |
 | `vrm` | `{state, source, modelId, instances, reason?}` | 1.5 新增，可选。VRM 加载状态变化时发送（最多几次，不随每帧/居民变化发送）。`state` 取 `loading`、`ready`、`fallback`、`disabled`；`source` 取 `"default"`（随包默认模型）、`"host"`（宿主下发的本机模型引用）或 `null`；`modelId` 是宿主下发的引用 id 或 `null`；`instances` 是当前 VRM 居民实例数；`reason` 只在回退时出现，不超过 160 字符，不含模型 URL 或字节。 |
 | `enter-home` | `{spaceId?, doorId?}` | 1.6 新增，可选。玩家在自家正门/院门请求进入室内；权限由宿主判定，宿主同意后回现有 `home` 消息。不认识该类型的旧宿主忽略它（页面保持在街区）。 |
 | `door-interact` | `{doorId, open?}` | 1.6 新增，可选。玩家请求开/关某扇门；`open` 缺省表示切换。页面先本地动画，宿主可用 `door-state` 确认或覆盖（好友室内门权限由宿主拜访决定）。 |
 | `room-change` | `{roomId}` | 1.6 新增，可选。玩家穿过敞开门洞进入另一个房间 cell 后上报；宿主据此更新 presence 的 cell/room，页面不把它当权威坐标。 |
+| `interact` | `{requestId, action, objectId, target?:{x,z,yaw?}, expectedObjectRevision?, layoutVersion?}` | 1.9 新增，可选。页面请求固定动作 `light.toggle`、`seat.sit`、`seat.stand`、`item.pick`、`item.place`；`objectId` 取 `light:<roomId>:ceiling` 或 `furn:<manifest furniture id>`。`requestId` 由页面会话内生成，页面**不传 `commandId`**（Flutter 生成并复用 commandId 调宿主 HTTP）。`target` 只用于 `item.place` 的落点提议，仍需宿主复验；`expectedObjectRevision`/`layoutVersion` 是页面所见版本。仅在 `hello.caps` 含 `interact` 且 `hello-ack.config.interactions=true` 时发送。 |
 
 | error.code | 致命 | 含义 |
 |---|---|---|
@@ -86,7 +87,7 @@
 
 ### `hello-ack`
 
-`{v:"1.7", config:{theme?, quality?, maxResidents?, statsIntervalMs?, adaptiveResolution?, walk?, vrm?}}`
+`{v:"1.9", config:{theme?, quality?, maxResidents?, statsIntervalMs?, adaptiveResolution?, walk?, interactions?, vrm?}}`
 
 - `theme`：`"light"`（默认）或 `"dark"`。
 - `quality`：`"high"`（默认，像素比上限 2）、`"mid"`（1.3 新增，像素比上限 1.5）或 `"low"`（像素比固定为 1）。页面另按连续帧间隔做自适应渲染比例（1 → 0.85 → 0.7 → 0.6），只影响渲染缓冲，不改变 CSS 尺寸；`stats.renderScale` 上报当前值。
@@ -94,6 +95,7 @@
 - `statsIntervalMs`：0（默认，不发 stats）或不小于 1000 的毫秒数。
 - `adaptiveResolution`（1.3 新增）：`true`（默认）时页面按连续帧间隔自适应降低/恢复渲染比例；`false` 时固定为档位像素比。
 - `walk`（1.4 新增）：`true` 时页面把轮盘输入作为 `input` 上报并接受 `player` 校正；`false`（默认）时不发送 `input`，轮盘只在页面本地移动玩家。
+- `interactions`（1.9 新增）：`true` 表示宿主启用 W5 固定动作并会处理 `interact`、回 `interact-state`/`object-state`；缺省或 `false` 时页面仍渲染已有场景，但禁用灯/座/拿放动作并提示“当前版本不支持物件互动”，不会向未声明的宿主发送 `interact`。旧宿主不传该字段时页面按 `false` 处理；旧页面忽略未知字段。
 - `adaptiveResolution`（1.3 新增）与 W6 策略（1.8）：R3/W6 起，本 App 的在线与离线两个 3D 入口都显式发送 `adaptiveResolution:false`（含正式包），画质只由显式 `quality` 档位决定，固定 `renderScale=1`；测量模式两入口发送 `statsIntervalMs:1000`，正式包默认 `0`、按需开启。旧宿主不传这些字段时页面沿用原默认值（`quality:"high"`、`adaptiveResolution:true`、`statsIntervalMs:0`）；旧页面忽略未知字段，宿主无法确认固定渲染比例时应在证据里标“固定档未核实”。档位表集中在页面 `web/src/quality.js`（`profileVersion=1`）：low/mid/high 分别对应像素比上限 1/1.5/2、阴影贴图 1024²/2048²/2048²；抗锯齿、真实室内 GLB、同屏人数与动作三档一致（画质优先）。有效值见 `stats.profile`。
 - `vrm`（1.5 新增，可选）：`{enabled?:bool, url?:string, modelId?:string}`。缺省时等同 `{enabled:true}`：居民默认用随包 VRM（`web/assets/vrm/default.glb`），加载失败回退程序化 chibi。
   - `enabled:false` 时页面不加载 VRM，居民保持现有 chibi；可用于宿主开关或 A/B 对比。
@@ -145,7 +147,7 @@ payload 都是 `{}`。
 
 ### `home`（可选）
 
-`{space:Space, residents:[Resident, ...], localDefault:bool, roomId?, doors?:[DoorState, ...]}`：把同一个 three.js 场景切到本人住宅的真实室内，而非外景缩放。`space.relation` 必须为 `self`，包含完整房间和家具；居民只接受同一空间的 `self` / `own_ai`，最多 8 个。`localDefault=true` 表示没有本账号缓存时生成、仅存在内存中的本机默认自宅，不代表已保存或待同步。家具沿用内置生成器坐标：`x/y` 为房间内地面坐标，`z` 为离地高度，`rotation` 为角度；页面用本地几何体绘制，不下载素材。`roomId`/`itemId` 使用宿主布局允许的有界文本：1–64 个 UTF-16 码元、不得含控制字符；不套用街区 ASCII `ID_RE`。没有任何可渲染房间时整条 `home` 被拒绝。1.7 的可选 `doors` 用与 `door-state` 相同的对象在进入/重入时原子恢复门状态。
+`{space:Space, residents:[Resident, ...], localDefault:bool, roomId?, doors?:[DoorState, ...], objects?:[ObjectState, ...], safePoint?:{x,z,yaw?,roomId?,cellId?}, layoutVersion?:int, generation?:int}`：把同一个 three.js 场景切到本人住宅的真实室内，而非外景缩放。`space.relation` 必须为 `self`，包含完整房间和家具；居民只接受同一空间的 `self` / `own_ai`，最多 8 个。`localDefault=true` 表示没有本账号缓存时生成、仅存在内存中的本机默认自宅，不代表已保存或待同步。家具沿用内置生成器坐标：`x/y` 为房间内地面坐标，`z` 为离地高度，`rotation` 为角度；页面用本地几何体绘制，不下载素材。`roomId`/`itemId` 使用宿主布局允许的有界文本：1–64 个 UTF-16 码元、不得含控制字符；不套用街区 ASCII `ID_RE`。没有任何可渲染房间时整条 `home` 被拒绝。1.7 的可选 `doors` 用与 `door-state` 相同的对象在进入/重入时原子恢复门状态。1.9 的可选 `objects`（最多 96 项）、`safePoint`、`layoutVersion`、`generation` 在同一帧原子恢复 W5 对象状态（`ObjectState = {objectId, kind:"light"|"seat"|"item", roomId, revision, state, occupiedBySelf?, heldBySelf?, x?, z?, yaw?}`）、角色安全点与对象版本；旧宿主省略时按空对象、默认站立与版本 0 处理，页面不保留重载前的旧座位/持物/动作。
 
 ### `home-room`（可选）
 
@@ -167,9 +169,18 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 
 `{enabled?, url?, modelId?}`：运行时切换本机 VRM 模型引用，字段与 `hello-ack.config.vrm` 相同（校验失败回 `bad_payload`，当前模型不变）。用于宿主导入/启用/停用本机模型后热切换；页面下一帧重建居民形象（失败仍回退默认模型，再回退 chibi）。不认识的旧页面忽略该消息并回 `unknown_type`（非致命），宿主不应依赖它被处理。
 
+### `object-state`（可选，1.9）
+
+`{layoutVersion, generation, objects:[ObjectState, ...]}`：对象状态的全量权威快照，任何对象变化（灯/座/拿放）、占用释放或恢复后整份下发，最多 96 项。`generation` 非负整数对应宿主空间代次（重启递增），`layoutVersion` 非负整数；页面丢弃更小 generation 或更小 layoutVersion 的整帧，并在同一代内按 `objectId` 丢弃更低 `revision` 的条目（不会因单条旧数据回退其他对象）。`ObjectState` 字段同 `home.objects`；`occupiedBySelf`/`heldBySelf` 只表示接收者本人，不含占用者身份；`state` 按类型取 `on|off`、`available|occupied`、`placed|held`。默认的旧宿主不发此消息时页面保留 `home.objects` 的初始状态。
+
+### `interact-state`（可选，1.9）
+
+`{requestId?, commandId, action, objectId, status:"completed"|"rejected", reason?, state?, objectRevision, claimId?, landing?:{roomId,x,z,yaw?}, layoutVersion}`：宿主对一次 `interact` 的终态回执。`requestId` 回显页面请求（可选；页面仅在非空且与当前 pending 一致时应用，旧 requestId 的迟到回执丢弃）；`commandId` 是宿主命令幂等键；`status=rejected` 必须带原因码且不得改变对象状态/角色位置，页面撤销 ghost、角色回正并显示原因；`status=completed` 时才应用 `state`/`landing`：`seat.sit` 的 `landing` 是坐点、`seat.stand` 是站点、`item.place` 是物件落点；`item.pick` 无 `landing`。`claimId` 是占用的租约标识（心跳由 Flutter 按 `claimId` 续租，页面不自行续租或推断占用）。
+失败原因与宿主 HTTP 稳定枚举一致：`seat_occupied`→“这个座位刚有人坐下”、`too_far`→“离得太远”、`furniture_collision`/`object_overlap`/`door_zone_blocked`/`out_of_room`/`no_landing`/`room_not_found`→“这里放不下”、`stale_object_revision`/`stale_layout`→“状态已变化，请重试”、`item_held`、`object_in_use`、`not_holding`、`not_seated`、`already_seated`、`wrong_room`、`claim_expired`、`command_reused`、`object_not_found`、`forbidden`、`blocked`、`host_absent`、`host_restart`（宿主重启后旧占用/持物已释放，页面应回到 `home`/`object-state` 的安全点与权威对象）。页面只为 UX 预检落点并显示 ghost；最终占用与落点一律以本回执及 `object-state` 为准。
+
 ### `door-state`（可选，1.6）
 
-`{doorId, state:"open"|"closed"|"locked", reason?, revision?:int>=0, pendingClose?:bool}`：宿主对某扇门的权威对象。`open`/`closed` 驱动页面门动画与碰撞；`locked` 只表示本次操作被拒的提示，不覆盖真实门板状态（`reason` 可选、≤120 字符）。1.7 的 `revision` 是门对象版本，页面按门丢弃更旧版本；`pendingClose:true` 表示门口有人、宿主保持门开并将在清空后自动关闭。页面本地 `door-interact` 先做动画，收到 `door-state` 后以宿主为准。好友室内门的权限由宿主拜访/邀请判定，页面只表现。
+`{doorId, state:"open"|"closed"|"locked", reason?, revision?:int>=0, pendingClose?:bool}`：宿主对某扇门的权威对象。`open`/`closed` 驱动页面门动画与碰撞；1.9 起 `locked` 是持久权威状态（不再只是拒绝提示），页面把门保持关闭/锁定且不提供本地开门，直到宿主下发解锁后的 `closed`（或 `open`）新 revision；`reason` 可选、≤120 字符。1.7 的 `revision` 是门对象版本，页面按门丢弃更旧版本；`pendingClose:true` 表示门口有人、宿主保持门开并将在清空后自动关闭。页面本地 `door-interact` 先做动画，收到 `door-state` 后以宿主为准；已锁的门不做乐观开门。好友室内门的权限由宿主拜访/邀请判定，页面只表现。
 
 ## 6. 坐标
 
@@ -201,8 +212,8 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 以下 id 均为合成数据。
 
 ```json
-{"v":1,"type":"hello","ts":1764057600000,"payload":{"v":"1.8","caps":["tap","camera","stats","focus","theme","home","vrm","interior"],"limits":{"maxSpaces":12,"maxResidents":8,"maxResidentsPerMessage":32},"renderer":{"three":"r160","vrm":"3.4.3","webgl":2}}}
-{"v":1,"type":"hello-ack","ts":1764057600050,"payload":{"v":"1.8","config":{"theme":"light","quality":"high","maxResidents":8,"statsIntervalMs":0,"adaptiveResolution":false,"vrm":{"enabled":true}}}}
+{"v":1,"type":"hello","ts":1764057600000,"payload":{"v":"1.9","caps":["tap","camera","stats","focus","theme","home","vrm","interior","interact"],"limits":{"maxSpaces":12,"maxResidents":8,"maxResidentsPerMessage":32},"renderer":{"three":"r160","vrm":"3.4.3","webgl":2}}}
+{"v":1,"type":"hello-ack","ts":1764057600050,"payload":{"v":"1.9","config":{"theme":"light","quality":"high","maxResidents":8,"statsIntervalMs":0,"adaptiveResolution":false,"walk":false,"interactions":true,"vrm":{"enabled":true}}}}
 {"v":1,"type":"stats","ts":1764057601050,"payload":{"fps":29.9,"frameMs":3.2,"calls":71,"mode":"running","residents":{"shown":7,"culled":3,"unplaced":1},"pixelRatio":2,"renderScale":1,"heapUsedMb":48.2,"window":{"frames":30,"durationMs":1000,"windowSeq":1,"segment":1,"dropped":0,"intervalsUs":[33400,33100,34200],"intervalCount":3,"fps":29.79,"p50Ms":33.4,"p95Ms":34.2,"p99Ms":34.2,"worstMs":34.2,"meanMs":33.567,"slow1MeanMs":34.2,"low1Fps":null,"low1Unavailable":"sample_below_100","elapsedMs":1000,"renderedFrames":30,"cpuStepMeanMs":3.2,"cpuStepPeakMs":5.1,"callsMean":71,"callsPeak":74,"triangles":4210,"geometries":18,"textures":9,"programs":6},"profile":{"quality":"high","profileVersion":1,"adaptiveResolution":false,"pixelRatio":2,"renderScale":1,"bufferWidth":780,"bufferHeight":1688,"antialias":true,"shadowMapSize":2048,"pageEpochMs":0},"assets":{"mode":"none","shellReady":false,"currentCellReady":false,"loadedCells":0,"doorLeaves":0,"loadedVrm":false,"visibleActors":7,"vrmInstances":0},"milestones":{"pageReadyMs":1022},"actions":{"submitted":0,"applied":0,"failed":0,"pending":0,"samples":[]}}}
 {"v":1,"type":"layout","ts":1764057600060,"payload":{"spaces":[{"spaceId":"demo-home-1","version":3,"style":"seaside","mainColor":"#4F8FBF","rooms":[],"slot":0,"label":"我的别墅","relation":"self"}]}}
 {"v":1,"type":"presence","id":"p-42","ts":1764057600300,"payload":{"t":125000,"residents":[{"residentId":"demo-resident-1","spaceId":"demo-home-1","x":-1.5,"y":0,"z":-3,"motion":"walk","updatedAt":"2026-11-25T08:00:00Z","role":"self"}]}}
@@ -211,6 +222,9 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 {"v":1,"type":"door-interact","ts":1764057600450,"payload":{"doorId":"ldk_corridor","open":true}}
 {"v":1,"type":"door-state","ts":1764057600500,"payload":{"doorId":"ldk_corridor","state":"open"}}
 {"v":1,"type":"room-change","ts":1764057600550,"payload":{"roomId":"corridor"}}
+{"v":1,"type":"interact","ts":1764057600600,"payload":{"requestId":"r-1","action":"seat.sit","objectId":"furn:LivingArmchair","expectedObjectRevision":2,"layoutVersion":1}}
+{"v":1,"type":"interact-state","ts":1764057600650,"payload":{"requestId":"r-1","commandId":"c-1","action":"seat.sit","objectId":"furn:LivingArmchair","status":"completed","state":"occupied","objectRevision":3,"claimId":"claim-1","landing":{"roomId":"ldk","x":0.9,"z":-5.7,"yaw":0.3},"layoutVersion":1}}
+{"v":1,"type":"object-state","ts":1764057600700,"payload":{"layoutVersion":1,"generation":7,"objects":[{"objectId":"light:ldk:ceiling","kind":"light","roomId":"ldk","revision":1,"state":"on"},{"objectId":"furn:LivingArmchair","kind":"seat","roomId":"ldk","revision":3,"state":"occupied","occupiedBySelf":true,"x":0.9,"z":-5.7,"yaw":0.3},{"objectId":"furn:PlantLivingNE","kind":"item","roomId":"ldk","revision":1,"state":"placed","x":2,"z":-7.2}]}}
 {"v":1,"type":"tap","ts":1764057601000,"payload":{"kind":"villa","id":"demo-home-1"}}
 {"v":1,"type":"error","ts":1764057601200,"payload":{"code":"bad_payload","message":"presence.residents[3].x is not a finite number","fatal":false,"ref":"p-42"}}
 ```
@@ -226,3 +240,4 @@ payload 为 `{}`：退出室内，恢复原有街区、外景和冻结/实时居
 - 1.6（2026-12-11）：室内可进入与门实体（方案 v2.1 §4）——`hello.caps` 增加 `interior`；新增可选页面消息 `enter-home`、`door-interact`、`room-change` 与可选宿主消息 `door-state`。室内按房间 cell 加载，门有 doorId/开合动画/碰撞，穿门触发切房；权限仍由宿主判定。均为向后兼容可选项，旧端忽略未知字段/消息；主版本保持 1。
 - 1.7（2026-12-18）：R3/W3 宿主权威室内与门对象版本——`input`/`player` 增加可选 `indoor`、`cellId`；`door-state` 增加可选 `revision`、`pendingClose`；`home` 增加可选 `doors`；新增可选宿主消息 `home-presence`。均为向后兼容字段/消息，旧端忽略未知内容；主版本保持 1。
 - 1.8（2026-12-20）：R3/W6 画质、资源与性能——`stats` 增加可选 `window`（实际绘制帧数/墙钟时长、原始提交间隔微秒、节奏摘要、CPU/draw call/资源计数）、`profile`、`assets`、`milestones`、`actions`、`heapUsedMb`；明确画质档表（low/mid/high 的像素比与阴影贴图，抗锯齿/真实 GLB/同屏人数一致）与 App 显式握手策略（两入口 `adaptiveResolution:false`，测量模式 `statsIntervalMs:1000`，默认 high）。页面 `PROTOCOL_VERSION` 升为 1.8；均为向后兼容可选项，旧端忽略未知字段，主版本保持 1。
+- 1.9（2026-12-20）：R3/W5 固定动作与对象权威——`hello.caps` 增加 `interact`，`hello-ack.config.interactions` 显式启用；新增页面消息 `interact`（`requestId, action, objectId, target?, expectedObjectRevision?, layoutVersion?`），新增宿主消息 `interact-state` 与全量 `object-state`；`home` 增加可选 `objects`、`safePoint`、`layoutVersion`、`generation` 并原子恢复；`door-state.locked` 升级为权威持久锁门状态；`stats.actions` 增加 `interact` kind。动作只有宿主 `completed` 才落座/移动物件，`rejected` 回正并显示原因；`pause`/断线清空 pending 与本地预测，重载不保留旧动作。均为向后兼容扩展（旧端忽略未知字段/消息，旧宿主未声明 `interactions` 时页面禁用动作），主版本保持 1；同时修正 1.7 起 `hello-ack` 示例中 `v:"1.7"` 的笔误为当前版本。
