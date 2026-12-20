@@ -42,6 +42,10 @@ export function targetMotion(motion) {
     case 'greet':
     case 'talk':
     case 'chat': return 'wave';
+    // W5 fixed-action programmatic poses (not presence enum values).
+    case 'reach':
+    case 'carry':
+    case 'release': return motion;
     default: return 'idle';
   }
 }
@@ -115,12 +119,50 @@ function wavePose(phase) {
   });
 }
 
+function reachPose() {
+  return pose({
+    spine: [0.08, 0, 0],
+    head: [0.04, 0, 0],
+    leftUpperArm: [-1.35, 0, -0.3],
+    leftLowerArm: [-0.15, 0, 0],
+    rightUpperArm: [-1.35, 0, 0.3],
+    rightLowerArm: [-0.15, 0, 0],
+  });
+}
+
+function carryPose() {
+  return pose({
+    spine: [0.04, 0, 0],
+    head: [0.06, 0, 0],
+    leftUpperArm: [-0.9, 0, -0.35],
+    leftLowerArm: [-1.05, 0, 0],
+    rightUpperArm: [-0.9, 0, 0.35],
+    rightLowerArm: [-1.05, 0, 0],
+  });
+}
+
+function releasePose() {
+  return pose({
+    spine: [0.26, 0, 0],
+    head: [0.12, 0, 0],
+    leftUpperArm: [-1.1, 0, -0.2],
+    leftLowerArm: [-0.3, 0, 0],
+    rightUpperArm: [-1.1, 0, 0.2],
+    rightLowerArm: [-0.3, 0, 0],
+    leftUpperLeg: [-0.18, 0, 0],
+    rightUpperLeg: [0.08, 0, 0],
+  });
+}
+
 /** Pose for a semantic motion at a phase in radians (walk stride or wave cycle). */
 export function poseFor(motion, phase = 0) {
   switch (targetMotion(motion)) {
     case 'walk': return walkPose(phase);
     case 'sit': return sitPose();
     case 'wave': return wavePose(phase);
+    case 'reach': return reachPose();
+    case 'carry': return carryPose();
+    case 'release': return releasePose();
     default: return idlePose();
   }
 }

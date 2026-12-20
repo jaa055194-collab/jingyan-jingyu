@@ -42,7 +42,7 @@ export const REASON_TEXT = Object.freeze({
   host_absent: '主人不在，稍后再试',
   timeout: '宿主没有回应，请重试',
   pause: '已暂停，动作已取消',
-  disconnect: '连接中断，动作已取消',
+  disconnect: '连接中断，位置已冻结；30 秒内可重连',
   reload: '页面重载，动作已取消',
   host_restart: '宿主已重启，已回到安全点',
 });
@@ -157,19 +157,22 @@ export function applyInteraction(store, receipt) {
 }
 
 /** The one action the `#interact` button should offer for an object under current authority. */
-export function actionForObject(object, { seatedObjectId = null, heldObjectId = null } = {}) {
+export function actionForObject(object, { seatedObjectId = null, heldObjectId = null, allowedInteractions = null } = {}) {
   if (!object) return null;
-  if (object.kind === 'light') return 'light.toggle';
+  const allowed = (scope) => !Array.isArray(allowedInteractions) || allowedInteractions.includes(scope);
+  if (object.kind === 'light') return allowed('light') ? 'light.toggle' : null;
   if (object.kind === 'seat') {
-    if (object.occupiedBySelf === true || object.state === 'occupied' && object.occupiedBySelf) return 'seat.stand';
-    if (Object.is(object.occupiedBySelf, false) && (seatedObjectId === object.objectId || heldObjectId)) return null;
-    if (object.state === 'occupied' || seatedObjectId || heldObjectId) return null;
-    if (object.occupiedBySelf === true) return 'seat.stand';
+    // A remote claim must never be resumed by a local guess after disconnect/reload: the page
+    // only offers stand when its own authoritative context says it is seated on this slot.
+    if (object.occupiedBySelf === true) return seatedObjectId === object.objectId ? 'seat.stand' : null;
+    // An occupied seat is still a valid request target: the host owns the contention decision and
+    // answers `seat_occupied`; the page never enters a sit pose from this local observation.
+    if (seatedObjectId || heldObjectId || !allowed('seat')) return null;
     return 'seat.sit';
   }
   if (object.kind === 'item') {
-    if (object.heldBySelf === true || object.state === 'held') return 'item.place';
-    if (heldObjectId || seatedObjectId || object.state !== 'placed') return null;
+    if (object.heldBySelf === true) return heldObjectId === object.objectId && allowed('item') ? 'item.place' : null;
+    if (heldObjectId || seatedObjectId || object.state !== 'placed' || !allowed('item')) return null;
     return 'item.pick';
   }
   return null;
@@ -235,4 +238,40 @@ export function restoreSafePoint(safePoint, fallback = null) {
     return out;
   };
   return clean(safePoint) ?? clean(fallback);
+}
+
+/**
+ * Presentation footprint for an authoritative object. It only uses coordinates and manifest
+ * furniture that already exist; the renderer never invents geometry outside the manifest.
+ */
+export function objectVisualSpec(object, manifest = null) {
+  const furnitureId = typeof object?.objectId === 'string' && object.objectId.startsWith('furn:')
+    ? object.objectId.slice('furn:'.length) : null;
+  const furniture = furnitureId && Array.isArray(manifest?.furniture)
+    ? manifest.furniture.find((f) => f.id === furnitureId) ?? null : null;
+  const fallbackX = furniture ? (furniture.minX + furniture.maxX) / 2 : 0;
+  const fallbackZ = furniture ? (furniture.minZ + furniture.maxZ) / 2 : 0;
+  const x = isNum(object?.x) ? object.x : fallbackX;
+  const z = isNum(object?.z) ? object.z : fallbackZ;
+  const yaw = isNum(object?.yaw) ? object.yaw : 0;
+  const halfX = furniture ? Math.round((furniture.maxX - furniture.minX) * 500) / 1000 : 0.26;
+  const halfZ = furniture ? Math.round((furniture.maxZ - furniture.minZ) * 500) / 1000 : 0.26;
+  const height = furniture && isNum(furniture.height) ? furniture.height : object?.kind === 'light' ? 0.35 : 0.8;
+  return {
+    objectId: object?.objectId ?? '', kind: object?.kind ?? 'item', roomId: object?.roomId ?? '',
+    furnitureId, asset: furniture?.asset ?? null, x, z, yaw, halfX, halfZ, height,
+    canonicalX: fallbackX, canonicalZ: fallbackZ,
+    moved: Math.hypot(x - fallbackX, z - fallbackZ) > 0.15,
+  };
+}
+
+/** Quality-bounded local light and emissive values for a light object (no post-processing). */
+export function lightVisualProfile(quality, on) {
+  const intensity = { low: 1.0, mid: 3.0, high: 6.0 }[quality] ?? 6.0;
+  return {
+    on: on === true,
+    intensity: on === true ? intensity : 0,
+    emissive: on === true ? 2.4 : 0.04,
+    color: 0xffd58a,
+  };
 }

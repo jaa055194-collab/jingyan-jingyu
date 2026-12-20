@@ -1,8 +1,8 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  actionForObject, applyInteraction, createObjectStore, getObject, listObjects,
-  objectFlags, preflightPlacement, reasonText, replaceObjects, restoreSafePoint,
+  actionForObject, applyInteraction, createObjectStore, getObject, lightVisualProfile, listObjects,
+  objectFlags, objectVisualSpec, preflightPlacement, reasonText, replaceObjects, restoreSafePoint,
 } from '../web/src/objects.js';
 
 const light = (extra = {}) => ({ objectId: 'light:ldk:ceiling', kind: 'light', roomId: 'ldk', revision: 1, state: 'off', ...extra });
@@ -74,11 +74,17 @@ describe('interaction receipts and action selection', () => {
   test('action labels derive from authority instead of optimistic local intent', () => {
     assert.equal(actionForObject(light(), {}), 'light.toggle');
     assert.equal(actionForObject(seat(), {}), 'seat.sit');
-    assert.equal(actionForObject(seat({ state: 'occupied', occupiedBySelf: true }), {}), 'seat.stand');
-    assert.equal(actionForObject(seat({ state: 'occupied' }), {}), null);
+    assert.equal(actionForObject(seat({ state: 'occupied', occupiedBySelf: true }), { seatedObjectId: 'furn:chair' }), 'seat.stand');
+    assert.equal(actionForObject(seat({ state: 'occupied', occupiedBySelf: true }), {}), null, 'a remote claim is not resumed without local context');
+    assert.equal(actionForObject(seat({ state: 'occupied' }), {}), 'seat.sit', 'contention is decided by the host');
+    assert.equal(actionForObject(seat({ state: 'occupied' }), { allowedInteractions: ['door', 'light'] }), null);
     assert.equal(actionForObject(plant(), {}), 'item.pick');
-    assert.equal(actionForObject(plant({ state: 'held', heldBySelf: true }), {}), 'item.place');
+    assert.equal(actionForObject(plant({ state: 'held', heldBySelf: true }), { heldObjectId: 'furn:plant' }), 'item.place');
+    assert.equal(actionForObject(plant({ state: 'held', heldBySelf: true }), {}), null);
     assert.equal(actionForObject(plant(), { heldObjectId: 'furn:other' }), null);
+    assert.equal(actionForObject(plant(), { allowedInteractions: ['door', 'light', 'seat'] }), null, 'visitors cannot pick or place');
+    assert.equal(actionForObject(light(), { allowedInteractions: ['door', 'light', 'seat'] }), 'light.toggle');
+    assert.equal(actionForObject(seat(), { allowedInteractions: ['door', 'light', 'seat'] }), 'seat.sit');
     assert.equal(reasonText('seat_occupied'), '这个座位刚有人坐下');
     assert.equal(reasonText('furniture_collision'), '这里放不下');
   });
@@ -110,5 +116,19 @@ describe('placement preflight and safe-point restoration', () => {
     assert.deepEqual(restoreSafePoint({ x: 1, z: -2, yaw: 0.5, roomId: 'ldk' }, { x: 9, z: 9 }), { x: 1, z: -2, yaw: 0.5, roomId: 'ldk' });
     assert.deepEqual(restoreSafePoint({ x: NaN, z: 2 }, { x: 9, z: 9 }), { x: 9, z: 9 });
     assert.equal(restoreSafePoint(null, null), null);
+  });
+
+  test('visual specs reuse manifest footprints and light profiles are bounded by quality', () => {
+    const manifest = { furniture: [{ id: 'PlantLivingNE', asset: 'potted_plant_01', room: 'ldk', minX: 1.7, maxX: 2.3, minZ: -7.5, maxZ: -6.9, height: 1.35 }] };
+    const spec = objectVisualSpec({ objectId: 'furn:PlantLivingNE', kind: 'item', roomId: 'ldk', x: 2, z: -7.2 }, manifest);
+    assert.deepEqual([spec.furnitureId, spec.asset, spec.halfX, spec.halfZ, spec.height, spec.moved], ['PlantLivingNE', 'potted_plant_01', 0.3, 0.3, 1.35, false]);
+    const moved = objectVisualSpec({ objectId: 'furn:PlantLivingNE', kind: 'item', roomId: 'ldk', x: -2.5, z: -5 }, manifest);
+    assert.equal(moved.moved, true);
+    assert.deepEqual([moved.x, moved.z], [-2.5, -5]);
+    const light = lightVisualProfile('high', true);
+    assert.ok(light.intensity > 0 && light.emissive > 1);
+    assert.equal(lightVisualProfile('high', false).intensity, 0);
+    assert.ok(lightVisualProfile('low', true).intensity < lightVisualProfile('mid', true).intensity);
+    assert.ok(lightVisualProfile('mid', true).intensity < light.intensity);
   });
 });

@@ -7,7 +7,8 @@
 // One local player performs at most one action at a time; a pending action never lands the player
 // on a seat and never moves an item.
 
-export const ACTION_TIMEOUT_MS = 10000;
+// The host lease expires after 6s without its 2s heartbeat; a page request never waits longer.
+export const ACTION_TIMEOUT_MS = 6000;
 export const RECOVERY_MS = 250;
 export const RELEASE_MS = 180;
 

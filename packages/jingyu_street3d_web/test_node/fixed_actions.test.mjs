@@ -135,7 +135,7 @@ describe('freeze, recovery and timeout', () => {
   test('an unanswered request expires to a recovering state instead of pending forever', () => {
     const pending = beginAction(createActionState(), request('light.toggle', 'light:ldk:ceiling'), 100).state;
     assert.equal(advanceAction(pending, 5000).pending.requestId, 'r1');
-    const expired = advanceAction(pending, 10101);
+    const expired = advanceAction(pending, 6101);
     assert.equal(expired.pending, null);
     assert.equal(expired.lastReceipt.reason, 'timeout');
     assert.equal(expired.pose, 'idle');

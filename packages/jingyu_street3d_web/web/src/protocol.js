@@ -17,7 +17,9 @@ export const SLOT_COUNT = 12;
 export const MAX_HOME_OBJECTS = MAX_OBJECTS;
 export const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const OBJECT_ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+export const SLOT_ID_RE = /^[A-Za-z0-9_.:@-]{1,64}$/;
 export const INTERACT_ACTIONS = Object.freeze(['light.toggle', 'seat.sit', 'seat.stand', 'item.pick', 'item.place']);
+export const INTERACTION_SCOPES = Object.freeze(['door', 'light', 'seat', 'item']);
 // Host layouts allow bounded non-ASCII room/item IDs. These never enter URLs or
 // filesystem paths; the home bridge only requires non-empty, bounded, control-free text.
 export const HOME_ID_RE = /^[^\u0000-\u001F\u007F]{1,64}$/;
@@ -601,9 +603,41 @@ export function validateHome(payload) {
   const errors = [...checked.errors];
   const base = checked.spaces?.[0];
   if (!base) return { home: null, errors };
-  if (payload.space.relation !== 'self') {
-    errors.push('home.space.relation must be self');
-    return { home: null, errors };
+  const rawRelation = payload.space.relation;
+  const visitorFields = ['viewerId', 'hostSpaceId', 'allowedInteractions'].some((key) => has(payload, key));
+  let visitor = false;
+  let viewerId = null;
+  let hostSpaceId = null;
+  let allowedInteractions = null;
+  if (rawRelation === 'self') {
+    // Preserve the original own-home gate: a self payload cannot smuggle a visitor scope.
+    if (visitorFields) {
+      errors.push('home viewer fields are only valid for an authorized visitor');
+      return { home: null, errors };
+    }
+  } else {
+    if (!visitorFields) {
+      // Keep the original refusal text for an unauthorized non-self payload.
+      errors.push('home.space.relation must be self');
+      return { home: null, errors };
+    }
+    visitor = true;
+    if (typeof payload.viewerId !== 'string' || !ID_RE.test(payload.viewerId) || payload.viewerId === base.spaceId) {
+      errors.push('home.viewerId is missing or invalid');
+    }
+    if (typeof payload.hostSpaceId !== 'string' || !ID_RE.test(payload.hostSpaceId) || payload.hostSpaceId !== base.spaceId) {
+      errors.push('home.hostSpaceId must name the authorized target space');
+    }
+    if (!Array.isArray(payload.allowedInteractions) || payload.allowedInteractions.length === 0
+      || payload.allowedInteractions.some((scope) => !INTERACTION_SCOPES.includes(scope))
+      || payload.allowedInteractions.includes('item')) {
+      // Visitors may operate doors/lights/seats only; pick/place is never delegated by this wire.
+      errors.push('home.allowedInteractions must list door/light/seat only');
+    }
+    if (errors.length > 0) return { home: null, errors };
+    viewerId = payload.viewerId;
+    hostSpaceId = payload.hostSpaceId;
+    allowedInteractions = [...new Set(payload.allowedInteractions)];
   }
   const rooms = readHomeRooms(payload.space.rooms, 'home.space.rooms', errors);
   if (rooms.length === 0) {
@@ -613,7 +647,7 @@ export function validateHome(payload) {
   const presence = validatePresence({ t: 1, residents: payload.residents ?? [] });
   errors.push(...presence.errors.map((error) => error.replace(/^presence\./, 'home.')));
   const residents = (presence.residents ?? []).filter((r) => r.spaceId === base.spaceId
-    && (r.role === 'self' || r.role === 'own_ai')).slice(0, MAX_RESIDENTS);
+    && (visitor ? ['self', 'own_ai', 'friend', 'visitor'] : ['self', 'own_ai']).includes(r.role)).slice(0, MAX_RESIDENTS);
   const doors = readHomeDoors(payload.doors, 'home.doors', errors);
   const objects = readObjects(payload.objects, 'home.objects', errors);
   let safePoint = null;
@@ -632,6 +666,16 @@ export function validateHome(payload) {
     if (Number.isInteger(payload.generation) && payload.generation >= 0) generation = payload.generation;
     else errors.push('home.generation must be a non-negative integer');
   }
+  let epoch = 0;
+  if (has(payload, 'epoch')) {
+    if (Number.isInteger(payload.epoch) && payload.epoch >= 0) epoch = payload.epoch;
+    else errors.push('home.epoch must be a non-negative integer');
+  }
+  let controlGen = null;
+  if (has(payload, 'controlGen')) {
+    if (Number.isInteger(payload.controlGen) && payload.controlGen >= 0) controlGen = payload.controlGen;
+    else errors.push('home.controlGen must be a non-negative integer');
+  }
   const requested = typeof payload.roomId === 'string' && HOME_ID_RE.test(payload.roomId) ? payload.roomId : null;
   const roomId = rooms.some((room) => room.roomId === requested) ? requested : rooms[0]?.roomId ?? null;
   return {
@@ -643,6 +687,12 @@ export function validateHome(payload) {
       safePoint,
       layoutVersion,
       generation,
+      epoch,
+      controlGen,
+      viewerId,
+      hostSpaceId,
+      allowedInteractions,
+      visitor,
       localDefault: payload.localDefault === true,
       roomId,
     },
@@ -680,6 +730,7 @@ export function validateObjectState(raw) {
   for (const flag of ['occupiedBySelf', 'heldBySelf']) {
     if (has(raw, flag) && typeof raw[flag] !== 'boolean') errors.push(`object.${flag} must be a boolean`);
   }
+  if (has(raw, 'slotId') && (typeof raw.slotId !== 'string' || !SLOT_ID_RE.test(raw.slotId))) errors.push('object.slotId is invalid');
   for (const coord of ['x', 'z', 'yaw']) {
     if (has(raw, coord) && !isNum(raw[coord])) errors.push(`object.${coord} is not a finite number`);
   }
@@ -689,6 +740,7 @@ export function validateObjectState(raw) {
   };
   if (typeof raw.occupiedBySelf === 'boolean') object.occupiedBySelf = raw.occupiedBySelf;
   if (typeof raw.heldBySelf === 'boolean') object.heldBySelf = raw.heldBySelf;
+  if (has(raw, 'slotId')) object.slotId = raw.slotId;
   for (const coord of ['x', 'z', 'yaw']) if (has(raw, coord)) object[coord] = raw[coord];
   return { object, errors: [] };
 }
@@ -753,6 +805,10 @@ export function validateInteractState(payload) {
   const states = ['on', 'off', 'available', 'occupied', 'placed', 'held'];
   if (has(payload, 'state') && !states.includes(payload.state)) errors.push('interact-state.state is invalid');
   if (has(payload, 'claimId') && (typeof payload.claimId !== 'string' || !HOME_ID_RE.test(payload.claimId))) errors.push('interact-state.claimId is invalid');
+  if (has(payload, 'slotId') && (typeof payload.slotId !== 'string' || !SLOT_ID_RE.test(payload.slotId))) errors.push('interact-state.slotId is invalid');
+  for (const key of ['generation', 'controlGen']) {
+    if (has(payload, key) && (!Number.isInteger(payload[key]) || payload[key] < 0)) errors.push(`interact-state.${key} must be a non-negative integer`);
+  }
   let landing = null;
   if (has(payload, 'landing')) {
     const lp = payload.landing;
@@ -772,13 +828,16 @@ export function validateInteractState(payload) {
   if (has(payload, 'reason')) receipt.reason = payload.reason;
   if (has(payload, 'state')) receipt.state = payload.state;
   if (has(payload, 'claimId')) receipt.claimId = payload.claimId;
+  if (has(payload, 'slotId')) receipt.slotId = payload.slotId;
+  if (has(payload, 'generation')) receipt.generation = payload.generation;
+  if (has(payload, 'controlGen')) receipt.controlGen = payload.controlGen;
   if (landing) receipt.landing = landing;
   return { receipt, errors: [] };
 }
 
 // page -> host: one fixed action on an authoritative object. The page never sends commandId;
 // Flutter generates/reuses it for the host HTTP command idempotency key.
-export function interactPayload({ requestId, action, objectId, target, expectedObjectRevision, layoutVersion } = {}) {
+export function interactPayload({ requestId, action, objectId, target, expectedObjectRevision, layoutVersion, slotId, generation, controlGen } = {}) {
   const p = {
     requestId: typeof requestId === 'string' ? requestId.slice(0, MAX_ID_LENGTH) : '',
     action: INTERACT_ACTIONS.includes(action) ? action : '',
@@ -790,6 +849,9 @@ export function interactPayload({ requestId, action, objectId, target, expectedO
   }
   if (Number.isInteger(expectedObjectRevision) && expectedObjectRevision >= 0) p.expectedObjectRevision = expectedObjectRevision;
   if (Number.isInteger(layoutVersion) && layoutVersion >= 0) p.layoutVersion = layoutVersion;
+  if (typeof slotId === 'string' && SLOT_ID_RE.test(slotId)) p.slotId = slotId;
+  if (Number.isInteger(generation) && generation >= 0) p.generation = generation;
+  if (Number.isInteger(controlGen) && controlGen >= 0) p.controlGen = controlGen;
   return p;
 }
 

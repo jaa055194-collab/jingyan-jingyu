@@ -93,8 +93,8 @@ const W5_DOORS = Object.freeze([{ minX: 0.05, maxX: 0.95, minZ: 0.94, maxZ: 1.06
 function initialW5Objects() {
   return [
     { objectId: 'light:ldk:ceiling', kind: 'light', roomId: 'ldk', revision: 1, state: 'off', x: -2, z: -4.5 },
-    { objectId: 'furn:LivingArmchair', kind: 'seat', roomId: 'ldk', revision: 1, state: 'available', occupiedBySelf: false, x: 0.9, z: -5.7, yaw: 0.25 },
-    { objectId: 'furn:DineChairS0', kind: 'seat', roomId: 'ldk', revision: 2, state: 'occupied', occupiedBySelf: false, x: -5.3, z: -3.42, yaw: 0 },
+    { objectId: 'furn:LivingArmchair', kind: 'seat', roomId: 'ldk', revision: 1, state: 'available', occupiedBySelf: false, x: 0.9, z: -5.7, yaw: 0.25, slotId: '0' },
+    { objectId: 'furn:DineChairS0', kind: 'seat', roomId: 'ldk', revision: 2, state: 'occupied', occupiedBySelf: false, x: -5.3, z: -3.42, yaw: 0, slotId: '0' },
     { objectId: 'furn:PlantLivingNE', kind: 'item', roomId: 'ldk', revision: 1, state: 'placed', heldBySelf: false, x: 2, z: -7.2, yaw: 0 },
   ];
 }
@@ -104,25 +104,29 @@ function initialW5Objects() {
  * generation increments, every active claim is released and held items return to their safe
  * placed position, while the last safe point is kept for recovery.
  */
-export function createW5State({ previous = null, restart = false, busy = [], actor = null } = {}) {
-  const safePoint = previous?.safePoint
-    ? { ...previous.safePoint }
-    : { x: 1.6, z: -6.3, yaw: 0, roomId: 'ldk', cellId: 'ldk' };
+const W5_SAFE_POINT = Object.freeze({ x: 10.5, z: -6, yaw: 0, roomId: 'foyer', cellId: 'foyer' });
+const W5_VISITOR_SCOPES = Object.freeze(['door', 'light', 'seat']);
+
+export function createW5State({ previous = null, restart = false, busy = [], actor = null, visitor = false } = {}) {
+  const safePoint = previous?.safePoint ? { ...previous.safePoint } : { ...W5_SAFE_POINT };
   const objects = initialW5Objects().map((object) => {
     if (restart || !previous) return object;
     const kept = previous.objects?.find((item) => item.objectId === object.objectId);
     return kept ? { ...kept, occupiedBySelf: false, heldBySelf: false, state: kept.kind === 'seat' && kept.objectId === 'furn:DineChairS0' ? 'occupied' : kept.kind === 'item' ? 'placed' : kept.state } : object;
   });
   const generation = previous ? (previous.generation ?? 0) + (restart ? 1 : 0) : 1;
-  const position = actor ?? (previous && !restart ? previous.actor : null) ?? { x: safePoint.x, z: safePoint.z, yaw: safePoint.yaw ?? 0, roomId: 'ldk' };
+  const position = actor ?? (previous && !restart ? previous.actor : null) ?? { x: safePoint.x, z: safePoint.z, yaw: safePoint.yaw ?? 0, roomId: safePoint.roomId ?? 'foyer' };
+  const isVisitor = visitor || previous?.visitor === true;
   return {
     layoutVersion: 1,
     generation,
     objects,
     safePoint,
-    actor: { x: position.x, z: position.z, yaw: position.yaw ?? 0, roomId: 'ldk' },
+    actor: { x: position.x, z: position.z, yaw: position.yaw ?? 0, roomId: position.roomId ?? 'foyer' },
     busy: [...busy],
     claimSeq: previous?.claimSeq ?? 0,
+    visitor: isVisitor,
+    allowedInteractions: isVisitor ? [...W5_VISITOR_SCOPES] : null,
   };
 }
 
@@ -141,9 +145,11 @@ export function restoreW5State(raw) {
     generation: Number.isInteger(raw.generation) ? raw.generation : 1,
     objects,
     safePoint: { ...raw.safePoint },
-    actor: { x: position.x, z: position.z, yaw: position.yaw ?? 0, roomId: 'ldk' },
+    actor: { x: position.x, z: position.z, yaw: position.yaw ?? 0, roomId: position.roomId ?? 'foyer' },
     busy: Array.isArray(raw.busy) ? raw.busy.filter((id) => typeof id === 'string') : [],
     claimSeq: Number.isInteger(raw.claimSeq) ? raw.claimSeq : 0,
+    visitor: raw.visitor === true,
+    allowedInteractions: raw.visitor === true ? [...W5_VISITOR_SCOPES] : null,
   };
 }
 
@@ -167,6 +173,7 @@ export function reduceW5Interact(state, request) {
     },
   });
   if (!object) return reject('object_not_found');
+  if (state.visitor && (action === 'item.pick' || action === 'item.place' || !W5_VISITOR_SCOPES.includes(action === 'light.toggle' ? 'light' : 'seat'))) return reject('forbidden');
   if (request?.layoutVersion !== undefined && request.layoutVersion !== state.layoutVersion) return reject('stale_layout');
   if (request?.expectedObjectRevision !== undefined && request.expectedObjectRevision !== object.revision) return reject('stale_object_revision');
   const kindFor = { 'light.toggle': 'light', 'seat.sit': 'seat', 'seat.stand': 'seat', 'item.pick': 'item', 'item.place': 'item' };
@@ -241,7 +248,7 @@ export function reduceW5Interact(state, request) {
 // messages (the smoke test reads it); host.send / pause / resume let tests act as the host.
 export function createDemoHost({
   hz = DEMO_HZ, config = {}, home = false, street = false, focus = null, vrm = null, w3 = false,
-  w5 = false, loadW5 = null, saveW5 = null,
+  w5 = false, visitor = false, loadW5 = null, saveW5 = null,
   now = () => performance.now(), wallNow = () => Date.now(),
   every = (fn, ms) => setInterval(fn, ms), cancel = (id) => clearInterval(id),
   deliver = (fn) => queueMicrotask(fn),
@@ -251,7 +258,8 @@ export function createDemoHost({
   let timer = null;
   let seq = 0;
   let lastT = 0;
-  let w5State = w5 ? (loadW5 ? restoreW5State(loadW5()) : createW5State()) : null;
+  let w5State = w5 ? (loadW5 ? restoreW5State(loadW5()) : createW5State({ visitor })) : null;
+  if (w5 && visitor && w5State) w5State = { ...w5State, visitor: true, allowedInteractions: [...W5_VISITOR_SCOPES] };
   const persistW5 = () => { if (w5 && saveW5) { try { saveW5(JSON.parse(JSON.stringify(w5State))); } catch { /* storage may be unavailable */ } } };
   const host = {
     onmessage: null,
@@ -298,7 +306,7 @@ export function createDemoHost({
     },
     w5SetActor({ x, z, yaw = 0 } = {}) {
       if (!w5State || !Number.isFinite(x) || !Number.isFinite(z)) return false;
-      w5State = { ...w5State, actor: { x, z, yaw, roomId: 'ldk' }, safePoint: { x, z, yaw, roomId: 'ldk', cellId: 'ldk' } };
+      w5State = { ...w5State, actor: { x, z, yaw, roomId: 'ldk' } };
       persistW5();
       seq += 1;
       emit('player', { seq, x, z, yaw, indoor: true, cellId: 'ldk' });
@@ -336,24 +344,27 @@ export function createDemoHost({
   const openDoors = new Set(w3 ? ['ldk_corridor'] : []);
   const doorRevisions = new Map(w3 ? [['ldk_corridor', 3]] : []);
   function homePayload() {
+    const visitorHome = !!(w5 && (visitor || w5State?.visitor));
+    const rooms = [
+      { roomId: 'living', name: '客厅', furniture: [
+        { itemId: 'demo-sofa', assetId: 'preset:seaside:sofa', x: 0, y: 0, z: 0, rotation: 0 },
+        { itemId: 'demo-table', assetId: 'preset:seaside:table', x: 1.5, y: 2, z: 0, rotation: 90 },
+      ] },
+      { roomId: 'study', name: '书房', furniture: [
+        { itemId: 'demo-desk', assetId: 'preset:seaside:desk', x: 4, y: 0, z: 0, rotation: 180 },
+      ] },
+    ];
     return {
-      space: {
-        ...DEMO_SPACES[0],
-        rooms: [
-          { roomId: 'living', name: '客厅', furniture: [
-            { itemId: 'demo-sofa', assetId: 'preset:seaside:sofa', x: 0, y: 0, z: 0, rotation: 0 },
-            { itemId: 'demo-table', assetId: 'preset:seaside:table', x: 1.5, y: 2, z: 0, rotation: 90 },
-          ] },
-          { roomId: 'study', name: '书房', furniture: [
-            { itemId: 'demo-desk', assetId: 'preset:seaside:desk', x: 4, y: 0, z: 0, rotation: 180 },
-          ] },
-        ],
-      },
-      residents: [
+      space: { ...(visitorHome ? DEMO_SPACES[2] : DEMO_SPACES[0]), rooms },
+      residents: visitorHome ? [
+        { residentId: 'demo-resident-3', spaceId: 'demo-home-3', x: -1, y: 0, z: -1, motion: 'idle', role: 'friend', label: '阿青' },
+        { residentId: 'demo-resident-2', spaceId: 'demo-home-3', x: 2, y: 0, z: 1, motion: 'idle', role: 'own_ai', label: '小鲸' },
+        { residentId: 'demo-viewer', spaceId: 'demo-home-3', x: 0, y: 0, z: 0, motion: 'idle', role: 'visitor', label: '我' },
+      ] : [
         { residentId: 'demo-resident-1', spaceId: 'demo-home-1', x: -2, y: 0, z: -1, motion: 'idle', role: 'self', label: '我' },
         { residentId: 'demo-resident-2', spaceId: 'demo-home-1', x: 2, y: 0, z: 1, motion: 'idle', role: 'own_ai', label: '小鲸' },
       ],
-      localDefault: true,
+      localDefault: !visitorHome,
       roomId: w5 ? 'ldk' : 'living',
       ...(w3 ? { doors: [{ doorId: 'ldk_corridor', state: 'open', revision: 3 }] } : {}),
       ...(w5 ? {
@@ -361,6 +372,10 @@ export function createDemoHost({
         safePoint: { ...w5State.safePoint },
         layoutVersion: w5State.layoutVersion,
         generation: w5State.generation,
+        ...(visitorHome ? {
+          viewerId: 'demo-viewer', hostSpaceId: 'demo-home-3', allowedInteractions: [...W5_VISITOR_SCOPES],
+          epoch: 4, controlGen: 1,
+        } : {}),
       } : {}),
     };
   }
