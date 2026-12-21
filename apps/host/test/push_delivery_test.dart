@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/jingyu_host.dart';
+import 'package:jingyu_host/src/accounts/password_hasher.dart';
 import 'package:jingyu_host/src/messages/accepted_message_dispatcher.dart';
 import 'package:jingyu_host/src/messages/message_dispatch.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';

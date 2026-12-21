@@ -73,7 +73,6 @@ export 'src/ai/life/life_service.dart';
 export 'src/audit/audit_log.dart';
 export 'src/accounts/accounts_module.dart';
 export 'src/accounts/db_authenticator.dart';
-export 'src/accounts/password_hasher.dart';
 export 'src/push/push_gateway.dart';
 export 'src/push/push_migrations.dart';
 export 'src/push/push_module.dart';
