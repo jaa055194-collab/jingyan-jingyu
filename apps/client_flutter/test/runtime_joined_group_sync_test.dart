@@ -369,7 +369,7 @@ class _Host {
     if (request.method == 'POST' && request.uri.path == Routes.pushReceipts) {
       try {
         final body = jsonDecode(await utf8.decoder.bind(request).join());
-        return fixture.reply(request, _pushReceiptResults(body));
+        return await fixture.reply(request, _pushReceiptResults(body));
       } catch (_) {
         // Fire-and-forget: a test may dispose while a receipt is in flight.
         return;
