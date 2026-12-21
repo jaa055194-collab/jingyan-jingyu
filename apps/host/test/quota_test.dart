@@ -5,13 +5,15 @@ import 'package:test/test.dart';
 void main() {
   Result<QuotaDecision> evaluate({
     int used = 0,
-    int quota = 21474836480,
+    int reserved = 0,
+    int quota = 1073741824,
     UploadKind kind = UploadKind.file,
     int size = 1,
     int free = 100,
     int total = 100,
   }) => QuotaPolicy.evaluate(
     usedBytes: used,
+    reservedBytes: reserved,
     quotaBytes: quota,
     kind: kind,
     uploadBytes: size,
@@ -19,17 +21,18 @@ void main() {
     diskTotalBytes: total,
   );
 
-  group('FR-63 quota policy', () {
-    test('default quota is binary 20 GiB and warns at exactly 80%', () {
+  group('FR-63 / R3-A4 quota policy', () {
+    test('default quota is binary 1 GiB and warns at exactly 80%', () {
+      expect(QuotaPolicy.defaultQuotaBytes, 1024 * 1024 * 1024);
       final below = QuotaPolicy.evaluate(
-        usedBytes: 17179869183,
+        usedBytes: 858993459,
         kind: UploadKind.file,
         uploadBytes: 1,
         diskFreeBytes: 10,
         diskTotalBytes: 100,
       );
       final boundary = QuotaPolicy.evaluate(
-        usedBytes: 17179869184,
+        usedBytes: 858993460,
         kind: UploadKind.file,
         uploadBytes: 1,
         diskFreeBytes: 10,
@@ -40,7 +43,7 @@ void main() {
     });
 
     test(
-      'configured quota warns based on current usage, not projected usage',
+      'configured quota warns based on effective usage (used + reserved), not projected usage',
       () {
         expect(
           evaluate(used: 79, quota: 100, size: 52428801).value.quotaWarning,
@@ -48,10 +51,20 @@ void main() {
         );
         expect(evaluate(used: 80, quota: 100).value.quotaWarning, isTrue);
         expect(evaluate(used: 99, quota: 100, size: 52428801).isOk, isTrue);
+        // In-flight reservations count toward the 80% warning and full gate.
+        expect(evaluate(used: 50, reserved: 30, quota: 100).value.quotaWarning, isTrue);
+        expect(evaluate(used: 50, reserved: 29, quota: 100).value.quotaWarning, isFalse);
+        final reservedFull = evaluate(
+          used: 60,
+          reserved: 40,
+          quota: 100,
+          size: 52428801,
+        );
+        expect(reservedFull.failureOrNull?.details['reason'], 'quota');
       },
     );
 
-    for (final kind in [UploadKind.file, UploadKind.video, UploadKind.live2d]) {
+    for (final kind in [UploadKind.file, UploadKind.video]) {
       test('$kind rejects only above binary 50 MiB at/above 100%', () {
         for (final used in [100, 101]) {
           expect(
@@ -70,6 +83,18 @@ void main() {
       });
     }
 
+    test('Live2D/VRM is metered independently, not blocked by chat quota', () {
+      final result = evaluate(
+        used: 101,
+        quota: 100,
+        kind: UploadKind.live2d,
+        size: 52428801,
+      );
+      expect(result.isOk, isTrue);
+      expect(result.value.countedBytes, 0);
+      expect(result.value.quotaWarning, isTrue);
+    });
+
     test('text, images and voice remain available beyond quota', () {
       for (final kind in [
         UploadKind.text,
@@ -87,12 +112,14 @@ void main() {
       }
     });
 
-    test('only video, voice, files and Live2D consume quota', () {
+    test('only video, voice and ordinary files consume chat quota', () {
       for (final kind in UploadKind.values) {
         final result = evaluate(kind: kind, size: 123);
         expect(
           result.value.countedBytes,
-          [UploadKind.text, UploadKind.image].contains(kind) ? 0 : 123,
+          [UploadKind.video, UploadKind.voice, UploadKind.file].contains(kind)
+              ? 123
+              : 0,
           reason: kind.name,
         );
       }
@@ -135,6 +162,7 @@ void main() {
     test('invalid byte counts and disk totals return invalidArgument', () {
       final cases = [
         evaluate(used: -1),
+        evaluate(reserved: -1),
         evaluate(quota: -1),
         evaluate(quota: 0),
         evaluate(size: -1),

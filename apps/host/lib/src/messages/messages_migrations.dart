@@ -156,6 +156,16 @@ CREATE TABLE attachment_upload_chunks (
 ALTER TABLE favorites ADD COLUMN tags TEXT;
 ALTER TABLE favorites ADD COLUMN note TEXT;
 '''),
+  // R3/A4-1: idempotent upload completion receipts. Completion replay returns
+  // the same attachment id/sha/size without re-inserting or double-settling.
+  // Kept in messagesMigrations so isolated AttachmentService fixtures that do
+  // not load the lifecycle quota migrations still have the columns.
+  Migration(215, 'attachment upload completion receipts', '''
+ALTER TABLE attachment_uploads ADD COLUMN completed_attachment_id TEXT;
+ALTER TABLE attachment_uploads ADD COLUMN completed_sha256 TEXT;
+ALTER TABLE attachment_uploads ADD COLUMN completed_extraction_status TEXT;
+ALTER TABLE attachment_uploads ADD COLUMN completed_at TEXT;
+'''),
   Migration(218, 'durable accepted message dispatch queue', '''
 CREATE TABLE accepted_message_jobs (
   conversation_id TEXT NOT NULL,

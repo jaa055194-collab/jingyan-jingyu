@@ -48,6 +48,7 @@ import '../creative/voicemail/voicemail_migrations.dart';
 import '../documents/document_migrations.dart';
 import '../documents/document_delivery_migrations.dart';
 import '../lifecycle/lifecycle_migrations.dart';
+import '../lifecycle/quota_migrations.dart';
 import '../messages/flash_migrations.dart';
 import '../messages/message_seq_gap_migrations.dart';
 import '../messages/messages_migrations.dart';
@@ -165,4 +166,5 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   usageAccountingMigration,
   documentLibraryMigration,
   documentDeliveryMigration,
+  ...quotaMigrations,
 ];

@@ -28,11 +28,15 @@ class _PendingUpload {
     required this.accountId,
     required this.permit,
     required this.decision,
+    required this.kind,
+    required this.uploadBytes,
   });
 
   final String accountId;
   final UploadPermit permit;
   final QuotaDecision decision;
+  final UploadKind kind;
+  final int uploadBytes;
 }
 
 /// 生命周期模块。
@@ -132,6 +136,12 @@ class LifecycleModule extends HostModule {
   @override
   Future<void> start() async {
     _running = true;
+    // R3/A4: release stale upload reservations and recompute cached usage /
+    // alert state before serving uploads. Failures must not block boot; the
+    // next upload reservation or daily run reconciles again.
+    try {
+      await quota.reconcile();
+    } catch (_) {}
     _scheduleNextCleanup();
   }
 
@@ -176,13 +186,20 @@ class LifecycleModule extends HostModule {
 
   Future<HostResponse> _quotaState(HostRequest request) async {
     final accountId = request.principal!.accountId;
-    final used = await quota.usedBytes(accountId);
+    final usage = await quota.usage(accountId);
     final disk = await quota.diskSpace();
     return HostResponse.ok({
-      'usedBytes': used,
-      'quotaBytes': quota.quotaBytes,
+      'usedBytes': usage.usedBytes,
+      'quotaBytes': usage.quotaBytes,
+      'reservedBytes': usage.reservedBytes,
+      'quotaWarning': usage.quotaWarning,
+      'diskWarning': QuotaPolicy.isDiskBelowTenPercent(
+        disk.freeBytes,
+        disk.totalBytes,
+      ),
       'diskFreeBytes': disk.freeBytes,
       'diskTotalBytes': disk.totalBytes,
+      'alerts': [for (final alert in usage.alerts) alert.toJson()],
     });
   }
 
@@ -225,8 +242,13 @@ class LifecycleModule extends HostModule {
     if (slot.isErr) return HostResponse.failure(slot.failureOrNull!);
     final permit = slot.value;
 
-    final decision = await quota.evaluate(
+    final permitId = 'up-${++_uploadSeq}';
+    // R3/A4: the legacy preview/commit route shares the same quota service as
+    // real attachment uploads; in ledger mode this creates a real reservation
+    // (short TTL) so it cannot bypass effectiveUsed or double count.
+    final decision = await quota.reserveCompat(
       accountId: accountId,
+      permitId: permitId,
       kind: kind,
       uploadBytes: bytesRaw,
     );
@@ -235,11 +257,12 @@ class LifecycleModule extends HostModule {
       return HostResponse.failure(decision.failureOrNull!);
     }
 
-    final permitId = 'up-${++_uploadSeq}';
     _pendingUploads[permitId] = _PendingUpload(
       accountId: accountId,
       permit: permit,
       decision: decision.value,
+      kind: kind,
+      uploadBytes: bytesRaw,
     );
     return HostResponse.ok({
       'permitId': permitId,
@@ -271,14 +294,21 @@ class LifecycleModule extends HostModule {
     }
     _pendingUploads.remove(permitId);
     quota.releaseUploadSlot(pending.permit);
-    final committed = await quota.commit(
+    final committed = await quota.settleCompat(
       accountId: accountId,
+      permitId: permitId,
+      kind: pending.kind,
+      countedBytes: pending.decision.countedBytes,
       decision: pending.decision,
     );
-    if (committed.isErr) return HostResponse.failure(committed.failureOrNull!);
+    if (committed.isErr) {
+      await quota.releaseCompat(accountId: accountId, permitId: permitId);
+      return HostResponse.failure(committed.failureOrNull!);
+    }
     return HostResponse.ok({
       'countedBytes': pending.decision.countedBytes,
       'usedBytes': await quota.usedBytes(accountId),
+      'reservedBytes': await quota.reservedBytes(accountId),
     });
   }
 

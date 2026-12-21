@@ -1,0 +1,120 @@
+# R3/A4 配额、过期与物理回收
+
+> 依据：R3 实施排单 L136（A4，2 PR：预占与计量 / 回收任务）；R3 技术路线 §A4；
+> 修复清单 R3 兼容与容量条款；GPT大人 2026-12-20 23:30 对齐意见
+> （`om_x100b7d4b05f7d8a8b307cd34750b30e`）；老板 2026-12-20 18:45 变更：
+> **每账号聊天配额由 20 GB 改为 1 GiB**。
+
+本目录记录 A4 两个 PR 的设计、接口与验收证据。当前文件覆盖 **PR1（A4-1 配额预占/结算/告警/上传生产接线）**；PR2 内容随后追加。
+
+## PR1（A4-1）交付范围
+
+- 每账号聊天配额默认 **1 GiB**（`1073741824` 字节，可配置）。
+- 计量对象：`attachments` 中 `video` / `voice` / `file`，按 `(owner, attachmentId)` 唯一计一次（多引用共享同一附件只计一次）；`image` / `text` 排除；VRM/Live2D 独立通道。
+- 上传预占：在 `initiateUpload` 的同一 SQLite 写事务内按
+  `effectiveUsed = usedBytes + reservedBytes` 评估并写入 `quota_reservations(owner, uploadId)`。
+- 完成结算：`completeUpload` 同事务完成附件入库、`(owner, uploadId) → (owner, attachmentId)` 结算与回执；重复完成返回同一回执，不重复建对象、不重复计量。
+- 中止/超时/中断恢复：`abortUpload` 释放预占；预占默认 2 小时过期，`reconcile()`（启动时执行）释放过期预占并把对应 pending 上传标记为 `aborted`；已过期预占不可结算。
+- 分级限制：达到 80% 告警；达到/超过 100% 只拦截 **> 50 MiB** 的新视频/普通文件；满额后 ≤ 50 MiB 文件、语音、文字、图片仍可发送，允许的小文件如实计量（实际用量可超过默认配额）。全局磁盘剩余 **严格低于 10%** 时停止全部新上传并告警。
+- 80% 告警持久化：结算后首次跨线写一条 `quota_alerts`（`warning_80` / `full_100`），回落后复位、再次跨线再记；未回落的后续结算不重复记录。
+- 存量对账：用量直接由 `attachments` 聚合（无需回填对象表），已有超额账号保留原数据；`reconcile()` 同步 `quota` 缓存与阈值状态。
+- 磁盘探测：生产装配使用真实存储卷探测（Windows `GetDiskFreeSpaceExW`；64 位 POSIX `statvfs`，5 秒缓存），替换原“充足”兜底与独立模拟磁盘状态。
+- 旧 `lifecycleUploadPreview/Commit` 路由与真实上传共用同一账本（`compat:` 预占，15 分钟 TTL），不再另走累加账本，避免同一对象重复入账。
+- 客户端：现有「配额与生命周期状态」页接入真实用量（含在途预占）、80%/磁盘告警与最近阈值事件；导出入口保持可用。
+
+## 数据模型（迁移）
+
+| 迁移 | 内容 |
+| --- | --- |
+| `messages_migrations.dart` **215** | `attachment_uploads` 追加完成回执列（`completed_attachment_id` / `completed_sha256` / `completed_extraction_status` / `completed_at`），让独立附件夹具无需加载生命周期迁移即可幂等完成 |
+| `lifecycle/quota_migrations.dart` **1317** | `quota_reservations`（`(owner, upload_id)` 唯一、`reserved/settled/released`、`expires_at`、结算对象唯一索引）、`quota_direct_usage`（旧预览/记用量路由的对象计量）、`quota_alerts`、`quota_alert_state` |
+
+迁移号与并行工单协调：A3 用 1314；A4 用 **1317（PR1）/1318（PR2）**；避开 T4 1320、D2 1321–1322、N2 1323–1325。合入前以最新 `defaultMigrationPlan()` 复核。
+
+## 关键流程
+
+```text
+initiateUpload (request)
+  → 校验 owner/mime/kind/size、探测真实磁盘（事务外）
+  → SQLite 写事务（BEGIN IMMEDIATE）:
+       检查 pending 上传数 ≤ 3
+       释放本账号过期预占（并中止对应 pending 上传）
+       读取 usedBytes = SUM(attachments.size | video/voice/file)
+            + SUM(quota_direct_usage.bytes)
+            reservedBytes = SUM(quota_reservations.reserved | reserved 且未过期)
+       QuotaPolicy.evaluate(effectiveUsed = used + reserved, disk)
+       写入 quota_reservations(owner, uploadId, reservedBytes, expiresAt)
+       写入 attachment_uploads(status=pending)
+  → 返回 uploadId / chunkSize / countedBytes / quotaWarning / diskWarning
+
+completeUpload
+  → 已 completed：按回执列返回同一 id/sha/size/extractionStatus（幂等）
+  → 校验 part、摘要、大小；抽取正文并加密
+  → SQLite 写事务:
+       复核预占仍为 reserved 且未过期
+       INSERT attachments
+       UPDATE attachment_uploads SET status=completed, 回执列...
+       settleInTransaction：更新预占为 settled；重算 used/reserved；同步 quota 缓存；跨线写告警
+  → 失败（预占过期/中止）回滚事务并删除未发布 blob
+
+abortUpload → 标记 aborted + 释放预占 + 删除分片/part
+deleteAttachment → 同事务删除 attachments + A1 标记引用 deleted + 重算用量/阈值状态
+reconcile（LifecycleModule.start / 按需）→ 释放过期预占、标 aborted、同步缓存/告警状态
+```
+
+并发跨阈值示例（测试覆盖）：已用 96 MiB、配额 100 MiB，两个 52 MiB 上传并发 → 第一个预占成功使 `effectiveUsed = 148 MiB ≥ 100%`；第二个在事务内看到满额且 > 50 MiB → `budget_exhausted`（`reason=quota`）。只允许 ≤ 50 MiB 的小文件继续并如实计量。
+
+## 接口
+
+`GET /api/v1/lifecycle/quota`（认证后只读，按登录账号隔离）：
+
+```json
+{
+  "usedBytes": 943718400,
+  "quotaBytes": 1073741824,
+  "reservedBytes": 16777216,
+  "quotaWarning": true,
+  "diskWarning": false,
+  "diskFreeBytes": 107374182400,
+  "diskTotalBytes": 214748364800,
+  "alerts": [
+    {
+      "id": 1,
+      "threshold": "warning_80",
+      "usedBytes": 943718400,
+      "reservedBytes": 16777216,
+      "quotaBytes": 1073741824,
+      "createdAt": "2026-12-20T10:00:00.000000Z"
+    }
+  ]
+}
+```
+
+- 旧字段 `usedBytes` / `quotaBytes` / `diskFreeBytes` / `diskTotalBytes` 保持兼容；新增字段为追加。
+- 客户端 `LifecycleQuotaStatus` 同时接受旧 4 字段（兼容旧宿主，按 4 字段推算告警）与新的 8 字段扩展；不合法/多余字段按 `FormatException` 拒绝。
+- 上传响应（`POST /attachments/uploads`）追加 `countedBytes` / `quotaWarning` / `diskWarning`。
+- 旧 `POST /lifecycle/uploads/preview` / `commit` 返回 `permitId` 等字段保持兼容；账本模式下预览即预占、提交即结算，超时作废。
+
+## 验收对照
+
+| 验收点 | 实现/测试 |
+| --- | --- |
+| 默认 1 GiB、80% 边界、满额分级、VRM/图片/文字排除 | `test/quota_test.dart`、`test/quota_service_test.dart` |
+| 并发跨阈值（96 MiB + 2×52 MiB 只赢一个；并发小额如实入账） | `test/quota_ledger_test.dart`「并发跨阈值」 |
+| 预占→结算→重复完成同一回执/不重复计量 | `test/quota_ledger_test.dart`、`test/attachments_test.dart`（重复完成更新为幂等） |
+| 中止/超时/重启对账/过期预占不可结算 | `test/quota_ledger_test.dart`「超时、对账与重启」 |
+| 80% 告警首次跨线一次、回落再触发、100% 另记 | `test/quota_ledger_test.dart`「阈值告警与回退」 |
+| 存量超额数据保留 + 按对象重算 + 缓存同步 | `test/quota_ledger_test.dart` |
+| 多引用共享同一附件只计量一次 | `test/quota_ledger_test.dart` |
+| 磁盘 <10% 停全部上传（含文字/图片/VRM）；恰 10% 允许；真实卷探测 | `test/quota_ledger_test.dart`、`volume_disk_probe.dart` |
+| 旧 preview/commit 共用账本、不重复入账、超时释放 | `test/quota_routes_test.dart`、`test/quota_ledger_test.dart` |
+| HTTP `/lifecycle/quota` 真实用量/预占/告警/阈值事件与 owner 隔离 | `test/quota_routes_test.dart`（3 例） |
+| 客户端真实用量/告警/预占/阈值事件呈现 | `test/backup_quota_screen_test.dart`、`test/lifecycle_api_test.dart` |
+| 生产接线：`AttachmentService.quota = 同一 QuotaLedger`，真实卷探测 | `composition/lifecycle_modules.dart`、`jingyu_host.dart` |
+
+## 限制与未验证项
+
+- 按老板指示跳过真机验证：本轮为 Windows 桌面自动化行为测试 + 真实 SQLite；Android 真机上传/低磁盘场景未在实体设备复验（留待集成/真机复验）。
+- 下载/导出/生成中的持有、90 天到期与物理回收、注销/退群差异属 PR2（A4-2）。
+- 旧 `lifecycleUploadPreview/Commit` 路由保留兼容但当前客户端不再使用；真实上传走 `/attachments/uploads`。
+- 客户端 UI 的 Before/After 截图见 `apps/client_flutter/evidence/r3/batch2/A4/`。
