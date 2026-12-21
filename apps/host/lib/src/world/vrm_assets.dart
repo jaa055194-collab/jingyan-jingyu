@@ -336,13 +336,16 @@ final class VrmAssetService {
     if (bytes.isEmpty || bytes.length > VrmAssetLimits.chunkBytes) {
       return err(FailureCode.invalidArgument, 'bad chunk size');
     }
-    final meta = await store.get(ownerId, assetId);
-    if (meta.valueOrNull == null) return err(FailureCode.notFound, 'asset not found');
-    final size = (index * VrmAssetLimits.chunkBytes) + bytes.length;
-    if (size > quota.maxModelBytes) {
-      return err(FailureCode.conflict, 'model exceeds 64MiB');
-    }
-    return store.writeChunk(ownerId: ownerId, assetId: assetId, index: index, bytes: bytes);
+    return _serializedOwner(ownerId, () async {
+      final meta = await store.get(ownerId, assetId);
+      if (meta.valueOrNull == null) return err(FailureCode.notFound, 'asset not found');
+      if (!meta.valueOrNull!.isDraft) return err(FailureCode.conflict, 'published asset');
+      final size = (index * VrmAssetLimits.chunkBytes) + bytes.length;
+      if (size > quota.maxModelBytes) {
+        return err(FailureCode.conflict, 'model exceeds 64MiB');
+      }
+      return store.writeChunk(ownerId: ownerId, assetId: assetId, index: index, bytes: bytes);
+    });
   }
 
   Future<Result<VrmAssetMeta>> complete({
@@ -637,6 +640,7 @@ final class InMemoryVrmAssetStore implements VrmAssetStore {
     required List<int> bytes,
   }) => _serialized(_key(ownerId, assetId), () async {
     final key = _key(ownerId, assetId);
+    if (_meta[key]?.isDraft == false) return err(FailureCode.conflict, 'published asset');
     if (!_meta.containsKey(key)) return err(FailureCode.notFound, 'asset not found');
     final existing = _bytes[key] ?? <int>[];
     final start = index * VrmAssetLimits.chunkBytes;

@@ -742,6 +742,28 @@ void main() {
   });
 
   group('好友可见性与撤权', () {
+    test('published asset rejects concurrent writes across restart', () async {
+      final clock = FakeClock(DateTime.utc(2026, 12, 21));
+      final fx = await _Disk.open(clock: clock);
+      addTearDown(fx.dispose);
+      final data = _bytes(_chunk);
+      for (final store in <VrmAssetStore>[InMemoryVrmAssetStore(clock: clock), fx.openStore()]) {
+        final service = VrmAssetService(store: store, policy: _Policy(), clock: clock);
+        await service.create(ownerId: 'a', assetId: 'm');
+        await service.uploadChunk(ownerId: 'a', assetId: 'm', index: 0, bytes: data);
+        final finish = service.complete(ownerId: 'a', assetId: 'm', sha256: _sha(data), sizeBytes: data.length);
+        final late = service.uploadChunk(ownerId: 'a', assetId: 'm', index: 1, bytes: [7]);
+        expect((await finish).isOk, isTrue);
+        expect((await late).isErr, isTrue);
+        expect((await store.writeChunk(ownerId: 'a', assetId: 'm', index: 1, bytes: [7])).isErr, isTrue);
+        final reopened = store is InMemoryVrmAssetStore ? store : fx.openStore();
+        await reopened.recover(now: clock.now(), draftTtl: const Duration(days: 1));
+        final bytes = (await reopened.readBytes('a', 'm')).valueOrNull!;
+        expect(bytes.length, data.length);
+        expect(_sha(bytes), _sha(data));
+        expect((await reopened.ownerBytes('a')).value, data.length);
+      }
+    });
     test('indoor projection isolates viewers and clears only the private model', () async {
       final clock = FakeClock(DateTime.utc(2026, 12, 21));
       final fx = await _Disk.open(clock: clock);

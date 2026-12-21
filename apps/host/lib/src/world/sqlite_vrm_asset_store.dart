@@ -138,9 +138,8 @@ final class SqliteVrmAssetStore implements VrmAssetStore {
   }) => _serialized('$ownerId/$assetId', () async {
     final meta = await _metaRow(ownerId, assetId);
     if (meta == null) return err(FailureCode.notFound, 'asset not found');
-    final file = meta.isDraft
-        ? _partFile(ownerId, assetId)
-        : _finalFile(ownerId, assetId);
+    if (!meta.isDraft) return err(FailureCode.conflict, 'published asset');
+    final file = _partFile(ownerId, assetId);
     RandomAccessFile? handle;
     var appended = false;
     try {
@@ -456,7 +455,7 @@ final class SqliteVrmAssetStore implements VrmAssetStore {
       var valid = false;
       if (await finalFile.exists()) {
         try {
-          valid = await finalFile.length() == size;
+          valid = await finalFile.length() == size && await _sha256OfFile(finalFile) == sha;
         } catch (_) {
           valid = false;
         }
