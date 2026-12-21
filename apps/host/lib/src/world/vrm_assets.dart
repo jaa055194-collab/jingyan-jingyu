@@ -425,6 +425,14 @@ final class VrmAssetService {
     _leases.removeWhere((_, lease) => !lease.$2.isAfter(now));
   }
 
+  Future<Result<void>> abortDraft(String ownerId, String assetId) =>
+      _serializedOwner(ownerId, () async {
+        final current = await store.get(ownerId, assetId);
+        if (current.isErr) return Err(current.failureOrNull!);
+        if (current.valueOrNull?.isDraft != true) return const Ok(null);
+        return store.delete(ownerId, assetId);
+      });
+
   Future<Result<void>> delete(String ownerId, String assetId) =>
       _serializedOwner(ownerId, () async {
         _expireReads();

@@ -742,6 +742,27 @@ void main() {
   });
 
   group('好友可见性与撤权', () {
+    test('abort draft is idempotent and preserves a completed asset', () async {
+      final clock = FakeClock(DateTime.utc(2026, 12, 21));
+      final fx = await _Disk.open(clock: clock);
+      addTearDown(fx.dispose);
+      final store = fx.openStore();
+      final service = VrmAssetService(store: store, policy: _Policy(), clock: clock);
+      final data = _bytes(128);
+      await service.create(ownerId: 'a', assetId: 'm');
+      await service.uploadChunk(ownerId: 'a', assetId: 'm', index: 0, bytes: data);
+      final cancel = service.abortDraft('a', 'm');
+      final late = service.complete(ownerId: 'a', assetId: 'm', sha256: _sha(data), sizeBytes: data.length);
+      expect((await cancel).isOk, isTrue);
+      expect((await late).isErr, isTrue);
+      expect((await service.abortDraft('a', 'm')).isOk, isTrue);
+      expect((await store.ownerCount('a')).value, 0);
+      await _uploadComplete(service, ownerId: 'a', assetId: 'm', data: data);
+      await service.abortDraft('a', 'm');
+      expect((await store.ownerBytes('a')).value, data.length);
+      expect((await store.readBytes('a', 'm')).valueOrNull, data);
+    });
+
     test('published asset rejects concurrent writes across restart', () async {
       final clock = FakeClock(DateTime.utc(2026, 12, 21));
       final fx = await _Disk.open(clock: clock);

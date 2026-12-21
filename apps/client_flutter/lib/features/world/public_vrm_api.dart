@@ -15,7 +15,10 @@ abstract interface class PublicVrmHostApi implements VrmAssetUploadApi, VrmDownl
 }
 
 /// Binds the kit's upload/download contracts to [WorldApi].
-class WorldPublicVrmApi implements PublicVrmHostApi {
+class WorldPublicVrmApi implements PublicVrmHostApi, VrmAssetAbortApi {
+  @override
+  Future<void> abortAsset(String assetId) => world.abortPublicVrmDraft(assetId);
+
   WorldPublicVrmApi(this.world);
 
   final WorldApi world;

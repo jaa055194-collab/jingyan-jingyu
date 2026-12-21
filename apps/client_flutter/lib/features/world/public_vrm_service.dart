@@ -137,8 +137,7 @@ class PublicVrmService {
         onProgress: onProgress,
       );
     } on VrmUploadException catch (error) {
-      // 取消时通知宿主删除草稿与残片：即使完成回包迟到落库，也会被中止删除，
-      // 不会留下已发布的半成品。
+      // 宿主按所有者串行处理完成与取消，只回收尚未发布的草稿。
       if (error.failure == VrmUploadFailure.cancelled) {
         final Object abort = api;
         if (abort is VrmAssetAbortApi) {

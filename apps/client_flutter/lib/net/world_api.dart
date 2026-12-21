@@ -2668,6 +2668,12 @@ class WorldApi {
     }
   }
 
+  Future<void> abortPublicVrmDraft(String assetId) async {
+    if (!VrmPublicLimits.validAssetId(assetId)) throw const FormatException('Invalid asset id');
+    final asset = Routes.vrmAsset.replaceFirst('{assetId}', Uri.encodeComponent(assetId));
+    await connection.request('DELETE', '$asset/draft', retryAuthentication: false, allowEmptySuccess: true);
+  }
+
   Future<void> deletePublicVrmAsset(String assetId) async {
     if (!VrmPublicLimits.validAssetId(assetId)) {
       throw const FormatException('资产标识非法');

@@ -67,6 +67,7 @@ class VrmAssetModule extends HostModule {
     router.post(Routes.vrmAssetChunks, _chunk);
     router.post(Routes.vrmAssetComplete, _complete);
     router.delete(Routes.vrmAsset, _delete);
+    router.delete('${Routes.vrmAsset}/draft', _abortDraft);
     router.put(Routes.vrmAssetVisibility, _visibility);
     router.get(Routes.vrmAssetBytes, _download);
     // 有界分块下载：与上传分片同一路径（GET 与 POST 不冲突），按 512KiB 区间只读
@@ -170,6 +171,13 @@ class VrmAssetModule extends HostModule {
         ],
       },
     );
+  }
+
+  Future<HostResponse> _abortDraft(HostRequest request) async {
+    final principal = request.principal;
+    if (principal == null) return _unauth();
+    final result = await _service.abortDraft(principal.accountId, request.pathParams['assetId'] ?? '');
+    return HostResponse.fromResult(result, (_) => const {'ok': true});
   }
 
   Future<HostResponse> _delete(HostRequest request) async {
