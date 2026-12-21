@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File, Platform;
 import 'dart:convert';
 
 import 'package:client_flutter/features/world/home_sync.dart';
@@ -1599,6 +1600,45 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       },
     );
+
+    testWidgets('replay host friendship frames through the stationary room page', (tester) async {
+      final file = Platform.environment['W7_ROOM_FRAMES']!;
+      final frames = jsonDecode(File(file).readAsStringSync()) as List;
+      expect(frames, hasLength(5));
+      final source = sourceWithEntry(doors: const [], epoch: frames.first['payload']['epoch'] as String);
+      source.street.people['owner_b'] = const Street3DPerson('Owner', Street3DRole.friend);
+      final page = await _Harness(source).connect(tester);
+      page.say('enter-home', {'spaceId': 'alice'});
+      await settle(tester);
+      Future<void> deliver(int index) async {
+        final wire = frames[index] as Map;
+        final payload = Map<String, Object?>.from(wire['payload'] ?? wire);
+        // The existing page fixture names its local room alice.
+        payload['spaceId'] = 'alice';
+        for (final row in payload['residents'] as List) {
+          row['spaceId'] = 'alice';
+        }
+        WorldSnapshot.fromJson(payload);
+        source.homeSync.acceptSnapshot(payload);
+        await settle(tester);
+      }
+      Object? reference() => (page.payloads('home-presence').last['residents'] as List)
+          .firstWhere((row) => row['residentId'] == 'owner_b')['publicVrm'];
+      await deliver(0);
+      expect(page.payloads('home-presence'), isNotEmpty);
+      expect(reference(), isNotNull);
+      await deliver(1);
+      expect(reference(), isNull);
+      await deliver(0);
+      expect(reference(), isNull);
+      await deliver(2);
+      expect(reference(), isNull);
+      await deliver(3);
+      expect(reference(), isNull);
+      await deliver(4);
+      expect(reference(), isNotNull);
+      await tester.pumpWidget(const SizedBox());
+    }, skip: Platform.environment['W7_ROOM_FRAMES'] == null);
 
     testWidgets(
       'home snapshots forward changed doors/residents and stale revisions never regress',

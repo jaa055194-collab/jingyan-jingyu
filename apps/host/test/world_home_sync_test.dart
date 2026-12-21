@@ -7,6 +7,7 @@ library;
 import 'package:jingyu_host/src/social/friendship_service.dart';
 
 import 'dart:io';
+import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
@@ -522,22 +523,35 @@ void main() {
       await f.sync.tick();
       expect(model('guest1'), isNotNull);
       expect(model('guest2'), isNull);
+      final captures = <Map<String, dynamic>>[];
+      void capture() {
+        final frame = f.sink.snapshots('guest1', _home, home: true).last;
+        final wire = jsonDecode(encodeFrame(frame)) as Map<String, dynamic>;
+        captures.add(wire);
+      }
+      capture();
       final owner = FriendshipService(actorId: AccountId.parse(_home), database: db, clock: f.clock);
       final guest = FriendshipService(actorId: AccountId.parse('guest1'), database: db, clock: f.clock);
       expect((await owner.block(AccountId.parse('guest1'))).isOk, isTrue);
       await f.sync.tick();
+      capture();
       expect(model('guest1'), isNull);
       expect(model('guest2'), isNull);
       expect((await owner.unblock(AccountId.parse('guest1'))).isOk, isTrue);
       await f.sync.tick();
+      capture();
       expect(model('guest1'), isNull);
       expect(model('guest2'), isNull);
       expect((await f.call('POST', f.subscribePath(_home), principal: _guest, body: {})).status, 200);
       expect(model('guest1'), isNull);
+      capture();
       expect((await guest.request(AccountId.parse(_home))).isOk, isTrue);
       expect((await owner.accept(AccountId.parse('guest1'))).isOk, isTrue);
       await f.sync.tick();
+      capture();
       expect(model('guest1'), isNotNull);
+      final output = Platform.environment['W7_ROOM_FRAMES'];
+      if (output != null) await File(output).writeAsString(jsonEncode(captures));
       expect((await store.ownerBytes(_home)).value, 3);
       expect((await store.readBytes(_home, 'asset')).valueOrNull, data);
     });
