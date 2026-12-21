@@ -24,6 +24,20 @@ Map<String, Object?> _message(String conversation, int seq, String text) => {
 /// A host double whose conversation list can change and which can be taken
 /// offline without shutting the HTTP listener down. That is what lets one test
 /// relaunch the app against the same device snapshot while the host is down.
+/// Acknowledges a background `/push/receipts` batch as recorded without
+/// touching the test's `posts` ledger (R3/N2).
+Map<String, Object?> _pushReceiptResults(Object? body) {
+  final receipts = body is Map && body['receipts'] is List
+      ? body['receipts']! as List
+      : const <Object?>[];
+  return {
+    'results': [
+      for (var i = 0; i < receipts.length; i++)
+        {'index': i, 'status': 'recorded'},
+    ],
+  };
+}
+
 class _Host {
   _Host(this.fixture);
   final Fixture fixture;
@@ -64,6 +78,11 @@ class _Host {
     }
     if (request.method == 'POST') {
       final body = jsonDecode(await utf8.decoder.bind(request).join());
+      // R3/N2: background received receipts are delivery evidence, not message
+      // posts; acknowledge them without adding to `posts`.
+      if (request.uri.path == Routes.pushReceipts) {
+        return fixture.reply(request, _pushReceiptResults(body));
+      }
       if (request.uri.path.endsWith('/auth/login')) {
         await fixture.reply(request, {
           'deviceId': 'phone',

@@ -184,6 +184,20 @@ Map<String, Object?> _page(
   if (deleted.isNotEmpty) 'deletedSeqs': deleted,
 };
 
+/// Acknowledges a background `/push/receipts` batch as recorded without
+/// touching the test's `posts`/`requests` ledgers (R3/N2).
+Map<String, Object?> _pushReceiptResults(Object? body) {
+  final receipts = body is Map && body['receipts'] is List
+      ? body['receipts']! as List
+      : const <Object?>[];
+  return {
+    'results': [
+      for (var i = 0; i < receipts.length; i++)
+        {'index': i, 'status': 'recorded'},
+    ],
+  };
+}
+
 class _Host {
   _Host(this.fixture, this.page);
 
@@ -214,6 +228,16 @@ class _Host {
   }
 
   Future<void> serve(HttpRequest request) async {
+    // R3/N2: background push receipts are delivery evidence, not message posts
+    // or read ACKs; acknowledge them without inflating `posts`.
+    if (request.method == 'POST' && request.uri.path == Routes.pushReceipts) {
+      try {
+        final body = jsonDecode(await utf8.decoder.bind(request).join());
+        return await fixture.reply(request, _pushReceiptResults(body));
+      } catch (_) {
+        return;
+      }
+    }
     final isAck = request.method == 'POST' && request.uri.path.endsWith('/ack');
     if (isAck) {
       try {
