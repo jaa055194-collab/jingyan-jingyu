@@ -549,12 +549,13 @@ void main() {
       expect(refs.single['attachment_id'], deliveredId);
       expect(refs.single['state'], ContentRefState.active);
 
-      // Only the index lane was registered; no observer/reply lane exists.
+      // R3/N2: index + independent push lanes; no observer/reply lane exists.
       final jobs = await db.query(
         'SELECT destination, origin FROM message_dispatch_jobs',
       );
-      expect(jobs, hasLength(3));
-      expect(jobs.every((job) => job['destination'] == 'index'), isTrue);
+      expect(jobs, hasLength(6));
+      expect(jobs.where((job) => job['destination'] == 'index'), hasLength(3));
+      expect(jobs.where((job) => job['destination'] == 'push'), hasLength(3));
       expect(jobs.every((job) => job['origin'] == 'agent'), isTrue);
 
       // Attempt pair is completed; owner_ai_direct_sources is never written.
@@ -1313,7 +1314,8 @@ BEGIN SELECT RAISE(ABORT, 'injected'); END;
       expect(after['versions'], 1);
       expect(after['attachments'], 1);
       expect(after['attempts'], 1);
-      expect(after['dispatch'], 3);
+      // 3 agent messages × (index + push independent destinations).
+      expect(after['dispatch'], 6);
       expect(mediaFileCount(ai.value), 1);
     },
   );
