@@ -26,10 +26,10 @@
 
 | 迁移 | 内容 |
 | --- | --- |
-| `messages_migrations.dart` **215** | `attachment_uploads` 追加完成回执列（`completed_attachment_id` / `completed_sha256` / `completed_extraction_status` / `completed_at`），让独立附件夹具无需加载生命周期迁移即可幂等完成 |
-| `lifecycle/quota_migrations.dart` **1317** | `quota_reservations`（`(owner, upload_id)` 唯一、`reserved/settled/released`、`expires_at`、结算对象唯一索引）、`quota_direct_usage`（旧预览/记用量路由的对象计量）、`quota_alerts`、`quota_alert_state` |
+| `messages_migrations.dart` **222** | `attachment_uploads` 追加完成回执列（`completed_attachment_id` / `completed_sha256` / `completed_extraction_status` / `completed_at`），让独立附件夹具无需加载生命周期迁移即可幂等完成 |
+| `lifecycle/quota_migrations.dart` **1326** | `quota_reservations`（`(owner, upload_id)` 唯一、`reserved/settled/released`、`expires_at`、结算对象唯一索引）、`quota_direct_usage`（旧预览/记用量路由的对象计量）、`quota_alerts`、`quota_alert_state` |
 
-迁移号与并行工单协调：A3 用 1314；A4 用 **1317（PR1）/1318（PR2）**；避开 T4 1320、D2 1321–1322、N2 1323–1325。合入前以最新 `defaultMigrationPlan()` 复核。
+迁移号与并行工单协调：A3 用 1314；A4 用 **1326（PR1）/1327（PR2）**；避开 T3 1317–1318、T4 1320、D2 1321–1322、N2 1323–1325。合入前以最新 `defaultMigrationPlan()` 复核（PR1 曾误用 1317/215 与 T3/owner_reply_attempts 撞号，已更正）。
 
 ## 关键流程
 
