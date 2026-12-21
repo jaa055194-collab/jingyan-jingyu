@@ -17,6 +17,7 @@
 // three-vrm update. The page keeps its on-demand renderer: idle and sit are still poses, walk and
 // wave animate at the page's 30 fps cap. Nothing here loads or plays audio.
 import * as THREE from 'three';
+import { ResidentModels } from './resident-models.js';
 import { GLTFLoader } from '../vendor/vrm/loaders/GLTFLoader.js';
 import { VRMHumanoid, VRMLoaderPlugin, VRMUtils } from '../vendor/vrm/three-vrm.module.js';
 import { makeBlobShadow, paletteFor } from './actor.js';
@@ -337,6 +338,10 @@ export class VrmRuntime {
     this.instances = 0;
     this.seq = 0;
     this.disposed = false;
+    this.residentModels = new ResidentModels(
+      () => { if (!this.disposed) this._setState({ ...this.state }); },
+      template => queueMicrotask(() => VRMUtils.deepDispose(template.vrm.scene)),
+    );
   }
 
   available() {
@@ -493,7 +498,8 @@ export class VrmRuntime {
   createAvatar(opts) {
     if (!this.available()) return null;
     const model = modelForRole(opts.role, this.config);
-    let template = model?.source === 'host' ? this.hostTemplate : this.defaultTemplate;
+    let template = this.residentModels.template(opts.id, opts.role) ??
+      (model?.source === 'host' ? this.hostTemplate : this.defaultTemplate);
     if (!template) template = this.defaultTemplate;
     if (!template) return null;
     try {
@@ -515,6 +521,7 @@ export class VrmRuntime {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.residentModels.clear();
     this.seq += 1;
     this.instances = 0;
     for (const template of [this.defaultTemplate, this.hostTemplate]) {
