@@ -430,7 +430,7 @@ function applyVrmConfig(vrmConfig) {
 }
 
 function startVrm(vrmConfig) {
-  if (!vrmRuntime) vrmRuntime = new VrmRuntime({ onStatus: onVrmStatus });
+  if (!vrmRuntime) vrmRuntime = new VrmRuntime({ onStatus: onVrmStatus, onResidentChanged: rebuildHomeActor });
   vrmRuntime.configure(vrmConfig).then(() => {
     requestRender();
   }).catch((e) => {
@@ -969,6 +969,7 @@ function clearHome() {
   interiorPlayer = null;
   currentCell = null;
   homeSnapshot = null;
+  vrmRuntime?.residentModels.clear();
 }
 
 // Camera framing for one interior cell (or the legacy single room). The interior follows the
@@ -1015,6 +1016,7 @@ function onHome(p, ref) {
   startPerfSegment();
   noteActionApplied('enter-home');
   homeSnapshot = r.home;
+  syncRoomModels(homeSnapshot.residents);
   sceneMode = 'home';
   setStreetVisible(false);
   if (interiorManifest) {
@@ -1151,6 +1153,20 @@ function addHomeActors() {
 
 // Updates home residents from a host `home-presence` snapshot without rebuilding the room:
 // existing actors move to their new cell-local positions, removed residents are disposed.
+function rebuildHomeActor(id) {
+  if (!homeSnapshot || sceneMode !== 'home') return;
+  const previous = homeActors.get(id);
+  if (!previous) return;
+  previous.dispose();
+  homeActors.delete(id);
+  applyHomeResidents(homeSnapshot.residents);
+}
+
+function syncRoomModels(residents) {
+  vrmRuntime?.residentModels.applyPresence(residents, (ref, signal) =>
+    vrmRuntime.loadRoomModel(ref, signal));
+}
+
 function applyHomeResidents(list) {
   if (!homeSnapshot || sceneMode !== 'home') return;
   const parent = interior ? interior.group : home?.group;
@@ -1193,9 +1209,8 @@ function onHomePresence(p, ref) {
   const projected = JSON.stringify([signature, residents.map(r => r.publicVrm ?? null)]);
   if (projected === homeResidentSignature) return;
   homeResidentSignature = projected;
-  vrmRuntime?.residentModels.applyPresence(residents, (ref, signal) =>
-    vrmRuntime.loadRoomModel(ref, signal));
   if (homeSnapshot) homeSnapshot = { ...homeSnapshot, residents };
+  syncRoomModels(residents);
   applyHomeResidents(residents);
 }
 

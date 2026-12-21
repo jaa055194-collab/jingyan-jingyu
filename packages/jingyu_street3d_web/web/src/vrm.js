@@ -323,6 +323,7 @@ export class VrmRuntime {
   constructor({
     defaultUrl = DEFAULT_VRM_URL,
     onStatus = () => {},
+    onResidentChanged = () => {},
     fetchImpl = (url, init) => fetch(url, init),
     warn = (message) => console.warn(`[vrm] ${message}`),
   } = {}) {
@@ -339,7 +340,7 @@ export class VrmRuntime {
     this.seq = 0;
     this.disposed = false;
     this.residentModels = new ResidentModels(
-      () => { if (!this.disposed) this._setState({ ...this.state }); },
+      id => { if (!this.disposed) onResidentChanged(id); },
       template => queueMicrotask(() => VRMUtils.deepDispose(template.vrm.scene)),
     );
   }

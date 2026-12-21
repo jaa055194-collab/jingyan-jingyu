@@ -333,7 +333,12 @@ class _Street3DScreenState extends State<Street3DScreen>
   final _roomKeys = <String, String>{};
   final _roomReady = <String, String>{};
 
+  int _roomGeneration = 0;
+  final _registeredOwners = <String>{};
+
   void _clearRoomFiles() {
+    _roomGeneration++;
+    _registeredOwners.clear();
     for (final token in _roomReads.values) { token.cancel(); }
     _roomReads.clear();
     _roomKeys.clear();
@@ -359,6 +364,7 @@ class _Street3DScreenState extends State<Street3DScreen>
       _roomReads.remove(id)?.cancel();
       _roomKeys.remove(id);
       _roomReady.remove(id);
+      _registeredOwners.remove(id);
     }
     for (final entry in keys.entries) {
       final id = entry.key;
@@ -379,8 +385,27 @@ class _Street3DScreenState extends State<Street3DScreen>
         }
       }());
     }
-    unawaited(surface.roomFiles({for (final digest in _roomReady.values) '$digest.glb': service.roomPath(digest)}));
-    _send(_host.homePresence(_nextT(), residents, readyOwners: _roomReady.keys.toSet()));
+    final generation = ++_roomGeneration;
+    // Remove withdrawn references immediately, before waiting for native I/O.
+    _send(_host.homePresence(_nextT(), residents, readyOwners: _registeredOwners));
+    Future<void> register(int attempt) async {
+      if (!mounted || generation != _roomGeneration) return;
+      try {
+        await surface.roomFiles({
+          for (final digest in _roomReady.values) '$digest.glb': service.roomPath(digest),
+        });
+      } catch (_) {
+        if (attempt < 2) {
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+          await register(attempt + 1);
+        }
+        return;
+      }
+      if (!mounted || generation != _roomGeneration || !identical(surface, _surface)) return;
+      _registeredOwners.addAll(_roomReady.keys);
+      _send(_host.homePresence(_nextT(), residents, readyOwners: _registeredOwners));
+    }
+    unawaited(register(0));
   }
 
   // ---- R3/W5 交互物 / 固定动作 / 心跳 / 访客内景 / 冷启动恢复 ----------------
@@ -1844,6 +1869,7 @@ class _Street3DScreenState extends State<Street3DScreen>
         selfId: selfId,
         layout: home.layout,
         residents: home.residents,
+        readyOwners: _registeredOwners,
         localDefault: home.localDefault,
         roomId: _homeRoom?.roomId,
         doors: _homeDoors,

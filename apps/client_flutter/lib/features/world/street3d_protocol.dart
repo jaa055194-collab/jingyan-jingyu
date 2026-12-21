@@ -605,6 +605,7 @@ class Street3DHostMessages {
   /// a separate race-prone message. The page validates them with the same
   /// door-state rules; later changes still go out as individual `door-state`.
   String home({
+    Set<String>? readyOwners,
     required String selfId,
     required WorldSpaceLayout layout,
     required List<Street3DResident> residents,
@@ -717,7 +718,7 @@ class Street3DHostMessages {
     );
     final json = _encode('home', {
       'space': space.toJson(),
-      'residents': [for (final resident in keptResidents) resident.toJson()],
+      'residents': [for (final resident in keptResidents) (resident.toJson()..removeWhere((key, _) => key == 'publicVrm' && readyOwners?.contains(resident.record.residentId) != true))],
       if (keptDoors.isNotEmpty)
         'doors': [
           for (final door in keptDoors)
