@@ -339,7 +339,23 @@ final class VrmAssetService {
     return _serializedOwner(ownerId, () async {
       final meta = await store.get(ownerId, assetId);
       if (meta.valueOrNull == null) return err(FailureCode.notFound, 'asset not found');
-      if (!meta.valueOrNull!.isDraft) return err(FailureCode.conflict, 'published asset');
+      final current = meta.valueOrNull!;
+      if (!current.isDraft) {
+        // Lost acknowledgements may be replayed, but published bytes are immutable.
+        final offset = index * VrmAssetLimits.chunkBytes;
+        final remaining = current.sizeBytes - offset;
+        final expected = remaining < VrmAssetLimits.chunkBytes
+            ? remaining : VrmAssetLimits.chunkBytes;
+        if (bytes.length == expected) {
+          final read = await store.readRange(ownerId, assetId, offset: offset, length: expected);
+          if (read.isErr) return Err(read.failureOrNull!);
+          final saved = read.valueOrNull;
+          if (saved != null && _sha256Hex(saved) == _sha256Hex(bytes)) {
+            return const Ok(null);
+          }
+        }
+        return err(FailureCode.conflict, 'published asset');
+      }
       final size = (index * VrmAssetLimits.chunkBytes) + bytes.length;
       if (size > quota.maxModelBytes) {
         return err(FailureCode.conflict, 'model exceeds 64MiB');
@@ -640,7 +656,18 @@ final class InMemoryVrmAssetStore implements VrmAssetStore {
     required List<int> bytes,
   }) => _serialized(_key(ownerId, assetId), () async {
     final key = _key(ownerId, assetId);
-    if (_meta[key]?.isDraft == false) return err(FailureCode.conflict, 'published asset');
+    if (_meta[key]?.isDraft == false) {
+      final offset = index * VrmAssetLimits.chunkBytes;
+      final saved = _bytes[key];
+      if (saved != null && index >= 0 && offset < saved.length) {
+        final end = (offset + VrmAssetLimits.chunkBytes).clamp(0, saved.length);
+        if (bytes.length == end - offset &&
+            _sha256Hex(saved.sublist(offset, end)) == _sha256Hex(bytes)) {
+          return const Ok(null);
+        }
+      }
+      return err(FailureCode.conflict, 'published asset');
+    }
     if (!_meta.containsKey(key)) return err(FailureCode.notFound, 'asset not found');
     final existing = _bytes[key] ?? <int>[];
     final start = index * VrmAssetLimits.chunkBytes;

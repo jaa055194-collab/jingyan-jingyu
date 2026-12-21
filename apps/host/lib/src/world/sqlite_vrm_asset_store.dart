@@ -138,7 +138,28 @@ final class SqliteVrmAssetStore implements VrmAssetStore {
   }) => _serialized('$ownerId/$assetId', () async {
     final meta = await _metaRow(ownerId, assetId);
     if (meta == null) return err(FailureCode.notFound, 'asset not found');
-    if (!meta.isDraft) return err(FailureCode.conflict, 'published asset');
+    if (!meta.isDraft) {
+      final offset = index * VrmAssetLimits.chunkBytes;
+      final remaining = meta.sizeBytes - offset;
+      final length = remaining < VrmAssetLimits.chunkBytes ? remaining : VrmAssetLimits.chunkBytes;
+      if (index < 0 || length <= 0 || bytes.length != length) {
+        return err(FailureCode.conflict, 'published asset');
+      }
+      RandomAccessFile? reader;
+      try {
+        reader = await _finalFile(ownerId, assetId).open(mode: FileMode.read);
+        await reader.setPosition(offset);
+        final saved = await reader.read(length);
+        if (saved.length == length && sha256.convert(saved) == sha256.convert(bytes)) {
+          return const Ok(null);
+        }
+        return err(FailureCode.conflict, 'published asset');
+      } on FileSystemException {
+        return err(FailureCode.internal, 'read failed');
+      } finally {
+        await reader?.close();
+      }
+    }
     final file = _partFile(ownerId, assetId);
     RandomAccessFile? handle;
     var appended = false;
