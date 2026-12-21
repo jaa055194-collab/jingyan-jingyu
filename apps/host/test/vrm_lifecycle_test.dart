@@ -742,6 +742,29 @@ void main() {
   });
 
   group('好友可见性与撤权', () {
+    test('indoor projection isolates viewers and clears only the private model', () async {
+      final clock = FakeClock(DateTime.utc(2026, 12, 21));
+      final fx = await _Disk.open(clock: clock);
+      addTearDown(fx.dispose);
+      final store = fx.openStore();
+      final policy = _Policy();
+      final service = VrmAssetService(store: store, policy: policy, clock: clock);
+      for (final owner in ['alice', 'bob']) {
+        policy.befriend('viewer', owner);
+        await _uploadComplete(service, ownerId: owner, assetId: 'm', data: _bytes(128));
+      }
+      final digest = (await store.get('alice', 'm')).valueOrNull!.sha256;
+      Future<Map<String, Object>?> project(String viewer, String owner) =>
+          service.roomModel(viewerId: viewer, ownerId: owner, activeModelId: digest);
+      expect((await project('viewer', 'alice'))?['assetId'], 'm');
+      expect(await project('stranger', 'alice'), isNull);
+      final other = await project('viewer', 'bob');
+      expect(other, isNotNull);
+      await service.setVisibility('alice', 'm', VrmVisibility.private);
+      expect(await project('viewer', 'alice'), isNull);
+      expect(await project('viewer', 'bob'), other);
+      expect((await store.ownerBytes('alice')).value, 128);
+    });
     test('跨块持有、取消、重启与并发回收', () async {
       final clock = FakeClock(DateTime.utc(2026, 12, 21));
       final fx = await _Disk.open(clock: clock);

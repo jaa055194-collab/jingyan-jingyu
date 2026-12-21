@@ -515,6 +515,34 @@ final class VrmAssetService {
   }
 
   /// 下载鉴权并返回完成态元数据；草稿/不存在/不可见统一 notFound。
+  /// Resolve an active room model for one authenticated viewer. Never attach
+  /// this projection to a shared room snapshot.
+  Future<Map<String, Object>?> roomModel({
+    required String viewerId,
+    required String ownerId,
+    required String activeModelId,
+  }) async {
+    if (activeModelId.isEmpty || ownerId == viewerId) return null;
+    final assets = await store.list(ownerId);
+    if (assets.isErr) return null;
+    for (final asset in assets.value) {
+      if (asset.isDraft || asset.sha256 != activeModelId) continue;
+      final checked = await _authorizedMeta(
+        viewerId: viewerId,
+        ownerId: ownerId,
+        assetId: asset.assetId,
+      );
+      if (checked.isErr || checked.value.sha256 != activeModelId) continue;
+      return {
+        'ownerId': ownerId,
+        'assetId': asset.assetId,
+        'sha256': activeModelId,
+        'sizeBytes': checked.value.sizeBytes,
+      };
+    }
+    return null;
+  }
+
   Future<Result<VrmAssetMeta>> _authorizedMeta({
     required String viewerId,
     required String ownerId,
