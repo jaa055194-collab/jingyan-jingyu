@@ -350,6 +350,7 @@ class GroupFilesService {
     required String actorAccountId,
     required String conversationId,
     required String fileId,
+    int? expectedRefRevision,
   }) async {
     if (!_validIds([actorAccountId, conversationId, fileId])) {
       return _invalid();
@@ -369,6 +370,20 @@ class GroupFilesService {
       final uploaderId = row['uploader_id'] as String;
       if (actorAccountId != uploaderId && actorAccountId != access.ownerId) {
         return _forbidden();
+      }
+      if (expectedRefRevision != null) {
+        final guard = await _references?.assertRefRevisionInTransaction(
+          tx,
+          sourceKind: ContentRefKind.groupFile,
+          sourceId: fileId,
+          expectedRevision: expectedRefRevision,
+        );
+        if (guard != null && guard.isErr) {
+          return err<GroupFileDeleted>(
+            FailureCode.conflict,
+            'reference revision mismatch',
+          );
+        }
       }
       final attachmentId = row['attachment_id'] as String;
       await tx.execute(

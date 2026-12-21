@@ -2055,6 +2055,49 @@ class MessagesModule extends HostModule {
     );
   }
 
+  /// R3/A3: recall one message for the unified single-reference revoke route.
+  /// Keeps the same membership, sender, 24-hour window, dispatch and audit rules
+  /// as the HTTP recall route; the store transaction updates the message row
+  /// and its content reference atomically and checks [expectedRefRevision].
+  Future<Result<RecallResult>> recallMessage({
+    required String accountId,
+    required String conversationId,
+    required String messageId,
+    int? expectedRefRevision,
+  }) async {
+    if (!await _members.canPost(accountId, conversationId)) {
+      return err(FailureCode.notFound, 'not visible');
+    }
+    final result = await _store.recall(
+      conversationId: conversationId,
+      messageId: messageId,
+      senderId: accountId,
+      expectedRefRevision: expectedRefRevision,
+    );
+    if (result.isErr) return result;
+    await _afterRevision(result.value.message, operation: MessageOperation.recall);
+    final audit = _services.maybeGet<AuditLog>();
+    if (audit != null) {
+      // The tombstone commit already happened inside the store transaction.
+      // Audit is a separate insert sharing the same database; if it fails the
+      // recall stays applied, so treat audit failure as non-fatal rather than
+      // returning 500 for a mutation that already took effect.
+      try {
+        await audit.record(
+          AuditEntry(
+            at: clock.now(),
+            actorId: accountId,
+            action: 'message.recall',
+            targetKind: 'message',
+            targetId: messageId,
+            meta: {'conversationId': conversationId},
+          ),
+        );
+      } catch (_) {}
+    }
+    return result;
+  }
+
   Future<HostResponse> _recall(HostRequest request) async {
     final principal = request.principal!;
     final conversationId = request.pathParams['conversationId']!;
@@ -2067,37 +2110,12 @@ class MessagesModule extends HostModule {
         const Failure(FailureCode.invalidArgument, 'bad id'),
       );
     }
-    if (!await _members.canPost(principal.accountId, conversationId)) {
-      return HostResponse.failure(
-        const Failure(FailureCode.notFound, 'not visible'),
-      );
-    }
-    final result = await _store.recall(
+    final result = await recallMessage(
+      accountId: principal.accountId,
       conversationId: conversationId,
       messageId: messageId,
-      senderId: principal.accountId,
     );
     if (result.isErr) return HostResponse.failure(result.failureOrNull!);
-    await _afterRevision(result.value.message, operation: MessageOperation.recall);
-    final audit = _services.maybeGet<AuditLog>();
-    if (audit != null) {
-      // The tombstone commit already happened inside the store transaction.
-      // Audit is a separate insert sharing the same database; if it fails the
-      // recall stays applied, so treat audit failure as non-fatal rather than
-      // returning 500 for a mutation that already took effect.
-      try {
-        await audit.record(
-          AuditEntry(
-            at: clock.now(),
-            actorId: principal.accountId,
-            action: 'message.recall',
-            targetKind: 'message',
-            targetId: messageId,
-            meta: {'conversationId': conversationId},
-          ),
-        );
-      } catch (_) {}
-    }
     return HostResponse.ok({'recalled': true});
   }
 
