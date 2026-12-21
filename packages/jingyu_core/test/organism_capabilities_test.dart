@@ -18,6 +18,7 @@ Snapshot sample({
   int grant = 1,
   int revision = 1,
   int viewRev = 2,
+  String objectId = 'target',
   Map<String, bool> facts = const {
     'legalContent': true,
     'voiceModel': true,
@@ -31,7 +32,7 @@ Snapshot sample({
     audience: audience,
     actionId: action,
     actionVersion: version,
-    objectId: 'target',
+    objectId: objectId,
     objectVersion: revision,
     grantVersion: grant,
     viewRev: viewRev,
@@ -45,6 +46,62 @@ Snapshot sample({
 );
 Decision? view(Snapshot s) => registry.describe(s.target.instance, s, now);
 void main() {
+  test('capture checks each device condition independently', () {
+    const ready = {'microphone': true, 'inputDevice': true, 'asr': true};
+    final input = sample(action: 'voice.listen', facts: ready);
+    bool submit(Snapshot s) => registry.canSubmit(
+      request: input.target,
+      current: s,
+      operationId: 'capture',
+      now: now,
+    );
+    expect(submit(input), isTrue);
+    for (final condition in ready.keys) {
+      final changed = sample(
+        action: 'voice.listen',
+        facts: {...ready, condition: false},
+      );
+      expect(view(changed)!.reason, condition);
+      expect(submit(changed), isFalse);
+    }
+  });
+  test('withdrawn source blocks authorized read', () {
+    final s = sample(
+      action: 'favorite.read',
+      facts: {'sourceVisible': false, 'channelAllowed': true},
+    );
+    expect(view(s)!.reason, 'sourceVisible');
+    expect(
+      registry.canSubmit(
+        request: s.target,
+        current: s,
+        operationId: 'read',
+        now: now,
+        readOnly: true,
+      ),
+      isFalse,
+    );
+  });
+  test('empty identifiers hide the target and prevent submission', () {
+    for (final s in [
+      sample(action: ''),
+      sample(objectId: ' '),
+      sample(ai: (ownerId: '', aiProfileId: 'P1', aiAccountId: 'AI-A1')),
+      sample(ai: (ownerId: 'owner', aiProfileId: '', aiAccountId: 'AI-A1')),
+      sample(ai: (ownerId: 'owner', aiProfileId: 'P1', aiAccountId: '')),
+    ]) {
+      expect(view(s), isNull);
+      expect(
+        registry.canSubmit(
+          request: s.target,
+          current: s,
+          operationId: 'op',
+          now: now,
+        ),
+        isFalse,
+      );
+    }
+  });
   test('CASE-10: private reads and seat choices stay instance scoped', () {
     Snapshot favorite(Instance ai) => sample(
       ai: ai,
@@ -323,7 +380,10 @@ void main() {
     );
   });
   test('missing microphone recovers independently of text readout', () {
-    final missing = sample(action: 'voice.listen', facts: {});
+    final missing = sample(
+      action: 'voice.listen',
+      facts: {'inputDevice': true, 'asr': true},
+    );
     expect(view(missing), (
       target: missing.target,
       state: Availability.unavailable,
