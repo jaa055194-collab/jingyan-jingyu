@@ -464,6 +464,8 @@ void main() {
       await f.sync.tick();
       WorldSnapshotFrame latest(String viewer) => f.sink.snapshots(viewer, _home, home: true).last;
       final before = latest('guest1');
+      await f.sync.tick();
+      expect(latest('guest1').seq, before.seq);
       expect(before.residents.any((r) => r['publicVrm'] != null), isTrue);
       expect(latest('owner_b').residents.every((r) => r['publicVrm'] == null), isTrue);
       shared = false;
@@ -471,6 +473,11 @@ void main() {
       final after = latest('guest1');
       expect(after.seq, greaterThan(before.seq));
       expect(after.residents.every((r) => r['publicVrm'] == null), isTrue);
+      await f.sync.tick();
+      expect(latest('guest1').seq, after.seq);
+      shared = true;
+      await f.sync.tick();
+      expect(latest('guest1').residents.any((r) => r['publicVrm'] != null), isTrue);
     });
 
     test('主人与有效室内访客：初始与增量帧同 seq、同居民/位置/门', () async {

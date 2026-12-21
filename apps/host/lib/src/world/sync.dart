@@ -24,6 +24,7 @@
 library;
 
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -160,6 +161,7 @@ final class _Watch {
 
 /// R3/W2 室内帧订阅：一台设备同一时刻只订阅一处室内（进入/切房/切号替换）。
 final class _HomeSub {
+  String? lastProjection;
   _HomeSub(this.accountId, this.deviceId, this.spaceId);
   final String accountId;
   final String deviceId;
@@ -670,6 +672,7 @@ final class WorldSyncService implements WorldSyncPort {
       deviceId: device,
       encoded: encodeFrame(frame),
     );
+    sub.lastProjection = jsonEncode(frame.residents);
     // 本次快照已反映当前状态，且构建期间状态未变、无其它 seq 插入、此前无人
     // 等待脏帧（或旧签名即为当前状态）：记为已发布，避免下一 tick 无变化重复
     // 发帧；否则保留脏标记让其它订阅者/本订阅者在下一 tick 收到更新。
@@ -980,6 +983,9 @@ final class WorldSyncService implements WorldSyncPort {
         // 构建期间订阅可能已被撤权/替换（onVisitEnded 会先发终止帧）：不再向
         // 已失效的订阅投递内景快照。
         if (!identical(_home[entry.key], sub)) continue;
+        final projection = jsonEncode(frame.residents);
+        if (unchanged && projection == sub.lastProjection) continue;
+        sub.lastProjection = projection;
         sink.deliverWorldFrame(
           accountId: sub.accountId,
           deviceId: sub.deviceId,
