@@ -65,6 +65,7 @@ class FakePublicHost implements PublicVrmHostApi {
   /// 默认模拟旧宿主（没有分块路由）；[serveChunks] 为真时按新分块协议返回。
   bool serveChunks = false;
   int chunkRequests = 0;
+  VrmDownloadFailure? outage;
 
   @override
   Future<VrmDownloadChunk> downloadChunk({
@@ -73,6 +74,7 @@ class FakePublicHost implements PublicVrmHostApi {
     VrmDownloadCancellation? cancellation,
   }) async {
     chunkRequests += 1;
+    if (outage != null) throw VrmDownloadException(outage!);
     final bytes = serveChunks ? downloads[ref.assetId] : null;
     if (bytes == null) throw const VrmDownloadException(VrmDownloadFailure.notFound);
     final offset = index * VrmPublicLimits.chunkBytes;
@@ -190,6 +192,31 @@ void main() {
     expect(await service.blockOwner('friend-1'), 1);
     final third = await service.resolveFriend(ref);
     expect(third.kind, PublicVrmResolutionKind.blocked);
+  });
+
+  test('offline revalidation keeps bytes hidden until reauthorized and block survives stale lists', () async {
+    final host = FakePublicHost()..serveChunks = true;
+    final temp = await Directory.systemTemp.createTemp('vrm-outage');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = serviceWith(host, temp);
+    final bytes = Uint8List.fromList([2, 3]);
+    host.downloads['asset'] = bytes;
+    final ref = PublicVrmRef(ownerId: 'friend', assetId: 'asset', sha256: vrmSha256Hex(bytes), sizeBytes: 2);
+    expect((await service.resolveFriend(ref)).ready, isTrue);
+    for (final failure in [VrmDownloadFailure.network, VrmDownloadFailure.timeout, VrmDownloadFailure.unavailable]) {
+      host.outage = failure;
+      final result = await service.resolveFriend(ref);
+      expect(result.ready, isFalse);
+      expect(result.reason, failure.name);
+    }
+    host.outage = null;
+    expect((await service.resolveFriend(ref)).kind, PublicVrmResolutionKind.cached);
+    expect(await service.blockOwner('friend'), 1);
+    await service.revokeFriend('friend');
+    await service.reconcileFriends(['friend']);
+    expect((await service.resolveFriend(ref)).kind, PublicVrmResolutionKind.blocked);
+    await service.restoreFriend('friend');
+    expect((await service.resolveFriend(ref)).kind, PublicVrmResolutionKind.downloaded);
   });
 
   test('resolveFriend streams chunks into the file cache, then serves a verified cache hit', () async {

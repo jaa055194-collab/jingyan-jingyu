@@ -236,6 +236,14 @@ class PublicVrmService {
           final first = await api.downloadChunk(ref: ref, index: 0, cancellation: linked);
           authorized = first.assetSha256 == ref.sha256 && first.totalBytes == ref.sizeBytes;
         } on VrmDownloadException catch (error) {
+          if (linked.isCancelled || error.failure == VrmDownloadFailure.cancelled) {
+            return PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, ref: ref, reason: 'cancelled');
+          }
+          if (const {VrmDownloadFailure.network, VrmDownloadFailure.timeout,
+              VrmDownloadFailure.unavailable}.contains(error.failure)) {
+            return PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault,
+                ref: ref, reason: error.failure.name);
+          }
           if (error.failure == VrmDownloadFailure.notFound &&
               ref.sizeBytes <= VrmPublicLimits.legacyJsonDownloadMaxBytes &&
               !linked.isCancelled) {
@@ -297,8 +305,7 @@ class PublicVrmService {
       _blockedOwners.add(ownerId);
       _revokedOwners.remove(ownerId);
     } else {
-      _revokedOwners.add(ownerId);
-      _blockedOwners.remove(ownerId);
+      if (!_blockedOwners.contains(ownerId)) _revokedOwners.add(ownerId);
     }
     final active = _activeDownloads[ownerId];
     if (active != null) {
