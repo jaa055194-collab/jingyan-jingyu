@@ -189,7 +189,8 @@ final class CapabilityRegistry {
     if (t.actionVersion != action.version) {
       return blocked('unsupported_version');
     }
-    if (snapshot.preference == Preference.disabled) {
+    final preference = snapshot.preference ?? action.defaultPreference;
+    if (preference == Preference.disabled) {
       return result(Availability.ownerDisabled, 'owner_disabled', 'settings');
     }
     if (!now.isBefore(snapshot.expiresAt) ||
@@ -204,7 +205,7 @@ final class CapabilityRegistry {
     for (final condition in action.observation.conditions) {
       if (snapshot.facts[condition] != true) return blocked(condition);
     }
-    if ((snapshot.preference ?? action.defaultPreference) == Preference.ask) {
+    if (preference == Preference.ask) {
       return result(
         Availability.confirmationRequired,
         'approval_required',
@@ -214,6 +215,8 @@ final class CapabilityRegistry {
     return result(Availability.available, 'ready');
   }
 
+  /// O1 explain actions use a read-only port. Self and delegated actions
+  /// submit effects. Independent agents use their own execution context.
   /// Host supplies a fresh snapshot and verified approval per operation.
   /// Admission alone cannot supply the execution port's completion receipt.
   bool canSubmit({
@@ -221,9 +224,16 @@ final class CapabilityRegistry {
     required String operationId,
     required Snapshot current,
     required DateTime now,
+    bool readOnly = false,
     ({Target target, String operationId})? approval,
   }) {
     if (operationId.trim().isEmpty || current.target != request) return false;
+    final role = _actions[request.actionId]?.role;
+    if (role == null ||
+        role == ActionRole.independentAgent ||
+        readOnly != (role == ActionRole.explain)) {
+      return false;
+    }
     final state = describe(request.instance, current, now)?.state;
     return state == Availability.available ||
         (state == Availability.confirmationRequired &&

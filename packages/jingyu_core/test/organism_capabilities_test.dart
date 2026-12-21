@@ -17,6 +17,7 @@ Snapshot sample({
   int version = 1,
   int grant = 1,
   int revision = 1,
+  int viewRev = 2,
   Map<String, bool> facts = const {
     'legalContent': true,
     'voiceModel': true,
@@ -33,7 +34,7 @@ Snapshot sample({
     objectId: 'target',
     objectVersion: revision,
     grantVersion: grant,
-    viewRev: 2,
+    viewRev: viewRev,
   ),
   preference: preference,
   granted: granted,
@@ -44,6 +45,232 @@ Snapshot sample({
 );
 Decision? view(Snapshot s) => registry.describe(s.target.instance, s, now);
 void main() {
+  test('CASE-10: private reads and seat choices stay instance scoped', () {
+    Snapshot favorite(Instance ai) => sample(
+      ai: ai,
+      action: 'favorite.read',
+      granted: ai == a1,
+      facts: {'sourceVisible': true, 'channelAllowed': true},
+    );
+    final allowed = favorite(a1);
+    final denied = favorite(a2);
+    expect(view(allowed)!.state, Availability.available);
+    expect(view(denied)!.reason, 'grant_required');
+    expect(registry.describe(a2, allowed, now), isNull);
+    for (final s in [allowed, denied]) {
+      expect(
+        registry.canSubmit(
+          request: s.target,
+          current: s,
+          operationId: 'read',
+          now: now,
+          readOnly: true,
+        ),
+        s == allowed,
+      );
+      expect(
+        registry.canSubmit(
+          request: s.target,
+          current: s,
+          operationId: 'write',
+          now: now,
+        ),
+        isFalse,
+      );
+    }
+    const seatFacts = {'sameRoom': true, 'free': true};
+    final first = sample(action: 'world.sit', facts: seatFacts);
+    final second = sample(
+      action: 'world.sit',
+      ai: a2,
+      preference: Preference.ask,
+      facts: seatFacts,
+    );
+    expect(view(first)!.state, Availability.available);
+    expect(view(second)!.state, Availability.confirmationRequired);
+    for (final s in [first, second]) {
+      expect(
+        registry.canSubmit(
+          request: s.target,
+          current: s,
+          operationId: 'sit',
+          now: now,
+        ),
+        s == first,
+      );
+    }
+  });
+  test('only self and delegated roles can submit effects', () {
+    final s = sample();
+    final read = scenarioActions.firstWhere((a) => a.id == 'voice.read');
+    for (final role in ActionRole.values) {
+      final catalog = CapabilityRegistry([
+        Capability(
+          read.id,
+          read.purpose,
+          read.when,
+          read.observation,
+          read.execution,
+          role: role,
+        ),
+      ]);
+      for (final readOnly in [true, false]) {
+        expect(
+          catalog.canSubmit(
+            request: s.target,
+            current: s,
+            now: now,
+            operationId: 'op',
+            readOnly: readOnly,
+          ),
+          readOnly
+              ? role == ActionRole.explain
+              : [ActionRole.self, ActionRole.onBehalf].contains(role),
+        );
+      }
+    }
+  });
+  test('approved request is rechecked at the submission boundary', () {
+    final original = sample(preference: Preference.ask);
+    final request = original.target;
+    bool submit(
+      Snapshot current, {
+      DateTime? at,
+      Target? approved,
+      String id = 'op',
+    }) => registry.canSubmit(
+      request: request,
+      current: current,
+      now: at ?? now,
+      operationId: id,
+      approval: (target: approved ?? request, operationId: id),
+    );
+    expect(submit(original), isTrue);
+    expect(submit(original, id: '  '), isFalse);
+    expect(submit(original, approved: sample(ai: a2).target), isFalse);
+    expect(submit(original, at: expiry), isFalse);
+    for (final changed in [
+      sample(preference: Preference.ask, granted: false),
+      sample(preference: Preference.disabled),
+      sample(preference: Preference.ask, policy: false),
+      sample(preference: Preference.ask, facts: {}),
+      sample(preference: Preference.ask, grant: 2),
+      sample(preference: Preference.ask, viewRev: 3),
+      sample(preference: Preference.ask, revision: 2),
+    ]) {
+      expect(submit(changed), isFalse, reason: changed.toString());
+    }
+  });
+  test(
+    'invisible targets hide version details and invalid versions fail closed',
+    () {
+      for (final hidden in [
+        sample(action: 'unknown'),
+        sample(visible: false, version: 2),
+        sample(audience: Audience.group, version: 2),
+      ]) {
+        expect(view(hidden), isNull);
+        expect(
+          registry.canSubmit(
+            request: hidden.target,
+            current: hidden,
+            operationId: 'op',
+            now: now,
+          ),
+          isFalse,
+        );
+      }
+      expect(view(sample(version: 2))!.reason, 'unsupported_version');
+      for (final invalid in [
+        sample(version: 0),
+        sample(grant: 0),
+        sample(revision: 0),
+        sample(viewRev: 0),
+      ]) {
+        expect(
+          registry.canSubmit(
+            request: invalid.target,
+            current: invalid,
+            operationId: 'op',
+            now: now,
+            approval: (target: invalid.target, operationId: 'op'),
+          ),
+          isFalse,
+        );
+      }
+    },
+  );
+  test('explicitly muted input leaves text readout submittable', () {
+    final muted = sample(
+      action: 'voice.listen',
+      preference: Preference.disabled,
+      facts: {'microphone': true, 'inputDevice': true, 'asr': true},
+    );
+    final text = sample();
+    expect(view(muted)!.reason, 'owner_disabled');
+    for (final s in [muted, text]) {
+      expect(
+        registry.canSubmit(
+          request: s.target,
+          current: s,
+          operationId: 'op',
+          now: now,
+        ),
+        s == text,
+      );
+    }
+  });
+  for (final policy in Preference.values) {
+    test('legacy and explicit settings with default $policy', () {
+      final read = scenarioActions.firstWhere((a) => a.id == 'voice.read');
+      final catalog = CapabilityRegistry([
+        Capability(
+          read.id,
+          read.purpose,
+          read.when,
+          read.observation,
+          read.execution,
+          defaultPreference: policy,
+        ),
+      ]);
+      for (final override in <Preference?>[null, ...Preference.values]) {
+        final s = sample(preference: override);
+        final (state, reason, remedy) = switch (override ?? policy) {
+          Preference.allow => (Availability.available, 'ready', null),
+          Preference.ask => (
+            Availability.confirmationRequired,
+            'approval_required',
+            'confirm',
+          ),
+          Preference.disabled => (
+            Availability.ownerDisabled,
+            'owner_disabled',
+            'settings',
+          ),
+        };
+        expect(catalog.describe(a1, s, now), (
+          target: s.target,
+          state: state,
+          reason: reason,
+          remedy: remedy,
+          expiresAt: expiry,
+        ));
+        for (final approved in [false, true]) {
+          expect(
+            catalog.canSubmit(
+              request: s.target,
+              current: s,
+              now: now,
+              operationId: 'op',
+              approval: approved ? (target: s.target, operationId: 'op') : null,
+            ),
+            state == Availability.available ||
+                (approved && state == Availability.confirmationRequired),
+          );
+        }
+      }
+    });
+  }
   test('same template, independent owner switches and audience filtering', () {
     final first = sample();
     final second = sample(ai: a2, preference: Preference.disabled, facts: {});
