@@ -8,30 +8,130 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'host_connection.dart';
 
+/// One persisted quota-threshold event returned by the host (R3/A4).
+class LifecycleQuotaAlert {
+  const LifecycleQuotaAlert._({
+    required this.id,
+    required this.threshold,
+    required this.usedBytes,
+    required this.reservedBytes,
+    required this.quotaBytes,
+    required this.createdAt,
+  });
+
+  final int id;
+
+  /// `warning_80` (80% reached) or `full_100` (100% reached).
+  final String threshold;
+  final int usedBytes;
+  final int reservedBytes;
+  final int quotaBytes;
+  final String createdAt;
+
+  factory LifecycleQuotaAlert.fromJson(Map<String, Object?> json) {
+    const keys = {
+      'id',
+      'threshold',
+      'usedBytes',
+      'reservedBytes',
+      'quotaBytes',
+      'createdAt',
+    };
+    if (!json.keys.every(keys.contains) ||
+        json.length != keys.length) {
+      throw const FormatException('Lifecycle quota alert invalid');
+    }
+    final id = json['id'];
+    final threshold = json['threshold'];
+    final used = json['usedBytes'];
+    final reserved = json['reservedBytes'];
+    final quota = json['quotaBytes'];
+    final createdAt = json['createdAt'];
+    if (id is! int ||
+        id < 0 ||
+        (threshold != 'warning_80' && threshold != 'full_100') ||
+        used is! int ||
+        used < 0 ||
+        reserved is! int ||
+        reserved < 0 ||
+        quota is! int ||
+        quota <= 0 ||
+        createdAt is! String ||
+        createdAt.isEmpty) {
+      throw const FormatException('Lifecycle quota alert invalid');
+    }
+    return LifecycleQuotaAlert._(
+      id: id,
+      threshold: threshold as String,
+      usedBytes: used,
+      reservedBytes: reserved,
+      quotaBytes: quota,
+      createdAt: createdAt,
+    );
+  }
+}
+
 /// Current-account quota/disk metadata from the merged host lifecycle route.
 ///
 /// Bytes are raw counts, not a permission or an upload admission decision.
+/// Accepts both the original four-field host response (legacy host) and the
+/// R3/A4 extension with `reservedBytes`, `quotaWarning`, `diskWarning` and
+/// persisted threshold `alerts`.
 class LifecycleQuotaStatus {
   const LifecycleQuotaStatus._({
     required this.usedBytes,
     required this.quotaBytes,
+    required this.reservedBytes,
     required this.diskFreeBytes,
     required this.diskTotalBytes,
+    required this.quotaWarning,
+    required this.diskWarning,
+    required this.alerts,
   });
 
   final int usedBytes;
   final int quotaBytes;
+
+  /// In-flight upload reservations counted toward the 80%/100% gates.
+  final int reservedBytes;
   final int diskFreeBytes;
   final int diskTotalBytes;
+  final bool quotaWarning;
+  final bool diskWarning;
+  final List<LifecycleQuotaAlert> alerts;
+
+  static bool _warning(int effective, int quota) =>
+      effective >= quota ~/ 5 * 4 + (quota % 5 * 4 + 4) ~/ 5;
+
+  static bool _diskLow(int free, int total) =>
+      free < total ~/ 10 || (total % 10 != 0 && free == total ~/ 10);
 
   factory LifecycleQuotaStatus.fromJson(Map<String, Object?> json) {
-    const keys = {'usedBytes', 'quotaBytes', 'diskFreeBytes', 'diskTotalBytes'};
+    const base = {
+      'usedBytes',
+      'quotaBytes',
+      'diskFreeBytes',
+      'diskTotalBytes',
+    };
+    const extended = {
+      'usedBytes',
+      'quotaBytes',
+      'reservedBytes',
+      'diskFreeBytes',
+      'diskTotalBytes',
+      'quotaWarning',
+      'diskWarning',
+      'alerts',
+    };
+    final legacy = json.length == base.length &&
+        json.keys.every(base.contains);
+    final full = json.length == extended.length &&
+        json.keys.every(extended.contains);
     final used = json['usedBytes'];
     final quota = json['quotaBytes'];
     final free = json['diskFreeBytes'];
     final total = json['diskTotalBytes'];
-    if (json.length != keys.length ||
-        json.keys.any((key) => !keys.contains(key)) ||
+    if ((!legacy && !full) ||
         used is! int ||
         used < 0 ||
         quota is! int ||
@@ -43,11 +143,50 @@ class LifecycleQuotaStatus {
         free > total) {
       throw const FormatException('Lifecycle quota response invalid');
     }
+    if (legacy) {
+      return LifecycleQuotaStatus._(
+        usedBytes: used,
+        quotaBytes: quota,
+        reservedBytes: 0,
+        diskFreeBytes: free,
+        diskTotalBytes: total,
+        quotaWarning: _warning(used, quota),
+        diskWarning: _diskLow(free, total),
+        alerts: const [],
+      );
+    }
+    final reserved = json['reservedBytes'];
+    final quotaWarning = json['quotaWarning'];
+    final diskWarning = json['diskWarning'];
+    final rawAlerts = json['alerts'];
+    if (reserved is! int ||
+        reserved < 0 ||
+        quotaWarning is! bool ||
+        diskWarning is! bool ||
+        rawAlerts is! List ||
+        rawAlerts.length > 20) {
+      throw const FormatException('Lifecycle quota response invalid');
+    }
+    final alerts = <LifecycleQuotaAlert>[];
+    for (final raw in rawAlerts) {
+      if (raw is! Map) {
+        throw const FormatException('Lifecycle quota response invalid');
+      }
+      alerts.add(
+        LifecycleQuotaAlert.fromJson(
+          raw.map((key, value) => MapEntry(key.toString(), value)),
+        ),
+      );
+    }
     return LifecycleQuotaStatus._(
       usedBytes: used,
       quotaBytes: quota,
+      reservedBytes: reserved,
       diskFreeBytes: free,
       diskTotalBytes: total,
+      quotaWarning: quotaWarning,
+      diskWarning: diskWarning,
+      alerts: List.unmodifiable(alerts),
     );
   }
 }

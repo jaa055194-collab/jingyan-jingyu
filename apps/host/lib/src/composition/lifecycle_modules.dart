@@ -11,11 +11,14 @@ import '../lifecycle/export.dart';
 import '../lifecycle/import.dart';
 import '../lifecycle/lifecycle_module.dart';
 import '../lifecycle/owner_data_export_source.dart';
+import '../lifecycle/quota_ledger.dart';
 import '../lifecycle/quota_service.dart';
 import '../lifecycle/sqlite_cleanup_store.dart';
 import '../lifecycle/sqlite_departure_store.dart';
 import '../lifecycle/sqlite_import_sink.dart';
 import '../lifecycle/sqlite_quota_store.dart';
+import '../lifecycle/volume_disk_probe.dart';
+import '../messages/attachments.dart';
 import '../storage/message_seq_deletions.dart';
 import '../messages/sqlite_message_store.dart';
 import '../references/content_references.dart';
@@ -33,11 +36,26 @@ typedef LifecycleInputs = ({
   PrivateConversations direct,
   CombinedMembership membership,
   ContentReferenceService references,
+  AttachmentService attachments,
 });
 
 LifecycleModule composeLifecycle(LifecycleInputs inputs) {
   final storage = inputs.storage;
   final clock = inputs.clock;
+  final mediaDir = '${inputs.dataDir}/media';
+  // R3/A4: one SQLite quota ledger shared by real attachment uploads and the
+  // legacy lifecycle upload preview/commit routes. The disk probe reads the
+  // real volume hosting mediaDir so the <10% stop-upload gate is not simulated.
+  final quotaLedger = QuotaLedger(
+    database: storage.database,
+    clock: clock,
+    diskProbe: volumeDiskProbe(mediaDir),
+  );
+  inputs.attachments.quota = quotaLedger;
+  final quota = QuotaService(
+    store: SqliteQuotaStore(database: storage.database, clock: clock),
+    ledger: quotaLedger,
+  );
   final chatSource = ChatHistoryExportSource(
     listConversationIds: (owner) async {
       final groups = (await inputs.conversations.list(owner)).value;
@@ -68,9 +86,7 @@ LifecycleModule composeLifecycle(LifecycleInputs inputs) {
     clock: clock,
     audit: storage.auditLog,
     exportService: chatExport,
-    quota: QuotaService(
-      store: SqliteQuotaStore(database: storage.database, clock: clock),
-    ),
+    quota: quota,
     cleanup: CleanupService(
       store: SqliteCleanupStore(database: storage.database, clock: clock),
       clock: clock,

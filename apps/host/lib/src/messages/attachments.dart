@@ -133,6 +133,12 @@ final class DeliveredAttachment {
   }
 }
 
+/// Internal sentinel: the upload reservation expired or was released while a
+/// completion was in flight; the transaction rolls back and the blob is removed.
+class _UploadReservationInactive implements Exception {
+  const _UploadReservationInactive();
+}
+
 /// Collects the single digest emitted by `Hash.startChunkedConversion`.
 final class _DigestCollector implements Sink<Digest> {
   Digest? _value;
@@ -181,8 +187,15 @@ class AttachmentService {
   /// owner/conversation rules; the default host always wires it.
   ContentReferenceService? references;
 
+  /// R3/A4 quota ledger port. The default host wires the same SQLite ledger
+  /// used by `LifecycleModule`/`QuotaService` so upload initiation reserves
+  /// bytes in the same transaction as the upload row, completion settles them,
+  /// and abort/timeout releases them. Isolated fixtures that never assign it
+  /// keep the legacy aggregate `SUM(attachments.size)` evaluation.
+  UploadQuotaLedger? quota;
+
   /// 单次上传声明的绝对上限。作为内存/磁盘 DoS 的第一道上界；真实配额由
-  /// [QuotaPolicy]（M12 策略，尚未接入真实计量）判定。
+  /// [QuotaPolicy] / [QuotaLedger]（默认每账号 1 GiB）判定。
   static const int _maxDeclaredBytes = 128 * 1024 * 1024;
 
   /// 超过此大小的附件不做正文抽取（避免把整份大文件读进内存）。
@@ -351,9 +364,65 @@ class AttachmentService {
       }
     }
 
+    final ledger = quota;
+    if (ledger != null) {
+      // R3/A4: reserve inside the same SQLite write transaction as the upload
+      // row so concurrent initiations serialize on effectiveUsed and cannot
+      // oversell the quota. Keep the disk probe outside the DB lock.
+      final disk = await ledger.diskSpace();
+      return _database.transaction((tx) async {
+        final pending = await tx.query(
+          "SELECT COUNT(*) AS c FROM attachment_uploads "
+          "WHERE owner_account_id = ? AND status = 'pending'",
+          [ownerAccountId],
+        );
+        if ((pending.single['c'] as int) >= _maxPendingUploadsPerAccount) {
+          return err(FailureCode.rateLimited, 'too many pending uploads');
+        }
+        final id = validateId(_newId(), kind: 'upload');
+        final decision = await ledger.reserveInTransaction(
+          tx,
+          ownerAccountId: ownerAccountId,
+          uploadId: id,
+          kind: uploadKind,
+          declaredBytes: size,
+          disk: disk,
+          at: clock.now(),
+        );
+        if (decision.isErr) return Err(decision.failureOrNull!);
+        await tx.execute(
+          'INSERT INTO attachment_uploads('
+          'id, owner_account_id, conversation_id, kind, mime, declared_size, '
+          'received_bytes, next_chunk, status, created_at'
+          ') VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?)',
+          [
+            id,
+            ownerAccountId,
+            conversationId,
+            kind,
+            trimmedMime,
+            size,
+            'pending',
+            clock.now().toUtc().toIso8601String(),
+          ],
+        );
+        final advertised = decision.value.chunkSizeBytes < _transportChunkBytes
+            ? decision.value.chunkSizeBytes
+            : _transportChunkBytes;
+        return Ok(<String, Object?>{
+          'uploadId': id,
+          'chunkSize': advertised,
+          'countedBytes': decision.value.countedBytes,
+          'quotaWarning': decision.value.quotaWarning,
+          'diskWarning': decision.value.diskWarning,
+        });
+      });
+    }
+
+    // Legacy/isolated path (no ledger wired): aggregate evaluation only.
     final usedRows = await _database.query(
       "SELECT COALESCE(SUM(size), 0) AS total FROM attachments "
-      "WHERE owner_account_id = ? AND kind IN ('video','voice','file','live2d')",
+      "WHERE owner_account_id = ? AND kind IN ('video','voice','file')",
       [ownerAccountId],
     );
     final usedBytes = (usedRows.single['total'] as int?) ?? 0;
@@ -400,7 +469,13 @@ class AttachmentService {
       final advertised = decision.value.chunkSizeBytes < _transportChunkBytes
           ? decision.value.chunkSizeBytes
           : _transportChunkBytes;
-      return Ok(<String, Object?>{'uploadId': id, 'chunkSize': advertised});
+      return Ok(<String, Object?>{
+        'uploadId': id,
+        'chunkSize': advertised,
+        'countedBytes': decision.value.countedBytes,
+        'quotaWarning': decision.value.quotaWarning,
+        'diskWarning': decision.value.diskWarning,
+      });
     });
   }
 
@@ -523,7 +598,28 @@ class AttachmentService {
     );
     if (rows.isEmpty) return err(FailureCode.notFound, 'upload not found');
     final row = rows.single;
-    if (row['status'] != 'pending') {
+    final status = row['status'] as String;
+    if (status == 'completed') {
+      // R3/A4: completion is idempotent — replay returns the same receipt
+      // without re-inserting the attachment or double-settling quota.
+      final completedId = row['completed_attachment_id'] as String?;
+      final completedSha = row['completed_sha256'] as String?;
+      final completedExtraction =
+          row['completed_extraction_status'] as String?;
+      if (completedId == null || completedSha == null) {
+        return err(FailureCode.conflict, 'upload is not pending');
+      }
+      if (expectedSha256 != null && expectedSha256 != completedSha) {
+        return err(FailureCode.invalidArgument, 'sha256 mismatch');
+      }
+      return Ok(<String, Object?>{
+        'id': completedId,
+        'size': row['declared_size'] as int,
+        'sha256': completedSha,
+        'extractionStatus': completedExtraction ?? 'unsupported',
+      });
+    }
+    if (status != 'pending') {
       return err(FailureCode.conflict, 'upload is not pending');
     }
     final declared = row['declared_size'] as int;
@@ -572,6 +668,17 @@ class AttachmentService {
       final extractionStatus = extracted.status.name;
 
       await _database.transaction((tx) async {
+        final ledger = quota;
+        if (ledger != null) {
+          final reservation = await ledger.reservationStatus(
+            tx,
+            ownerAccountId: ownerAccountId,
+            uploadId: uploadId,
+          );
+          if (reservation != 'reserved') {
+            throw const _UploadReservationInactive();
+          }
+        }
         await tx.execute(
           'INSERT INTO attachments('
           'id, owner_account_id, conversation_id, kind, mime, size, sha256, '
@@ -593,9 +700,27 @@ class AttachmentService {
           ],
         );
         await tx.execute(
-          "UPDATE attachment_uploads SET status = 'completed' WHERE id = ?",
-          [uploadId],
+          "UPDATE attachment_uploads SET status = 'completed', "
+          'completed_attachment_id = ?, completed_sha256 = ?, '
+          'completed_extraction_status = ?, completed_at = ? WHERE id = ?',
+          [
+            attachmentId,
+            digest,
+            extractionStatus,
+            clock.now().toUtc().toIso8601String(),
+            uploadId,
+          ],
         );
+        if (ledger != null) {
+          final settled = await ledger.settleInTransaction(
+            tx,
+            ownerAccountId: ownerAccountId,
+            uploadId: uploadId,
+            attachmentId: attachmentId,
+            at: clock.now(),
+          );
+          if (settled.isErr) throw const _UploadReservationInactive();
+        }
       });
       return Ok(<String, Object?>{
         'id': attachmentId,
@@ -603,6 +728,13 @@ class AttachmentService {
         'sha256': digest,
         'extractionStatus': extractionStatus,
       });
+    } on _UploadReservationInactive {
+      // Reservation expired/aborted while the part was being hashed: the tx
+      // rolled back, so remove the unpublished blob and fail closed.
+      try {
+        if (await finalFile.exists()) await finalFile.delete();
+      } catch (_) {}
+      return err(FailureCode.conflict, 'upload reservation expired');
     } catch (_) {
       try {
         if (await finalFile.exists()) await finalFile.delete();
@@ -941,6 +1073,14 @@ class AttachmentService {
     if (rows.isEmpty) return err(FailureCode.notFound, 'upload not found');
     final status = rows.single['status'] as String;
     if (status == 'aborted') {
+      await _database.transaction((tx) async {
+        await quota?.releaseInTransaction(
+          tx,
+          ownerAccountId: ownerAccountId,
+          uploadId: uploadId,
+          at: clock.now(),
+        );
+      });
       await _deletePartFile(ownerAccountId, uploadId);
       return const Ok<void>(null);
     }
@@ -955,6 +1095,12 @@ class AttachmentService {
       await tx.execute(
         "UPDATE attachment_uploads SET status = 'aborted' WHERE id = ?",
         [uploadId],
+      );
+      await quota?.releaseInTransaction(
+        tx,
+        ownerAccountId: ownerAccountId,
+        uploadId: uploadId,
+        at: clock.now(),
       );
     });
     await _deletePartFile(ownerAccountId, uploadId);
@@ -1631,6 +1777,11 @@ class AttachmentService {
         [attachmentId, ownerAccountId],
       );
       await references?.markAttachmentDeletedInTransaction(tx, attachmentId);
+      await quota?.onAttachmentDeletedInTransaction(
+        tx,
+        ownerAccountId: ownerAccountId,
+        at: clock.now(),
+      );
     });
     try {
       final file = File('$_mediaDir/$relPath');

@@ -445,11 +445,46 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
                     children: [
                       _fieldRow('已用：${_bytes(_quota!.usedBytes)}'),
                       _fieldRow('配额：${_bytes(_quota!.quotaBytes)}'),
+                      if (_quota!.reservedBytes > 0)
+                        _fieldRow(
+                          '在途预占：${_bytes(_quota!.reservedBytes)}',
+                        ),
                       _fieldRow(
                         '磁盘可用：${_bytes(_quota!.diskFreeBytes)} / '
                         '${_bytes(_quota!.diskTotalBytes)}',
                       ),
+                      if (_quota!.alerts.isNotEmpty)
+                        _fieldRow(
+                          '最近阈值告警：${_quota!.alerts.first.threshold == 'full_100' ? '已达 100%' : '已达 80%'}'
+                          '（已用 ${_bytes(_quota!.alerts.first.usedBytes)}，'
+                          '预占 ${_bytes(_quota!.alerts.first.reservedBytes)}）',
+                        ),
                     ],
+                  ),
+                if (!_loading &&
+                    _unknown == null &&
+                    _quota != null &&
+                    _quota!.quotaWarning)
+                  Padding(
+                    padding: const EdgeInsets.only(top: JySpace.sm),
+                    child: JyBanner(
+                      key: const Key('quota-warning'),
+                      kind: JyBannerKind.error,
+                      message:
+                          '已达到 80% 聊天配额：满额后仅拦截大于 50 MiB 的新文件，≤50 MiB 文件与语音仍可发送；请清理或导出。',
+                    ),
+                  ),
+                if (!_loading &&
+                    _unknown == null &&
+                    _quota != null &&
+                    _quota!.diskWarning)
+                  Padding(
+                    padding: const EdgeInsets.only(top: JySpace.sm),
+                    child: JyBanner(
+                      key: const Key('disk-warning'),
+                      kind: JyBannerKind.error,
+                      message: '磁盘剩余低于 10%：已暂停全部新上传，优先保护数据库。',
+                    ),
                   ),
                 if (!_loading && _unknown == null && _survey != null)
                   JyGroup(
