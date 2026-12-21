@@ -142,6 +142,18 @@ class LifecycleModule extends HostModule {
     try {
       await quota.reconcile();
     } catch (_) {}
+    // R3/A4-2 启动漏跑检查：今天的 03:30 已过且今天尚未运行时立即补跑一次。
+    try {
+      final now = clock.now();
+      final todayRun = now.isUtc
+          ? DateTime.utc(now.year, now.month, now.day, 3, 30)
+          : DateTime(now.year, now.month, now.day, 3, 30);
+      if (now.isAfter(todayRun) &&
+          !await cleanup.ranOn(dayKey(now.toUtc()))) {
+        _cleanupInFlight = _runScheduledCleanup();
+        return;
+      }
+    } catch (_) {}
     _scheduleNextCleanup();
   }
 
@@ -437,6 +449,13 @@ class LifecycleModule extends HostModule {
       accountId: accountId,
       aiDisposition: disposition,
     );
+    if (result.isOk) {
+      // R3/A4-2: departure deletes attachments directly; recompute cached
+      // usage and threshold state for the departed account.
+      try {
+        await quota.reconcile(ownerAccountId: accountId);
+      } catch (_) {}
+    }
     return HostResponse.fromResult(result, (receipt) => receipt.toJson());
   }
 }

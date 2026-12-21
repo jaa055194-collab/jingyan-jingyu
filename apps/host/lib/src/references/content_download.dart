@@ -42,16 +42,50 @@ final class ContentChunk {
   final String contentType;
 }
 
+/// R3/A4 hold registry port (implemented by the lifecycle reclaim service).
+/// A download in flight registers a short-lived hold so the reclaim worker
+/// does not delete the object between two authorized chunk reads.
+abstract interface class AttachmentHoldRegistry {
+  Future<void> acquireHold({
+    required String attachmentId,
+    required String holderKind,
+    required String holderId,
+    required Duration ttl,
+  });
+
+  Future<void> releaseHold({
+    required String attachmentId,
+    required String holderKind,
+    required String holderId,
+  });
+
+  /// Releases every hold registered by one holder instance (end of a stream).
+  Future<void> releaseHoldsForHolder(String holderId);
+}
+
 /// Reference-authorized metadata and bounded range reader.
 final class ContentDownloadService {
   ContentDownloadService({
     required ContentReferenceService references,
     required String mediaDir,
+    AttachmentHoldRegistry? holds,
   }) : _references = references,
-       _mediaDir = mediaDir;
+       _mediaDir = mediaDir,
+       holds = holds;
 
   final ContentReferenceService _references;
   final String _mediaDir;
+
+  /// R3/A4 hold registry. The composition root assigns the reclaim service
+  /// after the lifecycle module is composed; null keeps pre-A4 behavior.
+  AttachmentHoldRegistry? holds;
+
+  /// A download hold lives slightly longer than the gap between two chunk
+  /// requests; a finished stream releases it explicitly.
+  static const Duration downloadHoldTtl = Duration(minutes: 2);
+
+  String _downloadHolderId(String principal, String refId, int version) =>
+      'download:$principal:$refId:$version';
 
   /// Absolute ordinary-file limit. The upload path enforces the same ceiling.
   static const int maxBytes = 128 * 1024 * 1024;
@@ -186,6 +220,19 @@ final class ContentDownloadService {
     if (version != value.contentVersion) {
       return err(FailureCode.conflict, 'content version changed');
     }
+    final holds = this.holds;
+    if (holds != null) {
+      try {
+        await holds.acquireHold(
+          attachmentId: value.attachmentId,
+          holderKind: 'download',
+          holderId: _downloadHolderId(principal, refId, version),
+          ttl: downloadHoldTtl,
+        );
+      } catch (_) {
+        // A hold is best-effort protection; never block an authorized read.
+      }
+    }
     final blob = await _blob(value);
     if (blob == null) return err(FailureCode.notFound, 'content not found');
     if (offset > blob.size || length > blob.size - offset) {
@@ -267,19 +314,30 @@ final class ContentDownloadService {
     }
     var remaining = range.length;
     var offset = range.offset;
-    while (remaining > 0) {
-      final length = remaining < chunkBytes ? remaining : chunkBytes;
-      final chunk = await readChunk(
-        principal: principal,
-        refId: refId,
-        version: version,
-        offset: offset,
-        length: length,
-      );
-      if (chunk.isErr) throw _r3ErrorFor(chunk.failureOrNull!);
-      yield chunk.value.bytes;
-      offset += length;
-      remaining -= length;
+    try {
+      while (remaining > 0) {
+        final length = remaining < chunkBytes ? remaining : chunkBytes;
+        final chunk = await readChunk(
+          principal: principal,
+          refId: refId,
+          version: version,
+          offset: offset,
+          length: length,
+        );
+        if (chunk.isErr) throw _r3ErrorFor(chunk.failureOrNull!);
+        yield chunk.value.bytes;
+        offset += length;
+        remaining -= length;
+      }
+    } finally {
+      final holds = this.holds;
+      if (holds != null) {
+        try {
+          await holds.releaseHoldsForHolder(
+            _downloadHolderId(principal, refId, version),
+          );
+        } catch (_) {}
+      }
     }
   }
 

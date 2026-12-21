@@ -191,22 +191,98 @@ class LifecycleQuotaStatus {
   }
 }
 
+/// One expiring/expired media object returned by the host (R3/A4-2).
+class LifecycleExpiringItem {
+  const LifecycleExpiringItem._({
+    required this.attachmentId,
+    required this.kind,
+    required this.sizeBytes,
+    required this.createdAt,
+    required this.expiresAt,
+    required this.daysLeft,
+    required this.state,
+    required this.reminded,
+  });
+
+  final String attachmentId;
+  final String kind;
+  final int sizeBytes;
+  final String createdAt;
+  final String expiresAt;
+  final int daysLeft;
+
+  /// `remind` (inside the 7-day reminder window) or `expired`.
+  final String state;
+  final bool reminded;
+
+  factory LifecycleExpiringItem.fromJson(Map<String, Object?> json) {
+    const keys = {
+      'attachmentId',
+      'kind',
+      'sizeBytes',
+      'createdAt',
+      'expiresAt',
+      'daysLeft',
+      'state',
+      'reminded',
+    };
+    final id = json['attachmentId'];
+    final kind = json['kind'];
+    final size = json['sizeBytes'];
+    final createdAt = json['createdAt'];
+    final expiresAt = json['expiresAt'];
+    final daysLeft = json['daysLeft'];
+    final state = json['state'];
+    final reminded = json['reminded'];
+    if (!json.keys.every(keys.contains) ||
+        json.length != keys.length ||
+        id is! String ||
+        id.isEmpty ||
+        (kind != 'video' && kind != 'voice') ||
+        size is! int ||
+        size < 0 ||
+        createdAt is! String ||
+        createdAt.isEmpty ||
+        expiresAt is! String ||
+        expiresAt.isEmpty ||
+        daysLeft is! int ||
+        (state != 'remind' && state != 'expired') ||
+        reminded is! bool) {
+      throw const FormatException('Lifecycle expiring item invalid');
+    }
+    return LifecycleExpiringItem._(
+      attachmentId: id,
+      kind: kind as String,
+      sizeBytes: size,
+      createdAt: createdAt,
+      expiresAt: expiresAt,
+      daysLeft: daysLeft,
+      state: state as String,
+      reminded: reminded,
+    );
+  }
+}
+
 /// Read-only retention cleanup preview from the host (M12 task-72 route).
 ///
 /// Counts media the caller still holds that retention policy will remind about
-/// or delete. This is **not** an execution and never deletes anything.
+/// or delete. This is **not** an execution and never deletes anything. R3/A4-2
+/// hosts additionally return `items` (expiring/expired objects); older hosts
+/// return only the four count fields.
 class LifecycleCleanupPreview {
   const LifecycleCleanupPreview._({
     required this.dayKey,
     required this.remindSoon,
     required this.expiring,
     required this.totalHeld,
+    required this.items,
   });
 
   final String dayKey;
   final Map<String, int> remindSoon;
   final Map<String, int> expiring;
   final Map<String, int> totalHeld;
+  final List<LifecycleExpiringItem> items;
 
   static const Set<String> _kinds = {'video', 'voice'};
 
@@ -225,20 +301,46 @@ class LifecycleCleanupPreview {
   }
 
   factory LifecycleCleanupPreview.fromJson(Map<String, Object?> json) {
-    const keys = {'dayKey', 'remindSoon', 'expiring', 'totalHeld'};
+    const base = {'dayKey', 'remindSoon', 'expiring', 'totalHeld'};
+    const extended = {
+      'dayKey',
+      'remindSoon',
+      'expiring',
+      'totalHeld',
+      'items',
+    };
+    final legacy = json.length == base.length &&
+        json.keys.every(base.contains);
+    final full = json.length == extended.length &&
+        json.keys.every(extended.contains);
     final dayKey = json['dayKey'];
     try {
-      if (json.length != keys.length ||
-          json.keys.any((key) => !keys.contains(key)) ||
+      if ((!legacy && !full) ||
           dayKey is! String ||
           !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(dayKey)) {
         throw const FormatException();
+      }
+      final items = <LifecycleExpiringItem>[];
+      if (full) {
+        final rawItems = json['items'];
+        if (rawItems is! List || rawItems.length > 200) {
+          throw const FormatException();
+        }
+        for (final raw in rawItems) {
+          if (raw is! Map) throw const FormatException();
+          items.add(
+            LifecycleExpiringItem.fromJson(
+              raw.map((key, value) => MapEntry(key.toString(), value)),
+            ),
+          );
+        }
       }
       return LifecycleCleanupPreview._(
         dayKey: dayKey,
         remindSoon: _counts(json['remindSoon']),
         expiring: _counts(json['expiring']),
         totalHeld: _counts(json['totalHeld']),
+        items: List.unmodifiable(items),
       );
     } on FormatException {
       throw const FormatException('Lifecycle cleanup preview invalid');

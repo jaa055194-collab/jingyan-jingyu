@@ -32,3 +32,13 @@
 - 桌面组件捕获，未在 Android 真机/模拟器截图（老板指示真机暂不可用）。
 - 宿主行为由 `apps/host/test/quota_ledger_test.dart`、`quota_routes_test.dart`、`quota_test.dart`、
   `quota_service_test.dart` 的真实 SQLite/假时钟测试覆盖；本目录只记录界面证据。
+
+## PR2（A4-2 到期/提醒/回收）界面证据
+
+- 基线：PR1 头 `5713fb79`（PR2 之前）；改动分支：`agent/r3-a4-reclaim/quota-a4-c012c4f74e64`。
+- `pr2/before-expiring.png`（PR1 头）与 `pr2/after-expiring.png`（PR2 分支），同一场景、同一视口
+  （1280×1400，1×）、同一 light 主题、同一账号状态（已用 900 MiB / 配额 1 GiB / 磁盘 9 B / 100 B）。
+- 差异：After 的清理预览新增「即将到期 / 已到期条目（到期前可在本页「导出」；到期后读取停止，
+  原消息保留占位）」及两条条目（视频 · 12.0 MiB · 剩余 5 天；视频 · 3.0 MiB · 已到期）。
+- 捕获方式同上（`CAPTURE_MODE=before` 在 PR1 头独立 worktree 运行，`CAPTURE_MODE=after` 在 PR2 分支运行）。
+

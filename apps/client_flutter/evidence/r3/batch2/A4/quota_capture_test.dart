@@ -72,12 +72,40 @@ class _CaptureApi extends LifecycleApi {
   @override
   Future<LifecycleCleanupPreview> readCleanupPreview({
     bool retryAuthentication = true,
-  }) async => LifecycleCleanupPreview.fromJson({
-    'dayKey': '2026-12-21',
-    'remindSoon': {'video': 1, 'voice': 0},
-    'expiring': {'video': 0, 'voice': 0},
-    'totalHeld': {'video': 2, 'voice': 3},
-  });
+  }) async {
+    final base = <String, Object?>{
+      'dayKey': '2026-12-21',
+      'remindSoon': {'video': 1, 'voice': 0},
+      'expiring': {'video': 0, 'voice': 0},
+      'totalHeld': {'video': 2, 'voice': 3},
+    };
+    if (!extended) return LifecycleCleanupPreview.fromJson(base);
+    return LifecycleCleanupPreview.fromJson({
+      ...base,
+      'items': [
+        {
+          'attachmentId': 'att-remind',
+          'kind': 'video',
+          'sizeBytes': 12 * _mib,
+          'createdAt': '2026-09-27T00:00:00.000Z',
+          'expiresAt': '2026-12-26T00:00:00.000Z',
+          'daysLeft': 5,
+          'state': 'remind',
+          'reminded': false,
+        },
+        {
+          'attachmentId': 'att-expired',
+          'kind': 'video',
+          'sizeBytes': 3 * _mib,
+          'createdAt': '2026-09-01T00:00:00.000Z',
+          'expiresAt': '2026-11-30T00:00:00.000Z',
+          'daysLeft': -21,
+          'state': 'expired',
+          'reminded': true,
+        },
+      ],
+    });
+  }
 }
 
 void main() {
