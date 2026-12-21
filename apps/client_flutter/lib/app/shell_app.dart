@@ -742,6 +742,7 @@ class _ShellHomeState extends State<_ShellHome> {
                 ? offlineWorld
                 : null;
             return Street3DScreen(
+              publicVrm: source == null ? null : runtime?.publicVrm,
               // Session identity, not the transport object: an account or
               // session switch rebuilds the page, while reconnecting the same
               // session keeps the cached street visible.

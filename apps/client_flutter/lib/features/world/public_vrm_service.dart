@@ -36,6 +36,7 @@ class PublicVrmService {
   final String accountId;
   final PublicVrmHostApi api;
   final Directory _cacheDir;
+  String roomPath(String digest) => File.fromUri(_cacheDir.uri.resolve('$digest.glb')).path;
   final PublicVrmSelectionStore _selectionStore;
   final PublicVrmCache _cache;
 

@@ -569,7 +569,14 @@ class Street3DHostMessages {
   /// keeps plot-local coordinates and carries the residents the host admitted
   /// to this home (self, own AIs and admitted visitors); [t] grows with every
   /// message of a page session so the page can drop stale frames.
-  String homePresence(int t, List<Street3DResident> residents) {
+  String homePresence(int t, List<Street3DResident> residents, {Set<String>? readyOwners}) {
+    if (readyOwners != null) {
+      final envelope = jsonDecode(homePresence(t, residents)) as Map;
+      for (final row in envelope['payload']['residents'] as List) {
+        if (!readyOwners.contains(row['residentId'])) row.remove('publicVrm');
+      }
+      return jsonEncode(envelope);
+    }
     final seen = <String>{};
     final valid = [
       for (final resident in residents)

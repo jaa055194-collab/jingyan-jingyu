@@ -8,6 +8,8 @@ import '../../app/status_panel.dart';
 import '../../net/host_connection.dart';
 import '../../net/world_api.dart';
 import 'home_sync.dart';
+import 'public_vrm_service.dart';
+import 'package:jingyu_client_kit/jingyu_client_kit.dart' show PublicVrmRef, VrmDownloadCancellation;
 import 'offline_home.dart';
 import 'street3d_protocol.dart';
 import 'street3d_quality.dart';
@@ -36,6 +38,10 @@ class Street3DSurfaceFailure {
 /// The view the 3D street page runs in: an Android WebView
 /// (street3d_android_surface.dart), or a fake in tests. Messages are the JSON
 /// envelopes of PROTOCOL.md in packages/jingyu_street3d_web.
+abstract interface class RoomFileSurface {
+  Future<void> roomFiles(Map<String, String> files);
+}
+
 abstract interface class Street3DSurface {
   /// Envelopes the page posted, in order.
   Stream<String> get messages;
@@ -64,6 +70,7 @@ typedef Street3DSurfaceBuilder = Widget Function(
 /// visible and interpolated by the page.
 class Street3DScreen extends StatefulWidget {
   const Street3DScreen({
+    this.publicVrm,
     super.key,
     required this.source,
     required this.surfaceBuilder,
@@ -76,6 +83,7 @@ class Street3DScreen extends StatefulWidget {
 
   /// Null when there is no host connection.
   final Street3DDataSource? source;
+  final PublicVrmService? publicVrm;
 
   /// Null when the current test or host environment has no 3D surface.
   final Street3DSurfaceBuilder? surfaceBuilder;
@@ -321,6 +329,59 @@ class _Street3DScreenState extends State<Street3DScreen>
 
   /// 最后一次 home-presence 的居民内容签名（相同内容不重复推送）。
   String _homePresenceSignature = '';
+  final _roomReads = <String, VrmDownloadCancellation>{};
+  final _roomKeys = <String, String>{};
+  final _roomReady = <String, String>{};
+
+  void _clearRoomFiles() {
+    for (final token in _roomReads.values) { token.cancel(); }
+    _roomReads.clear();
+    _roomKeys.clear();
+    _roomReady.clear();
+    final Object? surface = _surface;
+    if (surface is RoomFileSurface) unawaited(surface.roomFiles({}));
+  }
+
+  void _publishRoom(List<Street3DResident> residents) {
+    final service = widget.publicVrm;
+    final Object? surface = _surface;
+    if (surface is! RoomFileSurface || service == null) {
+      _send(_host.homePresence(_nextT(), residents));
+      return;
+    }
+    final keys = <String, String>{
+      for (final r in residents)
+        if (r.role == Street3DRole.friend && r.record.publicVrm != null)
+          r.record.residentId: jsonEncode(r.record.publicVrm),
+    };
+    for (final id in _roomKeys.keys.toList()) {
+      if (_roomKeys[id] == keys[id]) continue;
+      _roomReads.remove(id)?.cancel();
+      _roomKeys.remove(id);
+      _roomReady.remove(id);
+    }
+    for (final entry in keys.entries) {
+      final id = entry.key;
+      if (_roomKeys.containsKey(id)) continue;
+      _roomKeys[id] = entry.value;
+      final token = _roomReads[id] = VrmDownloadCancellation();
+      final raw = jsonDecode(entry.value) as Map;
+      final ref = PublicVrmRef(ownerId: id, assetId: raw['assetId'] as String,
+          sha256: raw['sha256'] as String, sizeBytes: raw['sizeBytes'] as int);
+      unawaited(() async {
+        try {
+          final result = await service.resolveFriend(ref, cancellation: token);
+          if (!mounted || token.isCancelled || !result.ready || _home == null) return;
+          _roomReady[id] = ref.sha256;
+          _publishRoom(_home!.residents);
+        } catch (_) {
+          if (!token.isCancelled) _roomKeys.remove(id);
+        }
+      }());
+    }
+    unawaited(surface.roomFiles({for (final digest in _roomReady.values) '$digest.glb': service.roomPath(digest)}));
+    _send(_host.homePresence(_nextT(), residents, readyOwners: _roomReady.keys.toSet()));
+  }
 
   // ---- R3/W5 交互物 / 固定动作 / 心跳 / 访客内景 / 冷启动恢复 ----------------
 
@@ -807,6 +868,7 @@ class _Street3DScreenState extends State<Street3DScreen>
 
   @override
   void dispose() {
+    _clearRoomFiles();
     WidgetsBinding.instance.removeObserver(this);
     _stopPolling();
     _stopHomeSync();
@@ -1845,6 +1907,7 @@ class _Street3DScreenState extends State<Street3DScreen>
 
   void _resetHomeEchoes() {
     _doorEchoes.clear();
+    _clearRoomFiles();
     _homePresenceSignature = '';
   }
 
@@ -2089,7 +2152,7 @@ class _Street3DScreenState extends State<Street3DScreen>
       localDefault: home.localDefault,
       pendingSync: home.pendingSync,
     );
-    _send(_host.homePresence(_nextT(), residents));
+    _publishRoom(residents);
   }
 
   void _onHomeRevocation(HomeRevocation revocation) {

@@ -82,6 +82,7 @@ class Street3DAndroidController {
   /// Sends one envelope. Until the page has posted its first message (hello)
   /// the view holds envelopes, at most 64, dropping the oldest.
   Future<void> send(String json) => _invoke('send', json);
+  Future<void> roomFiles(Map<String, String> files) => _channel.invokeMethod<void>('roomFiles', files);
 
   Future<void> pause() => _invoke('pause');
 
