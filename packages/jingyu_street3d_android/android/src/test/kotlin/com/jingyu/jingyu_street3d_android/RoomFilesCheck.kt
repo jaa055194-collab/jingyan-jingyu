@@ -3,7 +3,9 @@ package com.jingyu.jingyu_street3d_android
 import java.io.IOException
 import java.nio.file.Files
 
-fun main() {
+class RoomFilesTest {
+    @org.junit.Test
+    fun authorizedReadSwitchAndRevoke() {
     val root = Files.createTempDirectory("room-files").toFile()
     try {
         val files = RoomFiles(root.path)
@@ -28,5 +30,6 @@ fun main() {
         println("PASS: authorized read, account switch, revoke, source retention")
     } finally {
         root.deleteRecursively()
+    }
     }
 }

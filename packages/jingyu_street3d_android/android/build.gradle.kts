@@ -55,7 +55,7 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
-                it.useJUnitPlatform()
+                it.useJUnit()
 
                 it.outputs.upToDateWhen { false }
 
@@ -75,6 +75,7 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // The only third-party dependency (Apache-2.0).
     implementation("androidx.webkit:webkit:1.18.0")
 }

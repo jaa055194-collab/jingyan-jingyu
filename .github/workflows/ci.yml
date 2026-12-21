@@ -214,7 +214,7 @@ jobs:
         run: flutter build apk --debug --config-only
       - name: Run Android JVM unit tests
         working-directory: apps/client_flutter/android
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: ./gradlew :app:testDebugUnitTest :jingyu_street3d_android:testDebugUnitTest --no-daemon
 
   client-android-web-assets:
     # 草稿 PR 不跑；main push 保留。
