@@ -107,7 +107,7 @@
 - `hint` 回执仅在 `getDelivery` 200 后记录；404/403 忽略（迟到旧账号推送）；401/5xx/网络错误保留 hint 等有网时再处理（有界缓存，重启后通过原生 pending hint 继续）。
 - `received` 的 revision 取消息有效 revision；`displayed` 取 N1 intent revision（同一消息 revision）。`occurredAt` 为设备 UTC 时钟，宿主可再按自身时间与 skew 规则收敛。
 - Worker 只补偿「Dart 已裁决」的行，不联网同步新消息；这是有意的能力边界（见 §4）。
-- 离线登出无法通知宿主解绑：本地立即清理；同账号下次登录 PUT 换代次。宿主应保证旧代次/失效绑定不再投递（PR1 侧规则）。
+- 离线登出无法通知宿主解绑：本地立即清理；同账号下次登录 PUT 换代次。宿主侧（PR1）按代次/失效规则停止旧绑定投递：**同一厂商 token 在另一账号或设备重新登记时，旧的活动绑定被标记 `invalidated(token_reassigned)` 并取消未投递行**；旧 token 失效回调与网关 `invalid_token` 也只作用于对应代次，不影响新绑定。
 - `clear` 除清 push 状态外会取消本应用全部消息通知行（与既有 `cancelMessageNotifications`/`clearSession` 语义一致），并取消唯一周期 Worker；dispose 不清快照。
 
 ## 8. 复现命令
