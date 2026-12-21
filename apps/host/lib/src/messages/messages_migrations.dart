@@ -160,7 +160,7 @@ ALTER TABLE favorites ADD COLUMN note TEXT;
   // the same attachment id/sha/size without re-inserting or double-settling.
   // Kept in messagesMigrations so isolated AttachmentService fixtures that do
   // not load the lifecycle quota migrations still have the columns.
-  Migration(215, 'attachment upload completion receipts', '''
+  Migration(222, 'attachment upload completion receipts', '''
 ALTER TABLE attachment_uploads ADD COLUMN completed_attachment_id TEXT;
 ALTER TABLE attachment_uploads ADD COLUMN completed_sha256 TEXT;
 ALTER TABLE attachment_uploads ADD COLUMN completed_extraction_status TEXT;

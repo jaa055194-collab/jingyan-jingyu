@@ -1,15 +1,15 @@
-/// R3/A4 追加迁移（1317–1319）。
+/// R3/A4 追加迁移（1326）。
 ///
 /// 与 `lifecycleMigrations`（1200–1299 基线）分开登记，避免破坏既有版本号段
 /// 契约；由 `defaultMigrationPlan()` 追加。编号避开 A1 1312、M2 1313、
-/// T4 1320、D2 1321–1322、N2 1323–1325；A3 使用 1314–1316。
+/// A3 1314、T3 1317–1318、T4 1320、D2 1321–1322、N2 1323–1325。
 library;
 
 import '../storage/migrations.dart';
 
 /// A4-1：上传预占、兼容直接用量、阈值告警与上传完成回执。
 const List<Migration> quotaMigrations = [
-  Migration(1317, 'quota reservations alerts and upload receipts', '''
+  Migration(1326, 'quota reservations alerts and upload receipts', '''
 CREATE TABLE quota_reservations (
   owner_account_id TEXT NOT NULL,
   upload_id TEXT NOT NULL,
