@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show File, Platform;
+import 'dart:io' show File, Platform, Socket, InternetAddress;
 import 'dart:convert';
 
 import 'package:client_flutter/features/world/home_sync.dart';
@@ -1600,6 +1600,62 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       },
     );
+
+    testWidgets('live host friendship through stationary room page', (tester) async {
+      const limit = Duration(seconds: 20);
+      final socket = (await tester.runAsync(() => Socket.connect(
+          InternetAddress.loopbackIPv4, int.parse(Platform.environment['W7_LIVE_PORT']!), timeout: limit)))!;
+      addTearDown(socket.destroy);
+      final lines = StreamIterator(socket.cast<List<int>>().transform(utf8.decoder).transform(const LineSplitter()));
+      final frames = <Map>[];
+      Future<void> receive() async {
+        final line = await tester.runAsync(() async {
+          if (!await lines.moveNext().timeout(limit)) throw StateError('host disconnected');
+          return lines.current;
+        });
+        frames.add(jsonDecode(line!) as Map);
+        print('received seq ${frames.last["payload"]["seq"]}');
+      }
+      await receive();
+      final source = sourceWithEntry(doors: const [], epoch: frames.first['payload']['epoch'] as String);
+      source.street.people['owner_b'] = const Street3DPerson('Owner', Street3DRole.friend);
+      final page = await _Harness(source).connect(tester);
+      page.say('enter-home', {'spaceId': 'alice'});
+      await settle(tester);
+      Future<void> deliver(int index) async {
+        final wire = frames[index] as Map;
+        final payload = Map<String, Object?>.from(wire['payload'] ?? wire);
+        // The existing page fixture names its local room alice.
+        payload['spaceId'] = 'alice';
+        for (final row in payload['residents'] as List) {
+          row['spaceId'] = 'alice';
+        }
+        WorldSnapshot.fromJson(payload);
+        source.homeSync.acceptSnapshot(payload);
+        await settle(tester);
+      }
+      Object? reference() => (page.payloads('home-presence').last['residents'] as List)
+          .firstWhere((row) => row['residentId'] == 'owner_b')['publicVrm'];
+      await deliver(0);
+      expect(reference(), isNotNull);
+      socket.writeln('visible');
+      await receive();
+      await deliver(1);
+      expect(reference(), isNull);
+      await deliver(0);
+      expect(reference(), isNull);
+      socket.writeln('revoked');
+      await receive();
+      await deliver(2);
+      expect(reference(), isNull);
+      socket.writeln('still-hidden');
+      await receive();
+      await deliver(3);
+      expect(reference(), isNotNull);
+      socket.writeln('restored');
+
+      await tester.pumpWidget(const SizedBox());
+    }, skip: Platform.environment['W7_LIVE_PORT'] == null);
 
     testWidgets('replay host friendship frames through the stationary room page', (tester) async {
       final file = Platform.environment['W7_ROOM_FRAMES']!;

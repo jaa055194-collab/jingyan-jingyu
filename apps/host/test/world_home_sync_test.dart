@@ -4,6 +4,11 @@
 /// 直接驱动 `WorldModule` 路由与 `WorldSyncService` tick（不经过 dart:io），
 /// 用捕获 `WorldFrameSink` 校验实际下发的 `world.snapshot` 帧。
 library;
+import 'dart:async';
+import 'package:jingyu_host/src/accounts/db_authenticator.dart';
+import 'package:jingyu_host/src/audit/audit_log.dart';
+import 'package:jingyu_host/src/http_server.dart';
+import 'package:jingyu_host/src/social/friendship_routes.dart';
 import 'package:jingyu_host/src/social/friendship_service.dart';
 
 import 'dart:io';
@@ -35,11 +40,28 @@ import 'world_presence_service_contract.dart';
 /// 主人账号与家空间同名（与生产口径一致：spaceId = 主人账号 id）。
 const String _home = 'owner_b';
 
+abstract class _IdentityStub {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+class _Session extends _IdentityStub implements AccountSession {}
+class _TestAccounts extends _IdentityStub implements AccountsDomain {
+  @override
+  Future<Principal?> authenticate(String bearer) async => switch (bearer) {
+    'guest1' => _guest,
+    'owner_b' => _owner,
+    _ => null,
+  };
+  @override
+  Future<Result<AccountSession>> scope(String bearer) async => Ok(_Session());
+}
+
 class _CaptureSink implements WorldFrameSink {
   final List<({String accountId, String deviceId, int order, Frame frame})>
       delivered =
       <({String accountId, String deviceId, int order, Frame frame})>[];
   int _order = 0;
+  Socket? viewer;
 
   @override
   void deliverWorldFrame({
@@ -49,6 +71,10 @@ class _CaptureSink implements WorldFrameSink {
   }) {
     final decoded = decodeFrame(encoded);
     if (decoded.isErr) return;
+    if (accountId == 'guest1' && decoded.value is WorldSnapshotFrame &&
+        (decoded.value as WorldSnapshotFrame).home) {
+      viewer?.writeln(encoded);
+    }
     delivered.add((
       accountId: accountId,
       deviceId: deviceId,
@@ -523,6 +549,69 @@ void main() {
       await f.sync.tick();
       expect(model('guest1'), isNotNull);
       expect(model('guest2'), isNull);
+      if (Platform.environment['W7_LIVE'] == '1') {
+        final accounts = _TestAccounts();
+        final router = Router();
+        mountFriendshipRoutes(router, db: db, clock: f.clock,
+            accounts: accounts, audit: InMemoryAuditLog());
+        final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        final serving = serve(http, Pipeline(router: router, authenticate: (req) =>
+            accounts.authenticate(req.headers['authorization']!.substring(7))));
+        final listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        final client = HttpClient();
+        const limit = Duration(seconds: 25);
+        addTearDown(() async {
+          f.sink.viewer?.destroy();
+          await listener.close();
+          client.close(force: true);
+          await http.close(force: true);
+          await serving;
+        });
+        Future<void> mutate(String method, String route, {bool guest = false}) async {
+          final path = route.replaceAll('{accountId}', guest ? _home : 'guest1');
+          final request = await client.open(method, '127.0.0.1', http.port, path).timeout(limit);
+          request.headers.set('authorization', guest ? 'Bearer guest1' : 'Bearer owner_b');
+          final response = await request.close().timeout(limit);
+          final body = await utf8.decoder.bind(response).join().timeout(limit);
+          print('$method $path ${response.statusCode}');
+          expect(response.statusCode, 200, reason: body);
+        }
+        final child = await Process.start('flutter', ['test', '--no-pub',
+          'test/street3d_screen_test.dart', '--plain-name', 'live host friendship', '-r', 'expanded'],
+          workingDirectory: '../client_flutter', runInShell: Platform.isWindows,
+          environment: {'W7_LIVE_PORT': listener.port.toString()});
+        child.stdout.transform(utf8.decoder).listen(print);
+        child.stderr.transform(utf8.decoder).listen(print);
+        addTearDown(() { child.kill(); });
+        final socket = await listener.first.timeout(const Duration(seconds: 90));
+        f.sink.viewer = socket;
+        final replies = StreamIterator(socket.cast<List<int>>().transform(utf8.decoder).transform(const LineSplitter()));
+        Future<void> ack(String stage) async {
+          expect(await replies.moveNext().timeout(limit), isTrue);
+          expect(replies.current, stage);
+          print('page $stage');
+        }
+        Future<void> subscribe() async {
+          expect((await f.call('POST', f.subscribePath(_home), principal: _guest, body: {})).status, 200);
+        }
+        await subscribe();
+        await ack('visible');
+        await mutate('POST', Routes.friendBlock);
+        await f.sync.tick();
+        await ack('revoked');
+        await mutate('DELETE', Routes.friendBlock);
+        await subscribe();
+        await ack('still-hidden');
+        await mutate('POST', Routes.friendRequest, guest: true);
+        await mutate('POST', Routes.friendAccept);
+        await f.sync.tick();
+        await ack('restored');
+        socket.destroy();
+        expect(await child.exitCode.timeout(limit), 0);
+        expect(model('guest2'), isNull);
+        expect((await store.ownerBytes(_home)).value, 3);
+        return;
+      }
       final captures = <Map<String, dynamic>>[];
       void capture() {
         final frame = f.sink.snapshots('guest1', _home, home: true).last;
@@ -554,7 +643,7 @@ void main() {
       if (output != null) await File(output).writeAsString(jsonEncode(captures));
       expect((await store.ownerBytes(_home)).value, 3);
       expect((await store.readBytes(_home, 'asset')).valueOrNull, data);
-    });
+    }, timeout: const Timeout(Duration(minutes: 3)));
 
     test('stationary indoor viewer loses model on next full frame', () async {
       var shared = true;
