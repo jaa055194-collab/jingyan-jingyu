@@ -240,10 +240,12 @@ void main() {
         'FROM message_dispatch_jobs WHERE message_id = ?',
         [aiMessageId],
       );
-      expect(jobs, hasLength(2));
+      expect(jobs, hasLength(3));
       expect(jobs.map((j) => j['destination']).toSet(), {
         DispatchDestination.index,
         DispatchDestination.event,
+        // R3/N2: push is an independent destination for group AI replies.
+        DispatchDestination.push,
       });
       expect(jobs.every((j) => j['origin'] == MessageOrigin.groupAi), isTrue);
       expect(jobs.every((j) => j['operation'] == MessageOperation.append), isTrue);

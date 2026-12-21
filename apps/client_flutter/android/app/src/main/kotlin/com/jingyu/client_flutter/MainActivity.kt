@@ -22,6 +22,10 @@ import com.jingyu.client_flutter.official.AgentTaskRecoveryChannel
 import com.jingyu.client_flutter.official.AgentTaskRecoveryScheduler
 import com.jingyu.client_flutter.official.OfficialRuntimeChannel
 import com.jingyu.client_flutter.official.OfficialWebViewPlugin
+import com.jingyu.client_flutter.push.PushChannel
+import com.jingyu.client_flutter.push.PushRecoveryScheduler
+import com.jingyu.client_flutter.push.PushShowResult
+import com.jingyu.client_flutter.push.PushStateCleaner
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -78,6 +82,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
     private lateinit var voiceCallChannel: MethodChannel
     private var officialRuntimeChannel: OfficialRuntimeChannel? = null
     private var agentTaskRecoveryChannel: AgentTaskRecoveryChannel? = null
+    private var pushChannel: PushChannel? = null
     private var pendingRecordPermissionResult: MethodChannel.Result? = null
     private var pendingCameraPermissionResult: MethodChannel.Result? = null
     private val voiceCallMedia by lazy {
@@ -137,6 +142,15 @@ private const val REQUEST_RECORD_AUDIO = 1203
         // R3/G5: (re)ensure the periodic compensation work only when this device
         // has G5 state; it never starts DSH.
         AgentTaskRecoveryScheduler.syncIfNeeded(applicationContext)
+        // R3/N2: the push bridge carries the neutral binding/snapshot and the
+        // pending worker receipts/hints. No vendor push SDK is linked in yet,
+        // so channelState reports unavailable; the seam is wired.
+        pushChannel?.detach()
+        pushChannel = PushChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            applicationContext,
+        ).also { it.attach() }
+        PushRecoveryScheduler.syncIfNeeded(applicationContext)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "jingyu/platform")
         channel.setMethodCallHandler { call, result ->
             try {
@@ -210,6 +224,10 @@ private const val REQUEST_RECORD_AUDIO = 1203
                         // S1 message rows are per-conversation content: a
                         // logout must not leave a preview on the lock screen.
                         MessageNotifications.cancelAll(this)
+                        // R3/N2: clear the push binding/snapshot/pending worker
+                        // receipts and the scheduled compensation work too; an
+                        // unauthenticated device keeps no old-account push state.
+                        PushStateCleaner.clear(this)
                         result.success(null)
                     }
                     "hasPin" -> result.success(pinStore.hasPin())
@@ -286,6 +304,56 @@ private const val REQUEST_RECORD_AUDIO = 1203
                                     silent,
                                 ),
                             )
+                        }
+                    }
+                    // R3/N2: verified variant. It reports why the row was or
+                    // was not displayed (posted/duplicate/denied/channel_disabled/
+                    // invalid/submitted/failed); only `posted` (active row
+                    // confirmed via NotificationManager.activeNotifications) is
+                    // displayed evidence. The S1 boolean method above stays
+                    // compatible and delegates to the same implementation.
+                    "showMessageNotificationVerified" -> {
+                        val conversationId = call.argument<String>("conversationId")
+                        val title = call.argument<String>("title")
+                        val body = call.argument<String>("body")
+                        val unread = call.argument<Int>("unreadCount") ?: 1
+                        val channel = call.argument<String>("channel")
+                        val intentKey = call.argument<String>("intentKey") ?: ""
+                        val revision = call.argument<Int>("revision") ?: 0
+                        val accountId = call.argument<String>("accountId") ?: ""
+                        val messageId = call.argument<String>("messageId") ?: ""
+                        val seq = call.argument<Int>("seq") ?: 0
+                        val silent = call.argument<Boolean>("silent") ?: false
+                        val base = mapOf(
+                            "conversationId" to conversationId,
+                            "intentKey" to intentKey,
+                            "revision" to revision,
+                        )
+                        if (conversationId == null ||
+                            title == null ||
+                            body == null ||
+                            !MessageNotificationWire.isValidConversationId(conversationId) ||
+                            !MessageNotificationWire.isValidChannel(channel) ||
+                            !MessageNotificationWire.isValidIntentKey(intentKey) ||
+                            revision < 0
+                        ) {
+                            result.success(base + mapOf("status" to PushShowResult.INVALID.wire))
+                        } else {
+                            val status = MessageNotifications.showVerified(
+                                this,
+                                conversationId,
+                                title,
+                                body,
+                                unread,
+                                channel ?: MessageNotificationWire.NORMAL,
+                                intentKey,
+                                revision,
+                                accountId,
+                                messageId,
+                                seq,
+                                silent,
+                            )
+                            result.success(base + mapOf("status" to status.wire))
                         }
                     }
                     "cancelMessageNotifications" -> {
@@ -826,6 +894,10 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
         pendingCameraPermissionResult = null
         voiceCallMedia.release()
         filePickerExecutor.shutdownNow()
+        // R3/N2: stop receiving bridge calls for this engine; durable push
+        // state stays on disk for the WorkManager worker and the next session.
+        pushChannel?.detach()
+        pushChannel = null
         super.onDestroy()
     }
 

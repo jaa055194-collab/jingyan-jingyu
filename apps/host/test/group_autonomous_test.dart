@@ -206,6 +206,8 @@ void main() {
         expect(jobs.map((j) => j['destination']).toSet(), {
           DispatchDestination.index,
           DispatchDestination.event,
+          // R3/N2: push is an independent destination for group AI replies.
+          DispatchDestination.push,
         });
         expect(jobs.every((j) => j['origin'] == MessageOrigin.groupAi), isTrue);
         expect(jobs.every((j) => j['state'] == 'done'), isTrue);
