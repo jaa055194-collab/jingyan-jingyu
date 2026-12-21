@@ -42,6 +42,7 @@ class WorldModule extends HostModule {
     WalkAuthorityService? walks,
     DoorRegistry? doors,
     WorldSyncService? sync,
+    Future<Map<String, Object>?> Function(String viewer, String resident)? roomModel,
     WorldActionService? actions,
     ReceptionSettingsStore? reception,
     InteractStore? interactStore,
@@ -114,6 +115,7 @@ class WorldModule extends HostModule {
       );
     };
     // R3/W5：撤权联动——拉黑/撤邀等立即取消待入室行程（GPT A10）。
+    if (roomModel != null) _sync.roomModel = roomModel;
     _sync.onVisitRevoked = (residentId, hostOwnerId, reason) =>
         _journeys.cancelVisitJourneys(
           residentId: residentId,

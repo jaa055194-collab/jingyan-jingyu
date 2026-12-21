@@ -452,6 +452,27 @@ void main() {
       expect(entered.status, 200);
     });
 
+    test('stationary indoor viewer loses model on next full frame', () async {
+      var shared = true;
+      f.sync.roomModel = (viewer, resident) async =>
+          shared && viewer == 'guest1' && resident == 'owner_b'
+              ? {'ownerId': resident, 'assetId': 'm', 'sha256': 'a' * 64, 'sizeBytes': 128}
+              : null;
+      await f.visit('guest1', VisitLocation.indoor);
+      final entered = await f.call('POST', f.enterPath(_home), principal: _guest, body: {});
+      expect(entered.status, 200);
+      await f.sync.tick();
+      WorldSnapshotFrame latest(String viewer) => f.sink.snapshots(viewer, _home, home: true).last;
+      final before = latest('guest1');
+      expect(before.residents.any((r) => r['publicVrm'] != null), isTrue);
+      expect(latest('owner_b').residents.every((r) => r['publicVrm'] == null), isTrue);
+      shared = false;
+      await f.sync.tick();
+      final after = latest('guest1');
+      expect(after.seq, greaterThan(before.seq));
+      expect(after.residents.every((r) => r['publicVrm'] == null), isTrue);
+    });
+
     test('主人与有效室内访客：初始与增量帧同 seq、同居民/位置/门', () async {
       await f.visit('guest1', VisitLocation.indoor);
       final enteredGuest = await f.call(

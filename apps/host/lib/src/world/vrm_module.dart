@@ -37,6 +37,7 @@ class VrmAssetModule extends HostModule {
   final Clock clock;
   final VrmAssetQuota quota;
   late final VrmAssetService _service;
+  VrmAssetService get assets => _service;
 
   /// 最近一次启动回收的报告（未启动/尚未回收时为空）。
   VrmRecoveryReport? lastRecovery;

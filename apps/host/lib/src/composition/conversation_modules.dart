@@ -412,6 +412,15 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     messages: messagesModule,
     clock: clock,
   );
+  final vrm = VrmAssetModule(
+    store: SqliteVrmAssetStore(
+      database: storage.database,
+      rootDirectory: Directory('${inputs.dataDir}/vrm'),
+      clock: clock,
+    ),
+    policy: DatabaseVisitAccessPolicy(database: storage.database),
+    clock: clock,
+  );
   return (
     messages: messages,
     attachments: attachments,
@@ -453,6 +462,17 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
       imageBytes: momentImageBytes,
     ),
     worldModule: WorldModule(
+      roomModel: (viewer, resident) async {
+        final rows = await storage.database.query(
+          '''SELECT DISTINCT v.model_id FROM world_avatar_active a
+             JOIN world_avatars v USING(owner_id, device_id, avatar_id)
+             WHERE v.owner_id = ? AND v.kind = 'vrm' LIMIT 2''',
+          [resident],
+        );
+        if (rows.length != 1) return null;
+        return vrm.assets.roomModel(viewerId: viewer, ownerId: resident,
+            activeModelId: rows.single['model_id'] as String);
+      },
       layouts: worldLayouts,
       presence: presence,
       journeys: journeys,
@@ -475,15 +495,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
       clock: clock,
     ),
     // v2.1 E8：VRM 好友可见资产库（字节在 dataDir/vrm，media/ 之外；独立模块）。
-    vrmModule: VrmAssetModule(
-      store: SqliteVrmAssetStore(
-        database: storage.database,
-        rootDirectory: Directory('${inputs.dataDir}/vrm'),
-        clock: clock,
-      ),
-      policy: DatabaseVisitAccessPolicy(database: storage.database),
-      clock: clock,
-    ),
+    vrmModule: vrm,
     imageFriendEligibility: imageFriendEligibility,
     imageFriendConversation:
         GeneratedImageDeliveryService.resolveFriendConversationInTransaction,

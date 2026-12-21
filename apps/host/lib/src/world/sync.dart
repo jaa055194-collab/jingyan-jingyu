@@ -188,6 +188,7 @@ final class WorldSyncService implements WorldSyncPort {
   }
 
   final PresenceService presence;
+  Future<Map<String, Object>?> Function(String viewer, String resident)? roomModel;
   final DoorRegistry _doors;
   late final DoorControlService _doorControl;
   final Clock clock;
@@ -950,7 +951,8 @@ final class WorldSyncService implements WorldSyncPort {
         frozenSince: frozenSince,
         objects: objectsSig,
       );
-      if (!force && sig == _lastSig[space]) continue;
+      final unchanged = !force && sig == _lastSig[space];
+      if (unchanged && (roomModel == null || !_home.values.any((s) => s.spaceId == space))) continue;
       _lastSig[space] = sig;
       final seq = _nextSeq(space);
       final now = clock.now().toUtc();
@@ -984,6 +986,7 @@ final class WorldSyncService implements WorldSyncPort {
           encoded: encodeFrame(frame),
         );
       }
+      if (unchanged) continue;
       for (final entry in _watch.entries.toList(growable: false)) {
         final watch = entry.value;
         if (!watch.spaceIds.contains(space)) continue;
@@ -1043,6 +1046,19 @@ final class WorldSyncService implements WorldSyncPort {
             .take(WorldSyncLimits.maxResidentsPerSnapshot)
             .map((record) => record.toJson())
             .toList(growable: false);
+    final project = roomModel;
+    if (home && project != null) {
+      for (final resident in residents) {
+        final id = resident['residentId'] as String;
+        if (id == viewerId) continue;
+        try {
+          final model = await project(viewerId, id);
+          if (model != null) resident['publicVrm'] = model;
+        } catch (_) {
+          // Full snapshots clear the previous reference on lookup failure.
+        }
+      }
+    }
     final objects = await _objectsJson(viewerId: viewerId, spaceId: spaceId);
     final generation = _runtime == null ? null : await _generationOf(spaceId);
     return WorldSnapshotFrame(
