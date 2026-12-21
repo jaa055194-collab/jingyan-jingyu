@@ -46,7 +46,7 @@ python tool/architecture/check_imports.py --repo-root . --policy tool/architectu
   # 0 new cross-module edges; baseline 106, current 104 (2 edges removed by moving cursor codec into shared security path)
 ```
 
-回归测试（真实 SQLite/Pipeline）：`attachments_test`, `attachments_list_test`, `attachment_message_test`, `message_attachment_content_test`, `content_references_test`, `content_visibility_http_test`, `content_ref_backfill_test`, `content_download_http_test`, `message_recall_test`, `message_edit_test`, `group_files_test`, `group_album_test`, `moments_service_test`, `moments_routes_test`, `agent_owner_files_test`, `voice_room_test`, `message_search_test`, `default_assembly_order_test`, `host_models_assembly_test`, `models_composition_test` — 结果见 PR1。
+回归测试（真实 SQLite/Pipeline）：`attachments_test`, `attachments_list_test`, `attachment_message_test`, `message_attachment_content_test`, `content_references_test`, `content_visibility_http_test`, `content_ref_backfill_test`, `content_download_http_test`, `message_recall_test`, `message_edit_test`, `group_files_test`, `group_album_test`, `moments_service_test`, `moments_routes_test`, `agent_owner_files_test`, `voice_room_test`, `message_search_test`, `default_assembly_order_test`, `host_models_assembly_test`, `models_composition_test`, `b1_durable_task_test`（schemaVersion 期望更新为 1329）— 结果见 PR1。
 
 ## 边界与待验
 
