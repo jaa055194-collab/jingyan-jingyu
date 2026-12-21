@@ -5,7 +5,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart'
+    show MissingPluginException, PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_core/jingyu_core.dart';
@@ -61,6 +62,7 @@ import '../net/own_ai_api.dart';
 import '../net/owner_ai_direct_api.dart';
 import '../net/owner_ai_readiness_api.dart';
 import '../net/persona_v2_api.dart';
+import '../net/push_api.dart';
 import '../net/scheduled_messages_scope.dart';
 import '../net/sticky_api.dart';
 import '../net/voice_api.dart';
@@ -70,7 +72,9 @@ import '../platform/native_platform.dart';
 import 'android_private_ai_chat_port.dart';
 import 'conversation_mapping.dart';
 import 'message_notifications.dart';
+import 'notifications/delivery_timeline.dart';
 import 'notifications/notification_tap.dart';
+import 'notifications/push_channel.dart';
 import 'shell_view_model.dart';
 
 /// R3/M4：消息定位三态（搜索命中与通知点击共用同一套定位 / 已读上界机制）。
@@ -269,6 +273,29 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       NotificationIntentCenter();
   final Map<String, MessageEventFrame> _syncNotificationCandidates = {};
   NotificationTapTarget? _pendingNotificationTarget;
+
+  /// R3/N2 push channel, binding and receipt state.
+  ///
+  /// The adapter defaults to explicitly unavailable; [_pushLedger] is created
+  /// once the app data directory is known and adopts the published account.
+  /// [_pushBinding] is the host binding of the active account (memory only —
+  /// no vendor token is ever persisted here or sent to the receipt ledger).
+  PushChannelAdapter _pushChannel = UnavailablePushChannelAdapter();
+  StreamSubscription<PushIncomingHint>? _pushHintSubscription;
+  PushNativeBridge _pushBridge = PushNativeBridge();
+  PushDeliveryLedger? _pushLedger;
+  PushDeviceBinding? _pushBinding;
+  String? _pushActiveAccount;
+  String? _pushRegisteredToken;
+  bool _pushBindingInFlight = false;
+  bool _pushConsuming = false;
+  bool _pushDisposed = false;
+  String _pushAppVersion = '';
+  bool _pushAppVersionRead = false;
+  Future<void> _pushChain = Future<void>.value();
+  final List<PushIncomingHint> _pendingPushHints = [];
+  final Set<String> _pushHintsInFlight = {};
+  final List<String> _handledPushHints = [];
 
   /// The last published open request; the shell and chat pane consume each
   /// revision once. [_locate] is the three-state read bound that keeps a
@@ -3550,6 +3577,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       if (directory == null) throw const FileSystemException('本地目录不可用');
       _dataRoot = Directory(directory);
       _dataRootReady = true;
+      // R3/N2: the receipt ledger lives under the app data directory; the push
+      // adapter is chosen by platform and probed explicitly. Without a vendor
+      // SDK it reports unavailable and no device binding is ever registered.
+      _pushLedger = PushDeliveryLedger(_dataRoot);
+      _pushBridge = PushNativeBridge();
+      await _pushHintSubscription?.cancel();
+      _pushChannel = createPushChannelAdapter(androidNative: _androidNative);
+      _pushHintSubscription = _pushChannel.hints.listen(_onPushHint);
+      unawaited(_pushChannel.initialize());
       // B2 slots share the same restored manager as the plugin center; restore
       // eagerly so composer/sidebar anchors work before visiting Settings.
       unawaited(pluginController.initialize());
@@ -4285,6 +4321,30 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (notificationCancels.isNotEmpty) {
       unawaited(_cancelAllMessageNotifications());
     }
+    // R3/N2: push state is account-scoped exactly like the N1 ledger. A new
+    // published account starts by clearing the previous account's local
+    // receipt queue, native snapshot/binding and pending hints, then adopting
+    // its own queue. The old vendor binding is unregistered by the caller that
+    // still owns the old connection (logout / connectHost) before it closes.
+    final previousPushAccount = _pushActiveAccount;
+    _pushActiveAccount = notificationAccount;
+    if (previousPushAccount != notificationAccount) {
+      _pushBinding = null;
+      _pushRegisteredToken = null;
+      _pendingPushHints.clear();
+      _pushHintsInFlight.clear();
+      _handledPushHints.clear();
+      unawaited(
+        _pushSerial(
+          () => _onPushAccountChanged(
+            previousAccount: previousPushAccount,
+            nextAccount: notificationAccount,
+          ),
+        ),
+      );
+    } else {
+      _schedulePushNativePublish();
+    }
     // R3/G5: account switch/logout withdraws task rows and re-syncs the
     // compensation snapshot (the planner cancels old-account rows).
     if (_androidNative &&
@@ -4514,9 +4574,29 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _pendingNotificationTarget = null;
     _notificationOpenRequest = null;
     _clearLocate();
+    // R3/N2: logout immediately invalidates every local push artifact of the
+    // old account: the durable receipt queue, the native binding/snapshot and
+    // pending worker receipts/hints, and the scheduled compensation work. The
+    // vendor binding is unregistered on the still-open old connection first.
+    final previousPushAccount = _pushActiveAccount;
+    _pushActiveAccount = null;
+    _pushBinding = null;
+    _pushRegisteredToken = null;
+    _pendingPushHints.clear();
+    _pushHintsInFlight.clear();
+    _handledPushHints.clear();
+    final pushCleanup = _pushSerial(() async {
+      await _pushLedger?.clear();
+      await _pushBridge.clear();
+      await _pushChannel.detach();
+      if (previousPushAccount != null) {
+        await _unregisterPushOnOldConnection(previous);
+      }
+    });
     appLock.lock();
     notifyListeners();
     final clear = _secureOperation(() => native.invoke<void>('clearSession'));
+    await pushCleanup;
     await Future.wait<void>([
       clearingAttachment,
       if (previous != null) previous.close(),
@@ -4549,10 +4629,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       // M2：回到前台且聊天确实可见时，用户此刻才看到后台期间同步进来的
       // 消息；在这里推进本机已读并合并回执。后台期间不会产生已读。
       unawaited(_advanceVisibleRead(_selected));
+      // R3/N2: a resumed process drains any native pending hints/receipts.
+      unawaited(_runPushOnline(_generation));
     } else {
       // A backgrounded socket is suspended by the platform; the foreground read
       // and the periodic refresh own delivery until the app is resumed.
       _stopEventStream();
+      // R3/N2: refresh the native snapshot lease before the process may be
+      // stopped; the worker only needs neutral rows, never content.
+      _schedulePushNativePublish();
     }
     if (_controllersReady && shouldLockForLifecycle(state)) {
       appLock.lock();
@@ -4673,6 +4758,14 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       }
     }
 
+    // R3/N2: foreign rows this sync round persisted, staged until every page has
+    // been applied. A `received` fact is resolved from the *effective* cached
+    // row after the round, so a row recalled on a later page of the same round
+    // (or superseded by a pending revision) is never reported as delivered, and
+    // an own row never becomes a receipt.
+    final selfId = connectedAccountId;
+    final stagedReceived = <String, Set<int>>{};
+
     try {
       await transport.sync(
         frame,
@@ -4696,6 +4789,19 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             accountReadSeq: page.accountReadSeq,
             checkActive: checkActive,
           );
+          // R3/N2: stage every foreign row this page persisted (one entry per
+          // message, not only the latest row per conversation). Effective
+          // validity is resolved after the final page below.
+          if (selfId != null) {
+            for (final message in applied) {
+              if (message.senderId.isEmpty || message.senderId == selfId) {
+                continue;
+              }
+              (stagedReceived[message.conversationId] ??= <int>{}).add(
+                message.seq,
+              );
+            }
+          }
           for (final message in applied) {
             // A row that arrived by any read replaces the local echo of the
             // send it belongs to, so the two can never both be on screen.
@@ -4729,6 +4835,39 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       );
       checkActive();
       await _flushSyncNotificationCandidates();
+      // R3/N2: confirm `received` for the effective foreign rows of this round.
+      // A row recalled by a later page's revision is a tombstone here and is
+      // skipped; the account/generation checks inside the recorder reject a
+      // cross-account attribution if the session changed while syncing.
+      if (stagedReceived.isNotEmpty) {
+        final receiptAccount = connectedAccountId;
+        if (receiptAccount != null && receiptAccount == selfId) {
+          final effective = <MessageEventFrame>[];
+          for (final entry in stagedReceived.entries) {
+            final rows = sessionShell.messagesFor(entry.key);
+            for (final seq in entry.value) {
+              MessageEventFrame? stored;
+              for (final row in rows) {
+                if (row.seq == seq) {
+                  stored = row;
+                  break;
+                }
+              }
+              if (stored == null ||
+                  stored.body['recalled'] == true ||
+                  stored.senderId == receiptAccount) {
+                continue;
+              }
+              effective.add(stored);
+            }
+          }
+          await _recordReceivedMessages(
+            effective,
+            accountId: receiptAccount,
+            generation: generation,
+          );
+        }
+      }
       // M2：同步接收本身不产生已读；只有该会话确实在屏幕上（前台+解锁+
       // 选中+聊天可见）时，用户能看到的新消息才推进本机已读并合并回执。
       await _advanceVisibleRead(frame.conversationId);
@@ -4851,6 +4990,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       }
       _conversationsLoaded = true;
       _online = true;
+      // R3/N2: a proven-online refresh is the moment to register/rotate the
+      // push binding, consume worker receipts/hints and upload queued facts.
+      unawaited(_runPushOnline(generation));
       unawaited(_applyPendingNotificationTarget());
       await _flushPendingAttachments(
         sessionConnection,
@@ -5272,6 +5414,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       final previous = connection;
       final submission = _submissionTransport;
       final oldPlugins = plugins;
+      final previousPushAccount = _pushActiveAccount;
       ++_generation;
       _submittedMessageFavorites.clear();
       _invalidateOwnAiDirect();
@@ -5297,6 +5440,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       // empty, so do not wipe it here.
       _ownAiNotice = null;
       _resetVoiceVendorStatus();
+      // R3/N2: best-effort DELETE of the old device binding on the old
+      // connection before it closes. [_publishSnapshot] already cleared the
+      // old account's local push state and adopted the new account's queue.
+      if (previousPushAccount != null) {
+        await _unregisterPushOnOldConnection(previous);
+      }
       await Future.wait<void>([
         clearingAttachment,
         if (previous != null) previous.close(),
@@ -6855,6 +7004,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       case 'ready':
         _streamReady = true;
         _streamAttempts = 0;
+        // R3/N2: reconnect is a fresh chance to drain buffered hints and the
+        // offline receipt queue (the host may have been unreachable before).
+        unawaited(_runPushOnline(generation));
       case 'ping':
         // The host closes a connection that stays silent, so every ping is
         // answered with its own id.
@@ -6986,6 +7138,18 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         .where((row) => row.seq == message.seq)
         .firstOrNull;
     if (stored != null && stored.body['recalled'] != true) {
+      // R3/N2: the effective persisted row is a `received` fact (only foreign,
+      // non-recalled rows are recorded). The hint that may have woken the
+      // client is not delivery; this row is.
+      final receiptAccount = connectedAccountId;
+      if (receiptAccount != null) {
+        await _recordReceivedMessages(
+          [stored],
+          accountId: receiptAccount,
+          generation: generation,
+        );
+      }
+      if (!_current(generation)) return;
       unawaited(_maybeNotifyMessage(stored));
     }
   }
@@ -7174,23 +7338,59 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       case NotificationEffectKind.cancel:
         await _cancelNotificationEffect(effect);
     }
+    // R3/N2: the N1 ledger is the single authority for which rows may still
+    // surface; publish the resulting neutral snapshot to the native worker.
+    _schedulePushNativePublish();
   }
 
-  /// Posts or updates one conversation-target intent through the existing
-  /// `showMessageNotification` bridge. The payload carries the N1 channel,
-  /// dedupe key, revision, account and locate fields. Call and persistent rows
-  /// keep their existing native posters on the same channel table.
+  /// Posts or updates one conversation-target intent through
+  /// `showMessageNotificationVerified` (preferred) with a legacy
+  /// `showMessageNotification` fallback for older native builds. Only verified
+  /// `posted` evidence (or the legacy `true`) records a `displayed` receipt; a
+  /// denial, a duplicate, `submitted` without an active row, or an exception
+  /// records nothing. The payload carries the N1 channel, dedupe key, revision,
+  /// account and locate fields; message copy never enters the receipt queue.
   Future<void> _postNotificationIntent(
     NotificationIntent intent, {
     bool silent = false,
   }) async {
     if (!_androidNative || _notificationPermission == false) return;
     if (intent.target.kind != NotificationTargetKind.conversation) return;
+    final payload = <String, Object?>{
+      ...intent.toPlatformPayload(),
+      if (silent) 'silent': true,
+    };
+    Object? verified;
     try {
-      await native.invoke<bool>('showMessageNotification', {
-        ...intent.toPlatformPayload(),
-        if (silent) 'silent': true,
-      });
+      verified = await native.invoke<Object?>(
+        'showMessageNotificationVerified',
+        payload,
+      );
+    } on MissingPluginException {
+      verified = null;
+    } on PlatformException {
+      // A refused platform call is not display evidence.
+      return;
+    } catch (_) {
+      return;
+    }
+    if (verified is Map) {
+      final status = verified['status'];
+      if (status == 'posted') {
+        await _recordDisplayedReceipt(intent);
+      }
+      // duplicate / denied / channel_disabled / invalid / failed / submitted:
+      // no displayed evidence; never retried as a replay.
+      return;
+    }
+    if (verified != null) return;
+    // Older native build: fall back to the S1 boolean method and treat true
+    // as the (comparatively weaker) display evidence it always meant.
+    try {
+      final shown = await native.invoke<bool>('showMessageNotification', payload);
+      if (shown == true) {
+        await _recordDisplayedReceipt(intent);
+      }
     } on PlatformException {
       // A denied/revoked permission or a platform race is not an error the
       // user must see; the next candidate retries after the callback arrives.
@@ -7287,6 +7487,477 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     for (final cancel in cancels) {
       await _applyNotificationEffect(cancel);
     }
+  }
+
+  // ---- R3/N2 push delivery, receipts and native compensation ----------------
+
+  /// Serializes native push-state mutations (clear / adopt / publish) so a
+  /// slow publish of an old account can never land after the new account's
+  /// clear or overwrite its snapshot.
+  Future<void> _pushSerial(Future<void> Function() action) {
+    final next = _pushChain.then((_) => action());
+    _pushChain = next.then((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  void _schedulePushNativePublish() {
+    if (!_androidNative || _pushDisposed) return;
+    unawaited(_pushSerial(_publishPushNativeNow));
+  }
+
+  void _rememberPushHint(String ref) {
+    _handledPushHints.remove(ref);
+    _handledPushHints.add(ref);
+    while (_handledPushHints.length > 128) {
+      _handledPushHints.removeAt(0);
+    }
+  }
+
+  void _bufferPushHint(PushIncomingHint hint) {
+    if (_pendingPushHints.any((entry) => entry.ref == hint.ref)) return;
+    if (_pendingPushHints.length >= 16) _pendingPushHints.removeAt(0);
+    _pendingPushHints.add(hint);
+  }
+
+  /// Inbound vendor channel hints. While no usable session exists the hint is
+  /// buffered (bounded) and handled once the session becomes ready; a hint for
+  /// an old account is dropped by the host's 404 on the delivery lookup.
+  void _onPushHint(PushIncomingHint hint) {
+    if (_pushDisposed) return;
+    final account = connectedAccountId;
+    if (account == null ||
+        connection == null ||
+        _pushActiveAccount != account ||
+        locked) {
+      if (account != null) _bufferPushHint(hint);
+      return;
+    }
+    unawaited(_handlePushHint(hint));
+  }
+
+  /// Applies one account transition (login, account switch, logout) to the
+  /// local push state. Network unregistration of the previous binding is done
+  /// by the caller that still owns the old connection before it closes.
+  Future<void> _onPushAccountChanged({
+    required String? previousAccount,
+    required String? nextAccount,
+  }) async {
+    if (_pushDisposed) return;
+    if (previousAccount != null) {
+      _pendingPushHints.clear();
+      _pushHintsInFlight.clear();
+      _handledPushHints.clear();
+      // Immediate local invalidation: the old account's durable receipt queue,
+      // native binding/snapshot/pending hints/worker receipts are cleared
+      // before any new-account state is written.
+      await _pushLedger?.clear();
+      await _pushBridge.clear();
+      await _pushChannel.detach();
+    }
+    final ledger = _pushLedger;
+    if (nextAccount == null || ledger == null || _pushDisposed) return;
+    if (_pushActiveAccount != nextAccount) return;
+    await ledger.adoptAccount(nextAccount);
+    if (_pushDisposed || _pushActiveAccount != nextAccount) return;
+    await _pushChannel.attach();
+    await _publishPushNativeNow();
+    unawaited(_consumeNativePushPending());
+    unawaited(_ensurePushBinding());
+  }
+
+  /// Publishes the current binding + neutral N1 snapshot to the native store.
+  /// `generation` is the active binding generation, or 0 when the channel is
+  /// unavailable and only sync-path receipts are possible.
+  Future<void> _publishPushNativeNow() async {
+    if (_pushDisposed || !_androidNative) return;
+    final account = connectedAccountId;
+    final ledger = _pushLedger;
+    if (account == null || ledger == null || _pushActiveAccount != account) {
+      return;
+    }
+    final now = DateTime.now().toUtc();
+    final binding = _pushBinding;
+    final activeBinding =
+        binding != null && binding.isActive && binding.accountId == account
+        ? binding
+        : null;
+    final snapshot = PushSnapshotCodec.build(
+      accountId: account,
+      generation: activeBinding?.generation ?? 0,
+      nowMs: now.millisecondsSinceEpoch,
+      rows: _notificationCenter.activeRows,
+    );
+    // Only neutral metadata leaves Dart here; the snapshot builder has no
+    // title/body field and the worker never reads copy from it.
+    await _pushBridge.publish(
+      binding: activeBinding?.toJson(),
+      snapshot: snapshot,
+    );
+  }
+
+  Future<String> _readPushAppVersion() async {
+    if (_pushAppVersionRead) return _pushAppVersion;
+    _pushAppVersionRead = true;
+    try {
+      final raw = await native.invoke<Object?>('getAppVersion');
+      if (raw is Map && raw['versionName'] is String) {
+        final name = raw['versionName'] as String;
+        if (name.isNotEmpty && name.length <= 64) _pushAppVersion = name;
+      }
+    } catch (_) {
+      // Version is optional metadata for the binding.
+    }
+    return _pushAppVersion;
+  }
+
+  /// Probes/refreshes the vendor token and registers (or rotates) the current
+  /// device binding when — and only when — the channel reports available.
+  /// Unavailable means no binding at all; a failed registration is retried on
+  /// the next proven-online refresh. A token rotation produces a new binding
+  /// generation and a freshly published snapshot.
+  Future<void> _ensurePushBinding() async {
+    if (_pushDisposed || !_androidNative || _pushBindingInFlight) return;
+    final account = connectedAccountId;
+    final conn = connection;
+    if (account == null || conn == null || _pushActiveAccount != account) {
+      return;
+    }
+    _pushBindingInFlight = true;
+    try {
+      final state = await _pushChannel.refreshToken();
+      if (_pushDisposed ||
+          connectedAccountId != account ||
+          !identical(connection, conn) ||
+          _pushActiveAccount != account) {
+        return;
+      }
+      if (!state.available) return;
+      final registration = state.registration(
+        appVersion: await _readPushAppVersion(),
+      );
+      if (registration == null) return;
+      if (_pushDisposed ||
+          connectedAccountId != account ||
+          !identical(connection, conn) ||
+          _pushActiveAccount != account) {
+        return;
+      }
+      final existing = _pushBinding;
+      if (existing != null &&
+          existing.isActive &&
+          existing.accountId == account &&
+          _pushRegisteredToken == state.token) {
+        return;
+      }
+      final binding = await PushApi(conn).registerDevice(registration);
+      if (_pushDisposed ||
+          connectedAccountId != account ||
+          !identical(connection, conn) ||
+          _pushActiveAccount != account) {
+        return;
+      }
+      if (binding.accountId != account) return;
+      _pushBinding = binding;
+      _pushRegisteredToken = state.token;
+      _schedulePushNativePublish();
+    } catch (_) {
+      // Offline / host error / malformed reply: keep no local binding and retry
+      // on a later refresh. No receipt or notification is fabricated here.
+    } finally {
+      _pushBindingInFlight = false;
+    }
+  }
+
+  /// Best-effort DELETE of the old device binding on the old connection, run
+  /// before that connection is closed on logout / account switch. Bounded so
+  /// an unreachable host cannot stall the transition for long.
+  Future<void> _unregisterPushOnOldConnection(
+    HostConnection? oldConnection,
+  ) async {
+    if (oldConnection == null) return;
+    try {
+      await PushApi(oldConnection)
+          .unregisterDevice(retryAuthentication: false)
+          .timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // Best effort: the old connection may already be offline or closing.
+    }
+  }
+
+  /// Housekeeping after a proven-online refresh or a (re)connected stream:
+  /// register/rotate the binding if the channel is available, consume worker
+  /// receipts/hints, upload the offline receipt queue and drain buffered
+  /// hints. Every step is contained; none turns a push problem into "offline".
+  Future<void> _runPushOnline(int generation) async {
+    if (_pushDisposed || !_current(generation)) return;
+    await _ensurePushBinding();
+    if (_pushDisposed || !_current(generation)) return;
+    await _consumeNativePushPending();
+    if (_pushDisposed || !_current(generation)) return;
+    await _flushPushReceipts(force: true);
+    if (_pushDisposed || !_current(generation)) return;
+    await _drainPendingPushHints();
+    _schedulePushNativePublish();
+  }
+
+  /// Consumes receipts/hints the native WorkManager worker left for this
+  /// account while Dart was stopped. Entries of another account were already
+  /// dropped natively; anything whose intent key is not this account's message
+  /// is ignored here as a second boundary.
+  Future<void> _consumeNativePushPending() async {
+    if (_pushDisposed || !_androidNative || _pushConsuming) return;
+    final account = connectedAccountId;
+    final ledger = _pushLedger;
+    if (account == null || ledger == null || _pushActiveAccount != account) {
+      return;
+    }
+    _pushConsuming = true;
+    try {
+      final pending = await _pushBridge.consumePending(accountId: account);
+      if (pending == null || _pushDisposed) return;
+      if (connectedAccountId != account || _pushActiveAccount != account) {
+        return;
+      }
+      if (pending.receipts.isNotEmpty) {
+        final facts = <PushReceiptFact>[];
+        for (final fact in pending.receipts) {
+          if (fact.deliveryId != null) continue;
+          if (fact.kind != PushReceiptKind.displayed &&
+              fact.kind != PushReceiptKind.received) {
+            continue;
+          }
+          final intentKey = fact.intentKey;
+          if (intentKey == null || !intentKey.startsWith('msg:$account:')) {
+            continue;
+          }
+          facts.add(fact);
+        }
+        if (facts.isNotEmpty) {
+          final accepted = await ledger.recordBusinessAll(account, facts);
+          if (accepted > 0) unawaited(_flushPushReceipts());
+        }
+      }
+      if (pending.hints.isNotEmpty) {
+        for (final hint in pending.hints) {
+          if (!_handledPushHints.contains(hint.ref)) _bufferPushHint(hint);
+        }
+        unawaited(_drainPendingPushHints());
+      }
+      if (pending.needsSync) unawaited(_refresh());
+    } catch (_) {
+      // A malformed or blocked native reply never disturbs message delivery.
+    } finally {
+      _pushConsuming = false;
+    }
+  }
+
+  /// Uploads due receipt facts in bounded batches. Never throws; a transient
+  /// failure stays in the durable queue with bounded backoff. Only an explicitly
+  /// online, unlocked, accepted session talks to the host.
+  Future<void> _flushPushReceipts({bool force = false}) async {
+    if (_pushDisposed) return;
+    final account = connectedAccountId;
+    final conn = connection;
+    final ledger = _pushLedger;
+    if (account == null ||
+        conn == null ||
+        ledger == null ||
+        _pushActiveAccount != account) {
+      return;
+    }
+    if (!_offlineOnline) return;
+    try {
+      await ledger.flush(PushApi(conn), force: force, accountId: account);
+    } catch (_) {
+      // The ledger keeps every unsettled fact for the next flush.
+    }
+  }
+
+  /// Records `displayed` only after native evidence proves the row is active
+  /// (verified `posted` or legacy `true`); a denial, a `submitted` reply with
+  /// no active row, or an exception records nothing.
+  Future<void> _recordDisplayedReceipt(NotificationIntent intent) async {
+    final account = connectedAccountId;
+    final ledger = _pushLedger;
+    if (account == null || ledger == null || intent.accountId != account) {
+      return;
+    }
+    final conversationId = intent.target.conversationId;
+    final seq = intent.target.seq;
+    final messageId = intent.target.messageId;
+    if (conversationId == null ||
+        conversationId.isEmpty ||
+        seq < 1 ||
+        messageId.isEmpty) {
+      return;
+    }
+    if (intent.dedupeKey != pushMessageIntentKey(account, conversationId, seq)) {
+      return;
+    }
+    try {
+      final accepted = await ledger.recordBusiness(
+        accountId: account,
+        kind: PushReceiptKind.displayed,
+        intentKey: intent.dedupeKey,
+        revision: intent.revision,
+        conversationId: conversationId,
+        messageId: messageId,
+        seq: seq,
+        occurredAt: DateTime.now().toUtc(),
+      );
+      if (accepted) unawaited(_flushPushReceipts());
+    } on FormatException {
+      // A fact that cannot satisfy the wire contract is not queued.
+    }
+  }
+
+  /// Records `received` for every effective foreign message that was persisted
+  /// by this sync page / stream apply. Recalled tombstones and the account's
+  /// own messages never produce a delivery fact. `received` is only ever
+  /// derived from a persisted effective row — never from a hint or from the
+  /// gateway's acceptance.
+  Future<void> _recordReceivedMessages(
+    Iterable<MessageEventFrame> rows, {
+    required String accountId,
+    required int generation,
+  }) async {
+    final ledger = _pushLedger;
+    if (ledger == null ||
+        !_current(generation) ||
+        connectedAccountId != accountId ||
+        _pushActiveAccount != accountId) {
+      return;
+    }
+    final now = DateTime.now().toUtc();
+    final facts = <PushReceiptFact>[];
+    for (final row in rows) {
+      if (row.body['recalled'] == true) continue;
+      if (row.senderId.isEmpty || row.senderId == accountId) continue;
+      if (row.conversationId.isEmpty || row.seq < 1 || row.messageId.isEmpty) {
+        continue;
+      }
+      facts.add(
+        PushReceiptFact(
+          kind: PushReceiptKind.received,
+          occurredAt: now,
+          intentKey: pushMessageIntentKey(
+            accountId,
+            row.conversationId,
+            row.seq,
+          ),
+          revision: row.revision < 0 ? 0 : row.revision,
+          conversationId: row.conversationId,
+          messageId: row.messageId,
+          seq: row.seq,
+        ),
+      );
+    }
+    if (facts.isEmpty) return;
+    final accepted = await ledger.recordBusinessAll(accountId, facts);
+    if (accepted > 0) unawaited(_flushPushReceipts());
+  }
+
+  Future<void> _drainPendingPushHints() async {
+    if (_pendingPushHints.isEmpty || _pushDisposed) return;
+    final account = connectedAccountId;
+    if (account == null ||
+        connection == null ||
+        _pushActiveAccount != account ||
+        locked) {
+      return;
+    }
+    final pending = List<PushIncomingHint>.of(_pendingPushHints);
+    _pendingPushHints.clear();
+    for (final hint in pending) {
+      if (_pushDisposed || connectedAccountId != account) {
+        // The account ended mid-drain: drop instead of attributing the hint to
+        // a different account.
+        break;
+      }
+      await _handlePushHint(hint);
+    }
+  }
+
+  /// Handles one neutral wake hint: look up the authorized delivery timeline;
+  /// only a 200 records `hint` (with the opaque delivery id) and triggers a
+  /// diff sync. A 404 means the delivery is unknown or belongs to another
+  /// account and is ignored. No `received` fact is produced here.
+  Future<void> _handlePushHint(PushIncomingHint hint) async {
+    if (_pushDisposed) return;
+    final account = connectedAccountId;
+    final conn = connection;
+    final ledger = _pushLedger;
+    if (account == null ||
+        conn == null ||
+        ledger == null ||
+        _pushActiveAccount != account) {
+      return;
+    }
+    if (_handledPushHints.contains(hint.ref)) return;
+    if (!_pushHintsInFlight.add(hint.ref)) return;
+    PushDeliveryTimeline? timeline;
+    try {
+      timeline = await PushApi(conn).getDelivery(hint.ref);
+    } on FormatException {
+      // A malformed timeline is never trusted; remember the ref so it cannot
+      // loop, but record nothing.
+      _pushHintsInFlight.remove(hint.ref);
+      _rememberPushHint(hint.ref);
+      return;
+    } on HostRequestException catch (error) {
+      _pushHintsInFlight.remove(hint.ref);
+      if (error.failure.code == FailureCode.forbidden ||
+          error.failure.code == FailureCode.notFound) {
+        _rememberPushHint(hint.ref);
+        return;
+      }
+      if (!_pushDisposed &&
+          connectedAccountId == account &&
+          _pushActiveAccount == account) {
+        // Transient failure: keep the hint for the next proven-online pass.
+        _bufferPushHint(hint);
+      }
+      return;
+    } catch (_) {
+      _pushHintsInFlight.remove(hint.ref);
+      if (!_pushDisposed &&
+          connectedAccountId == account &&
+          _pushActiveAccount == account) {
+        _bufferPushHint(hint);
+      }
+      return;
+    }
+    _pushHintsInFlight.remove(hint.ref);
+    if (timeline == null || timeline.deliveryId != hint.ref) {
+      _rememberPushHint(hint.ref);
+      return;
+    }
+    if (_pushDisposed ||
+        connectedAccountId != account ||
+        !identical(connection, conn) ||
+        _pushActiveAccount != account) {
+      return;
+    }
+    if (!timeline.intentKey.startsWith('msg:$account:')) {
+      _rememberPushHint(hint.ref);
+      return;
+    }
+    _rememberPushHint(hint.ref);
+    final recorded = await ledger.recordHint(
+      accountId: account,
+      deliveryId: hint.ref,
+      occurredAt: hint.receivedAt,
+    );
+    if (_pushDisposed ||
+        connectedAccountId != account ||
+        _pushActiveAccount != account) {
+      return;
+    }
+    if (recorded) unawaited(_flushPushReceipts());
+    // The hint only wakes the client; the effective message still arrives via
+    // the diff sync / event stream, and only its persisted row becomes a
+    // `received` fact.
+    unawaited(_refresh());
   }
 
   String _conversationTitleFor(String conversationId) {
@@ -8477,6 +9148,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _pendingMention = null;
     _resetLocalSendState();
     _notificationCenter.reset();
+    // R3/N2: stop listening for hints and release the adapter, but keep the
+    // native snapshot/binding and the durable receipt queue: the WorkManager
+    // worker may still compensate rows and the next session resumes the queue.
+    _pushDisposed = true;
+    _pendingPushHints.clear();
+    _pushHintsInFlight.clear();
+    final pushSubscription = _pushHintSubscription;
+    _pushHintSubscription = null;
+    unawaited(pushSubscription?.cancel());
+    unawaited(_pushChannel.dispose());
     unawaited(_clearAttachmentSelection());
     _credentials = null;
     _pendingRenewal = null;

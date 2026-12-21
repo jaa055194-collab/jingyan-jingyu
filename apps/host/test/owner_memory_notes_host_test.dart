@@ -170,6 +170,9 @@ void main() {
         'observer:ownerReplies',
         'observer:autoMemory',
         'observer:sticky',
+        // R3/N2: push is an independent post-commit destination for every
+        // accepted human message.
+        'push',
       });
       expect(jobs.every((j) => j['origin'] == 'human'), isTrue);
       expect(jobs.every((j) => j['operation'] == 'append'), isTrue);

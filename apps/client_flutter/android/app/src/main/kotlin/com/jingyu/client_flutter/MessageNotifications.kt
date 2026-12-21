@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
+import com.jingyu.client_flutter.push.PushContract
+import com.jingyu.client_flutter.push.PushShowResult
 
 /**
  * Pure decisions behind one Android message notification. Kept free of service
@@ -156,6 +158,12 @@ object MessageNotifications {
         }
     }
 
+    /**
+     * S1-compatible boolean entry. Kept for older callers and existing tests:
+     * true when the row was posted (or handed to the notification manager and
+     * the active-row lookup could not be completed), false for invalid,
+     * denied, disabled-channel or duplicate-revision refusals.
+     */
     fun show(
         context: Context,
         conversationId: String,
@@ -170,19 +178,71 @@ object MessageNotifications {
         seq: Int = 0,
         silent: Boolean = false,
     ): Boolean {
-        if (!MessageNotificationWire.isValidConversationId(conversationId)) return false
-        if (!MessageNotificationWire.isValidChannel(channel)) return false
-        if (!MessageNotificationWire.isValidIntentKey(intentKey)) return false
-        if (!MessageNotificationWire.shouldAdmitRevision(null, revision)) return false
-        if (!ShellNotifications.allowed(context)) return false
+        val status = showVerified(
+            context,
+            conversationId,
+            title,
+            body,
+            unread,
+            channel,
+            intentKey,
+            revision,
+            accountId,
+            messageId,
+            seq,
+            silent,
+        )
+        return status == PushShowResult.POSTED || status == PushShowResult.SUBMITTED
+    }
+
+    /**
+     * R3/N2 verified post: reports why a row was or was not displayed.
+     *
+     * Only `POSTED` is display evidence and only `POSTED` may become a
+     * `displayed` receipt. After `notify`, the row must be found in
+     * [NotificationManager.getActiveNotifications] to count as `POSTED`; a
+     * lookup miss is the conservative `SUBMITTED` (not displayed evidence, but
+     * still recorded in the N1 revision table so a duplicate alert is never
+     * sent for the same revision). `DENIED` / `CHANNEL_DISABLED` / `INVALID` /
+     * `DUPLICATE` return before posting.
+     */
+    fun showVerified(
+        context: Context,
+        conversationId: String,
+        title: String,
+        body: String,
+        unread: Int,
+        channel: String = MessageNotificationWire.NORMAL,
+        intentKey: String = "",
+        revision: Int = 0,
+        accountId: String = "",
+        messageId: String = "",
+        seq: Int = 0,
+        silent: Boolean = false,
+    ): PushShowResult {
+        val valid = MessageNotificationWire.isValidConversationId(conversationId) &&
+            MessageNotificationWire.isValidChannel(channel) &&
+            MessageNotificationWire.isValidIntentKey(intentKey) &&
+            revision >= 0
         val wire = MessageNotificationWire.normalizedChannel(channel)
         val channelId = MessageNotificationWire.channelId(wire)
-        if (!ShellNotifications.channelAllowed(context, channelId)) return false
+        // Ensure the product channel table exists before asking whether a
+        // channel is allowed (a missing channel is allowed and then created).
+        ShellNotifications.channels(context)
         val preferences = prefs(context)
-        if (intentKey.isNotEmpty()) {
-            val seen = readRevisions(preferences)[intentKey]
-            if (!MessageNotificationWire.shouldAdmitRevision(seen, revision)) return false
+        val seen = if (valid && intentKey.isNotEmpty()) {
+            readRevisions(preferences)[intentKey]
+        } else {
+            null
         }
+        val gate = PushContract.gateOutcome(
+            valid = valid,
+            permissionAllowed = ShellNotifications.allowed(context),
+            channelAllowed = ShellNotifications.channelAllowed(context, channelId),
+            seenRevision = seen,
+            revision = revision,
+        )
+        if (gate != null) return gate
         val id = MessageNotificationWire.notificationId(wire, conversationId)
         val intent = Intent(context, MainActivity::class.java).apply {
             action = ACTION_OPEN_CONVERSATION
@@ -199,7 +259,6 @@ object MessageNotifications {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        ShellNotifications.channels(context)
         val safeBody = MessageNotificationWire.boundedText(body, MessageNotificationWire.MAX_BODY)
         val builder = Notification.Builder(context, channelId)
             .setSmallIcon(android.R.drawable.sym_action_chat)
@@ -213,11 +272,24 @@ object MessageNotifications {
             .setAutoCancel(true)
             .setContentIntent(pending)
         if (silent) builder.setOnlyAlertOnce(true)
-        context.getSystemService(NotificationManager::class.java)
-            .notify(id, builder.build())
+        val manager = context.getSystemService(NotificationManager::class.java)
+        try {
+            manager.notify(id, builder.build())
+        } catch (_: Throwable) {
+            // Nothing was handed over; do not consume the revision.
+            return PushShowResult.FAILED
+        }
+        // Conservative evidence: only an active row with our id proves the
+        // system actually holds the notification. A miss stays SUBMITTED.
+        val active = runCatching {
+            manager.activeNotifications.any { it.id == id }
+        }.getOrDefault(false)
+        // The revision is remembered for POSTED and SUBMITTED alike: a lookup
+        // miss must never cause a second alert for the same revision. Only
+        // POSTED becomes a displayed receipt.
         if (intentKey.isNotEmpty()) rememberRevision(preferences, intentKey, revision)
         rememberShown(preferences, wire, conversationId)
-        return true
+        return PushContract.verifiedOutcome(active)
     }
 
     /** Cancels the rows of [conversationId]; null channel clears every channel. */

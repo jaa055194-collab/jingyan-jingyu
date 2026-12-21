@@ -23,6 +23,7 @@ typedef PlatformInputs = ({
   Clock clock,
   List<Migration> migrations,
   Future<void> Function(String accountId) onAccountRevoked,
+  PasswordHasher? hasher,
 });
 
 typedef PlatformComposition = ({
@@ -50,7 +51,7 @@ PlatformComposition composePlatform(PlatformInputs inputs) {
       onAccountRevoked: inputs.onAccountRevoked,
     ),
     clock: inputs.clock,
-    hasher: PasswordHasher(),
+    hasher: inputs.hasher ?? PasswordHasher(),
   );
   final urlGuard = UrlGuard();
   return (

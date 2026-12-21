@@ -438,13 +438,18 @@ void main() {
         'FROM message_dispatch_jobs WHERE message_id = ?',
         [rows.single['messageId']],
       );
-      expect(proactiveJobs, hasLength(1));
-      expect(proactiveJobs.single['destination'], 'event');
-      expect(proactiveJobs.single['origin'], 'model_proactive');
-      expect(proactiveJobs.single['operation'], 'append');
-      expect(proactiveJobs.single['revision'], 0);
-      expect(proactiveJobs.single['state'], 'done');
-      expect(proactiveJobs.single['failure_code'], isNull);
+      expect(proactiveJobs, hasLength(2));
+      expect(proactiveJobs.map((j) => j['destination']).toSet(), {
+        'event',
+        // R3/N2: proactive-channel messages also reach the independent push
+        // destination without re-entering reply observers.
+        'push',
+      });
+      expect(proactiveJobs.every((j) => j['origin'] == 'model_proactive'), isTrue);
+      expect(proactiveJobs.every((j) => j['operation'] == 'append'), isTrue);
+      expect(proactiveJobs.every((j) => j['revision'] == 0), isTrue);
+      expect(proactiveJobs.every((j) => j['state'] == 'done'), isTrue);
+      expect(proactiveJobs.every((j) => j['failure_code'] == null), isTrue);
       expect(
         await f.db.query(
           'SELECT * FROM message_search_tokens WHERE message_id = ?',
@@ -930,11 +935,10 @@ WHEN NEW.action='owner_model_proactive.sent' BEGIN SELECT RAISE(ABORT,'test'); E
       final jobs = await f.db.query(
         'SELECT destination,origin,state FROM message_dispatch_jobs',
       );
-      expect(jobs.single, {
-        'destination': 'event',
-        'origin': 'model_proactive',
-        'state': 'done',
-      });
+      expect(jobs, hasLength(2));
+      expect(jobs.map((j) => j['destination']).toSet(), {'event', 'push'});
+      expect(jobs.every((j) => j['origin'] == 'model_proactive'), isTrue);
+      expect(jobs.every((j) => j['state'] == 'done'), isTrue);
     },
   );
 

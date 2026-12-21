@@ -51,6 +51,12 @@ class _Host {
     final path = request.uri.path;
     if (request.method == 'POST') {
       final body = jsonDecode(await utf8.decoder.bind(request).join());
+      // R3/N2: received receipts are background delivery evidence; they are
+      // neither message posts nor read ACKs and must not inflate the
+      // `posts`/`acks` assertions below.
+      if (path == Routes.pushReceipts) {
+        return fixture.reply(request, _pushReceiptResults(body));
+      }
       posts.add((path, body));
       if (path.endsWith('/ack')) {
         acks.add((path, body));
@@ -96,6 +102,20 @@ class _Host {
       'hasMore': false,
     });
   }
+}
+
+/// Acknowledges a background `/push/receipts` batch as recorded without
+/// touching the test's `posts`/`acks` ledgers (R3/N2).
+Map<String, Object?> _pushReceiptResults(Object? body) {
+  final receipts = body is Map && body['receipts'] is List
+      ? body['receipts']! as List
+      : const <Object?>[];
+  return {
+    'results': [
+      for (var i = 0; i < receipts.length; i++)
+        {'index': i, 'status': 'recorded'},
+    ],
+  };
 }
 
 Map<String, Object?> _message(

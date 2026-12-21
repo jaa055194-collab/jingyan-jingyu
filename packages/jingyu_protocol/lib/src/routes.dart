@@ -1180,4 +1180,15 @@ abstract final class Routes {
 
   /// 单条留言：GET 详情（转写失败不阻塞音频引用返回）。
   static const String voicemail = '$prefix/voicemails/{messageId}';
+
+  /// R3/N2 推送设备绑定：PUT 登记/轮换当前设备的厂商令牌，DELETE 注销当前设备
+  /// 绑定（切号/登出/失效清理）。账号与设备身份只取自认证上下文。
+  static const String pushDeviceCurrent = '$prefix/push/devices/current';
+
+  /// R3/N2 投递回执：POST 有界批量上报 hint/received/displayed/read 事实
+  /// （幂等、可乱序；回执可先于推送分发到达并按业务引用归并）。
+  static const String pushReceipts = '$prefix/push/receipts';
+
+  /// R3/N2 投递时间线：GET 本账号名下一条投递的受理/收到/展示/阅读事实。
+  static const String pushDelivery = '$prefix/push/deliveries/{deliveryId}';
 }

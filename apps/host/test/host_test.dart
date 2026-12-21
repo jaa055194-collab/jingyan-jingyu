@@ -301,6 +301,8 @@ void main() {
         'owner_direct_turns',
         'documents',
         'document_delivery',
+        // R3/N2 push bindings, delivery timeline and receipts.
+        'push',
       ]);
       final metadata = await host.pipeline.handle(
         HostRequest(

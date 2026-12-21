@@ -76,6 +76,8 @@ void main() {
       'documents',
       // R3/D2 separate send approval + delivery routes.
       'document_delivery',
+      // R3/N2 push bindings, delivery timeline and receipts.
+      'push',
     ]);
     expect(
       modules
@@ -249,6 +251,9 @@ void main() {
         1320,
         1321,
         1322,
+        1323,
+        1324,
+        1325,
       ],
     );
   });

@@ -970,6 +970,10 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
             'source': useS1 ? 's1' : 's2',
             'activityRefs': <String>[],
           },
+          // R3/N2: register the M1 index + push lanes for the owner-DM final
+          // reply; the observer keeps publishing the canonical event inline and
+          // no reply observer re-enters the loop.
+          origin: MessageOrigin.ownerAiReply,
         );
         // Returning Err would commit preceding writes/sequence allocation.
         if (appended.isErr) throw const _Rollback();

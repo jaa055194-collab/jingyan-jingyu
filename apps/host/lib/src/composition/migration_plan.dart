@@ -59,6 +59,7 @@ import '../models/models_migrations.dart';
 import '../models/usage_accounting_migrations.dart';
 import '../models/usage_migrations.dart';
 import '../moments/moments_migration.dart';
+import '../push/push_migrations.dart';
 import '../references/reference_migrations.dart';
 import '../social/conversation_preferences_migration.dart';
 import '../social/friendship_migrations.dart';
@@ -166,5 +167,6 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   usageAccountingMigration,
   documentLibraryMigration,
   documentDeliveryMigration,
+  ...pushMigrations,
   ...quotaMigrations,
 ];
