@@ -4,6 +4,7 @@
 /// 直接驱动 `WorldModule` 路由与 `WorldSyncService` tick（不经过 dart:io），
 /// 用捕获 `WorldFrameSink` 校验实际下发的 `world.snapshot` 帧。
 library;
+import 'package:jingyu_host/src/social/friendship_service.dart';
 
 import 'dart:io';
 import 'package:crypto/crypto.dart';
@@ -521,18 +522,20 @@ void main() {
       await f.sync.tick();
       expect(model('guest1'), isNotNull);
       expect(model('guest2'), isNull);
-      await db.execute('INSERT INTO account_blocks(blocker,target,created_at) VALUES(?,?,?)', [_home, 'guest1', 1]);
+      final owner = FriendshipService(actorId: AccountId.parse(_home), database: db, clock: f.clock);
+      final guest = FriendshipService(actorId: AccountId.parse('guest1'), database: db, clock: f.clock);
+      expect((await owner.block(AccountId.parse('guest1'))).isOk, isTrue);
       await f.sync.tick();
       expect(model('guest1'), isNull);
       expect(model('guest2'), isNull);
-      await db.execute('DELETE FROM friendships WHERE account_low = ? AND account_high = ?', ['guest1', _home]);
-      await db.execute('DELETE FROM account_blocks WHERE blocker = ? AND target = ?', [_home, 'guest1']);
+      expect((await owner.unblock(AccountId.parse('guest1'))).isOk, isTrue);
       await f.sync.tick();
       expect(model('guest1'), isNull);
       expect(model('guest2'), isNull);
       expect((await f.call('POST', f.subscribePath(_home), principal: _guest, body: {})).status, 200);
       expect(model('guest1'), isNull);
-      await seedFriendship(_home, 'guest1');
+      expect((await guest.request(AccountId.parse(_home))).isOk, isTrue);
+      expect((await owner.accept(AccountId.parse('guest1'))).isOk, isTrue);
       await f.sync.tick();
       expect(model('guest1'), isNotNull);
       expect((await store.ownerBytes(_home)).value, 3);
