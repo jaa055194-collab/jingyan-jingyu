@@ -427,6 +427,17 @@ export class VrmRuntime {
     };
   }
 
+  async loadRoomModel(ref, signal) {
+    const url = new URL('/vrm-cache/' + ref.modelId + '.glb', location.origin).href;
+    const response = await this.fetchImpl(url, { signal, cache: 'no-store', redirect: 'error', credentials: 'omit' });
+    if (!response.ok) throw new Error('room model unavailable');
+    const bytes = await response.arrayBuffer();
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    const digest = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
+    if (signal.aborted || digest !== ref.modelId) throw new Error('invalid room model');
+    return this._parse(bytes, { source: 'host', url, modelId: ref.modelId });
+  }
+
   async _load(candidate) {
     const cached = this.cache.get(candidate.url);
     if (cached) return cached;

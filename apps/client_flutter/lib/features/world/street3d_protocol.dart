@@ -255,6 +255,8 @@ class Street3DResident {
     final label = street3dLabel(this.label);
     return {
       'residentId': record.residentId,
+      if (role == Street3DRole.friend && record.publicVrm != null)
+        'publicVrm': record.publicVrm,
       'spaceId': record.spaceId,
       'x': record.x,
       'y': record.y,

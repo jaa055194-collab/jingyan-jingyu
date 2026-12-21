@@ -1190,8 +1190,11 @@ function onHomePresence(p, ref) {
     .filter((resident) => resident.spaceId === homeSnapshot?.space.spaceId && residentRoles.includes(resident.role))
     .slice(0, config.maxResidents);
   const signature = residents.map((r) => `${r.residentId}|${r.role}|${r.label ?? ''}|${r.x.toFixed(2)}|${r.z.toFixed(2)}|${r.motion}`).join(';');
-  if (signature === homeResidentSignature) return;
-  homeResidentSignature = signature;
+  const projected = JSON.stringify([signature, residents.map(r => r.publicVrm ?? null)]);
+  if (projected === homeResidentSignature) return;
+  homeResidentSignature = projected;
+  vrmRuntime?.residentModels.applyPresence(residents, (ref, signal) =>
+    vrmRuntime.loadRoomModel(ref, signal));
   if (homeSnapshot) homeSnapshot = { ...homeSnapshot, residents };
   applyHomeResidents(residents);
 }

@@ -1,6 +1,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { validatePresence } from '../web/src/protocol.js';
 import { ResidentModels } from '../web/src/resident-models.js';
+
+test('stationary full home-presence clears only the revoked resident', async () => {
+  const slots = new ResidentModels(() => {}, () => {});
+  const resident = id => ({ residentId: id, role: 'friend', spaceId: 'home', x: 1, y: 0, z: 1,
+    publicVrm: { ownerId: id, assetId: 'asset', sha256: 'a'.repeat(64) } });
+  const alice = resident('alice');
+  const bob = resident('bob');
+  const apply = async () => {
+    const frame = validatePresence({ t: 1, residents: [alice, bob] });
+    slots.applyPresence(frame.residents, async ref => ref.ownerId);
+    await Promise.resolve();
+  };
+  await apply();
+  assert.equal(slots.template('alice', 'friend'), 'alice');
+  delete alice.publicVrm;
+  await apply();
+  assert.equal(slots.template('alice', 'friend'), null);
+  assert.equal(slots.template('bob', 'friend'), 'bob');
+});
 
 test('room viewer loses only the revoked friend model and discards late completion', async () => {
   const released = [];

@@ -466,6 +466,10 @@ export function validatePresence(payload) {
       else errors.push(`${at}.updatedAt is not an ISO-8601 time`);
     }
     residents.push({
+      ...(r.role === 'friend' && r.publicVrm?.ownerId === r.residentId &&
+          /^[a-f0-9]{64}$/.test(r.publicVrm.sha256) && typeof r.publicVrm.assetId === 'string'
+        ? { publicVrm: { ownerId: r.residentId, modelId: r.publicVrm.sha256, assetId: r.publicVrm.assetId } }
+        : {}),
       residentId: r.residentId,
       spaceId: r.spaceId,
       x: r.x, y: r.y, z: r.z,

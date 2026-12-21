@@ -14,7 +14,7 @@ export class ResidentModels {
   async update(id, ref, load) {
     const previous = this.entries.get(id);
     const allowed = ref?.ownerId === id && /^[a-f0-9]{64}$/.test(ref?.modelId);
-    if (allowed && previous?.modelId === ref.modelId) return;
+    if (allowed && previous?.modelId === ref.modelId && previous.assetId === ref.assetId) return;
     if (previous) {
       this.entries.delete(id);
       previous.controller.abort();
@@ -24,7 +24,7 @@ export class ResidentModels {
       }
     }
     if (!allowed) return;
-    const entry = { modelId: ref.modelId, controller: new AbortController() };
+    const entry = { modelId: ref.modelId, assetId: ref.assetId, controller: new AbortController() };
     this.entries.set(id, entry);
     let template;
     try {
@@ -39,6 +39,20 @@ export class ResidentModels {
     }
     entry.template = template;
     this.changed(id);
+  }
+
+  applyPresence(residents, load, full = true) {
+    const present = new Set();
+    for (const resident of residents) {
+      const id = resident.residentId;
+      present.add(id);
+      if (!full && !Object.hasOwn(resident, 'publicVrm')) continue;
+      const ref = resident.role === 'friend' ? resident.publicVrm : null;
+      this.update(id, ref, signal => load(ref, signal));
+    }
+    if (full) {
+      for (const id of this.entries.keys()) if (!present.has(id)) this.update(id, null);
+    }
   }
 
   clear() {

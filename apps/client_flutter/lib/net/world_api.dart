@@ -189,6 +189,7 @@ enum WorldPresenceStatus {
 /// and online state); they are parsed only when the host sends them.
 class WorldPresenceRecord {
   const WorldPresenceRecord({
+    this.publicVrm,
     required this.residentId,
     required this.spaceId,
     required this.x,
@@ -225,6 +226,19 @@ class WorldPresenceRecord {
 
   /// v2.1 可选字段：朝向弧度（three.js rotation.y）；旧宿主不发时为 null。
   final double? yaw;
+
+  final Map<String, Object>? publicVrm;
+
+  static Map<String, Object>? _roomModel(Object? raw, String owner) {
+    if (raw is! Map || raw['ownerId'] != owner) return null;
+    final id = raw['assetId'];
+    final digest = raw['sha256'];
+    final size = raw['sizeBytes'];
+    if (id is! String || !VrmPublicLimits.validAssetId(id) ||
+        digest is! String || !VrmPublicLimits.validSha256(digest) ||
+        size is! int || size <= 0 || size > VrmPublicLimits.maxModelBytes) return null;
+    return {'ownerId': owner, 'assetId': id, 'sha256': digest, 'sizeBytes': size};
+  }
 
   static const Set<String> _motions = {'idle', 'walk', 'sit', 'wave'};
   static const Set<String> _locations = {'yard', 'indoor'};
@@ -285,6 +299,7 @@ class WorldPresenceRecord {
       throw const FormatException('Invalid presence');
     }
     return WorldPresenceRecord(
+      publicVrm: _roomModel(value['publicVrm'], residentId),
       residentId: residentId,
       spaceId: spaceId,
       x: x.toDouble(),
