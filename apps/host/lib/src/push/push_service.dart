@@ -273,6 +273,29 @@ class PushService implements PushDeliverySink, MessageAckFollowUps<Tx> {
             );
           }
         }
+        // A vendor token belongs to one app installation at a time. Registering
+        // it under this account/device means any other active binding still
+        // holding the same token is stale — e.g. an offline logout that could
+        // not call DELETE before the next account signed in on the same phone,
+        // or a token refresh that moved to a new device row. Invalidate those
+        // generations and cancel their pending rows; the new binding is never
+        // affected by them.
+        final reassigned = await tx.query(
+          'SELECT account_id,device_id,generation FROM push_device_bindings '
+          'WHERE provider=? AND token_digest=? AND state=\'active\' '
+          'AND NOT (account_id=? AND device_id=?)',
+          [input.provider.wire, digest, accountId, deviceId],
+        );
+        for (final row in reassigned) {
+          await _invalidateBindingRow(
+            tx,
+            row['account_id'] as String,
+            row['device_id'] as String,
+            row['generation'] as int,
+            'token_reassigned',
+            nowMs,
+          );
+        }
         return _bindingViewFromRow(
           (await _bindingRow(tx, accountId, deviceId))!,
         );

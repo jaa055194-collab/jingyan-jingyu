@@ -877,6 +877,69 @@ void main() {
       expect(f.gateway.sent.map((r) => r.token), [_Fixture.peerTabletToken]);
     });
 
+    test('N2-05: registering the same vendor token under another account '
+        'invalidates a stale offline-logout binding and cancels its pending '
+        'rows', () async {
+      final f = await _open(shared, tablet: false);
+      // Peer leaves offline without DELETE: its binding stays active and a
+      // delivery for it is still pending.
+      final pendingMsg = await f.sendMessage(
+        f.ownerBearer,
+        f.directId,
+        '离线登出前',
+        clientMsgId: 'reassign-1',
+      );
+      final pendingId = _messageId(pendingMsg);
+      await f.dispatcher.waitForIdle();
+      expect(
+        (await _deliveriesOf(f, f.peerId, pendingId)).single.state,
+        PushDeliveryState.pending,
+      );
+
+      // Account B (third) signs in on the same phone and registers the same
+      // FCM token. A vendor token belongs to one installation: peer's stale
+      // binding is invalidated and its pending row cancelled; B's binding is
+      // active and unaffected by peer's deliveries.
+      final reassigned = await f.putBinding(f.thirdBearer, _Fixture.peerToken);
+      expect(reassigned.status, 200);
+      final thirdBinding = (reassigned.json! as Map)['binding'] as Map;
+      expect(thirdBinding['accountId'], f.thirdId);
+      expect(thirdBinding['deviceId'], f.thirdDeviceId);
+      expect(thirdBinding['state'], 'active');
+      expect(thirdBinding['generation'], 2);
+
+      final stale = await f.push.currentBinding(f.peerId, f.peerDeviceId);
+      expect(stale!.state, 'invalidated');
+      expect(stale.invalidReason, 'token_reassigned');
+      expect(
+        (await _deliveriesOf(f, f.peerId, pendingId)).single.state,
+        PushDeliveryState.cancelled,
+      );
+      await f.settle();
+      expect(f.gateway.sent, isEmpty, reason: 'the stale delivery is cancelled');
+      final activeThird = await f.push.currentBinding(f.thirdId, f.thirdDeviceId);
+      expect(activeThird!.state, 'active');
+
+      // Peer signs back in with a fresh token: its new binding generation works
+      // again and the new message is pushed to it.
+      final relogin = await _login(shared, f.peerId, 'peer-phone');
+      final back = await f.putBinding(relogin.bearer, 'peer-phone-token');
+      expect(back.status, 200);
+      expect(((back.json! as Map)['binding'] as Map)['state'], 'active');
+      final msg2 = await f.sendMessage(
+        f.ownerBearer,
+        f.directId,
+        '重新登记',
+        clientMsgId: 'reassign-2',
+      );
+      await f.settle();
+      expect(f.gateway.sent.map((r) => r.token), ['peer-phone-token']);
+      final rows = await _deliveriesOf(f, f.peerId, _messageId(msg2));
+      expect(rows, hasLength(1));
+      expect(rows.single.deviceId, relogin.deviceId);
+      expect(rows.single.state, PushDeliveryState.accepted);
+    });
+
     test('N2-07: no push delivery is registered for a seq the recipient has '
         'already read', () async {
       final f = await _open(shared);
