@@ -9,6 +9,7 @@ import '../../net/host_connection.dart';
 import '../../net/world_api.dart';
 import 'home_sync.dart';
 import 'public_vrm_service.dart';
+import 'room_registration.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart' show PublicVrmRef, VrmDownloadCancellation;
 import 'offline_home.dart';
 import 'street3d_protocol.dart';
@@ -333,11 +334,11 @@ class _Street3DScreenState extends State<Street3DScreen>
   final _roomKeys = <String, String>{};
   final _roomReady = <String, String>{};
 
-  int _roomGeneration = 0;
+  final _registration = RoomRegistration();
   final _registeredOwners = <String>{};
 
   void _clearRoomFiles() {
-    _roomGeneration++;
+    _registration.invalidate();
     _registeredOwners.clear();
     for (final token in _roomReads.values) { token.cancel(); }
     _roomReads.clear();
@@ -385,27 +386,19 @@ class _Street3DScreenState extends State<Street3DScreen>
         }
       }());
     }
-    final generation = ++_roomGeneration;
     // Remove withdrawn references immediately, before waiting for native I/O.
     _send(_host.homePresence(_nextT(), residents, readyOwners: _registeredOwners));
-    Future<void> register(int attempt) async {
-      if (!mounted || generation != _roomGeneration) return;
-      try {
-        await surface.roomFiles({
-          for (final digest in _roomReady.values) '$digest.glb': service.roomPath(digest),
-        });
-      } catch (_) {
-        if (attempt < 2) {
-          await Future<void>.delayed(const Duration(milliseconds: 150));
-          await register(attempt + 1);
-        }
-        return;
-      }
-      if (!mounted || generation != _roomGeneration || !identical(surface, _surface)) return;
-      _registeredOwners.addAll(_roomReady.keys);
-      _send(_host.homePresence(_nextT(), residents, readyOwners: _registeredOwners));
-    }
-    unawaited(register(0));
+    final ready = Map<String, String>.of(_roomReady);
+    unawaited(_registration.replace(
+      register: () => surface.roomFiles({
+        for (final digest in ready.values) '$digest.glb': service.roomPath(digest),
+      }),
+      publish: () {
+        if (!mounted || !identical(surface, _surface)) return;
+        _registeredOwners.addAll(ready.keys);
+        _send(_host.homePresence(_nextT(), residents, readyOwners: _registeredOwners));
+      },
+    ));
   }
 
   // ---- R3/W5 交互物 / 固定动作 / 心跳 / 访客内景 / 冷启动恢复 ----------------

@@ -1,0 +1,24 @@
+/// Publishes only the latest native file registration for this room.
+class RoomRegistration {
+  int _generation = 0;
+
+  void invalidate() => _generation++;
+
+  Future<void> replace({
+    required Future<void> Function() register,
+    required void Function() publish,
+    Duration retryDelay = const Duration(milliseconds: 150),
+  }) async {
+    final generation = ++_generation;
+    for (var attempt = 0; attempt < 3 && generation == _generation; attempt++) {
+      try {
+        await register();
+      } catch (_) {
+        if (attempt < 2) await Future<void>.delayed(retryDelay);
+        continue;
+      }
+      if (generation == _generation) publish();
+      return;
+    }
+  }
+}
