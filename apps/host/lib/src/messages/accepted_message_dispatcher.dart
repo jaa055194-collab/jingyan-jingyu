@@ -295,6 +295,12 @@ final class AcceptedMessageDispatcher
         destinations.add(DispatchDestination.observer);
       }
     }
+    // R3/N2: independent push lane. Registered only when a push sink is
+    // composed, so origins that intentionally skip observers (scheduled,
+    // proactive, group AI, Agent write-back) still reach push.
+    if (plan.push && _services?.maybeGet<PushDeliverySink>() != null) {
+      destinations.add(DispatchDestination.push);
+    }
     if (destinations.isEmpty) {
       return const EnqueueReceipt(indexAck: false, eventAck: false);
     }
@@ -618,6 +624,39 @@ WHERE message_id=? AND operation=? AND revision=? AND destination=?
         }
       } catch (_) {
         await _retryDispatch(job, 'event');
+        return;
+      }
+      await _finishDispatch(job);
+      return;
+    }
+
+    if (destination == DispatchDestination.push) {
+      final sink = _services?.maybeGet<PushDeliverySink>();
+      if (sink == null) {
+        await _finishDispatch(job, failureCode: 'push_unavailable');
+        return;
+      }
+      final source = message?.body['source'];
+      try {
+        // Registration only: the sink creates/supersedes/cancels delivery rows
+        // in a short transaction and signals its own gateway executor. Vendor
+        // network I/O never runs on this worker (R3/N2).
+        await sink.onMessageDispatch(
+          PushDispatchEvent(
+            messageId: job.messageId,
+            conversationId: job.conversationId,
+            operation: job.operation,
+            origin: job.origin,
+            revision: job.revision,
+            senderId: message?.senderId,
+            seq: message?.seq,
+            source: source is String ? source : null,
+            kindWire: message?.kind.wire,
+            recalled: message?.body['recalled'] == true,
+          ),
+        );
+      } catch (_) {
+        await _retryDispatch(job, 'push');
         return;
       }
       await _finishDispatch(job);

@@ -54,6 +54,11 @@ class SqliteMessageStore implements MessageStore, MessageTxAppender {
   /// dispatcher; leaving it null preserves the pre-M1 no-follow-up behavior.
   MessageFollowUps<Tx>? followUps;
 
+  /// R3/N2 read-coverage hook: runs inside [ack]'s transaction so deliveries of
+  /// this device covered by the acknowledged seq gain their first read time
+  /// atomically with the ACK.
+  MessageAckFollowUps<Tx>? ackFollowUps;
+
   /// R3/A1 reference index. When wired by the composition root, append, edit
   /// and recall maintain the message's attachment reference in the same
   /// transaction as the message row itself.
@@ -411,6 +416,24 @@ ON CONFLICT(conversation_id, account_id) DO UPDATE SET seq = MAX(message_account
 ''',
           [conversationId, accountId, clamped],
         );
+      }
+      // R3/N2: register the first read time of deliveries covered by this ACK
+      // in the same transaction. Evidence is best effort and never fails the
+      // ACK itself.
+      final hook = ackFollowUps;
+      if (hook != null && accountId != null) {
+        try {
+          await hook.onAckInTransaction(
+            tx,
+            accountId: accountId,
+            deviceId: deviceId,
+            conversationId: conversationId,
+            seq: clamped,
+            at: clock.now().toUtc(),
+          );
+        } catch (_) {
+          // Keep the ACK committed even if timeline bookkeeping fails.
+        }
       }
       return deviceSeq;
     });

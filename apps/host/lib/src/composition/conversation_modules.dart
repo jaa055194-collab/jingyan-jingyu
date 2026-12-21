@@ -21,6 +21,9 @@ import '../messages/sqlite_message_store.dart';
 import '../models/image_generation_friend_grants.dart';
 import '../moments/moments_module.dart';
 import '../moments/moments_service.dart';
+import '../push/push_gateway.dart';
+import '../push/push_module.dart';
+import '../push/push_service.dart';
 import '../references/content_download.dart';
 import '../references/content_ref_backfill.dart';
 import '../references/content_references.dart';
@@ -60,6 +63,8 @@ typedef ConversationInputs = ({
   Future<void> Function(String conversationId, String accountId)
   onMemberRemoved,
   ImageSourceStamperSlot? imageStamper,
+  PushGatewayRegistry? pushGateways,
+  Duration? pushExecutorInterval,
 });
 
 typedef ConversationComposition = ({
@@ -90,6 +95,8 @@ typedef ConversationComposition = ({
   ContentReferenceService references,
   ContentRefBackfillService referenceBackfill,
   LegacySeqGapBackfill seqGapBackfill,
+  PushService pushService,
+  PushModule pushModule,
 });
 
 /// Messages, social and world share real construction edges: conversations read
@@ -253,6 +260,21 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     groupPostingHistoryInTransaction:
         conversations.firstVisibleSeqInTransaction,
   );
+  // R3/N2: system push delivery timeline. The push service is the single writer
+  // for device bindings, per-device deliveries and receipts; it receives the
+  // M1 `push` lane through the host service registry, runs its gateway executor
+  // outside message transactions and records read coverage inside the read ACK
+  // transaction. Without configured vendor gateways every provider resolves to
+  // UnavailablePushGateway (event stream + reconnect diff remain the path).
+  final pushService = PushService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    gateways: inputs.pushGateways ?? PushGatewayRegistry(),
+    visibility: membership.firstVisibleSeqInTransaction,
+    audit: storage.auditLog,
+  );
+  messages.ackFollowUps = pushService;
   references.configure(
     firstVisibleSeqInTransaction: membership.firstVisibleSeqInTransaction,
     canRead: membership.canRead,
@@ -469,5 +491,11 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     references: references,
     referenceBackfill: referenceBackfill,
     seqGapBackfill: seqGapBackfill,
+    pushService: pushService,
+    pushModule: PushModule(
+      service: pushService,
+      executorInterval:
+          inputs.pushExecutorInterval ?? const Duration(milliseconds: 500),
+    ),
   );
 }

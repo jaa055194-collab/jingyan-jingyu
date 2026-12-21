@@ -265,13 +265,18 @@ void main() {
         'FROM message_dispatch_jobs WHERE message_id = ?',
         [rows.single['messageId']],
       );
-      expect(greetingJobs, hasLength(1));
-      expect(greetingJobs.single['destination'], 'event');
-      expect(greetingJobs.single['origin'], 'rule_greeting');
-      expect(greetingJobs.single['operation'], 'append');
-      expect(greetingJobs.single['revision'], 0);
-      expect(greetingJobs.single['state'], 'done');
-      expect(greetingJobs.single['failure_code'], isNull);
+      expect(greetingJobs, hasLength(2));
+      expect(greetingJobs.map((j) => j['destination']).toSet(), {
+        'event',
+        // R3/N2: proactive-channel messages also reach the independent push
+        // destination without re-entering reply observers.
+        'push',
+      });
+      expect(greetingJobs.every((j) => j['origin'] == 'rule_greeting'), isTrue);
+      expect(greetingJobs.every((j) => j['operation'] == 'append'), isTrue);
+      expect(greetingJobs.every((j) => j['revision'] == 0), isTrue);
+      expect(greetingJobs.every((j) => j['state'] == 'done'), isTrue);
+      expect(greetingJobs.every((j) => j['failure_code'] == null), isTrue);
       expect(
         await f.db.query(
           'SELECT * FROM message_search_tokens WHERE message_id = ?',
