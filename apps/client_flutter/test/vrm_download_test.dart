@@ -38,6 +38,11 @@ void main() {
 
   Future<void> handle(HttpRequest request) async {
     final path = request.uri.path;
+    if (request.uri.queryParameters['cancel'] == '1') {
+      request.response.statusCode = 409;
+      await request.response.close();
+      return;
+    }
     paths.add(path);
     final response = request.response;
     try {
@@ -148,7 +153,7 @@ void main() {
       expect(onDisk.toString(), ref.sha256);
       expect(await cacheEntries(), ['${ref.modelId}.glb', 'index.json']);
 
-      // Re-enter from a fresh service over the same cache: verified hash, no HTTP.
+      // Re-entry requires a single authorization probe before local reuse.
       final reentered = PublicVrmService(
         accountId: 'me',
         api: WorldPublicVrmApi(WorldApi(connection)),
@@ -156,7 +161,8 @@ void main() {
       );
       final second = await reentered.resolveFriend(ref);
       expect(second.kind, PublicVrmResolutionKind.cached);
-      expect(paths.length, chunks);
+      expect(paths.length, chunks + 1);
+      expect(paths.last, paths.first);
 
       if (sizeMiB == 64) {
         final growth = peakRss - baselineRss;

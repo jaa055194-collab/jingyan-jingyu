@@ -19,6 +19,24 @@ class WorldPublicVrmApi implements PublicVrmHostApi {
   WorldPublicVrmApi(this.world);
 
   final WorldApi world;
+  final _transfers = Expando<String>();
+  static int _nextTransfer = 0;
+
+  void beginTransfer(VrmDownloadCancellation token) {
+    _transfers[token] = '${DateTime.now().microsecondsSinceEpoch}-${_nextTransfer++}';
+  }
+
+  Future<void> release(PublicVrmRef ref, VrmDownloadCancellation token) async {
+    final transfer = _transfers[token];
+    if (transfer == null) return;
+    _transfers[token] = null;
+    try {
+      await world.downloadPublicVrmChunk(ownerId: ref.ownerId, assetId: ref.assetId,
+          index: 0, transfer: transfer, cancel: true);
+    } catch (_) {
+      // A closed transfer returns conflict. Lost requests expire at the host.
+    }
+  }
 
   @override
   Future<void> createAsset({required String assetId, String? displayName}) async {
@@ -60,6 +78,7 @@ class WorldPublicVrmApi implements PublicVrmHostApi {
     VrmDownloadCancellation? cancellation,
   }) =>
       world.downloadPublicVrmChunk(
+        transfer: cancellation == null ? null : _transfers[cancellation],
         ownerId: ref.ownerId,
         assetId: ref.assetId,
         index: index,

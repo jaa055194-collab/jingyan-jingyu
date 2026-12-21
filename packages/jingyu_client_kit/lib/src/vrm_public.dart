@@ -395,6 +395,13 @@ abstract interface class VrmAssetUploadApi {
   });
 }
 
+/// 上传中止能力（可选）：取消/失败时通知宿主删除草稿与残片，释放预占。
+///
+/// 宿主收到中止后，迟到到达的分片或完成回包只会得到 notFound，不会发布半成品。
+abstract interface class VrmAssetAbortApi {
+  Future<void> abortAsset(String assetId);
+}
+
 /// 好友下载 API（由 client_flutter 的 WorldApi 实现）。
 abstract interface class VrmDownloadApi {
   /// 仅本人/好友可取；非好友/拉黑/private 返回 null（宿主 404）。
@@ -626,7 +633,11 @@ class VrmAssetUploader {
       cancellation?.throwIfCancelled();
       onAttempt(attempt);
       try {
-        return await action();
+        final value = await action();
+        // 取消在请求在途时生效：结果返回后立即按取消处理，避免"取消后迟到
+        // 回包"继续推进完成/发布。
+        cancellation?.throwIfCancelled();
+        return value;
       } on VrmUploadException catch (error) {
         last = error;
         if (error.failure == VrmUploadFailure.cancelled) rethrow;
@@ -915,6 +926,16 @@ class PublicVrmCache {
     return victims.length;
   }
 
+  /// 清空全部受控缓存（换号/恢复默认形象时使用）。
+  Future<int> removeAll() async {
+    await load();
+    final victims = _index.keys.toList();
+    for (final modelId in victims) {
+      await remove(modelId);
+    }
+    return victims.length;
+  }
+
   Future<void> _evict({String? keep}) async {
     if (totalBytes <= maxBytes) return;
     final sorted = _index.values.toList()..sort((a, b) => a.lastUsed.compareTo(b.lastUsed));
@@ -952,6 +973,7 @@ class PublicVrmResolver {
     required this.downloader,
     this.chunkDownloader,
     this.blacklistedOwners = const <String>{},
+    this.isRevoked,
   });
 
   final PublicVrmCache cache;
@@ -961,6 +983,12 @@ class PublicVrmResolver {
   final VrmChunkDownloadApi? chunkDownloader;
   final Set<String> blacklistedOwners;
 
+  /// 额外的撤权判定（解除好友/好友开关关闭等）。命中时不得使用缓存、不得发起
+  /// 下载，进行中的读取要中止并丢弃迟到结果。
+  final bool Function(String ownerId)? isRevoked;
+
+  bool _revoked(PublicVrmRef ref) => isRevoked?.call(ref.ownerId) ?? false;
+
   Future<PublicVrmResolution> resolve(
     PublicVrmRef ref, {
     VrmDownloadCancellation? cancellation,
@@ -968,6 +996,10 @@ class PublicVrmResolver {
   }) async {
     if (blacklistedOwners.contains(ref.ownerId)) {
       return PublicVrmResolution(kind: PublicVrmResolutionKind.blocked, ref: ref, reason: 'blocked');
+    }
+    if (_revoked(ref)) {
+      await cache.removeOwner(ref.ownerId);
+      return PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, ref: ref, reason: 'revoked');
     }
     if (ref.sizeBytes <= 0 || !VrmPublicLimits.validSha256(ref.sha256)) {
       return const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'invalid-ref');
@@ -1010,6 +1042,7 @@ class PublicVrmResolver {
         var received = 0;
         while (received < ref.sizeBytes) {
           cancellation?.throwIfCancelled();
+          if (_revoked(ref)) throw const _RevokedAccess();
           final offset = index * chunkBytes;
           final remaining = ref.sizeBytes - offset;
           final expectedLength = remaining < chunkBytes ? remaining : chunkBytes;
@@ -1022,6 +1055,8 @@ class PublicVrmResolver {
             }
             rethrow;
           }
+          // 迟到的分块回包：读取期间被撤权就丢弃，不写入临时缓存。
+          if (_revoked(ref)) throw const _RevokedAccess();
           if (chunk.offset != offset ||
               chunk.bytes.length != expectedLength ||
               chunk.totalBytes != ref.sizeBytes) {
@@ -1044,6 +1079,11 @@ class PublicVrmResolver {
           ));
         }
       });
+      if (_revoked(ref)) {
+        // 提交缓存与撤权竞态：撤权后不得留下可命中的受控缓存。
+        await cache.remove(ref.modelId);
+        return PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, ref: ref, reason: 'revoked');
+      }
       return switch (result) {
         VrmCachePutResult.stored =>
           PublicVrmResolution(kind: PublicVrmResolutionKind.downloaded, modelId: ref.modelId, ref: ref),
@@ -1056,8 +1096,15 @@ class PublicVrmResolver {
       };
     } on _ChunkRouteUnavailable {
       return null;
+    } on _RevokedAccess {
+      await cache.remove(ref.modelId);
+      return PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, ref: ref, reason: 'revoked');
     } on VrmDownloadException catch (error) {
       if (error.failure == VrmDownloadFailure.cancelled) {
+        if (_revoked(ref)) {
+          await cache.remove(ref.modelId);
+          return PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, ref: ref, reason: 'revoked');
+        }
         return const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'cancelled');
       }
       return PublicVrmResolution(
@@ -1077,10 +1124,17 @@ class PublicVrmResolver {
     PublicVrmRef ref,
     void Function(VrmDownloadProgress progress)? onProgress,
   ) async {
+    if (_revoked(ref)) {
+      return PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, ref: ref, reason: 'revoked');
+    }
     try {
       final bytes = await downloader.downloadAsset(ref: ref);
       if (bytes == null) {
         return const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'not-friend');
+      }
+      if (_revoked(ref)) {
+        await cache.removeOwner(ref.ownerId);
+        return PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, ref: ref, reason: 'revoked');
       }
       if (bytes.length != ref.sizeBytes || vrmSha256Hex(bytes) != ref.sha256) {
         return const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'hash-mismatch');
@@ -1088,6 +1142,10 @@ class PublicVrmResolver {
       final stored = await cache.put(ref: ref, bytes: bytes);
       if (!stored) {
         return const PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, reason: 'hash-mismatch');
+      }
+      if (_revoked(ref)) {
+        await cache.removeOwner(ref.ownerId);
+        return PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, ref: ref, reason: 'revoked');
       }
       onProgress?.call(VrmDownloadProgress(
         receivedBytes: bytes.length,
@@ -1108,6 +1166,11 @@ class PublicVrmResolver {
 /// 宿主没有分块路由/资产不可见：由调用方决定是否按小文件预算回退旧协议。
 class _ChunkRouteUnavailable implements Exception {
   const _ChunkRouteUnavailable();
+}
+
+/// 读取期间撤权：中止回写并丢弃迟到结果。
+class _RevokedAccess implements Exception {
+  const _RevokedAccess();
 }
 
 /// 收集分块 sha256 转换的最终摘要。

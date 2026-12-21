@@ -109,7 +109,10 @@ class DeveloperSettingsScreen extends StatelessWidget {
                         );
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => WorldStatusScreen(load: load),
+                      builder: (_) => WorldStatusScreen(
+                        load: load,
+                        publicVrmService: runtime is ClientRuntime ? runtime.publicVrm : null,
+                      ),
                     ),
                   );
                 },

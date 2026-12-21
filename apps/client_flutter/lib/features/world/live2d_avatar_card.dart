@@ -145,6 +145,7 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
   bool _vrmHasModel = false;
   bool? _vrmCollapsed;
   String? _publicVrmStatus;
+  VrmDownloadCancellation? _publicDownload;
 
   /// The card is collapsed by default while the VRM track has no enabled
   /// model, so an unconfigured account keeps the compact chat layout.
@@ -172,11 +173,14 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
   }
 
   Future<void> _resolvePublicVrm() async {
+    _publicDownload?.cancel();
+    _publicDownload = null;
     final ref = widget.publicVrmRef;
     final service = widget.publicVrmService;
     if (ref == null || service == null) return;
-    final resolution = await service.resolveFriend(ref);
-    if (!mounted) return;
+    final request = _publicDownload = VrmDownloadCancellation();
+    final resolution = await service.resolveFriend(ref, cancellation: request);
+    if (!mounted || request.isCancelled) return;
     setState(() {
       _publicVrmStatus = switch (resolution.kind) {
         PublicVrmResolutionKind.cached => '好友公开 VRM（已缓存，sha256 已校验）',
@@ -215,7 +219,10 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
         unawaited(_resolveVrmModel());
       });
     }
-    if (oldWidget.publicVrmRef?.assetId != widget.publicVrmRef?.assetId) {
+    if (oldWidget.publicVrmService != widget.publicVrmService ||
+        oldWidget.publicVrmRef?.ownerId != widget.publicVrmRef?.ownerId ||
+        oldWidget.publicVrmRef?.sha256 != widget.publicVrmRef?.sha256 ||
+        oldWidget.publicVrmRef?.assetId != widget.publicVrmRef?.assetId) {
       _publicVrmStatus = null;
       unawaited(_resolvePublicVrm());
     }
@@ -223,6 +230,7 @@ class _Live2DAvatarCardState extends State<Live2DAvatarCard> {
 
   @override
   void dispose() {
+    _publicDownload?.cancel();
     _playback?.changes.removeListener(_onPlaybackChanged);
     _swapGate.cancel();
     _modeController.removeListener(_onModeChanged);

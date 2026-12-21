@@ -22,14 +22,24 @@ class VrmAssetModule extends HostModule {
     VrmAssetStore? store,
     this.policy,
     this.clock = const SystemClock(),
+    this.quota = const VrmAssetQuota(),
   }) : _store = store ?? InMemoryVrmAssetStore() {
-    _service = VrmAssetService(store: _store, policy: policy ?? _NoopPolicy(), clock: clock);
+    _service = VrmAssetService(
+      store: _store,
+      policy: policy ?? _NoopPolicy(),
+      clock: clock,
+      quota: quota,
+    );
   }
 
   final VrmAssetStore _store;
   final VisitAccessPolicy? policy;
   final Clock clock;
+  final VrmAssetQuota quota;
   late final VrmAssetService _service;
+
+  /// 最近一次启动回收的报告（未启动/尚未回收时为空）。
+  VrmRecoveryReport? lastRecovery;
 
   @override
   String get name => 'vrm';
@@ -40,6 +50,13 @@ class VrmAssetModule extends HostModule {
   @override
   Future<void> configure(HostServices services) async {
     services.provide<VrmAssetStore>(_store, owner: name);
+  }
+
+  @override
+  Future<void> start() async {
+    // 启动回收：过期上传残片、孤儿文件，以及落地字节与索引不一致的条目。
+    final result = await _service.recover();
+    lastRecovery = result.valueOrNull;
   }
 
   @override
@@ -215,6 +232,8 @@ class VrmAssetModule extends HostModule {
     final ownerId = request.query['owner'] ?? '';
     if (ownerId.isEmpty) return _bad();
     final result = await _service.downloadChunk(
+      transfer: request.query['transfer'],
+      cancel: request.query['cancel'] == '1',
       viewerId: principal.accountId,
       ownerId: ownerId,
       assetId: assetId,

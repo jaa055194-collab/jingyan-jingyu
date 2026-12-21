@@ -433,7 +433,7 @@ export class VrmRuntime {
     try {
       return await promise;
     } catch (e) {
-      this.cache.delete(candidate.url);
+      if (this.cache.get(candidate.url) === promise) this.cache.delete(candidate.url);
       throw e;
     }
   }
@@ -443,7 +443,17 @@ export class VrmRuntime {
    * when the host named one, that model too. Never throws; failures land in the status.
    */
   async configure(config) {
+    if (this.disposed) return this.status();
     const seq = ++this.seq;
+    this.hostTemplate = null;
+    for (const [url, pending] of this.cache) {
+      if (url === this.defaultUrl) continue;
+      this.cache.delete(url);
+      // Status listeners detach the previous residents in a microtask.
+      pending.then(template => queueMicrotask(() => {
+        try { VRMUtils.deepDispose(template.vrm.scene); } catch (e) { this.warn(errorText(e)); }
+      }), () => {});
+    }
     this.config = { enabled: config?.enabled !== false, url: config?.url ?? null, modelId: config?.modelId ?? null };
     if (!this.config.enabled) {
       this._setState({ state: 'disabled', source: null, modelId: null, reason: null });
@@ -475,7 +485,7 @@ export class VrmRuntime {
     if (seq !== this.seq) return this.status();
     this.defaultTemplate = defaultTemplate;
     this.hostTemplate = hostTemplate;
-    this._setState({ state: 'ready', source: this.config.url ? 'host' : 'default', modelId: hostTemplate?.modelId ?? null, reason });
+    this._setState({ state: 'ready', source: hostTemplate ? 'host' : 'default', modelId: hostTemplate?.modelId ?? null, reason });
     return this.status();
   }
 
@@ -505,6 +515,7 @@ export class VrmRuntime {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.seq += 1;
     this.instances = 0;
     for (const template of [this.defaultTemplate, this.hostTemplate]) {
       if (!template) continue;

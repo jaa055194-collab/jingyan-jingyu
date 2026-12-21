@@ -479,6 +479,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
       store: SqliteVrmAssetStore(
         database: storage.database,
         rootDirectory: Directory('${inputs.dataDir}/vrm'),
+        clock: clock,
       ),
       policy: DatabaseVisitAccessPolicy(database: storage.database),
       clock: clock,

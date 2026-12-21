@@ -211,9 +211,17 @@ void main() {
     expect(entries, ['${ref.modelId}.glb', 'index.json']);
     expect((await File.fromUri(cache.uri.resolve('${ref.modelId}.glb')).readAsBytes()), bytes);
 
-    // Re-enter: cache hit is verified by streaming, no more chunk requests.
+    // Re-entry checks permission with one chunk, then verifies local bytes.
     final second = await service.resolveFriend(ref);
     expect(second.kind, PublicVrmResolutionKind.cached);
-    expect(host.chunkRequests, 2);
+    expect(host.chunkRequests, 3);
+    expect(await service.reconcileFriends([]), 1);
+    expect((await service.resolveFriend(ref)).ready, isFalse);
+    await service.reconcileFriends(['friend-1']);
+    expect((await service.resolveFriend(ref)).ready, isTrue);
+    host.downloads.clear();
+    expect(await serviceWith(host, temp).reconcileFriends(['friend-1']), 1);
+    expect((await serviceWith(host, temp).resolveFriend(ref)).ready, isFalse);
+    expect(await File.fromUri(cache.uri.resolve('${ref.modelId}.glb')).exists(), isFalse);
   });
 }

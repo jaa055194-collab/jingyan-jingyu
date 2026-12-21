@@ -2748,6 +2748,8 @@ class WorldApi {
   /// 每收到数据就重置的空闲超时（[vrmChunkIdleTimeout]），收到一半卡住会被判定
   /// 超时；取消会中止底层请求/流订阅。
   Future<VrmDownloadChunk> downloadPublicVrmChunk({
+    String? transfer,
+    bool cancel = false,
     required String ownerId,
     required String assetId,
     required int index,
@@ -2772,7 +2774,7 @@ class WorldApi {
         Routes.vrmAssetChunks
             .replaceFirst('{assetId}', Uri.encodeComponent(assetId))
             .replaceFirst('{index}', '$index'),
-        query: {'owner': ownerId},
+        query: {'owner': ownerId, if (transfer != null) 'transfer': transfer, if (cancel) 'cancel': '1'},
         maxResponseBytes: VrmPublicLimits.chunkBytes,
         idleTimeout: vrmChunkIdleTimeout,
         cancellation: stop,

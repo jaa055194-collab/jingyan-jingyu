@@ -51,6 +51,8 @@ import '../net/chat_pins_api.dart';
 import '../net/favorites_api.dart';
 import '../net/flash_photo_api.dart';
 import '../net/friends_api.dart';
+import '../features/world/public_vrm_api.dart';
+import '../features/world/public_vrm_service.dart';
 import '../net/host_connection.dart';
 import '../net/image_generation_api.dart';
 import '../net/group_api.dart';
@@ -128,6 +130,23 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   final native = NativePlatform();
   final authenticator = AccountAuthenticator();
   late Directory _dataRoot;
+  PublicVrmService? _publicVrm;
+  HostConnection? _vrmConnection;
+
+  PublicVrmService? get publicVrm {
+    final owner = connectedAccountId;
+    final session = connection;
+    if (owner == null || session == null) return null;
+    if (_vrmConnection != session || _publicVrm?.accountId != owner) {
+      _vrmConnection = session;
+      _publicVrm = PublicVrmService(
+        accountId: owner,
+        api: WorldPublicVrmApi(WorldApi(session)),
+        cacheDir: Directory('${_dataRoot.path}/public-vrm/${_peerKey(owner)}'),
+      );
+    }
+    return _publicVrm;
+  }
   bool _dataRootReady = false;
 
   /// Android stores device-local account/guest/settings state in the existing
@@ -5193,9 +5212,12 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final Map<String, String> next = Map<String, String>.of(_peerNames);
     var changed = false;
     try {
-      for (final FriendContact row in await FriendsApi(
-        sessionConnection,
-      ).list()) {
+      final contacts = await FriendsApi(sessionConnection).list();
+      if (!_canSync(generation, epoch)) return;
+      await publicVrm?.reconcileFriends(contacts
+          .where((row) => row.state == FriendState.friends)
+          .map((row) => row.accountId));
+      for (final FriendContact row in contacts) {
         final String name = normalizePeerName(row.displayName);
         if (name.isNotEmpty && next[row.accountId] != name) {
           next[row.accountId] = name;
