@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../http_server.dart' show maxJsonBodyBytes;
+import '../lifecycle/attachment_reclaim.dart';
 import '../lifecycle/chat_history_export_source.dart';
 import '../lifecycle/cleanup.dart';
 import '../lifecycle/departure.dart';
@@ -21,6 +22,7 @@ import '../lifecycle/volume_disk_probe.dart';
 import '../messages/attachments.dart';
 import '../storage/message_seq_deletions.dart';
 import '../messages/sqlite_message_store.dart';
+import '../references/content_download.dart';
 import '../references/content_references.dart';
 import '../social/combined_membership.dart';
 import '../social/conversation_service.dart';
@@ -37,6 +39,7 @@ typedef LifecycleInputs = ({
   CombinedMembership membership,
   ContentReferenceService references,
   AttachmentService attachments,
+  ContentDownloadService downloads,
 });
 
 LifecycleModule composeLifecycle(LifecycleInputs inputs) {
@@ -56,6 +59,18 @@ LifecycleModule composeLifecycle(LifecycleInputs inputs) {
     store: SqliteQuotaStore(database: storage.database, clock: clock),
     ledger: quotaLedger,
   );
+  // R3/A4-2: expiry, holds, reclaim claims and physical deletion. The same
+  // instance is the A1 read/bind gate, the A2 download hold registry and the
+  // daily cleanup queue's reclaim step.
+  final reclaim = AttachmentReclaimService(
+    database: storage.database,
+    mediaDir: mediaDir,
+    clock: clock,
+    audit: storage.auditLog,
+    quota: quotaLedger,
+  );
+  inputs.references.lifecycleGate = reclaim;
+  inputs.downloads.holds = reclaim;
   final chatSource = ChatHistoryExportSource(
     listConversationIds: (owner) async {
       final groups = (await inputs.conversations.list(owner)).value;
@@ -80,6 +95,7 @@ LifecycleModule composeLifecycle(LifecycleInputs inputs) {
       cipher: storage.cipher,
       mediaDir: '${inputs.dataDir}/media',
       references: inputs.references,
+      reclaim: reclaim,
     ),
   );
   return LifecycleModule(
@@ -91,6 +107,7 @@ LifecycleModule composeLifecycle(LifecycleInputs inputs) {
       store: SqliteCleanupStore(database: storage.database, clock: clock),
       clock: clock,
       audit: storage.auditLog,
+      reclaim: reclaim,
     ),
     importService: ImportService(newId: _randomImportId),
     importSink: SqliteImportSink(

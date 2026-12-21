@@ -582,6 +582,18 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
                     _cleanupRows(_cleanupPreview!.expiring),
                     const Text('当前持有的可过期媒体：'),
                     _cleanupRows(_cleanupPreview!.totalHeld),
+                    if (_cleanupPreview!.items.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        '即将到期 / 已到期条目（到期前可在本页「导出」；到期后读取停止，原消息保留占位）：',
+                      ),
+                      for (final item in _cleanupPreview!.items)
+                        Text(
+                          '${_cleanupKindLabel(item.kind)} · ${_bytes(item.sizeBytes)} · '
+                          '${item.state == 'expired' ? '已到期' : '剩余 ${item.daysLeft} 天'}',
+                          key: Key('expiring-${item.attachmentId}'),
+                        ),
+                    ],
                   ],
                   OutlinedButton(
                     key: const Key('cleanup-preview-refresh'),

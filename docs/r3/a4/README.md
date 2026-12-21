@@ -118,3 +118,43 @@ reconcile（LifecycleModule.start / 按需）→ 释放过期预占、标 aborte
 - 下载/导出/生成中的持有、90 天到期与物理回收、注销/退群差异属 PR2（A4-2）。
 - 旧 `lifecycleUploadPreview/Commit` 路由保留兼容但当前客户端不再使用；真实上传走 `/attachments/uploads`。
 - 客户端 UI 的 Before/After 截图见 `apps/client_flutter/evidence/r3/batch2/A4/`。
+
+## PR2（A4-2）交付范围
+
+- 视频/语音按对象创建时间 **90 天到期**；到期立即停止普通读取（A1 读取闸门按对象年龄即时判定，不依赖每日任务是否已跑），仍可见的消息保留「媒体已过期清理（可重新上传）」占位。
+- **提前 7 天提醒**（只发一次）并提供导出；清理预览新增即将到期/已到期条目。
+- **导出保护**：导出开始时为当前未到期对象登记有界持有（默认 1 小时），到期前取得持有的导出可在有界期限内完成（交付前复查其他访问权限）；到期后关闭新导出申请。
+- **持有**：`reclaim_holds`（upload/download/export/generation）；下载分块读取登记 2 分钟持有、流结束释放；生成持有提供公开 API（当前生成路径只产新对象，回收不会触及未提交对象；上传中的对象由 `quota_reservations` 表达）。
+- **回收权**：`active → expired/pending_reclaim → deleting → deleted`；worker 在同一 SQLite 写事务内复查有效引用与持有并领取回收权（唯一凭据+代次+租约）；A1 新增/替换 active 引用与领取互斥（`AttachmentNotBindable`）。
+- **真实删除**：文件删除在事务外执行；成功后同事务写回执（`reclaim_receipts`，按对象唯一）、更新状态、把引用标 `deleted`、删除 `attachments` 行并扣减配额。
+- **中断恢复**：重启/再次运行发现 `deleting` 且租约过期可接管；文件仍在则续删，已消失则补记回执；重复执行只记一次回执、只扣一次配额。
+- **注销/退群**：退群只改成员授权（引用仍在 → 对象保留）；注销（离开）只清理独占对象，仍被群文件/群相册/动态等合法来源 active 引用的共享对象保留，其余对象同事务把引用标 `deleted` 后删除行与 blob；离开后重算该账号配额缓存。
+- 每日 03:30 单队列复用 `CleanupService.run()`，补启动漏跑检查（当天 03:30 已过且未运行则立即补跑）。
+
+### 数据模型（迁移 1327，`lifecycle/reclaim_migrations.dart`）
+
+`attachment_lifecycle(attachment_id, owner, kind, state, expires_at, reminded_at, reason)`、
+`reclaim_holds(attachment_id, holder_kind, holder_id, expires_at)`、
+`reclaim_claims(attachment_id, claim_token, generation, status, lease_expires_at)`、
+`reclaim_receipts(attachment_id UNIQUE, owner, kind, bytes, reason, claim_token, file_deleted)`。
+到期/回收状态不写入 `content_refs.state`（不改 1312 的 CHECK），A1 通过 `ContentReferenceService.lifecycleGate` 端口读取。
+
+### A1 / A2 钩子
+
+- `ContentReferenceService._evaluateRef`：附件行存在后先问闸门；`expired`（除带有效导出持有的 `purpose=export`）、`deleting`、`content_missing` 一律拒绝（统一 `notFound` + 私有 reason code）。
+- `ContentReferenceService.putRefInTransaction`：仅当写入会**新绑定或替换** active 引用时校验可绑定；撤回/替换/幂等重索引不受影响。
+- `ContentDownloadService`：解析通过后登记下载持有，流结束释放。
+
+### 验收对照（PR2）
+
+| 验收点 | 测试 |
+| --- | --- |
+| 到期停止读取、回收删除 blob/行/引用、写回执与占位、扣减配额 | `test/attachment_reclaim_test.dart`「到期与提醒」 |
+| 7 天提醒只一次、预览条目 | 同上 |
+| 刚到期导出（已取得持有可完成、到期后新导出不可读）、持有阻止回收 | 「持有与导出保护」 |
+| 最后引用撤回遇新引用（恢复可用 / 领取后绑定被拒）、到期对象不可绑定 | 「回收权与新引用互斥」 |
+| 删除中断、租约接管、回执与配额只记一次 | 「删除中断恢复」 |
+| 退群只改授权（引用仍在不回收）、未引用上传不回收 | 「退群与引用保留」 |
+| 旧清理/预览/生命周期路由与 A1/A2 回归 | `cleanup_*`、`lifecycle_*`、`content_references_test`、`content_download_http_test` 等 |
+| 客户端即将到期/已到期条目与导出提示 | `test/backup_quota_actions_test.dart` |
+

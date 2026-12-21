@@ -533,4 +533,93 @@ void main() {
     expect(find.byKey(const Key('cleanup-execution-gap')).evaluate().length, 1);
     expect(find.textContaining('宿主未提供清理 HTTP 接口'), findsOneWidget);
   });
+
+  testWidgets('R3/A4 expiring and expired items are listed with export hint', (
+    tester,
+  ) async {
+    final api = _FakeApi()
+      ..preview = LifecycleCleanupPreview.fromJson({
+        'dayKey': '2026-12-21',
+        'remindSoon': {'video': 1, 'voice': 0},
+        'expiring': {'video': 1, 'voice': 0},
+        'totalHeld': {'video': 2, 'voice': 0},
+        'items': [
+          {
+            'attachmentId': 'att-1',
+            'kind': 'video',
+            'sizeBytes': 12 * 1024 * 1024,
+            'createdAt': '2026-09-27T00:00:00.000Z',
+            'expiresAt': '2026-12-26T00:00:00.000Z',
+            'daysLeft': 5,
+            'state': 'remind',
+            'reminded': false,
+          },
+          {
+            'attachmentId': 'att-2',
+            'kind': 'video',
+            'sizeBytes': 3 * 1024 * 1024,
+            'createdAt': '2026-09-01T00:00:00.000Z',
+            'expiresAt': '2026-11-30T00:00:00.000Z',
+            'daysLeft': -21,
+            'state': 'expired',
+            'reminded': true,
+          },
+        ],
+      });
+    await pump(tester, api);
+    await ensureVisible(tester, 'expiring-att-1');
+    expect(find.textContaining('视频 · 12.0 MiB · 剩余 5 天'), findsOneWidget);
+    expect(find.textContaining('视频 · 3.0 MiB · 已到期'), findsOneWidget);
+    expect(find.textContaining('到期前可在本页「导出」'), findsOneWidget);
+  });
+
+  test('cleanup preview accepts legacy and R3/A4 payloads, rejects malformed items', () {
+    final legacy = {
+      'dayKey': '2026-12-21',
+      'remindSoon': {'video': 0, 'voice': 0},
+      'expiring': {'video': 0, 'voice': 0},
+      'totalHeld': {'video': 0, 'voice': 0},
+    };
+    expect(LifecycleCleanupPreview.fromJson(legacy).items, isEmpty);
+    final extended = {
+      ...legacy,
+      'items': [
+        {
+          'attachmentId': 'att-1',
+          'kind': 'voice',
+          'sizeBytes': 10,
+          'createdAt': '2026-09-27T00:00:00.000Z',
+          'expiresAt': '2026-12-26T00:00:00.000Z',
+          'daysLeft': 5,
+          'state': 'remind',
+          'reminded': false,
+        },
+      ],
+    };
+    final parsed = LifecycleCleanupPreview.fromJson(extended);
+    expect(parsed.items, hasLength(1));
+    expect(parsed.items.single.state, 'remind');
+    expect(
+      () => LifecycleCleanupPreview.fromJson({...extended, 'items': 'none'}),
+      throwsFormatException,
+    );
+    expect(
+      () => LifecycleCleanupPreview.fromJson({
+        ...extended,
+        'items': [
+          {
+            'attachmentId': 'att-1',
+            'kind': 'audio',
+            'sizeBytes': 10,
+            'createdAt': 'x',
+            'expiresAt': 'y',
+            'daysLeft': 5,
+            'state': 'remind',
+            'reminded': false,
+          },
+        ],
+      }),
+      throwsFormatException,
+    );
+  });
 }

@@ -127,6 +127,15 @@ abstract interface class ExportAttachmentContent {
   );
 }
 
+/// R3/A4-2 导出冻结范围持有：导出开始时为当前未到期对象登记有界持有，
+/// 结束时释放。到期前取得持有的导出可在有界期限内完成；到期后不再取得新持有。
+abstract interface class ExportAttachmentHolds {
+  /// Returns the holder id to release, or null when holds are unavailable.
+  Future<String?> beginAttachmentHold(String ownerAccountId);
+
+  Future<void> endAttachmentHold(String ownerAccountId, String holderId);
+}
+
 /// 内存数据源：测试与框架示例使用。
 class InMemoryExportSource implements ExportSource, ExportDomainPresence {
   Map<String, Object?>? _persona;
@@ -287,11 +296,23 @@ class ExportService {
       return err(FailureCode.invalidArgument, '账号标识不能为空');
     }
 
+    final holds = _source is ExportAttachmentHolds
+        ? _source as ExportAttachmentHolds
+        : null;
+    String? holderId;
     try {
+      holderId = await holds?.beginAttachmentHold(ownerAccountId);
       return Ok(await _buildBundle(ownerAccountId));
     } catch (_) {
       // Source and serialization errors may include private storage data.
       return err(FailureCode.internal, 'Could not build export');
+    } finally {
+      final active = holderId;
+      if (holds != null && active != null) {
+        try {
+          await holds.endAttachmentHold(ownerAccountId, active);
+        } catch (_) {}
+      }
     }
   }
 
