@@ -19,6 +19,12 @@ test('stationary room actor swaps, releases and rejects late grants', async () =
   const released = [];
   const slots = new ResidentModels(id => scene.rebuildHomeActor(id), value => released.push(value));
   const scene = {
+    validateHome: home => ({ home, errors: [] }),
+    clearHome() { slots.clear(); actors.clear(); scene.homeResidentSignature = ''; },
+    resetHomeMilestones() {}, markMilestone() {}, startPerfSegment() {}, noteActionApplied() {},
+    setStreetVisible() {}, interiorManifest: null, flags: {}, frameHome() {}, updateHint() {},
+    buildHome: () => ({ group: { add() {} } }), stage: { scene: { add() {} } },
+    addHomeActors() { scene.applyHomeResidents(scene.homeSnapshot.residents); },
     homeActors: actors, homeSnapshot: null, sceneMode: 'home', homeResidentSignature: '',
     home: { group: { add() {} } }, interior: null, counts: {}, config: { maxResidents: 8 },
     validatePresence, reportErrors(errors) { assert.deepEqual(errors, []); }, requestRender() {},
@@ -28,15 +34,14 @@ test('stationary room actor swaps, releases and rejects late grants', async () =
         update(position) { this.position = position; }, dispose() { this.disposed = true; } };
     },
   };
-  const names = ['placeHomeResident', 'rebuildHomeActor', 'syncRoomModels', 'applyHomeResidents', 'onHomePresence'];
+  const names = ['onHome', 'placeHomeResident', 'rebuildHomeActor', 'syncRoomModels', 'applyHomeResidents', 'onHomePresence'];
   runInNewContext(names.map(handler).join('\n'), scene);
   const alice = { residentId: 'alice', spaceId: 'room', role: 'friend', x: 1, y: 0, z: 2 };
   const bob = { ...alice, residentId: 'bob' };
   const ref = { ownerId: 'alice', assetId: 'm', sha256: 'a'.repeat(64) };
   const send = model => scene.onHomePresence({ t: 1, residents: [{ ...alice, publicVrm: model }, bob] });
-  scene.homeSnapshot = { visitor: true, space: { spaceId: 'room' }, residents: [alice, bob] };
-  scene.syncRoomModels(scene.homeSnapshot.residents);
-  scene.applyHomeResidents(scene.homeSnapshot.residents);
+  const enter = () => scene.onHome({ visitor: true, space: { spaceId: 'room' }, residents: [alice, bob] });
+  enter();
   const bystander = actors.get('bob');
   const original = actors.get('alice');
   assert.equal(original.model, 'default');
@@ -58,4 +63,16 @@ test('stationary room actor swaps, releases and rejects late grants', async () =
   assert.equal(actors.get('alice').model, 'default');
   assert.equal(actors.get('bob'), bystander);
   assert.deepEqual(released, ['custom', 'late']);
+  enter();
+  send(ref);
+  pending.shift()('restored');
+  await new Promise(resolve => setImmediate(resolve));
+  const restored = actors.get('alice');
+  assert.equal(restored.model, 'restored');
+  send({ ...ref, sha256: 'b'.repeat(64) });
+  assert.equal(restored.disposed, true);
+  assert.equal(actors.get('alice').model, 'default');
+  pending.shift()('next');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(actors.get('alice').model, 'next');
 });
