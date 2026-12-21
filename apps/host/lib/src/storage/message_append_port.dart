@@ -81,6 +81,11 @@ abstract final class MessageOrigin {
   /// Agent final answer / synchronized DSH question written back to chat.
   static const agent = 'agent';
 
+  /// Owner↔AI direct final reply written by the reply observer. It keeps the
+  /// existing real-time publish semantics and registers the push destination,
+  /// but never re-enters reply observers (R3/N2). Stored as ASCII.
+  static const ownerAiReply = 'owner_ai_reply';
+
   /// Edit, recall or delete of an already stored message.
   static const revision = 'revision';
 
@@ -91,8 +96,62 @@ abstract final class MessageOrigin {
     scheduled,
     groupAi,
     agent,
+    ownerAiReply,
     revision,
   };
+}
+
+/// Post-commit M1 push destination event (R3/N2).
+///
+/// The accepted-message dispatcher has already revalidated the effective
+/// revision; a stale append never reaches the sink. `senderId`, `seq`,
+/// `source` and `kindWire` are null when the message row no longer exists
+/// (hard delete).
+class PushDispatchEvent {
+  const PushDispatchEvent({
+    required this.messageId,
+    required this.conversationId,
+    required this.operation,
+    required this.origin,
+    required this.revision,
+    this.senderId,
+    this.seq,
+    this.source,
+    this.kindWire,
+    this.recalled = false,
+  });
+
+  final String messageId;
+  final String conversationId;
+  final String operation;
+  final String origin;
+  final int revision;
+  final String? senderId;
+  final int? seq;
+  final String? source;
+  final String? kindWire;
+  final bool recalled;
+}
+
+/// M1 destination sink resolved from the host service registry. The push
+/// module provides it; the dispatcher registers the `push` lane only when a
+/// sink is composed, so tests and custom module lists without push keep their
+/// existing destination sets.
+abstract interface class PushDeliverySink {
+  Future<void> onMessageDispatch(PushDispatchEvent event);
+}
+
+/// Read-ACK coverage hook, called inside `SqliteMessageStore.ack()`'s
+/// transaction so the read timepoint shares the ACK commit (R3/N2).
+abstract interface class MessageAckFollowUps<T> {
+  Future<void> onAckInTransaction(
+    T tx, {
+    required String accountId,
+    required String deviceId,
+    required String conversationId,
+    required int seq,
+    required DateTime at,
+  });
 }
 
 /// Operations recorded in the dispatch key `(message, operation, revision,

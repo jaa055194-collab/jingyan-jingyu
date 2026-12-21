@@ -8,6 +8,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
 import 'src/accounts/db_authenticator.dart';
+import 'src/accounts/password_hasher.dart';
 import 'src/agent/agent_event_bus.dart';
 import 'src/agent/agent_mcp_allowlist.dart';
 import 'src/security/guarded_http.dart';
@@ -35,6 +36,7 @@ import 'src/composition/document_delivery_service.dart';
 import 'src/composition/owner_history_context_adapter.dart';
 import 'src/composition/platform_modules.dart';
 import 'src/composition/voice_modules.dart';
+import 'src/push/push_gateway.dart';
 
 import 'src/storage/image_vision_ports.dart';
 import 'src/config.dart';
@@ -71,6 +73,11 @@ export 'src/ai/life/life_service.dart';
 export 'src/audit/audit_log.dart';
 export 'src/accounts/accounts_module.dart';
 export 'src/accounts/db_authenticator.dart';
+export 'src/accounts/password_hasher.dart';
+export 'src/push/push_gateway.dart';
+export 'src/push/push_migrations.dart';
+export 'src/push/push_module.dart';
+export 'src/push/push_service.dart';
 export 'src/agent/agent_broker.dart';
 export 'src/agent/agent_event_bus.dart';
 export 'src/agent/agent_mcp_allowlist.dart';
@@ -178,6 +185,9 @@ List<HostModule> defaultModules(
   DoubaoVoiceVendorConfig? voiceVendor,
   MessageEventPublisher? eventPublisher,
   AgentMcpAllowlist agentMcpAllowlist = const AgentMcpAllowlist.empty(),
+  PushGatewayRegistry? pushGateways,
+  Duration? pushExecutorInterval,
+  PasswordHasher? passwordHasher,
 }) {
   final vendor = prepareVoice(voiceVendor);
 
@@ -189,6 +199,7 @@ List<HostModule> defaultModules(
     clock: clock,
     migrations: defaultMigrationPlan(),
     onAccountRevoked: (accountId) => voiceRooms.revokeAccount(accountId),
+    hasher: passwordHasher,
   ));
   // 图片接受戳晚于消息模块装配：先建槽位，图片模块就绪后回填。
   final imageStamperSlot = ImageSourceStamperSlot();
@@ -202,6 +213,8 @@ List<HostModule> defaultModules(
       accountId: accountId,
     ),
     imageStamper: imageStamperSlot,
+    pushGateways: pushGateways,
+    pushExecutorInterval: pushExecutorInterval,
   ));
   final models = composeModels(
     (
@@ -456,6 +469,9 @@ List<HostModule> defaultModules(
     DocumentModule(agent.documents),
     // R3/D2：发送至会话的单独审批与文件交付（流式 >512KiB、首分享 v2、G4b 去重）。
     DocumentDeliveryModule(documentDelivery),
+    // R3/N2：系统推送设备绑定、投递时间线与 M1 推送分发目的地，追加在末尾，
+    // 不改既有模块顺序。
+    conversation.pushModule,
   ];
 }
 

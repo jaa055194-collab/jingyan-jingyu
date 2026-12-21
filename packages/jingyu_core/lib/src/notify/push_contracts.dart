@@ -617,6 +617,8 @@ class PushDeliveryTimeline {
     required this.messageId,
     required this.seq,
     required this.attempts,
+    this.deviceId = '',
+    this.bindingGeneration = 0,
     this.acceptedAt,
     this.hintReceivedAt,
     this.receivedAt,
@@ -639,6 +641,12 @@ class PushDeliveryTimeline {
   final String messageId;
   final int seq;
   final int attempts;
+
+  /// Recipient device of this delivery row (own-account only) and the binding
+  /// generation it was sent under. `0` marks a sync-path delivery recorded
+  /// while the device had no push binding.
+  final String deviceId;
+  final int bindingGeneration;
   final int? acceptedAt;
   final int? hintReceivedAt;
   final int? receivedAt;
@@ -665,6 +673,8 @@ class PushDeliveryTimeline {
     'messageId': messageId,
     'seq': seq,
     'attempts': attempts,
+    'deviceId': deviceId,
+    'bindingGeneration': bindingGeneration,
     'acceptedAt': _iso(acceptedAt),
     'hintReceivedAt': _iso(hintReceivedAt),
     'receivedAt': _iso(receivedAt),
