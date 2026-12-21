@@ -313,18 +313,22 @@ final class SqliteVrmAssetStore implements VrmAssetStore {
   @override
   Future<Result<void>> delete(String ownerId, String assetId) =>
       _serialized('$ownerId/$assetId', () async {
-        final refs = await database.query(
-          '''SELECT 1 FROM world_avatar_active a
-             JOIN world_avatars v USING(owner_id, device_id, avatar_id)
-             JOIN vrm_assets m ON m.owner_id = v.owner_id AND m.sha256 = v.model_id
-             WHERE m.owner_id = ? AND m.asset_id = ? AND v.kind = 'vrm' LIMIT 1''',
-          [ownerId, assetId],
-        );
-        if (refs.isNotEmpty) return err(FailureCode.conflict, 'avatar in use');
-        await database.query(
-          'DELETE FROM vrm_assets WHERE owner_id = ? AND asset_id = ?',
-          [ownerId, assetId],
-        );
+        final removed = await database.transaction((tx) async {
+          final refs = await tx.query(
+            '''SELECT 1 FROM world_avatar_active a
+               JOIN world_avatars v USING(owner_id, device_id, avatar_id)
+               JOIN vrm_assets m ON m.owner_id = v.owner_id AND m.sha256 = v.model_id
+               WHERE m.owner_id = ? AND m.asset_id = ? AND v.kind = 'vrm' LIMIT 1''',
+            [ownerId, assetId],
+          );
+          if (refs.isNotEmpty) return false;
+          await tx.query(
+            'DELETE FROM vrm_assets WHERE owner_id = ? AND asset_id = ?',
+            [ownerId, assetId],
+          );
+          return true;
+        });
+        if (!removed) return err(FailureCode.conflict, 'avatar in use');
         await _deleteQuietly(_partFile(ownerId, assetId));
         await _deleteQuietly(_finalFile(ownerId, assetId));
         return const Ok(null);

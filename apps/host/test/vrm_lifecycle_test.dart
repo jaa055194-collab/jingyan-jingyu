@@ -16,6 +16,8 @@ import 'package:jingyu_host/src/world/presence.dart';
 import 'package:jingyu_host/src/world/sqlite_vrm_asset_store.dart';
 import 'package:jingyu_host/src/world/vrm_assets.dart';
 import 'package:jingyu_host/src/world/vrm_module.dart';
+import 'package:jingyu_host/src/world/avatars.dart';
+import 'package:jingyu_host/src/world/sqlite_avatar_registry.dart';
 import 'package:jingyu_host/src/world/world_migrations.dart';
 import 'package:test/test.dart';
 
@@ -742,6 +744,37 @@ void main() {
   });
 
   group('好友可见性与撤权', () {
+    test('activation and deletion serialize in either order', () async {
+      final clock = FakeClock(DateTime.utc(2026, 12, 21));
+      final fx = await _Disk.open(clock: clock);
+      addTearDown(fx.dispose);
+      final store = fx.openStore();
+      final registry = SqliteAvatarRegistry(database: fx.db, clock: clock);
+      final service = VrmAssetService(store: store, policy: _Policy(), clock: clock);
+      final data = _bytes(128);
+      for (final owner in ['owner_a', 'owner_b']) {
+        await _uploadComplete(service, ownerId: owner, assetId: 'm', data: data);
+        final profile = (await registry.register(ownerId: owner, deviceId: 'device',
+            kind: AvatarKind.vrm, modelId: _sha(data))).value;
+        Future<Result<AvatarProfile>> enable() => registry.enable(ownerId: owner,
+            deviceId: 'device', avatarId: profile.avatarId, expectedRevision: 1);
+        if (owner == 'owner_a') {
+          final activation = enable();
+          final deletion = service.delete(owner, 'm');
+          expect((await activation).isOk, isTrue);
+          expect((await deletion).isErr, isTrue);
+          expect((await store.readBytes(owner, 'm')).valueOrNull, data);
+        } else {
+          expect((await service.delete(owner, 'm')).isOk, isTrue);
+          expect((await enable()).isErr, isTrue);
+          await service.delete(owner, 'm');
+          await service.recover();
+          expect((await fx.openStore().ownerBytes(owner)).value, 0);
+          expect((await registry.active(owner, 'device')).isErr, isTrue);
+        }
+      }
+    });
+
     test('abort draft is idempotent and preserves a completed asset', () async {
       final clock = FakeClock(DateTime.utc(2026, 12, 21));
       final fx = await _Disk.open(clock: clock);
