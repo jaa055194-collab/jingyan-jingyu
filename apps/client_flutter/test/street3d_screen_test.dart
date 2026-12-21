@@ -1,6 +1,9 @@
 import 'dart:async';
-import 'dart:io' show File, Platform, Socket, InternetAddress;
+import 'dart:io' show Directory, File, Platform, Socket, InternetAddress;
 import 'dart:convert';
+import 'dart:typed_data';
+import 'package:client_flutter/features/world/public_vrm_service.dart';
+import 'public_vrm_service_test.dart' show FakePublicHost;
 
 import 'package:client_flutter/features/world/home_sync.dart';
 import 'package:client_flutter/features/world/offline_home.dart';
@@ -694,6 +697,38 @@ class _EmptyHomePersistence implements ClientPersistence {
   }
 }
 
+class _DelayedChunks extends FakePublicHost {
+  final started = Completer<void>();
+  final aborted = Completer<void>();
+  final release = Completer<void>();
+  final indexes = <int>[];
+
+  @override
+  Future<VrmDownloadChunk> downloadChunk({
+    required PublicVrmRef ref,
+    required int index,
+    VrmDownloadCancellation? cancellation,
+  }) async {
+    indexes.add(index);
+    final response = await super.downloadChunk(ref: ref, index: index);
+    if (!started.isCompleted) {
+      cancellation!.addAbortListener(() => aborted.complete());
+      started.complete();
+      // Deliver even after cancellation to exercise a late transport callback.
+      await release.future;
+    }
+    return response;
+  }
+}
+
+class _RoomSurface extends _Surface implements RoomFileSurface {
+  Map<String, String> registered = {};
+  @override
+  Future<void> roomFiles(Map<String, String> files) async {
+    registered = files;
+  }
+}
+
 class _Surface implements Street3DSurface {
   // Synchronous, so a test's page message is handled before its next pump.
   final _page = StreamController<String>.broadcast(sync: true);
@@ -771,6 +806,7 @@ class _ViewState extends State<_View> {
 class _Harness {
   _Harness(
     this.source, {
+    this.publicVrm,
     this.android = true,
     this.homeRepository,
     this.quality = street3dDefaultQuality,
@@ -779,6 +815,7 @@ class _Harness {
   });
 
   final _Source? source;
+  final PublicVrmService? publicVrm;
   final bool android;
   final OfflineHomeRepository? homeRepository;
   final Street3DQuality quality;
@@ -789,13 +826,14 @@ class _Harness {
   Widget app() => MaterialApp(
     home: Street3DScreen(
       source: source,
+      publicVrm: publicVrm,
       homeRepository: homeRepository,
       quality: quality,
       captureStats: captureStats,
       telemetry: telemetry,
       surfaceBuilder: android
           ? (context, onCreated) => _View(onCreated, () {
-              final surface = _Surface();
+              final surface = publicVrm == null ? _Surface() : _RoomSurface();
               surfaces.add(surface);
               return surface;
             })
@@ -1619,7 +1657,23 @@ void main() {
       await receive();
       final source = sourceWithEntry(doors: const [], epoch: frames.first['payload']['epoch'] as String);
       source.street.people['owner_b'] = const Street3DPerson('Owner', Street3DRole.friend);
-      final page = await _Harness(source).connect(tester);
+      final dir = Directory.systemTemp.createTempSync('w7-read-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final bytes = Uint8List(VrmPublicLimits.chunkBytes + 1)..fillRange(0, VrmPublicLimits.chunkBytes + 1, 7);
+      final chunks = _DelayedChunks()
+        ..serveChunks = true
+        ..downloads['asset'] = bytes;
+      final service = PublicVrmService(accountId: 'guest1', api: chunks, cacheDir: dir);
+      final file = File(service.roomPath(vrmSha256Hex(bytes)));
+      final page = await _Harness(source, publicVrm: service).connect(tester) as _RoomSurface;
+      Future<void> until(bool Function() done) async {
+        final watch = Stopwatch()..start();
+        while (!done()) {
+          if (watch.elapsed > limit) fail('room event timeout: ${chunks.indexes}');
+          await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+          await tester.pump();
+        }
+      }
       page.say('enter-home', {'spaceId': 'alice'});
       await settle(tester);
       Future<void> deliver(int index) async {
@@ -1637,21 +1691,44 @@ void main() {
       Object? reference() => (page.payloads('home-presence').last['residents'] as List)
           .firstWhere((row) => row['residentId'] == 'owner_b')['publicVrm'];
       await deliver(0);
-      expect(reference(), isNotNull);
-      socket.writeln('visible');
+      await until(() => chunks.started.isCompleted);
+      expect(reference(), isNull);
+      socket.writeln('downloading');
       await receive();
       await deliver(1);
+      expect(chunks.aborted.isCompleted, isTrue);
+      chunks.release.complete();
+      await until(() => dir.listSync().every((entry) => !entry.path.endsWith('.part')));
+      await settle(tester);
+      expect(chunks.indexes, [0]);
+      expect(file.existsSync(), isFalse);
+      expect(page.registered, isEmpty);
       expect(reference(), isNull);
-      await deliver(0);
-      expect(reference(), isNull);
-      socket.writeln('revoked');
-      await receive();
-      await deliver(2);
-      expect(reference(), isNull);
-      socket.writeln('still-hidden');
-      await receive();
-      await deliver(3);
-      expect(reference(), isNotNull);
+      for (final offset in [0, 3]) {
+        await deliver(offset);
+        expect(reference(), isNull);
+        socket.writeln('revoked');
+        await receive();
+        await deliver(offset + 2);
+        expect(reference(), isNull);
+        expect(chunks.indexes, offset == 0 ? [0] : [0, 0, 1]);
+        expect(file.existsSync(), isFalse);
+        socket.writeln('still-hidden');
+        await receive();
+        await deliver(offset + 3);
+        await until(() => reference() != null);
+        expect(page.registered.values, contains(file.path));
+        expect(file.existsSync(), isTrue);
+        if (offset == 0) {
+          socket.writeln('visible');
+          await receive();
+          await deliver(4);
+          expect(reference(), isNull);
+          expect(page.registered, isEmpty);
+          await until(() => !file.existsSync());
+        }
+      }
+      expect(chunks.indexes, [0, 0, 1, 0, 1]);
       socket.writeln('restored');
 
       await tester.pumpWidget(const SizedBox());

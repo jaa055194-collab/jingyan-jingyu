@@ -522,11 +522,15 @@ void main() {
       final store = SqliteVrmAssetStore(database: db, rootDirectory: Directory.fromUri(root.uri.resolve('vrm')), clock: f.clock);
       final service = VrmAssetService(store: store, policy: DatabaseVisitAccessPolicy(database: db), clock: f.clock);
       final registry = SqliteAvatarRegistry(database: db, clock: f.clock);
-      final data = [1, 2, 3];
+      final live = Platform.environment['W7_LIVE'] == '1';
+      final data = live ? List.filled(VrmAssetLimits.chunkBytes + 1, 7) : [1, 2, 3];
       final digest = sha256.convert(data).toString();
       await service.create(ownerId: _home, assetId: 'asset');
-      await service.uploadChunk(ownerId: _home, assetId: 'asset', index: 0, bytes: data);
-      expect((await service.complete(ownerId: _home, assetId: 'asset', sha256: digest, sizeBytes: 3)).isOk, isTrue);
+      await service.uploadChunk(ownerId: _home, assetId: 'asset', index: 0, bytes: live ? data.sublist(0, VrmAssetLimits.chunkBytes) : data);
+      if (live) {
+        await service.uploadChunk(ownerId: _home, assetId: 'asset', index: 1, bytes: [7]);
+      }
+      expect((await service.complete(ownerId: _home, assetId: 'asset', sha256: digest, sizeBytes: data.length)).isOk, isTrue);
       final profile = (await registry.register(ownerId: _home, deviceId: 'owner-phone', kind: AvatarKind.vrm, modelId: digest)).value;
       expect((await registry.enable(ownerId: _home, deviceId: 'owner-phone', avatarId: profile.avatarId, expectedRevision: 1)).isOk, isTrue);
       f.sync.roomModel = (viewer, resident) => registry.roomModel(service, viewer, resident);
@@ -549,7 +553,7 @@ void main() {
       await f.sync.tick();
       expect(model('guest1'), isNotNull);
       expect(model('guest2'), isNull);
-      if (Platform.environment['W7_LIVE'] == '1') {
+      if (live) {
         final accounts = _TestAccounts();
         final router = Router();
         mountFriendshipRoutes(router, db: db, clock: f.clock,
@@ -595,21 +599,23 @@ void main() {
           expect((await f.call('POST', f.subscribePath(_home), principal: _guest, body: {})).status, 200);
         }
         await subscribe();
-        await ack('visible');
-        await mutate('POST', Routes.friendBlock);
-        await f.sync.tick();
-        await ack('revoked');
-        await mutate('DELETE', Routes.friendBlock);
-        await subscribe();
-        await ack('still-hidden');
-        await mutate('POST', Routes.friendRequest, guest: true);
-        await mutate('POST', Routes.friendAccept);
-        await f.sync.tick();
+        for (final stage in ['downloading', 'visible']) {
+          await ack(stage);
+          await mutate('POST', Routes.friendBlock);
+          await f.sync.tick();
+          await ack('revoked');
+          await mutate('DELETE', Routes.friendBlock);
+          await subscribe();
+          await ack('still-hidden');
+          await mutate('POST', Routes.friendRequest, guest: true);
+          await mutate('POST', Routes.friendAccept);
+          await f.sync.tick();
+        }
         await ack('restored');
         socket.destroy();
         expect(await child.exitCode.timeout(limit), 0);
         expect(model('guest2'), isNull);
-        expect((await store.ownerBytes(_home)).value, 3);
+        expect((await store.ownerBytes(_home)).value, data.length);
         return;
       }
       final captures = <Map<String, dynamic>>[];
