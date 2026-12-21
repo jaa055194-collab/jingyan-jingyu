@@ -9,12 +9,25 @@ import 'package:jingyu_core/jingyu_core.dart';
 
 import '../storage/database.dart';
 import 'avatars.dart';
+import 'vrm_assets.dart';
 
 class SqliteAvatarRegistry implements AvatarRegistry {
   SqliteAvatarRegistry({
     required this.database,
     this.clock = const SystemClock(),
   });
+
+  Future<Map<String, Object>?> roomModel(VrmAssetService assets, String viewer, String resident) async {
+        final rows = await database.query(
+          '''SELECT DISTINCT v.model_id FROM world_avatar_active a
+             JOIN world_avatars v USING(owner_id, device_id, avatar_id)
+             WHERE v.owner_id = ? AND v.kind = 'vrm' LIMIT 2''',
+          [resident],
+        );
+        if (rows.length != 1) return null;
+        return assets.roomModel(viewerId: viewer, ownerId: resident,
+            activeModelId: rows.single['model_id'] as String);
+  }
 
   final Database database;
   final Clock clock;

@@ -5,6 +5,16 @@
 /// 用捕获 `WorldFrameSink` 校验实际下发的 `world.snapshot` 帧。
 library;
 
+import 'dart:io';
+import 'package:crypto/crypto.dart';
+import 'package:jingyu_host/src/storage/sqlite_database.dart';
+import 'package:jingyu_host/src/composition/migration_plan.dart';
+import 'package:jingyu_host/src/world/avatars.dart';
+import 'package:jingyu_host/src/world/database_visit_access_policy.dart';
+import 'package:jingyu_host/src/world/sqlite_avatar_registry.dart';
+import 'package:jingyu_host/src/world/sqlite_vrm_asset_store.dart';
+import 'package:jingyu_host/src/world/vrm_assets.dart';
+
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/world/home_sync.dart';
 import 'package:jingyu_host/src/world/interior_manifest.dart';
@@ -450,6 +460,69 @@ void main() {
         body: {},
       );
       expect(entered.status, 200);
+    });
+
+    test('SQLite viewers receive isolated indoor grants across resubscription', () async {
+      final root = await Directory.systemTemp.createTemp('w7-room-');
+      final db = await SqliteDatabase.open('${root.path}/db.sqlite', migrations: defaultMigrationPlan());
+      addTearDown(() async {
+        await db.close();
+        await root.delete(recursive: true);
+      });
+  Future<void> seedAccount(String id, {String kind = 'human'}) async {
+    await db.execute(
+      'INSERT INTO account(id, display_name, kind, is_admin, disabled, '
+      'password_hash, failed_passwords, locked_until) '
+      'VALUES (?, ?, ?, 0, 0, ?, 0, 0)',
+      [id, id, kind, kind == 'human' ? 'hash' : null],
+    );
+  }
+
+  Future<void> seedFriendship(String a, String b) async {
+    final pair = a.compareTo(b) < 0 ? [a, b] : [b, a];
+    await db.execute(
+      'INSERT INTO friendships(account_low, account_high, created_at) '
+      'VALUES (?, ?, 1)',
+      pair,
+    );
+  }
+
+      for (final id in [_home, 'guest1', 'guest2']) {
+        await seedAccount(id);
+      }
+      await seedFriendship(_home, 'guest1');
+      final store = SqliteVrmAssetStore(database: db, rootDirectory: Directory.fromUri(root.uri.resolve('vrm')), clock: f.clock);
+      final service = VrmAssetService(store: store, policy: DatabaseVisitAccessPolicy(database: db), clock: f.clock);
+      final registry = SqliteAvatarRegistry(database: db, clock: f.clock);
+      final data = [1, 2, 3];
+      final digest = sha256.convert(data).toString();
+      await service.create(ownerId: _home, assetId: 'asset');
+      await service.uploadChunk(ownerId: _home, assetId: 'asset', index: 0, bytes: data);
+      expect((await service.complete(ownerId: _home, assetId: 'asset', sha256: digest, sizeBytes: 3)).isOk, isTrue);
+      final profile = (await registry.register(ownerId: _home, deviceId: 'owner-phone', kind: AvatarKind.vrm, modelId: digest)).value;
+      expect((await registry.enable(ownerId: _home, deviceId: 'owner-phone', avatarId: profile.avatarId, expectedRevision: 1)).isOk, isTrue);
+      f.sync.roomModel = (viewer, resident) => registry.roomModel(service, viewer, resident);
+      await f.registerGuest('guest2');
+      const other = Principal(accountId: 'guest2', deviceId: 'guest2-phone');
+      for (final guest in [_guest, other]) {
+        await f.visit(guest.accountId, VisitLocation.indoor);
+        expect((await f.call('POST', f.enterPath(_home), principal: guest, body: {})).status, 200);
+      }
+      Object? model(String viewer) => f.sink.snapshots(viewer, _home, home: true).last.residents.firstWhere((r) => r['residentId'] == _home)['publicVrm'];
+      await f.sync.tick();
+      expect(model('guest1'), containsPair('sha256', digest));
+      expect(model('guest2'), isNull);
+      await service.setVisibility(_home, 'asset', VrmVisibility.private);
+      await f.sync.tick();
+      expect(model('guest1'), isNull);
+      expect((await f.call('POST', f.subscribePath(_home), principal: _guest, body: {})).status, 200);
+      expect(model('guest1'), isNull);
+      await service.setVisibility(_home, 'asset', VrmVisibility.friends);
+      await f.sync.tick();
+      expect(model('guest1'), isNotNull);
+      expect(model('guest2'), isNull);
+      expect((await store.ownerBytes(_home)).value, 3);
+      expect((await store.readBytes(_home, 'asset')).valueOrNull, data);
     });
 
     test('stationary indoor viewer loses model on next full frame', () async {

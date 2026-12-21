@@ -412,6 +412,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     messages: messagesModule,
     clock: clock,
   );
+  final avatars = SqliteAvatarRegistry(database: storage.database, clock: clock);
   final vrm = VrmAssetModule(
     store: SqliteVrmAssetStore(
       database: storage.database,
@@ -462,22 +463,12 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
       imageBytes: momentImageBytes,
     ),
     worldModule: WorldModule(
-      roomModel: (viewer, resident) async {
-        final rows = await storage.database.query(
-          '''SELECT DISTINCT v.model_id FROM world_avatar_active a
-             JOIN world_avatars v USING(owner_id, device_id, avatar_id)
-             WHERE v.owner_id = ? AND v.kind = 'vrm' LIMIT 2''',
-          [resident],
-        );
-        if (rows.length != 1) return null;
-        return vrm.assets.roomModel(viewerId: viewer, ownerId: resident,
-            activeModelId: rows.single['model_id'] as String);
-      },
+      roomModel: (viewer, resident) => avatars.roomModel(vrm.assets, viewer, resident),
       layouts: worldLayouts,
       presence: presence,
       journeys: journeys,
       actions: actionService,
-      avatars: SqliteAvatarRegistry(database: storage.database, clock: clock),
+      avatars: avatars,
       // R3/W3：门状态 SQLite 持久化（world_doors，迁移 912），与 journeys 共享
       // 同一仓库；宿主启动/重启由 WorldModule.start 调 loadPersisted 载入，
       // revision 跨重启单调。
