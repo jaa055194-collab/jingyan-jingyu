@@ -3,6 +3,18 @@ import 'package:client_flutter/features/world/room_registration.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('exhausted native registration clears access without publishing', () async {
+    var attempts = 0;
+    var cleared = false;
+    await RoomRegistration().replace(
+      register: () async { attempts++; throw StateError('transport'); },
+      publish: () => fail('published before registration'),
+      retryDelay: Duration.zero,
+      onExhausted: () async { cleared = true; },
+    );
+    expect(attempts, 3);
+    expect(cleared, isTrue);
+  });
   test('roomFiles waits for registration and drops revoked completions', () async {
     final gate = RoomRegistration();
     final native = Completer<void>();

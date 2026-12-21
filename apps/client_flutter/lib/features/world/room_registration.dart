@@ -7,6 +7,7 @@ class RoomRegistration {
   Future<void> replace({
     required Future<void> Function() register,
     required void Function() publish,
+    Future<void> Function()? onExhausted,
     Duration retryDelay = const Duration(milliseconds: 150),
   }) async {
     final generation = ++_generation;
@@ -14,7 +15,12 @@ class RoomRegistration {
       try {
         await register();
       } catch (_) {
-        if (attempt < 2) await Future<void>.delayed(retryDelay);
+        if (generation != _generation) return;
+        if (attempt == 2) {
+          await onExhausted?.call();
+          return;
+        }
+        await Future<void>.delayed(retryDelay);
         continue;
       }
       if (generation == _generation) publish();

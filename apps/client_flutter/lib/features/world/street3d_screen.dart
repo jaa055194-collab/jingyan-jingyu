@@ -363,6 +363,7 @@ class _Street3DScreenState extends State<Street3DScreen>
     for (final id in _roomKeys.keys.toList()) {
       if (_roomKeys[id] == keys[id]) continue;
       _roomReads.remove(id)?.cancel();
+      if (!keys.containsKey(id)) unawaited(service.purgeRoomOwner(id));
       _roomKeys.remove(id);
       _roomReady.remove(id);
       _registeredOwners.remove(id);
@@ -390,6 +391,15 @@ class _Street3DScreenState extends State<Street3DScreen>
     _send(_host.homePresence(_nextT(), residents, readyOwners: _registeredOwners));
     final ready = Map<String, String>.of(_roomReady);
     unawaited(_registration.replace(
+      onExhausted: () async {
+        _registeredOwners.clear();
+        _send(_host.homePresence(_nextT(), residents, readyOwners: const {}));
+        try {
+          await surface.roomFiles({});
+        } catch (_) {
+          if (mounted && identical(surface, _surface)) _surface?.dispose();
+        }
+      },
       register: () => surface.roomFiles({
         for (final digest in ready.values) '$digest.glb': service.roomPath(digest),
       }),

@@ -294,6 +294,14 @@ class PublicVrmService {
   }
 
   /// 拉黑 owner：永不请求其模型，取消在途读取并清理受控缓存。
+  Future<int> purgeRoomOwner(String ownerId) async {
+    if (ownerId == accountId) return 0;
+    for (final token in _activeDownloads[ownerId]?.toList() ?? const <VrmDownloadCancellation>[]) {
+      token.cancel();
+    }
+    return _cache.removeOwner(ownerId);
+  }
+
   Future<int> blockOwner(String ownerId) =>
       revokeFriend(ownerId, blocked: true);
 
