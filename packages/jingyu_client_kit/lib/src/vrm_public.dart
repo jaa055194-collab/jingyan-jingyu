@@ -615,6 +615,7 @@ class VrmAssetUploader {
       () => api.completeAsset(assetId: assetId, sha256: hash, sizeBytes: bytes.length),
       cancellation,
       (attempt) => report(VrmUploadPhase.completing, attempt),
+      committedReceipt: true,
     );
     if (asset.sha256 != hash || asset.sizeBytes != bytes.length) {
       throw const VrmUploadException(VrmUploadFailure.shaMismatch);
@@ -626,17 +627,19 @@ class VrmAssetUploader {
   Future<T> _retry<T>(
     Future<T> Function() action,
     VrmUploadCancellation? cancellation,
-    void Function(int attempt) onAttempt,
-  ) async {
+    void Function(int attempt) onAttempt, {
+    bool committedReceipt = false,
+  }) async {
     VrmUploadException? last;
     for (var attempt = 1; attempt <= maxAttempts; attempt++) {
       cancellation?.throwIfCancelled();
       onAttempt(attempt);
+      cancellation?.throwIfCancelled();
       try {
         final value = await action();
         // 取消在请求在途时生效：结果返回后立即按取消处理，避免"取消后迟到
         // 回包"继续推进完成/发布。
-        cancellation?.throwIfCancelled();
+        if (!committedReceipt) cancellation?.throwIfCancelled();
         return value;
       } on VrmUploadException catch (error) {
         last = error;

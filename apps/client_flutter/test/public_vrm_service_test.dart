@@ -8,6 +8,7 @@ import 'package:client_flutter/features/world/public_vrm_api.dart';
 import 'package:client_flutter/features/world/public_vrm_service.dart';
 
 class FakePublicHost implements PublicVrmHostApi {
+  void Function()? onPublished;
   final Map<String, List<List<int>>> chunks = <String, List<List<int>>>{};
   final Map<String, VrmPublicAsset> completed = <String, VrmPublicAsset>{};
   final Map<String, String?> names = <String, String?>{};
@@ -40,6 +41,7 @@ class FakePublicHost implements PublicVrmHostApi {
       displayName: names[assetId],
     );
     completed[assetId] = asset;
+    onPublished?.call();
     return asset;
   }
 
@@ -97,6 +99,19 @@ PublicVrmService serviceWith(FakePublicHost host, Directory temp) => PublicVrmSe
     );
 
 void main() {
+  test('committed receipt wins cancellation during response delivery', () async {
+    final token = VrmUploadCancellation();
+    final host = FakePublicHost()..onPublished = token.cancel;
+    final temp = await Directory.systemTemp.createTemp('receipt-race');
+    addTearDown(() => temp.delete(recursive: true));
+    final data = Uint8List.fromList([1, 2, 3]);
+    final result = await serviceWith(host, temp).upload(
+      bytes: data, assetId: vrmSha256Hex(data), cancellation: token,
+    );
+    expect(host.completed[result.assetId], result);
+    expect(host.deleted, isEmpty);
+  });
+
   test('upload splits into chunks and returns a sha256-addressed asset', () async {
     final host = FakePublicHost();
     final temp = await Directory.systemTemp.createTemp('vrm-e8-test');
