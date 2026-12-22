@@ -721,6 +721,28 @@ class _DelayedChunks extends FakePublicHost {
   }
 }
 
+class _CountingVrmService extends PublicVrmService {
+  _CountingVrmService({
+    required super.accountId,
+    required super.api,
+    required super.cacheDir,
+  });
+  int resolves = 0;
+  @override
+  Future<PublicVrmResolution> resolveFriend(
+    PublicVrmRef ref, {
+    VrmDownloadCancellation? cancellation,
+    void Function(VrmDownloadProgress progress)? onProgress,
+  }) {
+    resolves++;
+    return super.resolveFriend(
+      ref,
+      cancellation: cancellation,
+      onProgress: onProgress,
+    );
+  }
+}
+
 class _RoomSurface extends _Surface implements RoomFileSurface {
   Map<String, String> registered = {};
   @override
@@ -1852,9 +1874,12 @@ void main() {
       expect(outageRetries, greaterThanOrEqualTo(2), reason: 'bounded retries while offline');
       expect(outageRetries, lessThanOrEqualTo(8), reason: 'retry budget is bounded');
       expect(page.registered, isEmpty, reason: 'still hidden while offline');
-      // Recovery: the host answers again, a fresh frame arrives, and the same
-      // reference revalidates.
+      // Recovery: the host answers again and a valid reconnect happens (the
+      // stream drops and a fresh snapshot arrives); the same reference
+      // revalidates under a fresh budget.
       host.outage = null;
+      source.homeSync.onConnectionLost();
+      await settle(tester);
       source.homeSync.acceptSnapshot(_homeSnapshot(
         seq: 7,
         residents: [resident()],
@@ -1903,6 +1928,299 @@ void main() {
       expect(reference(), isNull);
       expect(file.existsSync(), isFalse);
       expect(page.registered, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
+    testWidgets('revoked room model never gets a new resolve or recursion', (tester) async {
+      final source = sourceWithEntry(doors: const [], epoch: 'ep1');
+      source.street.people['friend'] = const Street3DPerson('Friend', Street3DRole.friend);
+      final dir = Directory.systemTemp.createTempSync('w7-deny-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final bytes = Uint8List(VrmPublicLimits.chunkBytes + 1)
+        ..fillRange(0, VrmPublicLimits.chunkBytes + 1, 7);
+      final digest = vrmSha256Hex(bytes);
+      final host = FakePublicHost()
+        ..serveChunks = true
+        ..downloads['asset'] = bytes;
+      final service = _CountingVrmService(
+        accountId: 'guest1', api: host, cacheDir: dir);
+      final page = await _Harness(source, publicVrm: service).connect(tester) as _RoomSurface;
+      page.say('enter-home', {'spaceId': 'alice'});
+      await settle(tester);
+      Map<String, Object?> resident() => _homeResident('friend')
+        ..['publicVrm'] = {
+          'ownerId': 'friend',
+          'assetId': 'asset',
+          'sha256': digest,
+          'sizeBytes': bytes.length,
+        };
+      Future<void> waitFor(bool Function() done, {int rounds = 40}) async {
+        for (var i = 0; i < rounds && !done(); i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+      source.homeSync.acceptSnapshot(_homeSnapshot(seq: 5, residents: [resident()]));
+      await settle(tester);
+      await waitFor(() => page.registered.values.isNotEmpty);
+      final beforeRevoke = service.resolves;
+      expect(beforeRevoke, 1);
+      final revoking = service.revokeFriend('friend');
+      await waitFor(() => !File(service.roomPath(digest)).existsSync());
+      unawaited(revoking);
+      // Frames keep arriving (same reference, same signature) after the revoke.
+      for (final seq in [6, 7, 8]) {
+        source.homeSync.acceptSnapshot(_homeSnapshot(
+          seq: seq,
+          residents: [resident()],
+          doors: [
+            {'doorId': 'front', 'state': 'closed', 'revision': seq - 4},
+          ],
+        ));
+        await settle(tester);
+      }
+      await waitFor(() => page.registered.isEmpty);
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      // Never a new resolve token for the revoked owner, no re-show, no cache.
+      expect(service.resolves, beforeRevoke,
+          reason: 'revoked owner must not get a new resolve token');
+      expect(page.registered, isEmpty);
+      expect(File(service.roomPath(digest)).existsSync(), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('room model retry budget survives frames and other residents', (tester) async {
+      final source = sourceWithEntry(doors: const [], epoch: 'ep1');
+      source.street.people['friend'] = const Street3DPerson('Friend', Street3DRole.friend);
+      final dir = Directory.systemTemp.createTempSync('w7-budget-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final bytes = Uint8List(VrmPublicLimits.chunkBytes + 1)
+        ..fillRange(0, VrmPublicLimits.chunkBytes + 1, 7);
+      final digest = vrmSha256Hex(bytes);
+      final host = FakePublicHost()
+        ..serveChunks = true
+        ..downloads['asset'] = bytes;
+      final service = _CountingVrmService(
+        accountId: 'guest1', api: host, cacheDir: dir);
+      final page = await _Harness(source, publicVrm: service).connect(tester) as _RoomSurface;
+      page.say('enter-home', {'spaceId': 'alice'});
+      await settle(tester);
+      Map<String, Object?> resident() => _homeResident('friend')
+        ..['publicVrm'] = {
+          'ownerId': 'friend',
+          'assetId': 'asset',
+          'sha256': digest,
+          'sizeBytes': bytes.length,
+        };
+      Future<void> pumpFor(int rounds) async {
+        for (var i = 0; i < rounds; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+      }
+      var keepAliveSeq = 4;
+      var keepAliveRef = resident();
+      void keepAlive() {
+        // A same-signature frame from the host: keeps the controller from
+        // mis-detecting a freeze on the real-time stale check (test artifact).
+        keepAliveSeq++;
+        source.homeSync.acceptSnapshot(_homeSnapshot(
+          seq: keepAliveSeq,
+          residents: [keepAliveRef],
+          doors: const [
+            {'doorId': 'front', 'state': 'closed', 'revision': 1},
+          ],
+        ));
+      }
+      Future<void> pumpUntilStable() async {
+        var last = -1;
+        var stable = 0;
+        for (var i = 0; i < 60 && stable < 3; i++) {
+          await pumpFor(2);
+          keepAlive();
+          await tester.pump();
+          await pumpFor(2);
+          if (service.resolves == last) {
+            stable++;
+          } else {
+            last = service.resolves;
+            stable = 0;
+          }
+        }
+      }
+      // The host is unreachable the whole time: budget is exhausted after the
+      // initial attempt and retries.
+      host.outage = VrmDownloadFailure.network;
+      source.homeSync.acceptSnapshot(_homeSnapshot(seq: 5, residents: [resident()]));
+      await settle(tester);
+      await pumpUntilStable();
+      final afterBudget = service.resolves;
+      expect(afterBudget, greaterThanOrEqualTo(2),
+          reason: 'initial attempt plus bounded retries');
+      // Same-signature replay, another resident joining, and door changes all
+      // arrive: none may reset the budget or trigger new resolves.
+      for (final seq in [6, 7, 8]) {
+        source.homeSync.acceptSnapshot(_homeSnapshot(
+          seq: seq,
+          residents: [
+            resident(),
+            if (seq >= 7) _homeResident('ai-1', cellId: 'living'),
+          ],
+          doors: [
+            {'doorId': 'front', 'state': 'closed', 'revision': seq - 4},
+          ],
+        ));
+        await settle(tester);
+      }
+      await pumpUntilStable();
+      expect(service.resolves, afterBudget,
+          reason: 'frames/other residents/door changes must not reset the budget');
+      expect(page.registered, isEmpty);
+      // Reference update resets the budget: a new reference resolves again.
+      final newBytes = Uint8List(VrmPublicLimits.chunkBytes + 2)
+        ..fillRange(0, VrmPublicLimits.chunkBytes + 2, 9);
+      final newDigest = vrmSha256Hex(newBytes);
+      host.downloads['asset2'] = newBytes;
+      final service2 = PublicVrmService(accountId: 'guest1', api: host, cacheDir: dir);
+      expect(service2.roomPath(newDigest), isNot(service2.roomPath(digest)));
+      final updated = _homeResident('friend')
+        ..['publicVrm'] = {
+          'ownerId': 'friend',
+          'assetId': 'asset2',
+          'sha256': newDigest,
+          'sizeBytes': newBytes.length,
+        };
+      final serviceBefore = service.resolves;
+      keepAliveRef = updated;
+      if (keepAliveSeq < 9) keepAliveSeq = 9;
+      source.homeSync.acceptSnapshot(_homeSnapshot(
+        seq: 9,
+        residents: [updated],
+        doors: const [
+          {'doorId': 'front', 'state': 'closed', 'revision': 5},
+        ],
+      ));
+      await settle(tester);
+      await pumpUntilStable();
+      expect(service.resolves, greaterThan(serviceBefore),
+          reason: 'a reference update resets the budget and resolves the new reference');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('pause cancels in-flight room resolves and resume honors remaining budget', (tester) async {
+      final source = sourceWithEntry(doors: const [], epoch: 'ep1');
+      source.street.people['friend'] = const Street3DPerson('Friend', Street3DRole.friend);
+      final dir = Directory.systemTemp.createTempSync('w7-pause-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final bytes = Uint8List(VrmPublicLimits.chunkBytes + 1)
+        ..fillRange(0, VrmPublicLimits.chunkBytes + 1, 7);
+      final digest = vrmSha256Hex(bytes);
+      final chunks = _DelayedChunks()
+        ..serveChunks = true
+        ..downloads['asset'] = bytes;
+      final service = _CountingVrmService(
+        accountId: 'guest1', api: chunks, cacheDir: dir);
+      final page = await _Harness(source, publicVrm: service).connect(tester) as _RoomSurface;
+      page.say('enter-home', {'spaceId': 'alice'});
+      await settle(tester);
+      Map<String, Object?> resident() => _homeResident('friend')
+        ..['publicVrm'] = {
+          'ownerId': 'friend',
+          'assetId': 'asset',
+          'sha256': digest,
+          'sizeBytes': bytes.length,
+        };
+      source.homeSync.acceptSnapshot(_homeSnapshot(seq: 5, residents: [resident()]));
+      await settle(tester);
+      // Wait for the in-flight chunk to start.
+      for (var i = 0; i < 40 && !chunks.started.isCompleted; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(chunks.started.isCompleted, isTrue);
+      final resolvesAtPause = service.resolves;
+      // Go to background: in-flight read must be cancelled (aborted), and while
+      // paused no new resolves or chunk requests may be issued.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(chunks.aborted.isCompleted, isTrue, reason: 'in-flight chunk cancelled on pause');
+      chunks.release.complete();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      // Immediately after resume nothing is re-resolved (the cancelled attempt
+      // consumed budget; the retry window still applies).
+      expect(service.resolves, resolvesAtPause,
+          reason: 'resume must not immediately re-resolve outside the budget');
+      // Let the remaining budget schedule: resumes use the remaining attempts
+      // and stay bounded (never reset).
+      for (var i = 0; i < 30; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      expect(service.resolves, lessThanOrEqualTo(5),
+          reason: 'resume must stay within the bounded budget');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('invalidate cancels in-flight reads and late chunks cannot publish', (tester) async {
+      final source = sourceWithEntry(doors: const [], epoch: 'ep1');
+      source.street.people['friend'] = const Street3DPerson('Friend', Street3DRole.friend);
+      final dir = Directory.systemTemp.createTempSync('w7-invalidate-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final bytes = Uint8List(VrmPublicLimits.chunkBytes + 1)
+        ..fillRange(0, VrmPublicLimits.chunkBytes + 1, 7);
+      final digest = vrmSha256Hex(bytes);
+      final chunks = _DelayedChunks()
+        ..serveChunks = true
+        ..downloads['asset'] = bytes;
+      final service = _CountingVrmService(
+        accountId: 'guest1', api: chunks, cacheDir: dir);
+      final page = await _Harness(source, publicVrm: service).connect(tester) as _RoomSurface;
+      page.say('enter-home', {'spaceId': 'alice'});
+      await settle(tester);
+      Map<String, Object?> resident() => _homeResident('friend')
+        ..['publicVrm'] = {
+          'ownerId': 'friend',
+          'assetId': 'asset',
+          'sha256': digest,
+          'sizeBytes': bytes.length,
+        };
+      source.homeSync.acceptSnapshot(_homeSnapshot(seq: 5, residents: [resident()]));
+      await settle(tester);
+      for (var i = 0; i < 40 && !chunks.started.isCompleted; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(chunks.started.isCompleted, isTrue);
+      // Freeze then unfreeze while the read is in flight: the reconnect
+      // invalidation must cancel the old read and bump the generation. The
+      // host is unreachable for the new generation, so any registration can
+      // only come from the late old-generation chunk.
+      source.homeSync.onConnectionLost();
+      await settle(tester);
+      chunks.outage = VrmDownloadFailure.network;
+      source.homeSync.acceptSnapshot(_homeSnapshot(
+        seq: 6,
+        residents: [resident()],
+        doors: const [
+          {'doorId': 'front', 'state': 'closed', 'revision': 2},
+        ],
+      ));
+      await settle(tester);
+      expect(chunks.aborted.isCompleted, isTrue,
+          reason: 'invalidate cancels in-flight read');
+      // The late chunk arrives after cancellation: it must not register or show.
+      chunks.release.complete();
+      await settle(tester);
+      for (var i = 0; i < 20; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      expect(page.registered, isEmpty, reason: 'late chunk must not register a model');
+      expect(File(service.roomPath(digest)).existsSync(), isFalse,
+          reason: 'late chunk must not write the controlled cache');
       await tester.pumpWidget(const SizedBox());
     });
     testWidgets(
