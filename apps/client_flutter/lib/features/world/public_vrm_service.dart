@@ -43,6 +43,17 @@ class PublicVrmService {
 
   final Set<String> _blockedOwners = <String>{};
   final Set<String> _revokedOwners = <String>{};
+  final Map<String, int> _authorizationGenerations = <String, int>{};
+
+  /// Monotonic per-owner authorization epoch observed by room consumers.
+  /// A new epoch is the only same-reference signal that may clear an explicit
+  /// refusal or replenish a transient-failure budget without a reconnect.
+  int authorizationGeneration(String ownerId) =>
+      _authorizationGenerations[ownerId] ?? 0;
+
+  void _advanceAuthorization(String ownerId) {
+    _authorizationGenerations[ownerId] = authorizationGeneration(ownerId) + 1;
+  }
 
   /// 正在进行的解析：撤权时按拥有者取消，迟到结果不再落盘。
   final Map<String, Set<VrmDownloadCancellation>> _activeDownloads =
@@ -298,7 +309,9 @@ class PublicVrmService {
       completed = result.ready;
       return result;
     } finally {
-      if (!completed && host is WorldPublicVrmApi) await host.release(ref, linked);
+      if (!completed && host is WorldPublicVrmApi) {
+        await host.release(ref, linked);
+      }
       active.remove(linked);
       if (active.isEmpty) _activeDownloads.remove(ref.ownerId);
       cancellation?.removeAbortListener(linkCancel);
@@ -321,16 +334,39 @@ class PublicVrmService {
   Future<int> blockOwner(String ownerId) =>
       revokeFriend(ownerId, blocked: true);
 
+  /// Removes only the block. Friendship/sharing remains revoked until a later
+  /// [reconcileFriends] observes an effective friendship; unblocking by itself
+  /// never permits a model request or restores cached bytes.
+  Future<int> unblockOwner(String ownerId) async {
+    await _ensureState();
+    if (!_blockedOwners.remove(ownerId)) return 0;
+    _revokedOwners.add(ownerId);
+    _advanceAuthorization(ownerId);
+    for (final token
+        in _activeDownloads[ownerId]?.toList() ??
+            const <VrmDownloadCancellation>[]) {
+      token.cancel();
+    }
+    final purged = await _cache.removeOwner(ownerId);
+    await _persistRevocations();
+    return purged;
+  }
+
   /// 好友开关关闭/解除好友：立即中止在途读取、丢弃迟到回包、清理受控缓存并
   /// 持久化撤权；解析会回退默认形象，直到 [restoreFriend] 重新授权。
   Future<int> revokeFriend(String ownerId, {bool blocked = false}) async {
     await _ensureState();
+    final changed = blocked
+        ? !_blockedOwners.contains(ownerId)
+        : !_blockedOwners.contains(ownerId) &&
+              !_revokedOwners.contains(ownerId);
     if (blocked) {
       _blockedOwners.add(ownerId);
       _revokedOwners.remove(ownerId);
     } else {
       if (!_blockedOwners.contains(ownerId)) _revokedOwners.add(ownerId);
     }
+    if (changed) _advanceAuthorization(ownerId);
     final active = _activeDownloads[ownerId];
     if (active != null) {
       for (final token in active.toList()) {
@@ -347,6 +383,9 @@ class PublicVrmService {
     await _ensureState();
     _blockedOwners.remove(ownerId);
     _revokedOwners.remove(ownerId);
+    // Also advances after a host-side refusal that was never entered in the
+    // local revocation table: the caller is explicitly attesting a new grant.
+    _advanceAuthorization(ownerId);
     await _persistRevocations();
   }
 

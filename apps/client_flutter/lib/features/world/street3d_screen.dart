@@ -338,6 +338,8 @@ class _Street3DScreenState extends State<Street3DScreen>
   /// 当前室内模型解析的授权/恢复代次：暂停、冻结恢复、重新鉴权都会递增。
   /// 在途回调只有代次仍相等时才能写 ready/缓存/登记。
   int _roomGen = 0;
+  int _roomSurfaceGen = 0;
+  final _roomFileOperations = <RoomFileSurface, Future<void>>{};
 
   /// 每个 owner 当前在途读取所属代次与引用。
   final _roomReadGen = <String, int>{};
@@ -354,9 +356,10 @@ class _Street3DScreenState extends State<Street3DScreen>
   Timer? _roomModelRetryTimer;
   String _lastRoomRefSignature = '';
 
-  /// 已明确撤权/拉黑/解除好友的 owner：不再自动重新解析；只有引用变化
-  /// （新引用、重新授权）或重建房间时才清除。
+  /// 已明确撤权/拉黑/解除好友的 owner：不再自动重新解析；只有授权代次
+  /// 前进或重建房间时才清除。
   final _deniedOwners = <String>{};
+  final _roomAuthorizationGeneration = <String, int>{};
 
   /// 重试预算用尽（仍被引用但多次离线失败）的 owner：保留引用与默认形象，
   /// 不再自动重试；引用变化/重连恢复时清除。
@@ -378,6 +381,7 @@ class _Street3DScreenState extends State<Street3DScreen>
     _roomAttemptRef.clear();
     _roomRetryAt.clear();
     _deniedOwners.clear();
+    _roomAuthorizationGeneration.clear();
     _roomGaveUp.clear();
     _lastRoomRefSignature = '';
     _roomModelRetryTimer?.cancel();
@@ -390,20 +394,54 @@ class _Street3DScreenState extends State<Street3DScreen>
     _resetRoomReads();
     final Object? surface = _surface;
     if (surface is RoomFileSurface) {
-      // 原生清空失败时仍必须撤销旧许可并关闭已开流：先再试一次清空，
-      // 仍失败则 dispose 该 surface（其流/视图随之关闭），迟到的旧登记因
-      // _registration.invalidate() 的代次不会 publish。
-      unawaited(() async {
+      final generation = ++_roomSurfaceGen;
+      unawaited(_clearNativeRoomFiles(surface, generation));
+    }
+  }
+
+  /// Native file calls are serialized per surface. A delayed old clear can
+  /// therefore never complete after and overwrite a newer registration.
+  Future<void> _setRoomFiles(
+    RoomFileSurface surface,
+    Map<String, String> files,
+  ) {
+    final previous = _roomFileOperations[surface];
+    final operation = () async {
+      if (previous != null) {
         try {
-          await surface.roomFiles({});
+          await previous;
         } catch (_) {
-          if (mounted && identical(surface, _surface)) {
-            try {
-              _surface?.dispose();
-            } catch (_) {}
-          }
+          // A failed older operation must not block the current surface fence.
         }
-      }());
+      }
+      if (!mounted || !identical(surface, _surface)) return;
+      await surface.roomFiles(files);
+    }();
+    _roomFileOperations[surface] = operation;
+    return operation.whenComplete(() {
+      if (identical(_roomFileOperations[surface], operation)) {
+        _roomFileOperations.remove(surface);
+      }
+    });
+  }
+
+  Future<void> _clearNativeRoomFiles(
+    RoomFileSurface surface,
+    int generation,
+  ) async {
+    try {
+      await _setRoomFiles(surface, const {});
+    } catch (_) {
+      if (!mounted ||
+          generation != _roomSurfaceGen ||
+          !identical(surface, _surface)) {
+        return;
+      }
+      // The current native fence failed closed: invalidate every callback and
+      // detach the dead surface. An older clear failure cannot reach here.
+      _registration.invalidate();
+      _registeredOwners.clear();
+      _detach();
     }
   }
 
@@ -413,14 +451,9 @@ class _Street3DScreenState extends State<Street3DScreen>
   /// 旧读取并作废旧代次回调（迟到首块/末块/旧登记不得写缓存、发布 ready
   /// 或复显）。重连给一轮新的重试预算。
   void _invalidateRoomReadyForReauth() {
-    final hadInflight = _roomReads.isNotEmpty;
-    if (!hadInflight &&
-        _roomReady.isEmpty &&
-        _registeredOwners.isEmpty &&
-        _roomGaveUp.isEmpty &&
-        _roomRetryAt.isEmpty) {
-      return;
-    }
+    _registration.invalidate();
+    final Object? surface = _surface;
+    final surfaceGeneration = ++_roomSurfaceGen;
     _roomGen += 1;
     for (final token in _roomReads.values) {
       token.cancel();
@@ -437,6 +470,17 @@ class _Street3DScreenState extends State<Street3DScreen>
     _roomRetryAt.clear();
     _roomModelRetryTimer?.cancel();
     _roomModelRetryTimer = null;
+    // Fence old reads, registration callbacks, native permissions and ready at
+    // the invalidation point itself; correctness must not await another publish.
+    final home = _home;
+    if (home != null) {
+      _send(
+        _host.homePresence(_nextT(), home.residents, readyOwners: const {}),
+      );
+    }
+    if (surface is RoomFileSurface) {
+      unawaited(_clearNativeRoomFiles(surface, surfaceGeneration));
+    }
   }
 
   /// 计划一次室内模型重试（同一引用、同一 owner，有界）。达到上限后保留引用
@@ -543,9 +587,19 @@ class _Street3DScreenState extends State<Street3DScreen>
       for (final id in _roomAttempts.keys.toList()) {
         if (!keys.containsKey(id)) _resetRoomAttempt(id);
       }
-      // 引用集合变化（新引用/重新授权到达）：清除旧的拒绝标记，按新引用重解析。
-      _deniedOwners.removeWhere((id) => keys.containsKey(id));
-      _roomGaveUp.removeWhere((id) => keys.containsKey(id));
+    }
+    // Authorization is owner-scoped. Another resident joining, leaving,
+    // reordering or changing a reference must not clear A's refusal/budget.
+    // Only A's own explicit new grant advances this epoch; A's own reference
+    // change is handled by _roomAttemptRef below for transient failures.
+    for (final id in keys.keys) {
+      final generation = service.authorizationGeneration(id);
+      final previous = _roomAuthorizationGeneration[id];
+      if (previous != null && generation > previous) {
+        _deniedOwners.remove(id);
+        _resetRoomAttempt(id);
+      }
+      _roomAuthorizationGeneration[id] = generation;
     }
     // 统一门控：撤销/拒绝、预算用尽、退避窗口、在途读取、暂停、已就绪——
     // 任一命中都不得为该 owner 创建新 token 或发起网络请求。撤权/拉黑/
@@ -653,25 +707,30 @@ class _Street3DScreenState extends State<Street3DScreen>
     // Remove withdrawn references immediately, before waiting for native I/O.
     _send(_host.homePresence(_nextT(), residents, readyOwners: _registeredOwners));
     final ready = Map<String, String>.of(_roomReady);
-    unawaited(_registration.replace(
-      onExhausted: () async {
-        _registeredOwners.clear();
-        _send(_host.homePresence(_nextT(), residents, readyOwners: const {}));
-        try {
-          await surface.roomFiles({});
-        } catch (_) {
-          if (mounted && identical(surface, _surface)) _surface?.dispose();
-        }
-      },
-      register: () => surface.roomFiles({
-        for (final digest in ready.values) '$digest.glb': service.roomPath(digest),
-      }),
-      publish: () {
-        if (!mounted || !identical(surface, _surface)) return;
-        _registeredOwners.addAll(ready.keys);
-        _send(_host.homePresence(_nextT(), residents, readyOwners: _registeredOwners));
-      },
-    ));
+    unawaited(
+      _registration.replace(
+        onExhausted: () async {
+          _registeredOwners.clear();
+          _send(_host.homePresence(_nextT(), residents, readyOwners: const {}));
+          await _clearNativeRoomFiles(surface, _roomSurfaceGen);
+        },
+        register: () => _setRoomFiles(surface, {
+          for (final digest in ready.values)
+            '$digest.glb': service.roomPath(digest),
+        }),
+        publish: () {
+          if (!mounted || !identical(surface, _surface)) return;
+          _registeredOwners.addAll(ready.keys);
+          _send(
+            _host.homePresence(
+              _nextT(),
+              residents,
+              readyOwners: _registeredOwners,
+            ),
+          );
+        },
+      ),
+    );
   }
 
   // ---- R3/W5 交互物 / 固定动作 / 心跳 / 访客内景 / 冷启动恢复 ----------------
@@ -1236,6 +1295,8 @@ class _Street3DScreenState extends State<Street3DScreen>
   }
 
   void _detach() {
+    _roomSurfaceGen += 1;
+    _registration.invalidate();
     _pageMessages?.cancel();
     _surfaceFailures?.cancel();
     _pageMessages = null;

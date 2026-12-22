@@ -490,166 +490,378 @@ void main() {
       expect(entered.status, 200);
     });
 
-    test('SQLite viewers receive isolated indoor grants across resubscription', () async {
-      final root = await Directory.systemTemp.createTemp('w7-room-');
-      final db = await SqliteDatabase.open('${root.path}/db.sqlite', migrations: defaultMigrationPlan());
-      addTearDown(() async {
-        await db.close();
-        await root.delete(recursive: true);
-      });
-  Future<void> seedAccount(String id, {String kind = 'human'}) async {
-    await db.execute(
-      'INSERT INTO account(id, display_name, kind, is_admin, disabled, '
-      'password_hash, failed_passwords, locked_until) '
-      'VALUES (?, ?, ?, 0, 0, ?, 0, 0)',
-      [id, id, kind, kind == 'human' ? 'hash' : null],
-    );
-  }
-
-  Future<void> seedFriendship(String a, String b) async {
-    final pair = a.compareTo(b) < 0 ? [a, b] : [b, a];
-    await db.execute(
-      'INSERT INTO friendships(account_low, account_high, created_at) '
-      'VALUES (?, ?, 1)',
-      pair,
-    );
-  }
-
-      for (final id in [_home, 'guest1', 'guest2']) {
-        await seedAccount(id);
-      }
-      await seedFriendship(_home, 'guest1');
-      final store = SqliteVrmAssetStore(database: db, rootDirectory: Directory.fromUri(root.uri.resolve('vrm')), clock: f.clock);
-      final service = VrmAssetService(store: store, policy: DatabaseVisitAccessPolicy(database: db), clock: f.clock);
-      final registry = SqliteAvatarRegistry(database: db, clock: f.clock);
-      final live = Platform.environment['W7_LIVE'] == '1';
-      final data = live ? List.filled(VrmAssetLimits.chunkBytes + 1, 7) : [1, 2, 3];
-      final digest = sha256.convert(data).toString();
-      await service.create(ownerId: _home, assetId: 'asset');
-      await service.uploadChunk(ownerId: _home, assetId: 'asset', index: 0, bytes: live ? data.sublist(0, VrmAssetLimits.chunkBytes) : data);
-      if (live) {
-        await service.uploadChunk(ownerId: _home, assetId: 'asset', index: 1, bytes: [7]);
-      }
-      expect((await service.complete(ownerId: _home, assetId: 'asset', sha256: digest, sizeBytes: data.length)).isOk, isTrue);
-      final profile = (await registry.register(ownerId: _home, deviceId: 'owner-phone', kind: AvatarKind.vrm, modelId: digest)).value;
-      expect((await registry.enable(ownerId: _home, deviceId: 'owner-phone', avatarId: profile.avatarId, expectedRevision: 1)).isOk, isTrue);
-      f.sync.roomModel = (viewer, resident) => registry.roomModel(service, viewer, resident);
-      await f.registerGuest('guest2');
-      const other = Principal(accountId: 'guest2', deviceId: 'guest2-phone');
-      for (final guest in [_guest, other]) {
-        await f.visit(guest.accountId, VisitLocation.indoor);
-        expect((await f.call('POST', f.enterPath(_home), principal: guest, body: {})).status, 200);
-      }
-      Object? model(String viewer) => f.sink.snapshots(viewer, _home, home: true).last.residents.firstWhere((r) => r['residentId'] == _home)['publicVrm'];
-      await f.sync.tick();
-      expect(model('guest1'), containsPair('sha256', digest));
-      expect(model('guest2'), isNull);
-      await service.setVisibility(_home, 'asset', VrmVisibility.private);
-      await f.sync.tick();
-      expect(model('guest1'), isNull);
-      expect((await f.call('POST', f.subscribePath(_home), principal: _guest, body: {})).status, 200);
-      expect(model('guest1'), isNull);
-      await service.setVisibility(_home, 'asset', VrmVisibility.friends);
-      await f.sync.tick();
-      expect(model('guest1'), isNotNull);
-      expect(model('guest2'), isNull);
-      if (live) {
-        final accounts = _TestAccounts();
-        final router = Router();
-        mountFriendshipRoutes(router, db: db, clock: f.clock,
-            accounts: accounts, audit: InMemoryAuditLog());
-        final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-        final serving = serve(http, Pipeline(router: router, authenticate: (req) =>
-            accounts.authenticate(req.headers['authorization']!.substring(7))));
-        final listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-        final client = HttpClient();
-        const limit = Duration(seconds: 25);
+    test(
+      'SQLite viewers receive isolated indoor grants across resubscription',
+      () async {
+        final root = await Directory.systemTemp.createTemp('w7-room-');
+        final db = await SqliteDatabase.open(
+          '${root.path}/db.sqlite',
+          migrations: defaultMigrationPlan(),
+        );
         addTearDown(() async {
-          f.sink.viewer?.destroy();
-          await listener.close();
-          client.close(force: true);
-          await http.close(force: true);
-          await serving;
+          await db.close();
+          await root.delete(recursive: true);
         });
-        Future<void> mutate(String method, String route, {bool guest = false}) async {
-          final path = route.replaceAll('{accountId}', guest ? _home : 'guest1');
-          final request = await client.open(method, '127.0.0.1', http.port, path).timeout(limit);
-          request.headers.set('authorization', guest ? 'Bearer guest1' : 'Bearer owner_b');
-          final response = await request.close().timeout(limit);
-          final body = await utf8.decoder.bind(response).join().timeout(limit);
-          print('$method $path ${response.statusCode}');
-          expect(response.statusCode, 200, reason: body);
+        Future<void> seedAccount(String id, {String kind = 'human'}) async {
+          await db.execute(
+            'INSERT INTO account(id, display_name, kind, is_admin, disabled, '
+            'password_hash, failed_passwords, locked_until) '
+            'VALUES (?, ?, ?, 0, 0, ?, 0, 0)',
+            [id, id, kind, kind == 'human' ? 'hash' : null],
+          );
         }
-        final child = await Process.start('flutter', ['test', '--no-pub',
-          'test/street3d_screen_test.dart', '--plain-name', 'live host friendship', '-r', 'expanded'],
-          workingDirectory: '../client_flutter', runInShell: Platform.isWindows,
-          environment: {'W7_LIVE_PORT': listener.port.toString()});
-        child.stdout.transform(utf8.decoder).listen(print);
-        child.stderr.transform(utf8.decoder).listen(print);
-        addTearDown(() { child.kill(); });
-        final socket = await listener.first.timeout(const Duration(seconds: 90));
-        f.sink.viewer = socket;
-        final replies = StreamIterator(socket.cast<List<int>>().transform(utf8.decoder).transform(const LineSplitter()));
-        Future<void> ack(String stage) async {
-          expect(await replies.moveNext().timeout(limit), isTrue);
-          expect(replies.current, stage);
-          print('page $stage');
+
+        Future<void> seedFriendship(String a, String b) async {
+          final pair = a.compareTo(b) < 0 ? [a, b] : [b, a];
+          await db.execute(
+            'INSERT INTO friendships(account_low, account_high, created_at) '
+            'VALUES (?, ?, 1)',
+            pair,
+          );
         }
-        Future<void> subscribe() async {
-          expect((await f.call('POST', f.subscribePath(_home), principal: _guest, body: {})).status, 200);
+
+        for (final id in [_home, 'guest1', 'guest2']) {
+          await seedAccount(id);
         }
-        await subscribe();
-        for (final stage in ['downloading', 'visible']) {
-          await ack(stage);
-          await mutate('POST', Routes.friendBlock);
-          await f.sync.tick();
-          await ack('revoked');
-          await mutate('DELETE', Routes.friendBlock);
-          await subscribe();
-          await ack('still-hidden');
-          await mutate('POST', Routes.friendRequest, guest: true);
-          await mutate('POST', Routes.friendAccept);
-          await f.sync.tick();
+        await seedFriendship(_home, 'guest1');
+        final store = SqliteVrmAssetStore(
+          database: db,
+          rootDirectory: Directory.fromUri(root.uri.resolve('vrm')),
+          clock: f.clock,
+        );
+        final service = VrmAssetService(
+          store: store,
+          policy: DatabaseVisitAccessPolicy(database: db),
+          clock: f.clock,
+        );
+        final registry = SqliteAvatarRegistry(database: db, clock: f.clock);
+        final live = Platform.environment['W7_LIVE'] == '1';
+        final data = live
+            ? List.filled(VrmAssetLimits.chunkBytes + 1, 7)
+            : [1, 2, 3];
+        final digest = sha256.convert(data).toString();
+        Future<void> upload(String assetId, List<int> bytes) async {
+          final bytesDigest = sha256.convert(bytes).toString();
+          await service.create(ownerId: _home, assetId: assetId);
+          await service.uploadChunk(
+            ownerId: _home,
+            assetId: assetId,
+            index: 0,
+            bytes: live ? bytes.sublist(0, VrmAssetLimits.chunkBytes) : bytes,
+          );
+          if (live) {
+            await service.uploadChunk(
+              ownerId: _home,
+              assetId: assetId,
+              index: 1,
+              bytes: bytes.sublist(VrmAssetLimits.chunkBytes),
+            );
+          }
+          expect(
+            (await service.complete(
+              ownerId: _home,
+              assetId: assetId,
+              sha256: bytesDigest,
+              sizeBytes: bytes.length,
+            )).isOk,
+            isTrue,
+          );
         }
-        await ack('restored');
-        socket.destroy();
-        expect(await child.exitCode.timeout(limit), 0);
+
+        await upload('asset', data);
+        final profile = (await registry.register(
+          ownerId: _home,
+          deviceId: 'owner-phone',
+          kind: AvatarKind.vrm,
+          modelId: digest,
+        )).value;
+        expect(
+          (await registry.enable(
+            ownerId: _home,
+            deviceId: 'owner-phone',
+            avatarId: profile.avatarId,
+            expectedRevision: 1,
+          )).isOk,
+          isTrue,
+        );
+        f.sync.roomModel = (viewer, resident) =>
+            registry.roomModel(service, viewer, resident);
+        await f.registerGuest('guest2');
+        const other = Principal(accountId: 'guest2', deviceId: 'guest2-phone');
+        for (final guest in [_guest, other]) {
+          await f.visit(guest.accountId, VisitLocation.indoor);
+          expect(
+            (await f.call(
+              'POST',
+              f.enterPath(_home),
+              principal: guest,
+              body: {},
+            )).status,
+            200,
+          );
+        }
+        Object? model(String viewer) => f.sink
+            .snapshots(viewer, _home, home: true)
+            .last
+            .residents
+            .firstWhere((r) => r['residentId'] == _home)['publicVrm'];
+        await f.sync.tick();
+        expect(model('guest1'), containsPair('sha256', digest));
         expect(model('guest2'), isNull);
-        expect((await store.ownerBytes(_home)).value, data.length);
-        return;
-      }
-      final captures = <Map<String, dynamic>>[];
-      void capture() {
-        final frame = f.sink.snapshots('guest1', _home, home: true).last;
-        final wire = jsonDecode(encodeFrame(frame)) as Map<String, dynamic>;
-        captures.add(wire);
-      }
-      capture();
-      final owner = FriendshipService(actorId: AccountId.parse(_home), database: db, clock: f.clock);
-      final guest = FriendshipService(actorId: AccountId.parse('guest1'), database: db, clock: f.clock);
-      expect((await owner.block(AccountId.parse('guest1'))).isOk, isTrue);
-      await f.sync.tick();
-      capture();
-      expect(model('guest1'), isNull);
-      expect(model('guest2'), isNull);
-      expect((await owner.unblock(AccountId.parse('guest1'))).isOk, isTrue);
-      await f.sync.tick();
-      capture();
-      expect(model('guest1'), isNull);
-      expect(model('guest2'), isNull);
-      expect((await f.call('POST', f.subscribePath(_home), principal: _guest, body: {})).status, 200);
-      expect(model('guest1'), isNull);
-      capture();
-      expect((await guest.request(AccountId.parse(_home))).isOk, isTrue);
-      expect((await owner.accept(AccountId.parse('guest1'))).isOk, isTrue);
-      await f.sync.tick();
-      capture();
-      expect(model('guest1'), isNotNull);
-      final output = Platform.environment['W7_ROOM_FRAMES'];
-      if (output != null) await File(output).writeAsString(jsonEncode(captures));
-      expect((await store.ownerBytes(_home)).value, 3);
-      expect((await store.readBytes(_home, 'asset')).valueOrNull, data);
-    }, timeout: const Timeout(Duration(minutes: 3)));
+        await service.setVisibility(_home, 'asset', VrmVisibility.private);
+        await f.sync.tick();
+        expect(model('guest1'), isNull);
+        expect(
+          (await f.call(
+            'POST',
+            f.subscribePath(_home),
+            principal: _guest,
+            body: {},
+          )).status,
+          200,
+        );
+        expect(model('guest1'), isNull);
+        await service.setVisibility(_home, 'asset', VrmVisibility.friends);
+        await f.sync.tick();
+        expect(model('guest1'), isNotNull);
+        expect(model('guest2'), isNull);
+        var authGeneration = 1;
+        var operation = 0;
+        final captures = <Map<String, dynamic>>[];
+        void capture(String label, {String version = 'v1'}) {
+          final frame = f.sink.snapshots('guest1', _home, home: true).last;
+          final wire = jsonDecode(encodeFrame(frame)) as Map<String, dynamic>;
+          wire['w7Trace'] = {
+            'owner': _home,
+            'version': version,
+            'authGeneration': authGeneration,
+            'op': ++operation,
+            'label': label,
+          };
+          captures.add(wire);
+          print('W7 trace ${jsonEncode(wire['w7Trace'])}');
+        }
+
+        Future<void> switchModel() async {
+          final next = live
+              ? List.filled(VrmAssetLimits.chunkBytes + 2, 9)
+              : [4, 5, 6, 7];
+          await upload('asset-v2', next);
+          final nextDigest = sha256.convert(next).toString();
+          final nextProfile = (await registry.register(
+            ownerId: _home,
+            deviceId: 'owner-phone',
+            kind: AvatarKind.vrm,
+            modelId: nextDigest,
+          )).value;
+          expect(
+            (await registry.enable(
+              ownerId: _home,
+              deviceId: 'owner-phone',
+              avatarId: nextProfile.avatarId,
+              expectedRevision: nextProfile.profileRev,
+            )).isOk,
+            isTrue,
+          );
+          await f.sync.tick();
+          expect(model('guest1'), containsPair('sha256', nextDigest));
+          capture('version-switched', version: 'v2');
+          await service.setVisibility(_home, 'asset-v2', VrmVisibility.private);
+          await f.sync.tick();
+          expect(model('guest1'), isNull);
+          capture('v2-sharing-closed', version: 'v2');
+          await service.setVisibility(_home, 'asset-v2', VrmVisibility.friends);
+          await f.sync.tick();
+          expect(model('guest1'), containsPair('sha256', nextDigest));
+          capture('v2-sharing-reopened', version: 'v2');
+        }
+
+        if (live) {
+          final accounts = _TestAccounts();
+          final router = Router();
+          mountFriendshipRoutes(
+            router,
+            db: db,
+            clock: f.clock,
+            accounts: accounts,
+            audit: InMemoryAuditLog(),
+          );
+          final http = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+          final serving = serve(
+            http,
+            Pipeline(
+              router: router,
+              authenticate: (req) => accounts.authenticate(
+                req.headers['authorization']!.substring(7),
+              ),
+            ),
+          );
+          final listener = await ServerSocket.bind(
+            InternetAddress.loopbackIPv4,
+            0,
+          );
+          final client = HttpClient();
+          const limit = Duration(seconds: 25);
+          addTearDown(() async {
+            f.sink.viewer?.destroy();
+            await listener.close();
+            client.close(force: true);
+            await http.close(force: true);
+            await serving;
+          });
+          Future<void> mutate(
+            String method,
+            String route, {
+            bool guest = false,
+          }) async {
+            final path = route.replaceAll(
+              '{accountId}',
+              guest ? _home : 'guest1',
+            );
+            final request = await client
+                .open(method, '127.0.0.1', http.port, path)
+                .timeout(limit);
+            request.headers.set(
+              'authorization',
+              guest ? 'Bearer guest1' : 'Bearer owner_b',
+            );
+            final response = await request.close().timeout(limit);
+            final body = await utf8.decoder
+                .bind(response)
+                .join()
+                .timeout(limit);
+            print('$method $path ${response.statusCode}');
+            expect(response.statusCode, 200, reason: body);
+          }
+
+          final child = await Process.start(
+            'flutter',
+            [
+              'test',
+              '--no-pub',
+              'test/street3d_screen_test.dart',
+              '--plain-name',
+              'live host friendship',
+              '-r',
+              'expanded',
+            ],
+            workingDirectory: '../client_flutter',
+            runInShell: Platform.isWindows,
+            environment: {'W7_LIVE_PORT': listener.port.toString()},
+          );
+          child.stdout.transform(utf8.decoder).listen(print);
+          child.stderr.transform(utf8.decoder).listen(print);
+          addTearDown(() {
+            child.kill();
+          });
+          final socket = await listener.first.timeout(
+            const Duration(seconds: 90),
+          );
+          f.sink.viewer = socket;
+          final replies = StreamIterator(
+            socket
+                .cast<List<int>>()
+                .transform(utf8.decoder)
+                .transform(const LineSplitter()),
+          );
+          Future<void> ack(String stage) async {
+            expect(await replies.moveNext().timeout(limit), isTrue);
+            expect(replies.current, stage);
+            print('page $stage');
+          }
+
+          Future<void> subscribe() async {
+            expect(
+              (await f.call(
+                'POST',
+                f.subscribePath(_home),
+                principal: _guest,
+                body: {},
+              )).status,
+              200,
+            );
+          }
+
+          await subscribe();
+          await switchModel();
+          for (final stage in ['downloading', 'visible']) {
+            await ack(stage);
+            await mutate('POST', Routes.friendBlock);
+            authGeneration++;
+            await f.sync.tick();
+            await ack('revoked');
+            await mutate('DELETE', Routes.friendBlock);
+            await subscribe();
+            await ack('still-hidden');
+            await mutate('POST', Routes.friendRequest, guest: true);
+            await mutate('POST', Routes.friendAccept);
+            authGeneration++;
+            await f.sync.tick();
+          }
+          await ack('restored');
+          socket.destroy();
+          expect(await child.exitCode.timeout(limit), 0);
+          expect(model('guest2'), isNull);
+          expect(
+            (await store.ownerBytes(_home)).value,
+            live ? VrmAssetLimits.chunkBytes * 2 + 3 : data.length + 4,
+          );
+          return;
+        }
+        await switchModel();
+        capture('initial-shared', version: 'v2');
+        final owner = FriendshipService(
+          actorId: AccountId.parse(_home),
+          database: db,
+          clock: f.clock,
+        );
+        final guest = FriendshipService(
+          actorId: AccountId.parse('guest1'),
+          database: db,
+          clock: f.clock,
+        );
+        expect((await owner.block(AccountId.parse('guest1'))).isOk, isTrue);
+        authGeneration++;
+        await f.sync.tick();
+        capture('blocked', version: 'v2');
+        expect(model('guest1'), isNull);
+        expect(model('guest2'), isNull);
+        expect((await owner.unblock(AccountId.parse('guest1'))).isOk, isTrue);
+        await f.sync.tick();
+        capture('unblocked-still-hidden', version: 'v2');
+        expect(model('guest1'), isNull);
+        expect(model('guest2'), isNull);
+        expect(
+          (await f.call(
+            'POST',
+            f.subscribePath(_home),
+            principal: _guest,
+            body: {},
+          )).status,
+          200,
+        );
+        expect(model('guest1'), isNull);
+        capture('resubscribed-still-hidden', version: 'v2');
+        expect((await guest.request(AccountId.parse(_home))).isOk, isTrue);
+        expect((await owner.accept(AccountId.parse('guest1'))).isOk, isTrue);
+        authGeneration++;
+        await f.sync.tick();
+        capture('reaccepted', version: 'v2');
+        expect(model('guest1'), isNotNull);
+        final output = Platform.environment['W7_ROOM_FRAMES'];
+        if (output != null) {
+          await File(output).writeAsString(jsonEncode(captures));
+        }
+        expect((await store.ownerBytes(_home)).value, 7);
+        expect((await store.readBytes(_home, 'asset-v2')).valueOrNull, [
+          4,
+          5,
+          6,
+          7,
+        ]);
+      },
+      timeout: const Timeout(Duration(minutes: 3)),
+    );
 
     test('stationary indoor viewer loses model on next full frame', () async {
       var shared = true;

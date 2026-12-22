@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -88,6 +89,27 @@ class FakePublicHost implements PublicVrmHostApi {
       totalBytes: bytes.length,
       chunkSha256: vrmSha256Hex(chunk),
       assetSha256: ref.sha256,
+    );
+  }
+}
+
+class _ZoneHost extends FakePublicHost {
+  Object? error;
+  final requestZones = <Zone>[];
+
+  @override
+  Future<VrmDownloadChunk> downloadChunk({
+    required PublicVrmRef ref,
+    required int index,
+    VrmDownloadCancellation? cancellation,
+  }) {
+    requestZones.add(Zone.current);
+    final failure = error;
+    if (failure != null) throw failure;
+    return super.downloadChunk(
+      ref: ref,
+      index: index,
+      cancellation: cancellation,
     );
   }
 }
@@ -266,4 +288,165 @@ void main() {
     expect((await serviceWith(host, temp).resolveFriend(ref)).ready, isFalse);
     expect(await File.fromUri(cache.uri.resolve('${ref.modelId}.glb')).exists(), isFalse);
   });
+  test('unblock stays hidden until friendship and sharing both become effective', () async {
+    final host = FakePublicHost()..serveChunks = true;
+    final temp = await Directory.systemTemp.createTemp('vrm-unblock');
+    addTearDown(() => temp.delete(recursive: true));
+    final service = serviceWith(host, temp);
+    final bytes = Uint8List.fromList([2, 3, 5]);
+    host.downloads['asset'] = bytes;
+    final ref = PublicVrmRef(
+      ownerId: 'friend',
+      assetId: 'asset',
+      sha256: vrmSha256Hex(bytes),
+      sizeBytes: bytes.length,
+    );
+    expect((await service.resolveFriend(ref)).ready, isTrue);
+    await service.blockOwner('friend');
+    final blockedGeneration = service.authorizationGeneration('friend');
+
+    await service.unblockOwner('friend');
+    expect(service.isDenied('friend'), isTrue);
+    expect(
+      service.authorizationGeneration('friend'),
+      greaterThan(blockedGeneration),
+    );
+    final requestsAtUnblock = host.chunkRequests;
+    expect((await service.resolveFriend(ref)).ready, isFalse);
+    expect(
+      host.chunkRequests,
+      requestsAtUnblock,
+      reason: 'unblock alone must not contact the host or expose bytes',
+    );
+
+    // Re-friend while the owner still keeps the asset private: local denial is
+    // lifted, but the authenticated host route must continue to refuse bytes.
+    host.downloads.clear();
+    await service.reconcileFriends(['friend']);
+    expect(service.isDenied('friend'), isFalse);
+    expect((await service.resolveFriend(ref)).ready, isFalse);
+    expect(File(service.roomPath(ref.modelId)).existsSync(), isFalse);
+
+    host.downloads['asset'] = bytes;
+    final restored = await service.resolveFriend(ref);
+    expect(restored.ready, isTrue, reason: restored.reason);
+    expect(File(service.roomPath(ref.modelId)).existsSync(), isTrue);
+  });
+
+  test(
+    'root-zone resolve reports progress in root and resumes the caller zone',
+    () async {
+      final host = _ZoneHost()..serveChunks = true;
+      final temp = await Directory.systemTemp.createTemp('vrm-zone-progress');
+      addTearDown(() => temp.delete(recursive: true));
+      final service = serviceWith(host, temp);
+      final bytes = Uint8List(VrmPublicLimits.chunkBytes + 1)
+        ..fillRange(0, VrmPublicLimits.chunkBytes + 1, 7);
+      host.downloads['asset'] = bytes;
+      final ref = PublicVrmRef(
+        ownerId: 'friend',
+        assetId: 'asset',
+        sha256: vrmSha256Hex(bytes),
+        sizeBytes: bytes.length,
+      );
+      final progressZones = <Zone>[];
+      late Zone caller;
+      await runZoned(() async {
+        caller = Zone.current;
+        final result = await service.resolveFriend(
+          ref,
+          onProgress: (progress) => progressZones.add(Zone.current),
+        );
+        expect(
+          Zone.current,
+          same(caller),
+          reason: 'awaiting a root-zone future must not migrate the caller',
+        );
+        expect(result.ready, isTrue, reason: result.reason);
+      });
+      expect(caller, isNot(same(Zone.root)));
+      expect(host.requestZones, hasLength(2));
+      expect(progressZones, hasLength(2));
+      expect(
+        host.requestZones.every((zone) => identical(zone, Zone.root)),
+        isTrue,
+      );
+      expect(progressZones.every((zone) => identical(zone, Zone.root)), isTrue);
+    },
+  );
+
+  test(
+    'root-zone resolve keeps cancellation and caller error-zone contracts',
+    () async {
+      final host = _ZoneHost()..serveChunks = true;
+      final temp = await Directory.systemTemp.createTemp('vrm-zone-cancel');
+      addTearDown(() => temp.delete(recursive: true));
+      final service = serviceWith(host, temp);
+      final bytes = Uint8List(VrmPublicLimits.chunkBytes + 1)
+        ..fillRange(0, VrmPublicLimits.chunkBytes + 1, 7);
+      host.downloads['asset'] = bytes;
+      final ref = PublicVrmRef(
+        ownerId: 'friend',
+        assetId: 'asset',
+        sha256: vrmSha256Hex(bytes),
+        sizeBytes: bytes.length,
+      );
+      final cancellation = VrmDownloadCancellation();
+      final progressZones = <Zone>[];
+      late Zone caller;
+      await runZoned(() async {
+        caller = Zone.current;
+        final result = await service.resolveFriend(
+          ref,
+          cancellation: cancellation,
+          onProgress: (progress) {
+            progressZones.add(Zone.current);
+            cancellation.cancel();
+          },
+        );
+        expect(Zone.current, same(caller));
+        expect(result.ready, isFalse);
+        expect(result.reason, 'cancelled');
+      });
+      expect(progressZones.single, same(Zone.root));
+      expect(
+        host.chunkRequests,
+        1,
+        reason: 'root-zone progress cancellation stops the next chunk',
+      );
+      expect(File(service.roomPath(ref.modelId)).existsSync(), isFalse);
+    },
+  );
+
+  test(
+    'root-zone host exception returns a typed fallback in the caller zone',
+    () async {
+      final host = _ZoneHost()
+        ..serveChunks = true
+        ..error = StateError('zone-boom');
+      final temp = await Directory.systemTemp.createTemp('vrm-zone-error');
+      addTearDown(() => temp.delete(recursive: true));
+      final service = serviceWith(host, temp);
+      final ref = PublicVrmRef(
+        ownerId: 'friend',
+        assetId: 'asset',
+        sha256: vrmSha256Hex([1]),
+        sizeBytes: 1,
+      );
+      final uncaught = <Object>[];
+      late Zone caller;
+      await runZonedGuarded(() async {
+        caller = Zone.current;
+        final result = await service.resolveFriend(ref);
+        expect(Zone.current, same(caller));
+        expect(result.kind, PublicVrmResolutionKind.fallbackDefault);
+        expect(result.reason, contains('zone-boom'));
+      }, (Object error, StackTrace stack) => uncaught.add(error));
+      expect(
+        uncaught,
+        isEmpty,
+        reason: 'host failures use PublicVrmResolution, not a lost root-zone async error',
+      );
+    },
+  );
 }
