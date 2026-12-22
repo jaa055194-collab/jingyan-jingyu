@@ -1773,6 +1773,138 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     }, skip: Platform.environment['W7_ROOM_FRAMES'] == null);
 
+    testWidgets('room model revalidates on same reference and revocation never redisplays', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2160);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final source = sourceWithEntry(doors: const [], epoch: 'ep1');
+      source.street.people['friend'] = const Street3DPerson('Friend', Street3DRole.friend);
+      final dir = Directory.systemTemp.createTempSync('w7-retry-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final bytes = Uint8List(VrmPublicLimits.chunkBytes + 1)
+        ..fillRange(0, VrmPublicLimits.chunkBytes + 1, 7);
+      final digest = vrmSha256Hex(bytes);
+      final host = FakePublicHost()
+        ..serveChunks = true
+        ..downloads['asset'] = bytes;
+      final service = PublicVrmService(accountId: 'guest1', api: host, cacheDir: dir);
+      final file = File(service.roomPath(digest));
+      final page = await _Harness(source, publicVrm: service).connect(tester) as _RoomSurface;
+      page.say('enter-home', {'spaceId': 'alice'});
+      await settle(tester);
+      Map<String, Object?> resident() => _homeResident('friend')
+        ..['publicVrm'] = {
+          'ownerId': 'friend',
+          'assetId': 'asset',
+          'sha256': digest,
+          'sizeBytes': bytes.length,
+        };
+      Object? reference() => (page.payloads('home-presence').last['residents'] as List)
+          .firstWhere((row) => row['residentId'] == 'friend')['publicVrm'];
+
+      // The room resolves and registers the friend's model; the page gets the
+      // verified digest only after registration.
+      source.homeSync.acceptSnapshot(_homeSnapshot(seq: 5, residents: [resident()]));
+      await settle(tester);
+      Future<void> waitFor(bool Function() done, {int rounds = 40}) async {
+        for (var i = 0; i < rounds && !done(); i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+      await waitFor(() => page.registered.values.isNotEmpty);
+      expect(page.registered.keys, contains('$digest.glb'));
+      expect(page.registered.values, contains(file.path));
+      expect(reference(), isNotNull);
+
+      // Disconnect/freeze and recovery: the stream drops, then a fresh frame
+      // arrives. The previously ready same-reference model is revalidated against
+      // the host (no blind cache hit). While the host is unreachable the model
+      // stays hidden and the screen retries on a bounded schedule; once the host
+      // answers the same reference revalidates and the model returns.
+      host.outage = VrmDownloadFailure.network;
+      final beforeReconnect = host.chunkRequests;
+      source.homeSync.onConnectionLost();
+      await settle(tester);
+      source.homeSync.acceptSnapshot(_homeSnapshot(
+        seq: 6,
+        residents: [resident()],
+        doors: const [
+          {'doorId': 'front', 'state': 'closed', 'revision': 2},
+        ],
+      ));
+      await settle(tester);
+      await waitFor(() => host.chunkRequests > beforeReconnect);
+      expect(host.chunkRequests, greaterThan(beforeReconnect),
+          reason: 'same reference revalidated after reconnect');
+      final afterFirstProbe = host.chunkRequests;
+      await waitFor(() => page.registered.isEmpty);
+      expect(page.registered, isEmpty, reason: 'hidden while the host is unreachable');
+      expect(reference(), isNull);
+      expect(file.existsSync(), isTrue, reason: 'outage keeps the controlled cache');
+      // Drive the retry timer: bounded retries (0.5s/1s/2s/4s).
+      for (var i = 0; i < 40; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      final outageRetries = host.chunkRequests - afterFirstProbe;
+      expect(outageRetries, greaterThanOrEqualTo(2), reason: 'bounded retries while offline');
+      expect(outageRetries, lessThanOrEqualTo(8), reason: 'retry budget is bounded');
+      expect(page.registered, isEmpty, reason: 'still hidden while offline');
+      // Recovery: the host answers again, a fresh frame arrives, and the same
+      // reference revalidates.
+      host.outage = null;
+      source.homeSync.acceptSnapshot(_homeSnapshot(
+        seq: 7,
+        residents: [resident()],
+        doors: const [
+          {'doorId': 'front', 'state': 'closed', 'revision': 3},
+        ],
+      ));
+      await settle(tester);
+      await waitFor(() => page.registered.values.isNotEmpty);
+      expect(page.registered.keys, contains('$digest.glb'),
+          reason: 'same reference revalidates after recovery');
+      expect(page.registered.values, contains(file.path));
+      expect(reference(), isNotNull);
+
+      // Revocation: the friend is revoked and frames keep arriving; the model,
+      // the registered file and the controlled cache are gone and never return.
+      final revoking = service.revokeFriend('friend');
+      await waitFor(() => !file.existsSync());
+      expect(file.existsSync(), isFalse, reason: 'controlled cache purged on revoke');
+      unawaited(revoking);
+      source.homeSync.acceptSnapshot(_homeSnapshot(
+        seq: 8,
+        residents: [resident()],
+        doors: const [
+          {'doorId': 'front', 'state': 'closed', 'revision': 4},
+        ],
+      ));
+      await settle(tester);
+      await waitFor(() => page.registered.isEmpty);
+      expect(page.registered, isEmpty, reason: 'revoked owner is not re-shown');
+      expect(reference(), isNull);
+      expect(file.existsSync(), isFalse);
+      final requestsAtRevoke = host.chunkRequests;
+      source.homeSync.acceptSnapshot(_homeSnapshot(
+        seq: 9,
+        residents: [resident()],
+        doors: const [
+          {'doorId': 'front', 'state': 'closed', 'revision': 5},
+        ],
+      ));
+      await settle(tester);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      expect(host.chunkRequests, lessThanOrEqualTo(requestsAtRevoke));
+      expect(reference(), isNull);
+      expect(file.existsSync(), isFalse);
+      expect(page.registered, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
     testWidgets(
       'home snapshots forward changed doors/residents and stale revisions never regress',
       (tester) async {

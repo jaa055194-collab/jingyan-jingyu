@@ -128,6 +128,26 @@ jobs:
       - name: Install client dependencies
         working-directory: apps/client_flutter
         run: flutter pub get --enforce-lockfile
+      # vrm_http_race_test spawns `dart run test/vrm_http_fixture.dart` in
+      # apps/host against a real SQLite database (sqlite3 Dart package loads the
+      # system libsqlite3). Prepare host dependencies and the SQLite runtime so
+      # the shards can run that loopback test instead of only passing by luck.
+      - name: Ensure SQLite runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! { ldconfig -p 2>/dev/null || true; } | grep -q 'libsqlite3\.so'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libsqlite3-0
+          fi
+          if ! command -v sqlite3 >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends sqlite3
+          fi
+          sqlite3 --version
+      - name: Install host dependencies for client loopback tests
+        working-directory: apps/host
+        run: dart pub get --enforce-lockfile
       - name: Flutter widget/API tests shard ${{ matrix.shard }}
         working-directory: apps/client_flutter
         run: |

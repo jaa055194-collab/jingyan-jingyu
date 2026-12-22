@@ -10,7 +10,8 @@ import '../../net/world_api.dart';
 import 'home_sync.dart';
 import 'public_vrm_service.dart';
 import 'room_registration.dart';
-import 'package:jingyu_client_kit/jingyu_client_kit.dart' show PublicVrmRef, VrmDownloadCancellation;
+import 'package:jingyu_client_kit/jingyu_client_kit.dart'
+    show PublicVrmRef, PublicVrmResolutionKind, VrmDownloadCancellation;
 import 'offline_home.dart';
 import 'street3d_protocol.dart';
 import 'street3d_quality.dart';
@@ -334,20 +335,140 @@ class _Street3DScreenState extends State<Street3DScreen>
   final _roomKeys = <String, String>{};
   final _roomReady = <String, String>{};
 
+  /// 室内好友模型在瞬时离线/超时/暂不可用后的有界重试：每个被引用的 owner
+  /// 记录已尝试次数与下一次重试时间，按 0.5s/1s/2s/4s 退避，最多 5 次
+  /// （首次 + 4 次重试）；撤权、拉黑或引用消失时立即清掉该 owner 的计数。
+  /// 恢复链路还会重新走宿主逐块复核（`PublicVrmService.resolveFriend`）。
+  static const int _maxRoomModelAttempts = 5;
+  final _roomAttempts = <String, int>{};
+  final _roomRetryAt = <String, DateTime>{};
+  Timer? _roomModelRetryTimer;
+  String _lastRoomRefSignature = '';
+
+  /// 已明确撤权/拉黑/解除好友的 owner：不再自动重新解析；只有引用变化
+  /// （新引用、重新授权）或重建房间时才清除。
+  final _deniedOwners = <String>{};
+
+  /// 重试预算用尽（仍被引用但多次离线失败）的 owner：保留引用与默认形象，
+  /// 不再自动重试；引用变化/重连恢复时清除。
+  final _roomGaveUp = <String>{};
+
   final _registration = RoomRegistration();
   final _registeredOwners = <String>{};
+
+  void _resetRoomReads() {
+    for (final token in _roomReads.values) {
+      token.cancel();
+    }
+    _roomReads.clear();
+    _roomKeys.clear();
+    _roomReady.clear();
+    _roomAttempts.clear();
+    _roomRetryAt.clear();
+    _deniedOwners.clear();
+    _roomGaveUp.clear();
+    _lastRoomRefSignature = '';
+    _roomModelRetryTimer?.cancel();
+    _roomModelRetryTimer = null;
+  }
 
   void _clearRoomFiles() {
     _registration.invalidate();
     _registeredOwners.clear();
-    for (final token in _roomReads.values) { token.cancel(); }
-    _roomReads.clear();
-    _roomKeys.clear();
-    _roomReady.clear();
+    _resetRoomReads();
     final Object? surface = _surface;
     if (surface is RoomFileSurface) unawaited(surface.roomFiles({}));
   }
 
+  /// 断连/冻结恢复后：把已就绪的好友模型视为待重新鉴权（清除就绪标记与
+  /// 已登记文件），下一次 [_publishRoom] 会重新走宿主逐块复核；撤权/拉黑
+  /// 或删除模型时，恢复后不会因旧缓存而复显。共享程序集计数与重试历史
+  /// 保留，重试仍受 [_maxRoomModelAttempts] 约束。
+  void _invalidateRoomReadyForReauth() {
+    if (_roomReady.isEmpty && _registeredOwners.isEmpty && _roomGaveUp.isEmpty) {
+      return;
+    }
+    _roomReady.clear();
+    _registeredOwners.clear();
+    // 重连恢复给一轮新的重试预算与重新鉴权机会。
+    _roomGaveUp.clear();
+    _roomAttempts.clear();
+    _roomRetryAt.clear();
+    _roomModelRetryTimer?.cancel();
+    _roomModelRetryTimer = null;
+  }
+
+  /// 计划一次室内模型重试（同一引用、同一 owner，有界）。达到上限后保留引用
+  /// 与默认形象，不再自动重试；只有引用变化（撤权/拉黑/换模型）或重连后的
+  /// 重新鉴权才会重置计数。
+  void _scheduleRoomModelRetry(String id) {
+    if (!mounted || _paused || _home == null) return;
+    if (_roomRetryAt.containsKey(id)) return;
+    final attempts = (_roomAttempts[id] ?? 0) + 1;
+    if (attempts >= _maxRoomModelAttempts) {
+      // 重试预算用尽：保留引用与默认形象，不再自动重试。把该 owner 记入
+      // _roomGaveUp，使 _publishRoom 的同引用分支不再立刻重复解析（等待
+      // 引用变化/重连恢复重新鉴权）。
+      _roomAttempts[id] = attempts;
+      _roomRetryAt.remove(id);
+      _roomGaveUp.add(id);
+      return;
+    }
+    _roomAttempts[id] = attempts;
+    final delay = Duration(milliseconds: 500 * (1 << (attempts - 1)));
+    _roomRetryAt[id] = DateTime.now().add(delay);
+    _armRoomModelRetry();
+  }
+
+  void _armRoomModelRetry() {
+    if (_roomModelRetryTimer != null) return;
+    final now = DateTime.now();
+    DateTime? earliest;
+    for (final due in _roomRetryAt.values) {
+      if (earliest == null || due.isBefore(earliest)) earliest = due;
+    }
+    if (earliest == null) return;
+    var remaining = earliest.difference(now);
+    if (remaining.isNegative) remaining = Duration.zero;
+    _roomModelRetryTimer = Timer(remaining, _onRoomModelRetryTick);
+  }
+
+  void _onRoomModelRetryTick() {
+    _roomModelRetryTimer = null;
+    if (!mounted || _paused || _home == null) return;
+    // 定时器按最早到期的重试时间触发：本轮把所有已登记的重试窗口视为到期
+    // （生产与测试环境都只依赖 Timer 的时长，不依赖墙钟比较）。
+    final due = _roomRetryAt.keys.toList();
+    for (final id in due) {
+      _roomRetryAt.remove(id);
+      // 引用已消失/已就绪：只清计划，不重新请求。
+      if (!_roomKeys.containsKey(id) || _roomReady.containsKey(id)) continue;
+      _roomKeys.remove(id);
+    }
+    if (due.isNotEmpty) _publishRoom(_home!.residents);
+    _armRoomModelRetry();
+  }
+
+  /// 引用集合或某 owner 的引用变化时，重置该 owner 的重试计数。
+  void _resetRoomAttempt(String id) {
+    _roomAttempts.remove(id);
+    _roomRetryAt.remove(id);
+    _roomGaveUp.remove(id);
+    _clearRoomAttemptsIfEmpty();
+  }
+
+  void _clearRoomAttemptsIfEmpty() {
+    if (_roomAttempts.isEmpty && _roomRetryAt.isEmpty) {
+      _roomModelRetryTimer?.cancel();
+      _roomModelRetryTimer = null;
+    }
+  }
+
+  /// 发布室内居民并管理好友模型的解析/登记/可见性。
+  ///
+  /// 同一个模型引用（同一 owner + sha）再次到达时：未就绪或处于重试窗口的
+  /// owner 会重新向宿主逐块鉴权；已就绪的模型保持就绪直到引用变化或
+  /// [_invalidateRoomReadyForReauth] 标回未就绪。
   void _publishRoom(List<Street3DResident> residents) {
     final service = widget.publicVrm;
     final Object? surface = _surface;
@@ -360,13 +481,47 @@ class _Street3DScreenState extends State<Street3DScreen>
         if (r.role == Street3DRole.friend && r.record.publicVrm != null)
           r.record.residentId: jsonEncode(r.record.publicVrm),
     };
-    for (final id in _roomKeys.keys.toList()) {
-      if (_roomKeys[id] == keys[id]) continue;
-      _roomReads.remove(id)?.cancel();
-      if (!keys.containsKey(id)) unawaited(service.purgeRoomOwner(id));
+    final refSignature = jsonEncode(keys);
+    final refsChanged = refSignature != _lastRoomRefSignature;
+    _lastRoomRefSignature = refSignature;
+    if (refsChanged) {
+      for (final id in _roomKeys.keys.toList()) {
+        if (_roomKeys[id] == keys[id]) continue;
+        _roomReads.remove(id)?.cancel();
+        if (!keys.containsKey(id)) unawaited(service.purgeRoomOwner(id));
+        _roomKeys.remove(id);
+        _roomReady.remove(id);
+        _registeredOwners.remove(id);
+        _resetRoomAttempt(id);
+      }
+      for (final id in _roomAttempts.keys.toList()) {
+        if (!keys.containsKey(id)) _resetRoomAttempt(id);
+      }
+      // 引用集合变化（新引用/重新授权到达）：清除旧的拒绝标记，按新引用重解析。
+      _deniedOwners.removeWhere((id) => keys.containsKey(id));
+      _roomGaveUp.removeWhere((id) => keys.containsKey(id));
+    }
+    // 同一引用集合的新帧：只有尚未就绪（或处于重试窗口）的 owner 需要重新向
+    // 宿主逐块鉴权。已就绪的模型保持就绪——稳态帧不会触发重新探测（避免
+    // 2–5Hz 帧 / 500ms 心跳放大成请求风暴）；离线/失败路径由
+    // [_scheduleRoomModelRetry] 的有界重试与 [_invalidateRoomReadyForReauth]
+    // 的冻结恢复重新鉴权负责。
+    for (final id in keys.keys) {
+      if (_roomKeys[id] != keys[id] || _roomReads.containsKey(id)) continue;
+      if (_roomRetryAt.containsKey(id)) continue;
+      if (_deniedOwners.contains(id)) continue;
+      if (_roomGaveUp.contains(id)) continue;
+      // 服务层已被拉黑/撤权：立即撤下页面已登记的文件与 ready 声明。
+      if (service.isDenied(id)) {
+        _roomKeys.remove(id);
+        _roomReady.remove(id);
+        _registeredOwners.remove(id);
+        _deniedOwners.add(id);
+        continue;
+      }
+      // 已就绪：正常稳态不重复探测。
+      if (_roomReady.containsKey(id)) continue;
       _roomKeys.remove(id);
-      _roomReady.remove(id);
-      _registeredOwners.remove(id);
     }
     for (final entry in keys.entries) {
       final id = entry.key;
@@ -379,11 +534,55 @@ class _Street3DScreenState extends State<Street3DScreen>
       unawaited(() async {
         try {
           final result = await service.resolveFriend(ref, cancellation: token);
-          if (!mounted || token.isCancelled || !result.ready || _home == null) return;
+          if (!mounted || token.isCancelled || _home == null) return;
+          if (identical(_roomReads[id], token)) _roomReads.remove(id);
+          if (!result.ready) {
+            _roomReady.remove(id);
+            if (result.reason == 'cancelled') {
+              _roomKeys.remove(id);
+              return;
+            }
+            final reason = result.reason ?? '';
+            if (result.kind == PublicVrmResolutionKind.blocked ||
+                reason == 'blocked' ||
+                reason == 'revoked' ||
+                reason == 'not-friend') {
+              // 明确撤权/拉黑/解除好友：不自动重试，保留默认形象；只有引用
+              // 或新帧按新授权重新到达时才重新鉴权。立即撤下页面已登记的
+              // 文件与 ready 声明，避免复显。
+              _roomKeys.remove(id);
+              _roomReady.remove(id);
+              _registeredOwners.remove(id);
+              _deniedOwners.add(id);
+              _resetRoomAttempt(id);
+              if (mounted && _home != null) _publishRoom(_home!.residents);
+              return;
+            }
+            if (const {'network', 'timeout', 'unavailable'}.contains(reason) ||
+                reason.startsWith('download-failed:')) {
+              // 宿主/网络瞬时失败（缓存复核探测或分块下载抛 network/timeout/
+              // unavailable）：保留同一模型引用，按有界退避重试并重新向宿主
+              // 逐块鉴权；受控缓存由服务层保留，恢复后需重新鉴权才可用。
+              // 失败期间立即把模型从页面撤下（不再声明 ready）。
+              _roomReady.remove(id);
+              _registeredOwners.remove(id);
+              // 先登记重试窗口再重发，防止 _publishRoom 的同引用分支立刻重复解析。
+              _scheduleRoomModelRetry(id);
+              _publishRoom(_home!.residents);
+              return;
+            }
+            // 非瞬时失败（hash/size 不符、超大、非法引用等）：保留引用与默认
+            // 形象，不自动重试，等引用变化或新帧重新鉴权。
+            _roomKeys.remove(id);
+            return;
+          }
+          _resetRoomAttempt(id);
           _roomReady[id] = ref.sha256;
           _publishRoom(_home!.residents);
         } catch (_) {
-          if (!token.isCancelled) _roomKeys.remove(id);
+          if (token.isCancelled) return;
+          if (identical(_roomReads[id], token)) _roomReads.remove(id);
+          if (_roomKeys.containsKey(id)) _scheduleRoomModelRetry(id);
         }
       }());
     }
@@ -2096,6 +2295,11 @@ class _Street3DScreenState extends State<Street3DScreen>
         _suspendInteractionsForFreeze();
       }
     }
+    if (wasFrozen && !state.frozen) {
+      // 从断连/冻结恢复：冻结期间可能离线过，已就绪的模型需要重新向宿主
+      // 逐块鉴权才可继续显示（撤权/拉黑后不得复显）。
+      _invalidateRoomReadyForReauth();
+    }
     if (state.frozen) {
       // 只有「本地判定」的冻结（断连/超时）才尝试重连订阅；宿主快照自带
       // frozen:true 说明宿主在线，重新订阅只会打断冻结快照。
@@ -2163,6 +2367,10 @@ class _Street3DScreenState extends State<Street3DScreen>
   }
 
   /// 室内居民更新：只推送内容真正变化的帧，避免 2–5Hz 重复消息。
+  ///
+  /// 同模型引用的后续帧即使居民内容签名相同，也可能需要把仍被引用但尚未
+  /// 就绪的 owner 重新鉴权（离线恢复后同一引用重新到达），因此在这种情况下
+  /// 仍调用 [_publishRoom]（不会重复注册已就绪模型）。
   void _syncHomeResidents(HomeViewState state) {
     final street = _street;
     final home = _home;
@@ -2173,15 +2381,45 @@ class _Street3DScreenState extends State<Street3DScreen>
     final signature = jsonEncode([
       for (final resident in residents) resident.toJson(),
     ]);
-    if (signature == _homePresenceSignature) return;
+    final changed = signature != _homePresenceSignature;
     _homePresenceSignature = signature;
-    _home = OfflineHomeSnapshot(
-      layout: home.layout,
-      residents: residents,
-      localDefault: home.localDefault,
-      pendingSync: home.pendingSync,
-    );
-    _publishRoom(residents);
+    if (changed) {
+      _home = OfflineHomeSnapshot(
+        layout: home.layout,
+        residents: residents,
+        localDefault: home.localDefault,
+        pendingSync: home.pendingSync,
+      );
+    }
+    // 新帧到达说明宿主仍在推送：若之前重试预算用尽（_roomGaveUp），给一次
+    // 新的重新鉴权机会（同引用重新到达即重新向宿主逐块复核）。
+    if (_roomGaveUp.isNotEmpty) {
+      final referenced = <String>{
+        for (final r in residents)
+          if (r.role == Street3DRole.friend && r.record.publicVrm != null)
+            r.record.residentId,
+      };
+      for (final id in _roomGaveUp.toList()) {
+        if (referenced.contains(id)) {
+          _roomGaveUp.remove(id);
+          _roomAttempts.remove(id);
+          _roomRetryAt.remove(id);
+        }
+      }
+    }
+    // 居民内容未变时，仅当仍有被引用但未就绪、或服务层已判定撤权/拉黑的
+    // 好友模型才重发（同引用集合的新帧是"同一引用重新到达"的重新鉴权
+    // 时机）；内容变化的帧总是重发。
+    final service = widget.publicVrm;
+    final hasPending = residents.any((r) {
+      final id = r.record.residentId;
+      return r.role == Street3DRole.friend &&
+          r.record.publicVrm != null &&
+          (!_roomReady.containsKey(id) ||
+              _roomRetryAt.containsKey(id) ||
+              (service != null && service.isDenied(id)));
+    });
+    if (changed || hasPending) _publishRoom(residents);
   }
 
   void _onHomeRevocation(HomeRevocation revocation) {
@@ -2489,6 +2727,10 @@ class _Street3DScreenState extends State<Street3DScreen>
     if (_acked) _send(_host.pause());
     final surface = _surface;
     if (surface != null) unawaited(surface.pause());
+    // 后台期间不跑模型重试；恢复时由 _resume 的补投重新触发。
+    _roomModelRetryTimer?.cancel();
+    _roomModelRetryTimer = null;
+    _roomRetryAt.clear();
   }
 
   void _resume() {
@@ -2503,6 +2745,17 @@ class _Street3DScreenState extends State<Street3DScreen>
     // 暂停期间到达的室内首页帧被跳过；恢复时从控制器补投最新状态（断连冻结
     // 也会在这里触发有界的重连订阅）。
     if (_homeOnline) _syncHomeFromController();
+    // 前台恢复：对仍被引用但未就绪的模型做一次有界重新鉴权（不重置已用次数）。
+    if (_homeOnline) {
+      final home = _home;
+      if (home != null && home.residents.any((r) =>
+          r.role == Street3DRole.friend &&
+          r.record.publicVrm != null &&
+          _roomKeys.containsKey(r.record.residentId) &&
+          !_roomReady.containsKey(r.record.residentId))) {
+        _publishRoom(home.residents);
+      }
+    }
     // R3/W5：页面 onResume 不会清除互动挂起（onPause 置位）；恢复后整份重发
     // home（对象/安全点以宿主为准，座位不自动恢复）并重新发现/续租 claim。
     if (_homeOnline && _acked && !frozenHome) {

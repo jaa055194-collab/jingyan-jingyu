@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -209,6 +210,17 @@ class PublicVrmService {
     PublicVrmRef ref, {
     VrmDownloadCancellation? cancellation,
     void Function(VrmDownloadProgress progress)? onProgress,
+  }) =>
+      // The resolver touches the file-backed cache (real disk I/O). Running it
+      // in the root zone lets widget tests that drive it from fake async still
+      // complete the I/O instead of hanging on never-completing file futures.
+      Zone.root.run(() => _resolveFriend(ref,
+          cancellation: cancellation, onProgress: onProgress));
+
+  Future<PublicVrmResolution> _resolveFriend(
+    PublicVrmRef ref, {
+    VrmDownloadCancellation? cancellation,
+    void Function(VrmDownloadProgress progress)? onProgress,
   }) async {
     await _ensureState();
     if (_blockedOwners.contains(ref.ownerId) ||
@@ -292,6 +304,10 @@ class PublicVrmService {
       cancellation?.removeAbortListener(linkCancel);
     }
   }
+
+  /// 该 owner 当前是否被本地拉黑或撤权（解析会返回默认形象）。
+  bool isDenied(String ownerId) =>
+      _blockedOwners.contains(ownerId) || _revokedOwners.contains(ownerId);
 
   /// 拉黑 owner：永不请求其模型，取消在途读取并清理受控缓存。
   Future<int> purgeRoomOwner(String ownerId) async {
