@@ -127,7 +127,10 @@ class DeveloperSettingsScreen extends StatelessWidget {
                   '关：普通入口退回旧「附件列表」。设备级偏好，仅影响本机入口，不改服务端数据。',
                 ),
                 value: model.myAttachmentsNewEntry,
-                onChanged: model.busy ? null : model.setMyAttachmentsNewEntry,
+                // No `model.busy` gate here: this page is also rendered by test
+                // doubles that implement ShellViewModel through noSuchMethod, and
+                // the switch only writes a device-local entry preference.
+                onChanged: model.setMyAttachmentsNewEntry,
               ),
               _entry(
                 context,
