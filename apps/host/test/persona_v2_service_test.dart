@@ -19,6 +19,7 @@ void main() {
   late AesGcmColumnCipher cipher;
   late FakeClock clock;
   late SqlitePersonaService owner;
+  late SqlitePersonaService ai;
   final profile = AiId.parse('profile');
 
   PersonaLayers legacyLayers() => PersonaLayers(
@@ -42,7 +43,9 @@ void main() {
     ),
     life: PersonaLifeV2(
       routine: '七点起，十一点睡',
-      hobbies: [PersonaHobby.fromJson({'name': '养多肉', 'unit': '株'})],
+      hobbies: [
+        PersonaHobby.fromJson({'name': '养多肉', 'unit': '株'}),
+      ],
       places: const ['家', '街区'],
       smallThings: const ['楼下的猫又来了'],
     ),
@@ -81,16 +84,18 @@ void main() {
     cipher = AesGcmColumnCipher(List.generate(32, (i) => i + 1));
     clock = FakeClock(DateTime.utc(2026, 11, 30, 8));
     for (final id in ['owner', 'other', 'ai']) {
-      await db.execute(
-        "INSERT INTO account VALUES(?,?,?,0,0,?,0,0)",
-        [id, id, id == 'ai' ? 'ai' : 'human', id == 'ai' ? null : 'fixture'],
-      );
+      await db.execute("INSERT INTO account VALUES(?,?,?,0,0,?,0,0)", [
+        id,
+        id,
+        id == 'ai' ? 'ai' : 'human',
+        id == 'ai' ? null : 'fixture',
+      ]);
     }
     for (final id in ['other_ai']) {
-      await db.execute(
-        "INSERT INTO account VALUES(?,?,'ai',0,0,NULL,0,0)",
-        [id, id],
-      );
+      await db.execute("INSERT INTO account VALUES(?,?,'ai',0,0,NULL,0,0)", [
+        id,
+        id,
+      ]);
     }
     await db.execute("INSERT INTO ai_operator VALUES('ai','owner')");
     await db.execute("INSERT INTO ai_operator VALUES('other_ai','other')");
@@ -101,6 +106,13 @@ void main() {
     owner = SqlitePersonaService.forOwner(
       ownerId: 'owner',
       actorAccountId: 'owner',
+      database: db,
+      cipher: cipher,
+      clock: clock,
+    );
+    ai = SqlitePersonaService.forOwner(
+      ownerId: 'owner',
+      actorAccountId: 'ai',
       database: db,
       cipher: cipher,
       clock: clock,
@@ -211,6 +223,70 @@ void main() {
       expect(history[1].diff.v2, isNotNull);
     });
 
+    test('核心身份保护在写入入口：AI 不得用 replaceV2 间接改写身份载体，owner 仍可', () async {
+      await initialize(v2: v2Block());
+      for (final diff in [
+        PersonaDiff(v2: v2Block(policy: ReplyPolicy.always), replaceV2: true),
+        // 整块移除 v2 同样禁止。
+        PersonaDiff(replaceV2: true),
+        // 混合补丁原子拒绝：replaceV2 + P2 一起拒，P2 不得部分落库。
+        PersonaDiff(
+          p2: {'mood': 'blocked'},
+          v2: v2Block(habit: '句尾爱用“啦”'),
+          replaceV2: true,
+        ),
+      ]) {
+        expect(
+          (await ai.selfIterate(
+            profile,
+            diff,
+            expectedVersion: 1,
+            reason: 'review',
+            evidenceIds: ['e1'],
+          )).failureOrNull?.code,
+          FailureCode.forbidden,
+          reason: '${diff.toJson()}',
+        );
+      }
+      // editV2 本身也是 owner-only。
+      expect(
+        (await ai.editV2(
+          profile,
+          v2Block(policy: ReplyPolicy.always),
+          expectedVersion: 1,
+          reason: 'review',
+        )).failureOrNull?.code,
+        FailureCode.forbidden,
+      );
+      // 版本、历史与现有内容都不能留下半条变更。
+      final current = (await owner.current(profile)).value;
+      expect(current.version, 1);
+      expect(current.layers.p2['mood'], 'calm');
+      expect(current.layers.v2!.reply.policy, ReplyPolicy.judge);
+      expect(current.layers.v2!.voice!.habits, ['句尾爱用“呀”']);
+      expect((await owner.history(profile)).value, hasLength(1));
+      // 正例：owner 整块替换不受影响。
+      final edited = await owner.edit(
+        profile,
+        PersonaDiff(v2: v2Block(policy: ReplyPolicy.always), replaceV2: true),
+        expectedVersion: 1,
+        reason: 'owner v2 replacement',
+      );
+      expect(edited.isOk, isTrue, reason: '${edited.failureOrNull}');
+      // 正例：AI 的 P2 自迭代（LifePersonaSync 心跳链路形态）仍可写入。
+      final p2 = await ai.selfIterate(
+        profile,
+        PersonaDiff(p2: {'mood': 'happy'}),
+        expectedVersion: 2,
+        reason: '生活引擎心跳',
+        evidenceIds: ['activity_1'],
+      );
+      expect(p2.isOk, isTrue, reason: '${p2.failureOrNull}');
+      final after = (await owner.current(profile)).value;
+      expect(after.layers.p2['mood'], 'happy');
+      expect(after.layers.v2!.reply.policy, ReplyPolicy.always);
+    });
+
     test('新内容写路径执行单值 2000 码点与整卡 64KiB 限额', () async {
       final long = '啊' * 2001;
       final tooLong = await owner.initialize(
@@ -227,10 +303,7 @@ void main() {
         voice: PersonaVoiceV2(
           samples: [
             for (var i = 0; i < 20; i++)
-              PersonaVoiceSample.fromJson({
-                'user': longValue,
-                'ai': longValue,
-              }),
+              PersonaVoiceSample.fromJson({'user': longValue, 'ai': longValue}),
           ],
         ),
       );

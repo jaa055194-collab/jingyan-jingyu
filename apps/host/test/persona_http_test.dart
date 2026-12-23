@@ -794,6 +794,51 @@ void main() {
     },
   );
 
+  test('核心身份保护独立于投影开关与锁：未锁定时内部 AI actor 也禁写 P0/P1', () async {
+    await initialize();
+    final internal = SqlitePersonaService.forOwner(
+      ownerId: ids['owner']!.value,
+      actorAccountId: aiAccount.value,
+      database: db,
+      cipher: cipher,
+      clock: clock,
+    );
+    for (final diff in [
+      PersonaDiff(p0: {'name': 'Nova'}),
+      PersonaDiff(p1: {'style': 'concise'}),
+      // 混合补丁原子拒绝：P2 不得部分落库。
+      PersonaDiff(p1: {'style': 'concise'}, p2: {'mood': 'blocked'}),
+    ]) {
+      expect(
+        (await internal.selfIterate(
+          ai,
+          diff,
+          expectedVersion: 1,
+          reason: 'internal check',
+          evidenceIds: ['source'],
+        )).failureOrNull?.code,
+        FailureCode.forbidden,
+        reason: '${diff.toJson()}',
+      );
+    }
+    expect(json(await call('GET'))['version'], 1);
+    expect(json(await call('GET'))['layers'], initial());
+    expect(await db.query('SELECT * FROM persona_history'), hasLength(1));
+    // owner 的 PATCH 与 AI 的 P2 自迭代正例不受影响。
+    await editStyle(1, 'brief');
+    expect(
+      (await internal.selfIterate(
+        ai,
+        PersonaDiff(p2: {'mood': 'happy'}),
+        expectedVersion: 2,
+        reason: 'internal check',
+        evidenceIds: ['source'],
+      )).isOk,
+      isTrue,
+    );
+    expect(json(await call('GET'))['version'], 3);
+  });
+
   test(
     'concurrent patches on one expected version cannot lose an accepted update',
     () async {
