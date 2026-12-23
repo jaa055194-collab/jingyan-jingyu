@@ -9,12 +9,25 @@ import 'package:jingyu_core/jingyu_core.dart';
 
 import '../storage/database.dart';
 import 'avatars.dart';
+import 'vrm_assets.dart';
 
 class SqliteAvatarRegistry implements AvatarRegistry {
   SqliteAvatarRegistry({
     required this.database,
     this.clock = const SystemClock(),
   });
+
+  Future<Map<String, Object>?> roomModel(VrmAssetService assets, String viewer, String resident) async {
+        final rows = await database.query(
+          '''SELECT DISTINCT v.model_id FROM world_avatar_active a
+             JOIN world_avatars v USING(owner_id, device_id, avatar_id)
+             WHERE v.owner_id = ? AND v.kind = 'vrm' LIMIT 2''',
+          [resident],
+        );
+        if (rows.length != 1) return null;
+        return assets.roomModel(viewerId: viewer, ownerId: resident,
+            activeModelId: rows.single['model_id'] as String);
+  }
 
   final Database database;
   final Clock clock;
@@ -60,11 +73,12 @@ class SqliteAvatarRegistry implements AvatarRegistry {
   Future<Result<AvatarProfile>> _updateProfile(
     String ownerId,
     String deviceId,
-    AvatarProfile profile,
-  ) async {
+    AvatarProfile profile, {
+    Tx? tx,
+  }) async {
     final rev = profile.profileRev + 1;
     final now = clock.now().toUtc();
-    await database.execute(
+    await (tx?.execute ?? database.execute)(
       'UPDATE world_avatars SET profile_rev = ?, updated_at = ? '
       'WHERE owner_id = ? AND device_id = ? AND avatar_id = ?',
       [rev, now.toIso8601String(), ownerId, deviceId, profile.avatarId],
@@ -131,25 +145,34 @@ class SqliteAvatarRegistry implements AvatarRegistry {
     required String deviceId,
     required String avatarId,
     required int expectedRevision,
-  }) async {
-    final profile = await _find(ownerId, deviceId, avatarId);
+  }) => database.transaction((tx) async {
+    final rows = await tx.query(
+      'SELECT * FROM world_avatars WHERE owner_id = ? AND device_id = ? AND avatar_id = ?',
+      [ownerId, deviceId, avatarId],
+    );
+    final profile = rows.isEmpty ? null : _toProfile(rows.single);
     if (profile == null) return err(FailureCode.notFound, 'avatar not found');
     if (profile.profileRev != expectedRevision) {
       return err(FailureCode.conflict, 'profile revision mismatch');
     }
-    final result = await _updateProfile(ownerId, deviceId, profile);
+    if (profile.kind == AvatarKind.vrm && RegExp(r'^[a-f0-9]{64}$').hasMatch(profile.modelId)) {
+      final assets = await tx.query(
+        'SELECT 1 FROM vrm_assets WHERE owner_id = ? AND sha256 = ? AND size_bytes > 0 LIMIT 1',
+        [ownerId, profile.modelId],
+      );
+      if (assets.isEmpty) return err(FailureCode.notFound, 'model unavailable');
+    }
+    final result = await _updateProfile(ownerId, deviceId, profile, tx: tx);
     if (result.isErr) return result;
     final updated = result.value;
-    await database.execute(
-      'INSERT INTO world_avatar_active('
-      'owner_id, device_id, avatar_id, profile_rev'
-      ') VALUES(?,?,?,?) '
+    await tx.execute(
+      'INSERT INTO world_avatar_active(owner_id, device_id, avatar_id, profile_rev) VALUES(?,?,?,?) '
       'ON CONFLICT(owner_id, device_id) DO UPDATE SET '
       'avatar_id=excluded.avatar_id, profile_rev=excluded.profile_rev',
       [ownerId, deviceId, avatarId, updated.profileRev],
     );
     return Ok(updated);
-  }
+  });
 
   @override
   Future<Result<AvatarProfile>> disable({

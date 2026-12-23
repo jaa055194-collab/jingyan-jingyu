@@ -56,6 +56,7 @@ internal class Street3DPlatformView(
 
     // The WebView sits in a container so that it can be dropped after its renderer is gone.
     private val container = FrameLayout(context)
+    private val roomFiles = RoomFiles(context.applicationInfo.dataDir)
     private var webView: WebView?
     private var started = false
     private var replyProxy: JavaScriptReplyProxy? = null
@@ -76,6 +77,10 @@ internal class Street3DPlatformView(
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "start" -> start(result)
+            "roomFiles" -> {
+                roomFiles.replace(call.arguments as? Map<*, *> ?: emptyMap<String, String>())
+                result.success(null)
+            }
             "send" -> {
                 val json = call.arguments as? String
                 if (json == null) {
@@ -98,6 +103,7 @@ internal class Street3DPlatformView(
     }
 
     override fun dispose() {
+        roomFiles.replace(emptyMap<String, String>())
         channel.setMethodCallHandler(null)
         dropWebView()
     }
@@ -176,6 +182,13 @@ internal class Street3DPlatformView(
         val apkAssets = WebViewAssetLoader.AssetsPathHandler(context)
         return WebViewAssetLoader.Builder()
             .setDomain(DOMAIN)
+            .addPathHandler("/vrm-cache/") { path ->
+                roomFiles.open(path)?.let { stream ->
+                    WebResourceResponse("model/gltf-binary", null, stream).apply {
+                        responseHeaders = mapOf("Cache-Control" to "no-store")
+                    }
+                }
+            }
             .addPathHandler(page.urlFolder) { path ->
                 if (isPlainRelative(path)) apkAssets.handle(page.assetFolder + path) else null
             }

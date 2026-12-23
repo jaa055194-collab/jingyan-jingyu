@@ -24,6 +24,7 @@
 library;
 
 import 'dart:collection';
+import 'dart:convert';
 
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -160,6 +161,7 @@ final class _Watch {
 
 /// R3/W2 室内帧订阅：一台设备同一时刻只订阅一处室内（进入/切房/切号替换）。
 final class _HomeSub {
+  String? lastProjection;
   _HomeSub(this.accountId, this.deviceId, this.spaceId);
   final String accountId;
   final String deviceId;
@@ -188,6 +190,7 @@ final class WorldSyncService implements WorldSyncPort {
   }
 
   final PresenceService presence;
+  Future<Map<String, Object>?> Function(String viewer, String resident)? roomModel;
   final DoorRegistry _doors;
   late final DoorControlService _doorControl;
   final Clock clock;
@@ -669,6 +672,7 @@ final class WorldSyncService implements WorldSyncPort {
       deviceId: device,
       encoded: encodeFrame(frame),
     );
+    sub.lastProjection = jsonEncode(frame.residents);
     // 本次快照已反映当前状态，且构建期间状态未变、无其它 seq 插入、此前无人
     // 等待脏帧（或旧签名即为当前状态）：记为已发布，避免下一 tick 无变化重复
     // 发帧；否则保留脏标记让其它订阅者/本订阅者在下一 tick 收到更新。
@@ -950,7 +954,8 @@ final class WorldSyncService implements WorldSyncPort {
         frozenSince: frozenSince,
         objects: objectsSig,
       );
-      if (!force && sig == _lastSig[space]) continue;
+      final unchanged = !force && sig == _lastSig[space];
+      if (unchanged && (roomModel == null || !_home.values.any((s) => s.spaceId == space))) continue;
       _lastSig[space] = sig;
       final seq = _nextSeq(space);
       final now = clock.now().toUtc();
@@ -978,12 +983,16 @@ final class WorldSyncService implements WorldSyncPort {
         // 构建期间订阅可能已被撤权/替换（onVisitEnded 会先发终止帧）：不再向
         // 已失效的订阅投递内景快照。
         if (!identical(_home[entry.key], sub)) continue;
+        final projection = jsonEncode(frame.residents);
+        if (unchanged && projection == sub.lastProjection) continue;
+        sub.lastProjection = projection;
         sink.deliverWorldFrame(
           accountId: sub.accountId,
           deviceId: sub.deviceId,
           encoded: encodeFrame(frame),
         );
       }
+      if (unchanged) continue;
       for (final entry in _watch.entries.toList(growable: false)) {
         final watch = entry.value;
         if (!watch.spaceIds.contains(space)) continue;
@@ -1043,6 +1052,19 @@ final class WorldSyncService implements WorldSyncPort {
             .take(WorldSyncLimits.maxResidentsPerSnapshot)
             .map((record) => record.toJson())
             .toList(growable: false);
+    final project = roomModel;
+    if (home && project != null) {
+      for (final resident in residents) {
+        final id = resident['residentId'] as String;
+        if (id == viewerId) continue;
+        try {
+          final model = await project(viewerId, id);
+          if (model != null) resident['publicVrm'] = model;
+        } catch (_) {
+          // Full snapshots clear the previous reference on lookup failure.
+        }
+      }
+    }
     final objects = await _objectsJson(viewerId: viewerId, spaceId: spaceId);
     final generation = _runtime == null ? null : await _generationOf(spaceId);
     return WorldSnapshotFrame(

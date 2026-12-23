@@ -416,6 +416,16 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     messages: messagesModule,
     clock: clock,
   );
+  final avatars = SqliteAvatarRegistry(database: storage.database, clock: clock);
+  final vrm = VrmAssetModule(
+    store: SqliteVrmAssetStore(
+      database: storage.database,
+      rootDirectory: Directory('${inputs.dataDir}/vrm'),
+      clock: clock,
+    ),
+    policy: DatabaseVisitAccessPolicy(database: storage.database),
+    clock: clock,
+  );
   // R3/A3: one unified single-reference revoke entry. Each source keeps its own
   // authorization and transaction; the group media services below are only used
   // for their item-delete transaction (the HTTP delete routes additionally call
@@ -545,11 +555,12 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
       imageBytes: momentImageBytes,
     ),
     worldModule: WorldModule(
+      roomModel: (viewer, resident) => avatars.roomModel(vrm.assets, viewer, resident),
       layouts: worldLayouts,
       presence: presence,
       journeys: journeys,
       actions: actionService,
-      avatars: SqliteAvatarRegistry(database: storage.database, clock: clock),
+      avatars: avatars,
       // R3/W3：门状态 SQLite 持久化（world_doors，迁移 912），与 journeys 共享
       // 同一仓库；宿主启动/重启由 WorldModule.start 调 loadPersisted 载入，
       // revision 跨重启单调。
@@ -567,14 +578,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
       clock: clock,
     ),
     // v2.1 E8：VRM 好友可见资产库（字节在 dataDir/vrm，media/ 之外；独立模块）。
-    vrmModule: VrmAssetModule(
-      store: SqliteVrmAssetStore(
-        database: storage.database,
-        rootDirectory: Directory('${inputs.dataDir}/vrm'),
-      ),
-      policy: DatabaseVisitAccessPolicy(database: storage.database),
-      clock: clock,
-    ),
+    vrmModule: vrm,
     imageFriendEligibility: imageFriendEligibility,
     imageFriendConversation:
         GeneratedImageDeliveryService.resolveFriendConversationInTransaction,

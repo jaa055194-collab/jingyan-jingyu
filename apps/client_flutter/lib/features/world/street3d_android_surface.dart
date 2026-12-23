@@ -6,7 +6,9 @@ import 'street3d_screen.dart';
 /// The Android view of the 3D street page: the WebView of
 /// jingyu_street3d_android, which loads jingyu_street3d_web from the app's
 /// assets.
-class Street3DAndroidSurface implements Street3DSurface {
+class Street3DAndroidSurface implements Street3DSurface, RoomFileSurface {
+  @override
+  Future<void> roomFiles(Map<String, String> files) => _view.roomFiles(files);
   Street3DAndroidSurface(this._view);
 
   /// A [Street3DSurfaceBuilder] for Android.

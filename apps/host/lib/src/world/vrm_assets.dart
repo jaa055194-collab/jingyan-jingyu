@@ -27,6 +27,67 @@ abstract final class VrmAssetLimits {
   static const int maxSha256Hex = 64;
 }
 
+/// VRM 可配置配额与草稿生命周期（默认值沿用 [VrmAssetLimits]）。
+///
+/// 验收要求单件、件数、总量各自可测边界，因此三者都通过本配置注入，而不是
+/// 写死在服务里；[draftTtl] 决定中断上传的残片（草稿 + 文件）多久回收。
+class VrmAssetQuota {
+  const VrmAssetQuota({
+    this.maxModelBytes = VrmAssetLimits.maxModelBytes,
+    this.maxAssetsPerOwner = VrmAssetLimits.maxAssetsPerOwner,
+    this.maxBytesPerOwner = VrmAssetLimits.maxBytesPerOwner,
+    this.draftTtl = const Duration(hours: 24),
+  }) : assert(maxModelBytes > 0),
+       assert(maxAssetsPerOwner > 0),
+       assert(maxBytesPerOwner > 0);
+
+  final int maxModelBytes;
+  final int maxAssetsPerOwner;
+  final int maxBytesPerOwner;
+  final Duration draftTtl;
+
+  /// 每个未完成草稿的字节预占：单件上限与账号总量上限的较小值。
+  ///
+  /// 默认配置下 10 件 × 64 MiB = 640 MiB < 2 GiB，单件与件数先于总量生效；
+  /// 需要单独验证总量拒绝时调低 [maxBytesPerOwner] 即可。
+  int get draftReservationBytes =>
+      maxModelBytes < maxBytesPerOwner ? maxModelBytes : maxBytesPerOwner;
+}
+
+/// 启动回收报告（可审计：清了多少残片、孤儿文件与失效索引）。
+class VrmRecoveryReport {
+  const VrmRecoveryReport({
+    this.expiredDrafts = 0,
+    this.removedOrphans = 0,
+    this.removedInvalidIndex = 0,
+  });
+
+  /// 过期或中断上传的草稿（元数据与残片文件均已删除，预占已释放）。
+  final int expiredDrafts;
+
+  /// 没有索引行对应的残留文件（崩溃留下的半成品/临时文件）。
+  final int removedOrphans;
+
+  /// 已完成但落地字节缺失或长度不符的索引行（已撤下，不再对外分发）。
+  final int removedInvalidIndex;
+
+  VrmRecoveryReport plus({
+    int expiredDrafts = 0,
+    int removedOrphans = 0,
+    int removedInvalidIndex = 0,
+  }) => VrmRecoveryReport(
+    expiredDrafts: this.expiredDrafts + expiredDrafts,
+    removedOrphans: this.removedOrphans + removedOrphans,
+    removedInvalidIndex: this.removedInvalidIndex + removedInvalidIndex,
+  );
+
+  Map<String, Object?> toJson() => {
+    'expiredDrafts': expiredDrafts,
+    'removedOrphans': removedOrphans,
+    'removedInvalidIndex': removedInvalidIndex,
+  };
+}
+
 /// 可见性。
 enum VrmVisibility {
   private('private'),
@@ -160,15 +221,62 @@ abstract interface class VrmAssetStore {
   Future<Result<int>> ownerCount(String ownerId);
 
   Future<Result<int>> ownerBytes(String ownerId);
+
+  /// 删除超过 [ttl] 未更新的草稿（元数据 + 残片文件），释放其预占。
+  /// [ownerId] 为空时处理全部账号；返回清理的草稿数。
+  Future<Result<int>> expireDrafts({
+    required DateTime now,
+    required Duration ttl,
+    String? ownerId,
+  });
+
+  /// 启动回收：过期草稿残片、无索引残留文件，以及落地字节与索引不一致的
+  /// 已完成条目（fail closed，不再对外分发）。
+  Future<Result<VrmRecoveryReport>> recover({
+    required DateTime now,
+    required Duration draftTtl,
+  });
 }
 
 /// VRM 资产服务：配额/哈希/好友可见性的宿主权威判定。
 final class VrmAssetService {
-  VrmAssetService({required this.store, required this.policy, this.clock = const SystemClock()});
+  VrmAssetService({
+    required this.store,
+    required this.policy,
+    this.clock = const SystemClock(),
+    this.quota = const VrmAssetQuota(),
+  });
 
   final VrmAssetStore store;
   final VisitAccessPolicy policy;
   final Clock clock;
+  final VrmAssetQuota quota;
+
+  /// 同一账号的配额/创建/完成/删除串行化，避免并发创建绕过配额预占。
+  final Map<String, Future<void>> _ownerTails = <String, Future<void>>{};
+
+  Future<T> _serializedOwner<T>(String ownerId, Future<T> Function() body) {
+    final previous = _ownerTails[ownerId] ?? Future<void>.value();
+    final result = previous.then((_) => body());
+    final tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _ownerTails[ownerId] = tail;
+    tail.whenComplete(() {
+      if (identical(_ownerTails[ownerId], tail)) _ownerTails.remove(ownerId);
+    });
+    return result;
+  }
+
+  /// 启动/按需回收过期草稿残片与孤儿文件。
+  Future<Result<VrmRecoveryReport>> recover() =>
+      store.recover(now: clock.now().toUtc(), draftTtl: quota.draftTtl);
+
+  Future<void> _expireOwner(String ownerId) async {
+    await store.expireDrafts(
+      now: clock.now().toUtc(),
+      ttl: quota.draftTtl,
+      ownerId: ownerId,
+    );
+  }
 
   Future<Result<VrmAssetMeta>> create({
     required String ownerId,
@@ -181,18 +289,41 @@ final class VrmAssetService {
     if (displayName != null && displayName.length > VrmAssetLimits.maxDisplayNameLength) {
       return err(FailureCode.invalidArgument, 'display name too long');
     }
-    // The quota only applies to a NEW asset. A create retried after its receipt
-    // was lost must stay recoverable even for a full library: the asset itself
-    // is already there, so counting it again would turn the retry into a
-    // failure the client cannot recover from.
-    final existing = await store.get(ownerId, assetId);
-    if (existing.valueOrNull == null) {
-      final count = await store.ownerCount(ownerId);
-      if ((count.valueOrNull ?? 0) >= VrmAssetLimits.maxAssetsPerOwner) {
+    return _serializedOwner(ownerId, () async {
+      await _expireOwner(ownerId);
+      // The quota only applies to a NEW asset. A create retried after its
+      // receipt was lost must stay recoverable even for a full library: the
+      // asset itself is already there, so counting it again would turn the
+      // retry into a failure the client cannot recover from.
+      final existing = await store.get(ownerId, assetId);
+      final current = existing.valueOrNull;
+      if (current != null) {
+        if (current.isDraft) return Ok(current);
+        return err(FailureCode.conflict, 'asset already exists');
+      }
+      final listed = await store.list(ownerId);
+      if (listed.isErr) return Err(listed.failureOrNull!);
+      final metas = listed.value;
+      if (metas.length >= quota.maxAssetsPerOwner) {
         return err(FailureCode.conflict, 'asset count limit reached');
       }
-    }
-    return store.create(ownerId: ownerId, assetId: assetId, displayName: displayName);
+      // 预占：已完成资产按实际大小计入，未完成草稿各按单件上限预占，
+      // 保证并发/进行中的上传不会在完成时超总量。
+      var completedBytes = 0;
+      var drafts = 0;
+      for (final meta in metas) {
+        if (meta.isDraft) {
+          drafts += 1;
+        } else {
+          completedBytes += meta.sizeBytes;
+        }
+      }
+      final projected = completedBytes + (drafts + 1) * quota.draftReservationBytes;
+      if (projected > quota.maxBytesPerOwner) {
+        return err(FailureCode.conflict, 'account bytes quota exceeded');
+      }
+      return store.create(ownerId: ownerId, assetId: assetId, displayName: displayName);
+    });
   }
 
   Future<Result<void>> uploadChunk({
@@ -205,13 +336,32 @@ final class VrmAssetService {
     if (bytes.isEmpty || bytes.length > VrmAssetLimits.chunkBytes) {
       return err(FailureCode.invalidArgument, 'bad chunk size');
     }
-    final meta = await store.get(ownerId, assetId);
-    if (meta.valueOrNull == null) return err(FailureCode.notFound, 'asset not found');
-    final size = (index * VrmAssetLimits.chunkBytes) + bytes.length;
-    if (size > VrmAssetLimits.maxModelBytes) {
-      return err(FailureCode.conflict, 'model exceeds 64MiB');
-    }
-    return store.writeChunk(ownerId: ownerId, assetId: assetId, index: index, bytes: bytes);
+    return _serializedOwner(ownerId, () async {
+      final meta = await store.get(ownerId, assetId);
+      if (meta.valueOrNull == null) return err(FailureCode.notFound, 'asset not found');
+      final current = meta.valueOrNull!;
+      if (!current.isDraft) {
+        // Lost acknowledgements may be replayed, but published bytes are immutable.
+        final offset = index * VrmAssetLimits.chunkBytes;
+        final remaining = current.sizeBytes - offset;
+        final expected = remaining < VrmAssetLimits.chunkBytes
+            ? remaining : VrmAssetLimits.chunkBytes;
+        if (bytes.length == expected) {
+          final read = await store.readRange(ownerId, assetId, offset: offset, length: expected);
+          if (read.isErr) return Err(read.failureOrNull!);
+          final saved = read.valueOrNull;
+          if (saved != null && _sha256Hex(saved) == _sha256Hex(bytes)) {
+            return const Ok(null);
+          }
+        }
+        return err(FailureCode.conflict, 'published asset');
+      }
+      final size = (index * VrmAssetLimits.chunkBytes) + bytes.length;
+      if (size > quota.maxModelBytes) {
+        return err(FailureCode.conflict, 'model exceeds 64MiB');
+      }
+      return store.writeChunk(ownerId: ownerId, assetId: assetId, index: index, bytes: bytes);
+    });
   }
 
   Future<Result<VrmAssetMeta>> complete({
@@ -224,35 +374,76 @@ final class VrmAssetService {
         !RegExp(r'^[0-9a-fA-F]+$').hasMatch(sha256)) {
       return err(FailureCode.invalidArgument, 'bad sha256');
     }
-    final meta = await store.get(ownerId, assetId);
-    if (meta.valueOrNull == null) return err(FailureCode.notFound, 'asset not found');
-    final bytes = await store.readBytes(ownerId, assetId);
-    if (bytes.valueOrNull == null) {
-      return err(FailureCode.conflict, 'bytes missing');
+    if (sizeBytes <= 0 || sizeBytes > quota.maxModelBytes) {
+      return err(FailureCode.conflict, sizeBytes <= 0 ? 'bad size' : 'model exceeds 64MiB');
     }
-    final data = bytes.value!;
-    if (data.length != sizeBytes) {
-      return err(FailureCode.conflict, 'size mismatch');
-    }
-    if (data.length > VrmAssetLimits.maxModelBytes) {
-      return err(FailureCode.conflict, 'model exceeds 64MiB');
-    }
-    final actual = _sha256Hex(data);
-    if (actual != sha256.toLowerCase()) {
-      return err(FailureCode.conflict, 'sha256 mismatch');
-    }
-    final total = await store.ownerBytes(ownerId);
-    final existing = await store.get(ownerId, assetId);
-    final priorBytes = existing.valueOrNull?.sizeBytes ?? 0;
-    if ((total.valueOrNull ?? 0) - priorBytes + sizeBytes > VrmAssetLimits.maxBytesPerOwner) {
-      return err(FailureCode.conflict, 'account bytes quota exceeded');
-    }
-    return store.complete(ownerId: ownerId, assetId: assetId, sha256: sha256, sizeBytes: sizeBytes);
+    return _serializedOwner(ownerId, () async {
+      await _expireOwner(ownerId);
+      final meta = await store.get(ownerId, assetId);
+      final current = meta.valueOrNull;
+      if (current == null) return err(FailureCode.notFound, 'asset not found');
+      // 重试已完成的结果：幂等确认，不重复计量、不重复发布。
+      if (!current.isDraft) {
+        if (current.sha256 == sha256.toLowerCase() && current.sizeBytes == sizeBytes) {
+          return Ok(current);
+        }
+        return err(FailureCode.conflict, 'asset already completed');
+      }
+      final listed = await store.list(ownerId);
+      if (listed.isErr) return Err(listed.failureOrNull!);
+      // 总量复核：本资产当前只是按上限预占的草稿，转为实际大小后仍不能超总量。
+      var completedBytes = 0;
+      for (final other in listed.value) {
+        if (other.isDraft) continue;
+        if (other.ownerId == ownerId && other.assetId == assetId) continue;
+        completedBytes += other.sizeBytes;
+      }
+      if (completedBytes + sizeBytes > quota.maxBytesPerOwner) {
+        return err(FailureCode.conflict, 'account bytes quota exceeded');
+      }
+      // 存储层在同一资源的串行队列内核对长度/摘要，原子落位后再发布索引。
+      return store.complete(
+        ownerId: ownerId,
+        assetId: assetId,
+        sha256: sha256,
+        sizeBytes: sizeBytes,
+      );
+    });
   }
 
-  Future<Result<List<VrmAssetMeta>>> list(String ownerId) => store.list(ownerId);
+  Future<Result<List<VrmAssetMeta>>> list(String ownerId) async {
+    await _expireOwner(ownerId);
+    return store.list(ownerId);
+  }
 
-  Future<Result<void>> delete(String ownerId, String assetId) => store.delete(ownerId, assetId);
+  // Process-local leases expire after interrupted transfers. Restart closes
+  // all readers, so a continuation must restart at block zero.
+  final _leases = <(String, String, String, String), (String, DateTime)>{};
+
+  void _expireReads() {
+    final now = clock.now();
+    _leases.removeWhere((_, lease) => !lease.$2.isAfter(now));
+  }
+
+  Future<Result<void>> abortDraft(String ownerId, String assetId) =>
+      _serializedOwner(ownerId, () async {
+        final current = await store.get(ownerId, assetId);
+        if (current.isErr) return Err(current.failureOrNull!);
+        if (current.valueOrNull?.isDraft != true) return const Ok(null);
+        return store.delete(ownerId, assetId);
+      });
+
+  Future<Result<void>> delete(String ownerId, String assetId) =>
+      _serializedOwner(ownerId, () async {
+        _expireReads();
+        if (_leases.keys.any((key) => key.$1 == ownerId && key.$2 == assetId)) {
+          return err(FailureCode.conflict, 'download active');
+        }
+        final current = await store.get(ownerId, assetId);
+        if (current.isErr) return Err(current.failureOrNull!);
+        if (current.valueOrNull == null) return const Ok(null);
+        return store.delete(ownerId, assetId);
+      });
 
   Future<Result<void>> setVisibility(String ownerId, String assetId, VrmVisibility visibility) =>
       store.setVisibility(ownerId, assetId, visibility);
@@ -276,6 +467,43 @@ final class VrmAssetService {
   ///
   /// 未完成草稿、不存在、非好友/拉黑/private 一律 404（不泄露存在性）。
   Future<Result<VrmDownloadedChunk>> downloadChunk({
+    String? transfer,
+    bool cancel = false,
+    required String viewerId,
+    required String ownerId,
+    required String assetId,
+    required int index,
+  }) => _serializedOwner(ownerId, () async {
+    _expireReads();
+    final key = (ownerId, assetId, viewerId, transfer ?? '');
+    final previous = _leases[key];
+    if (transfer != null && (transfer.isEmpty || transfer.length > 80)) {
+      return err(FailureCode.invalidArgument, 'invalid transfer');
+    }
+    if (cancel || (transfer != null && index != 0 && previous == null)) {
+      _leases.remove(key);
+      return err(FailureCode.conflict, 'transfer closed');
+    }
+    var retain = false;
+    try {
+      final result = await _readChunk(viewerId: viewerId, ownerId: ownerId,
+          assetId: assetId, index: index);
+      if (result.isErr || transfer == null) return result;
+      final chunk = result.value;
+      if (previous != null && previous.$1 != chunk.meta.sha256) {
+        return err(FailureCode.conflict, 'version changed');
+      }
+      if (index + 1 < chunk.chunkCount) {
+        _leases[key] = (chunk.meta.sha256, clock.now().add(const Duration(minutes: 2)));
+        retain = true;
+      }
+      return result;
+    } finally {
+      if (!retain) _leases.remove(key);
+    }
+  });
+
+  Future<Result<VrmDownloadedChunk>> _readChunk({
     required String viewerId,
     required String ownerId,
     required String assetId,
@@ -300,6 +528,10 @@ final class VrmAssetService {
     if (data == null || data.length != length) {
       return err(FailureCode.conflict, 'bytes incomplete');
     }
+    final checked = await _authorizedMeta(viewerId: viewerId, ownerId: ownerId, assetId: assetId);
+    if (checked.isErr || checked.value.sha256 != meta.sha256) {
+      return err(FailureCode.notFound, 'asset not found');
+    }
     return Ok(VrmDownloadedChunk(
       meta: meta,
       index: index,
@@ -310,6 +542,34 @@ final class VrmAssetService {
   }
 
   /// 下载鉴权并返回完成态元数据；草稿/不存在/不可见统一 notFound。
+  /// Resolve an active room model for one authenticated viewer. Never attach
+  /// this projection to a shared room snapshot.
+  Future<Map<String, Object>?> roomModel({
+    required String viewerId,
+    required String ownerId,
+    required String activeModelId,
+  }) async {
+    if (activeModelId.isEmpty || ownerId == viewerId) return null;
+    final assets = await store.list(ownerId);
+    if (assets.isErr) return null;
+    for (final asset in assets.value) {
+      if (asset.isDraft || asset.sha256 != activeModelId) continue;
+      final checked = await _authorizedMeta(
+        viewerId: viewerId,
+        ownerId: ownerId,
+        assetId: asset.assetId,
+      );
+      if (checked.isErr || checked.value.sha256 != activeModelId) continue;
+      return {
+        'ownerId': ownerId,
+        'assetId': asset.assetId,
+        'sha256': activeModelId,
+        'sizeBytes': checked.value.sizeBytes,
+      };
+    }
+    return null;
+  }
+
   Future<Result<VrmAssetMeta>> _authorizedMeta({
     required String viewerId,
     required String ownerId,
@@ -346,6 +606,9 @@ String _sha256Hex(List<int> bytes) => sha256.convert(bytes).toString();
 
 /// 内存实现（契约测试与离线装配用；生产用 SQLite+文件系统，见 `sqlite_vrm_asset_store.dart`）。
 final class InMemoryVrmAssetStore implements VrmAssetStore {
+  InMemoryVrmAssetStore({this.clock = const SystemClock()});
+
+  final Clock clock;
   final Map<String, VrmAssetMeta> _meta = <String, VrmAssetMeta>{};
   final Map<String, List<int>> _bytes = <String, List<int>>{};
 
@@ -379,7 +642,7 @@ final class InMemoryVrmAssetStore implements VrmAssetStore {
       if (current.isDraft) return Ok(current);
       return err(FailureCode.conflict, 'asset already exists');
     }
-    final now = DateTime.now().toUtc();
+    final now = clock.now().toUtc();
     _meta[key] = VrmAssetMeta(
       assetId: assetId,
       ownerId: ownerId,
@@ -401,6 +664,18 @@ final class InMemoryVrmAssetStore implements VrmAssetStore {
     required List<int> bytes,
   }) => _serialized(_key(ownerId, assetId), () async {
     final key = _key(ownerId, assetId);
+    if (_meta[key]?.isDraft == false) {
+      final offset = index * VrmAssetLimits.chunkBytes;
+      final saved = _bytes[key];
+      if (saved != null && index >= 0 && offset < saved.length) {
+        final end = (offset + VrmAssetLimits.chunkBytes).clamp(0, saved.length);
+        if (bytes.length == end - offset &&
+            _sha256Hex(saved.sublist(offset, end)) == _sha256Hex(bytes)) {
+          return const Ok(null);
+        }
+      }
+      return err(FailureCode.conflict, 'published asset');
+    }
     if (!_meta.containsKey(key)) return err(FailureCode.notFound, 'asset not found');
     final existing = _bytes[key] ?? <int>[];
     final start = index * VrmAssetLimits.chunkBytes;
@@ -423,6 +698,11 @@ final class InMemoryVrmAssetStore implements VrmAssetStore {
     // 只补齐磁盘上还缺的尾部；崩溃留下的同前缀残片也按同一规则续写。
     final buffer = List<int>.of(existing)..addAll(bytes.sublist(committed));
     _bytes[key] = buffer;
+    // 草稿每次续传都刷新存活时间，进行中的上传不会被残片回收误删。
+    final current = _meta[key];
+    if (current != null && current.isDraft) {
+      _meta[key] = current.copyWith(updatedAt: clock.now().toUtc());
+    }
     return const Ok(null);
   });
 
@@ -436,19 +716,35 @@ final class InMemoryVrmAssetStore implements VrmAssetStore {
     final key = _key(ownerId, assetId);
     final current = _meta[key];
     if (current == null) return err(FailureCode.notFound, 'asset not found');
-    if (current.sha256 == sha256.toLowerCase() &&
-        current.sizeBytes == sizeBytes) {
+    final normalized = sha256.toLowerCase();
+    if (!current.isDraft) {
+      if (current.sha256 == normalized && current.sizeBytes == sizeBytes) {
+        // 完成回执丢失后的重试：已经是这个结果，直接确认。
+        return Ok(current);
+      }
+      return err(FailureCode.conflict, 'asset already completed');
+    }
+    if (sizeBytes <= 0) return err(FailureCode.invalidArgument, 'bad size');
+    final bytes = _bytes[key];
+    if (bytes == null) return err(FailureCode.conflict, 'bytes missing');
+    if (bytes.length != sizeBytes) {
+      return err(FailureCode.conflict, 'size mismatch');
+    }
+    if (_sha256Hex(bytes) != normalized) {
+      return err(FailureCode.conflict, 'sha256 mismatch');
+    }
+    if (current.sha256 == normalized && current.sizeBytes == sizeBytes) {
       // 完成回执丢失后的重试：已经是这个结果，直接确认。
       return Ok(current);
     }
     _meta[key] = VrmAssetMeta(
       assetId: assetId,
       ownerId: ownerId,
-      sha256: sha256.toLowerCase(),
+      sha256: normalized,
       sizeBytes: sizeBytes,
       visibility: current.visibility,
       createdAt: current.createdAt,
-      updatedAt: DateTime.now().toUtc(),
+      updatedAt: clock.now().toUtc(),
       displayName: current.displayName,
     );
     return Ok(_meta[key]!);
@@ -513,5 +809,61 @@ final class InMemoryVrmAssetStore implements VrmAssetStore {
     }
     return Ok(total);
   }
-}
 
+  @override
+  Future<Result<int>> expireDrafts({
+    required DateTime now,
+    required Duration ttl,
+    String? ownerId,
+  }) async {
+    final cutoff = now.toUtc().subtract(ttl);
+    final victims = <String>[];
+    for (final entry in _meta.entries) {
+      final meta = entry.value;
+      if (!meta.isDraft) continue;
+      if (ownerId != null && meta.ownerId != ownerId) continue;
+      if (meta.updatedAt.toUtc().isBefore(cutoff)) victims.add(entry.key);
+    }
+    for (final key in victims) {
+      _meta.remove(key);
+      _bytes.remove(key);
+    }
+    return Ok(victims.length);
+  }
+
+  @override
+  Future<Result<VrmRecoveryReport>> recover({
+    required DateTime now,
+    required Duration draftTtl,
+  }) async {
+    final expired = await expireDrafts(now: now, ttl: draftTtl);
+    var removedInvalid = 0;
+    var removedOrphans = 0;
+    final invalid = <String>[];
+    for (final entry in _meta.entries) {
+      final meta = entry.value;
+      if (meta.isDraft) continue;
+      final bytes = _bytes[entry.key];
+      if (bytes == null || bytes.length != meta.sizeBytes) {
+        invalid.add(entry.key);
+      }
+    }
+    for (final key in invalid) {
+      _meta.remove(key);
+      _bytes.remove(key);
+      removedInvalid += 1;
+    }
+    final orphans = _bytes.keys
+        .where((key) => !_meta.containsKey(key))
+        .toList();
+    for (final key in orphans) {
+      _bytes.remove(key);
+      removedOrphans += 1;
+    }
+    return Ok(VrmRecoveryReport(
+      expiredDrafts: expired.valueOrNull ?? 0,
+      removedOrphans: removedOrphans,
+      removedInvalidIndex: removedInvalid,
+    ));
+  }
+}

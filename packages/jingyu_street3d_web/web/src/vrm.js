@@ -17,6 +17,7 @@
 // three-vrm update. The page keeps its on-demand renderer: idle and sit are still poses, walk and
 // wave animate at the page's 30 fps cap. Nothing here loads or plays audio.
 import * as THREE from 'three';
+import { ResidentModels } from './resident-models.js';
 import { GLTFLoader } from '../vendor/vrm/loaders/GLTFLoader.js';
 import { VRMHumanoid, VRMLoaderPlugin, VRMUtils } from '../vendor/vrm/three-vrm.module.js';
 import { makeBlobShadow, paletteFor } from './actor.js';
@@ -322,6 +323,7 @@ export class VrmRuntime {
   constructor({
     defaultUrl = DEFAULT_VRM_URL,
     onStatus = () => {},
+    onResidentChanged = () => {},
     fetchImpl = (url, init) => fetch(url, init),
     warn = (message) => console.warn(`[vrm] ${message}`),
   } = {}) {
@@ -337,6 +339,10 @@ export class VrmRuntime {
     this.instances = 0;
     this.seq = 0;
     this.disposed = false;
+    this.residentModels = new ResidentModels(
+      id => { if (!this.disposed) onResidentChanged(id); },
+      template => queueMicrotask(() => VRMUtils.deepDispose(template.vrm.scene)),
+    );
   }
 
   available() {
@@ -422,6 +428,17 @@ export class VrmRuntime {
     };
   }
 
+  async loadRoomModel(ref, signal) {
+    const url = new URL('/vrm-cache/' + ref.modelId + '.glb', location.origin).href;
+    const response = await this.fetchImpl(url, { signal, cache: 'no-store', redirect: 'error', credentials: 'omit' });
+    if (!response.ok) throw new Error('room model unavailable');
+    const bytes = await response.arrayBuffer();
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    const digest = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
+    if (signal.aborted || digest !== ref.modelId) throw new Error('invalid room model');
+    return this._parse(bytes, { source: 'host', url, modelId: ref.modelId });
+  }
+
   async _load(candidate) {
     const cached = this.cache.get(candidate.url);
     if (cached) return cached;
@@ -433,7 +450,7 @@ export class VrmRuntime {
     try {
       return await promise;
     } catch (e) {
-      this.cache.delete(candidate.url);
+      if (this.cache.get(candidate.url) === promise) this.cache.delete(candidate.url);
       throw e;
     }
   }
@@ -443,7 +460,17 @@ export class VrmRuntime {
    * when the host named one, that model too. Never throws; failures land in the status.
    */
   async configure(config) {
+    if (this.disposed) return this.status();
     const seq = ++this.seq;
+    this.hostTemplate = null;
+    for (const [url, pending] of this.cache) {
+      if (url === this.defaultUrl) continue;
+      this.cache.delete(url);
+      // Status listeners detach the previous residents in a microtask.
+      pending.then(template => queueMicrotask(() => {
+        try { VRMUtils.deepDispose(template.vrm.scene); } catch (e) { this.warn(errorText(e)); }
+      }), () => {});
+    }
     this.config = { enabled: config?.enabled !== false, url: config?.url ?? null, modelId: config?.modelId ?? null };
     if (!this.config.enabled) {
       this._setState({ state: 'disabled', source: null, modelId: null, reason: null });
@@ -475,7 +502,7 @@ export class VrmRuntime {
     if (seq !== this.seq) return this.status();
     this.defaultTemplate = defaultTemplate;
     this.hostTemplate = hostTemplate;
-    this._setState({ state: 'ready', source: this.config.url ? 'host' : 'default', modelId: hostTemplate?.modelId ?? null, reason });
+    this._setState({ state: 'ready', source: hostTemplate ? 'host' : 'default', modelId: hostTemplate?.modelId ?? null, reason });
     return this.status();
   }
 
@@ -483,7 +510,8 @@ export class VrmRuntime {
   createAvatar(opts) {
     if (!this.available()) return null;
     const model = modelForRole(opts.role, this.config);
-    let template = model?.source === 'host' ? this.hostTemplate : this.defaultTemplate;
+    let template = this.residentModels.template(opts.id, opts.role) ??
+      (model?.source === 'host' ? this.hostTemplate : this.defaultTemplate);
     if (!template) template = this.defaultTemplate;
     if (!template) return null;
     try {
@@ -505,6 +533,8 @@ export class VrmRuntime {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.residentModels.clear();
+    this.seq += 1;
     this.instances = 0;
     for (const template of [this.defaultTemplate, this.hostTemplate]) {
       if (!template) continue;
