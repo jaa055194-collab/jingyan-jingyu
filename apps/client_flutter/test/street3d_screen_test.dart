@@ -2030,6 +2030,7 @@ void main() {
               page.registered.containsKey('$v2Digest.glb'),
         );
         expect(file.existsSync(), isTrue);
+        await until(() => !v1File.existsSync());
         expect(v1File.existsSync(), isFalse, reason: '换版后旧缓存必须清理');
         expect(page.registered, {'$v2Digest.glb': file.path});
         expect(chunks.indexes, [0, 1, 0, 1]);
@@ -3716,6 +3717,24 @@ void main() {
           }
         }
 
+        Future<void> waitForRetired(String digest, String reason) async {
+          for (
+            var i = 0;
+            i < 80 && File(service.roomPath(digest)).existsSync();
+            i++
+          ) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 5)),
+            );
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(
+            File(service.roomPath(digest)).existsSync(),
+            isFalse,
+            reason: reason,
+          );
+        }
+
         await frame(page, 'v1', v1Bytes);
         await waitFor(page, v1Digest);
         expect(page.registered.keys, contains('$v1Digest.glb'));
@@ -3757,16 +3776,15 @@ void main() {
         await frame(fresh, 'v2', v2Bytes);
         await waitFor(fresh, v2Digest);
         expect(fresh.registered.keys, contains('$v2Digest.glb'));
-        expect(
-          File(service.roomPath(v1Digest)).existsSync(),
-          isFalse,
-          reason: 'v1 retirement must survive v2 failure and surface rebuild',
+        await waitForRetired(
+          v1Digest,
+          'v1 retirement must survive v2 failure and surface rebuild',
         );
 
         await frame(fresh, 'v3', v3Bytes);
         await waitFor(fresh, v3Digest);
         expect(fresh.registered.keys, contains('$v3Digest.glb'));
-        expect(File(service.roomPath(v2Digest)).existsSync(), isFalse);
+        await waitForRetired(v2Digest, 'v2 must be retired after v3 succeeds');
         expect(File(service.roomPath(v1Digest)).existsSync(), isFalse);
         await tester.pumpWidget(const SizedBox());
       },

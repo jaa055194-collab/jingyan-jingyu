@@ -798,27 +798,6 @@ class _Street3DScreenState extends State<Street3DScreen>
                   }.contains(result.reason))) {
             _deniedOwners.add(id);
           }
-          if (result.ready) {
-            final retiredModels = _roomRetiredModels[id]?.toList() ?? const [];
-            for (final retiredModel in retiredModels) {
-              if (retiredModel == ref.sha256 ||
-                  _roomDigestStillInUse(retiredModel, id)) {
-                continue;
-              }
-              // 换版只有在新引用成功鉴权后才算完成；发布新 ready/登记前删除
-              // 不再被引用的旧摘要。forgetCachedModel 与 resolve/purge 共用
-              // 摘要锁，另一居民的新发布不能与这次删除交错写同一文件。
-              await service.forgetCachedModel(retiredModel);
-              if (!mounted || token.isCancelled || _home == null) {
-                if (identical(_roomReads[id], token)) {
-                  _roomReads.remove(id);
-                  _roomReadGen.remove(id);
-                }
-                return;
-              }
-            }
-            _roomRetiredModels.remove(id);
-          }
           if (identical(_roomReads[id], token)) {
             _roomReads.remove(id);
             _roomReadGen.remove(id);
@@ -868,6 +847,26 @@ class _Street3DScreenState extends State<Street3DScreen>
           _resetRoomAttempt(id);
           _roomReady[id] = ref.sha256;
           _publishRoom(_home!.residents);
+          // 旧摘要清理放在新模型 ready/发布之后异步执行，避免缓存删除的
+          // 磁盘 I/O 拖住用户可见的新模型登记；待清理集合跨重试/重建保留，
+          // 若旧摘要仍被其他居民使用则继续保留，待后续成功发布再清理。
+          final retiredModels =
+              _roomRetiredModels[id]?.toList() ?? const <String>[];
+          if (retiredModels.isNotEmpty) {
+            unawaited(() async {
+              for (final retiredModel in retiredModels) {
+                if (retiredModel == ref.sha256 ||
+                    _roomDigestStillInUse(retiredModel, id)) {
+                  continue;
+                }
+                await service.forgetCachedModel(retiredModel);
+                _roomRetiredModels[id]?.remove(retiredModel);
+              }
+              if (_roomRetiredModels[id]?.isEmpty ?? false) {
+                _roomRetiredModels.remove(id);
+              }
+            }());
+          }
         } catch (_) {
           if (token.isCancelled) return;
           if (_roomGen != gen) return;
