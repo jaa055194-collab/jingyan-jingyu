@@ -854,4 +854,424 @@ void main() {
     );
     expect(audit.length, 1);
   });
+
+  test(
+    'commitment reschedule over HTTP: stable root id, schedule generations, '
+    'late ack never confirms the new reminder, CAS and idempotent replay',
+    () async {
+      final commitments = aiPath(Routes.aiCommitments, ownerAiId);
+      final remindersPath = aiPath(Routes.aiCommitmentReminders, ownerAiId);
+      final created = await expectOk(
+        await call(
+          'POST',
+          commitments,
+          token: ownerToken,
+          body: {
+            'title': '一起看晚场电影',
+            'startsAt': '2026-12-05T02:00:00.000Z',
+            'endsAt': '2026-12-05T04:00:00.000Z',
+            'utcOffsetMinutes': 480,
+          },
+        ),
+      );
+      final commitment = created['commitment']! as Map<String, Object?>;
+      final id = commitment['id']! as String;
+      // 新增字段是纯增量：revision / scheduleGeneration / scheduleId。
+      expect(commitment['status'], 'confirmed');
+      expect(commitment['revision'], 1);
+      expect(commitment['scheduleGeneration'], 1);
+      expect(commitment['scheduleId'], '$id-g1');
+      expect(commitment['endsAt'], '2026-12-05T04:00:00.000Z');
+
+      final path = aiPath(
+        Routes.aiCommitment,
+        ownerAiId,
+      ).replaceFirst('{commitmentId}', Uri.encodeComponent(id));
+      String ackPath(String kind) =>
+          aiPath(Routes.aiCommitmentReminderAck, ownerAiId)
+              .replaceFirst('{commitmentId}', Uri.encodeComponent(id))
+              .replaceFirst('{kind}', kind);
+
+      // 旧代次（第 1 代）提前 3 天提醒到点，客户端已经看到。
+      clock.set(DateTime.utc(2026, 12, 2, 1));
+      await relogin();
+      final shown =
+          (await expectOk(
+                await call('GET', remindersPath, token: ownerToken),
+              ))['items']!
+              as List;
+      expect(shown.length, 1);
+      expect((shown.single as Map)['scheduleGeneration'], 1);
+
+      // 主人改期到 2026-12-08（单事务：旧排期 superseded + 新排期 + 提醒重建）。
+      final rescheduled = await expectOk(
+        await call(
+          'PATCH',
+          path,
+          token: ownerToken,
+          body: {
+            'action': 'reschedule',
+            'startsAt': '2026-12-08T02:00:00.000Z',
+            'endsAt': '2026-12-08T04:00:00.000Z',
+            'utcOffsetMinutes': 480,
+            'expectedRevision': 1,
+            'commandId': 'cmd-http-late-ack',
+          },
+        ),
+      );
+      expect(rescheduled['applied'], true);
+      expect(rescheduled['replayed'], false);
+      expect(rescheduled['rootCommitmentId'], id);
+      expect(rescheduled['previousScheduleId'], '$id-g1');
+      expect(rescheduled['previousScheduleGeneration'], 1);
+      expect(rescheduled['scheduleId'], '$id-g2');
+      expect(rescheduled['scheduleGeneration'], 2);
+      expect(rescheduled['revision'], 2);
+      final after = rescheduled['commitment']! as Map<String, Object?>;
+      expect(after['id'], id, reason: '根 id 不变');
+      expect(after['status'], 'confirmed', reason: '改期不计为取消或失约');
+      expect(after['startsAt'], '2026-12-08T02:00:00.000Z');
+      expect(after['endsAt'], '2026-12-08T04:00:00.000Z');
+      final list = await expectOk(
+        await call('GET', commitments, token: ownerToken),
+      );
+      expect(
+        ((list['items']! as List).single as Map)['startsAt'],
+        '2026-12-08T02:00:00.000Z',
+      );
+
+      // 旧代次迟到回执（新客户端带代次）：200 + acknowledged=false，不报错成失约。
+      final stale = await expectOk(
+        await call(
+          'POST',
+          ackPath('three_days_before'),
+          token: ownerToken,
+          body: {'scheduleGeneration': 1},
+        ),
+      );
+      expect(stale['acknowledged'], false);
+      expect(stale['staleSchedule'], true);
+      expect(stale['currentScheduleGeneration'], 2);
+      // 旧客户端（只发空 body）迟到回执：新提醒尚未到点，不能被提前确认。
+      final legacyLate = await expectOk(
+        await call(
+          'POST',
+          ackPath('three_days_before'),
+          token: ownerToken,
+          body: const {},
+        ),
+      );
+      expect(legacyLate['acknowledged'], false);
+      final newReminder = (await db.query(
+        'SELECT delivered_at FROM companion_commitment_reminders '
+        'WHERE commitment_id = ? AND schedule_generation = 2 '
+        'AND reminder_kind = ?',
+        [id, 'three_days_before'],
+      )).single;
+      expect(newReminder['delivered_at'], isNull);
+      // 旧到期不再展示。
+      expect(
+        ((await expectOk(
+              await call('GET', remindersPath, token: ownerToken),
+            ))['items']!
+            as List),
+        isEmpty,
+      );
+
+      // 新代次到点：正常展示，带代次回执生效。
+      clock.set(DateTime.utc(2026, 12, 5, 1));
+      await relogin();
+      final due =
+          (await expectOk(
+                await call('GET', remindersPath, token: ownerToken),
+              ))['items']!
+              as List;
+      expect(due.length, 1);
+      expect((due.single as Map)['scheduleGeneration'], 2);
+      expect((due.single as Map)['dueAt'], '2026-12-05T01:00:00.000Z');
+      final acked = await expectOk(
+        await call(
+          'POST',
+          ackPath('three_days_before'),
+          token: ownerToken,
+          body: {'scheduleGeneration': 2},
+        ),
+      );
+      expect(acked['acknowledged'], true);
+      expect(acked['staleSchedule'], false);
+      expect(
+        ((await expectOk(
+              await call('GET', remindersPath, token: ownerToken),
+            ))['items']!
+            as List),
+        isEmpty,
+      );
+
+      // 相同命令 ID 重放：200 + applied=false，返回首次结果，不产生第二条排期。
+      final replay = await expectOk(
+        await call(
+          'PATCH',
+          path,
+          token: ownerToken,
+          body: {
+            'action': 'reschedule',
+            'startsAt': '2026-12-08T02:00:00.000Z',
+            'endsAt': '2026-12-08T04:00:00.000Z',
+            'utcOffsetMinutes': 480,
+            'expectedRevision': 1,
+            'commandId': 'cmd-http-late-ack',
+          },
+        ),
+      );
+      expect(replay['applied'], false);
+      expect(replay['replayed'], true);
+      for (final key in const [
+        'scheduleId',
+        'scheduleGeneration',
+        'previousScheduleId',
+        'previousScheduleGeneration',
+        'revision',
+        'appliedAt',
+      ]) {
+        expect(replay[key], rescheduled[key], reason: '$key 与首次结果一致');
+      }
+      expect(
+        (await db.query(
+          'SELECT COUNT(*) AS c FROM companion_commitment_schedules '
+          'WHERE commitment_id = ?',
+          [id],
+        )).single['c'],
+        2,
+      );
+      expect(
+        (await db.query(
+          'SELECT COUNT(*) AS c FROM companion_commitment_commands '
+          'WHERE commitment_id = ?',
+          [id],
+        )).single['c'],
+        1,
+      );
+      expect(
+        (await db.query(
+          "SELECT COUNT(*) AS c FROM audit_log WHERE target_id = ? "
+          "AND action = 'commitment.reschedule'",
+          [id],
+        )).single['c'],
+        1,
+      );
+
+      // 改期与取消并发：带旧修订号的取消 409；带最新修订号的取消生效。
+      expect(
+        (await call(
+          'PATCH',
+          path,
+          token: ownerToken,
+          body: {'status': 'cancelled', 'expectedRevision': 1},
+        )).status,
+        409,
+      );
+      // 旧客户端不带修订号的取消照常生效。
+      final cancelled = await expectOk(
+        await call(
+          'PATCH',
+          path,
+          token: ownerToken,
+          body: {'status': 'cancelled'},
+        ),
+      );
+      expect((cancelled['commitment']! as Map)['status'], 'cancelled');
+      expect((cancelled['commitment']! as Map)['revision'], 3);
+      // 关闭后再改期：409 明确终态，不会出现第二个有效排期。
+      expect(
+        (await call(
+          'PATCH',
+          path,
+          token: ownerToken,
+          body: {
+            'action': 'reschedule',
+            'startsAt': '2026-12-12T11:00:00.000Z',
+            'utcOffsetMinutes': 480,
+            'expectedRevision': 3,
+            'commandId': 'cmd-http-after-close',
+          },
+        )).status,
+        409,
+      );
+      expect(
+        (await db.query(
+          "SELECT COUNT(*) AS c FROM companion_commitment_schedules "
+          "WHERE commitment_id = ? AND status = 'active'",
+          [id],
+        )).single['c'],
+        1,
+      );
+    },
+  );
+
+  test('commitment reschedule HTTP: strict validation, candidate rejection and '
+      'cross-owner 404', () async {
+    final commitments = aiPath(Routes.aiCommitments, ownerAiId);
+    final created = await expectOk(
+      await call(
+        'POST',
+        commitments,
+        token: ownerToken,
+        body: {
+          'title': '一起去吃火锅',
+          'startsAt': '2026-12-06T04:00:00.000Z',
+          'utcOffsetMinutes': 480,
+        },
+      ),
+    );
+    final id = (created['commitment']! as Map)['id']! as String;
+    final path = aiPath(
+      Routes.aiCommitment,
+      ownerAiId,
+    ).replaceFirst('{commitmentId}', Uri.encodeComponent(id));
+    Map<String, Object?> rescheduleBody() => <String, Object?>{
+      'action': 'reschedule',
+      'startsAt': '2026-12-08T02:00:00.000Z',
+      'utcOffsetMinutes': 480,
+      'expectedRevision': 1,
+      'commandId': 'cmd-http-validate',
+    };
+
+    // 缺 commandId / expectedRevision / startsAt → 400。
+    for (final missing in const [
+      'commandId',
+      'expectedRevision',
+      'startsAt',
+      'utcOffsetMinutes',
+    ]) {
+      final body = rescheduleBody()..remove(missing);
+      expect(
+        (await call('PATCH', path, token: ownerToken, body: body)).status,
+        400,
+        reason: 'missing $missing',
+      );
+    }
+    // 未知字段、非法 endsAt、非法时区偏移 → 400。
+    final unknown = rescheduleBody()..['extra'] = 'x';
+    expect(
+      (await call('PATCH', path, token: ownerToken, body: unknown)).status,
+      400,
+    );
+    final badEnd = rescheduleBody()..['endsAt'] = '2026-12-08T02:00:00.000Z';
+    expect(
+      (await call('PATCH', path, token: ownerToken, body: badEnd)).status,
+      400,
+    );
+    final badOffset = rescheduleBody()..['utcOffsetMinutes'] = 900;
+    expect(
+      (await call('PATCH', path, token: ownerToken, body: badOffset)).status,
+      400,
+    );
+    // 未认证 401；跨 owner 的 AI 路径一律 404。
+    expect((await call('PATCH', path, body: rescheduleBody())).status, 401);
+    expect(
+      (await call(
+        'PATCH',
+        path,
+        token: otherToken,
+        body: rescheduleBody(),
+      )).status,
+      404,
+    );
+    // 上述失败都不产生排期或命令账本。
+    expect(
+      (await db.query(
+        'SELECT COUNT(*) AS c FROM companion_commitment_schedules '
+        'WHERE commitment_id = ?',
+        [id],
+      )).single['c'],
+      1,
+    );
+    expect(
+      (await db.query(
+        'SELECT COUNT(*) AS c FROM companion_commitment_commands '
+        'WHERE commitment_id = ?',
+        [id],
+      )).single['c'],
+      0,
+    );
+
+    // 候选不能直接改期；确认后从第 1 代开始改期。
+    final candidate = await expectOk(
+      await call(
+        'POST',
+        aiPath(Routes.aiCommitmentCandidates, ownerAiId),
+        token: ownerToken,
+        body: {
+          'title': '周六下午整理房间',
+          'startsAt': '2026-12-06T04:00:00.000Z',
+          'utcOffsetMinutes': 480,
+          'evidenceLevel': 'user_stated',
+        },
+      ),
+    );
+    final candidateId = (candidate['commitment']! as Map)['id']! as String;
+    final candidatePath = aiPath(
+      Routes.aiCommitment,
+      ownerAiId,
+    ).replaceFirst('{commitmentId}', Uri.encodeComponent(candidateId));
+    expect(
+      (await call(
+        'PATCH',
+        candidatePath,
+        token: ownerToken,
+        body: rescheduleBody()..['commandId'] = 'cmd-http-candidate',
+      )).status,
+      409,
+    );
+    await expectOk(
+      await call(
+        'POST',
+        aiPath(Routes.aiProposalInboxItem, ownerAiId).replaceFirst(
+          '{itemId}',
+          Uri.encodeComponent('commitment_candidate:$candidateId'),
+        ),
+        token: ownerToken,
+        body: {'decision': 'approve'},
+      ),
+    );
+    final confirmed = await expectOk(
+      await call(
+        'PATCH',
+        candidatePath,
+        token: ownerToken,
+        body: rescheduleBody()
+          ..['expectedRevision'] = 2
+          ..['commandId'] = 'cmd-http-candidate-confirmed',
+      ),
+    );
+    expect(confirmed['scheduleGeneration'], 2);
+    expect(confirmed['revision'], 3);
+
+    // ack body 校验：未知字段或非法代次 → 400；旧客户端空 body 不受影响。
+    final ackPath = aiPath(Routes.aiCommitmentReminderAck, ownerAiId)
+        .replaceFirst('{commitmentId}', Uri.encodeComponent(id))
+        .replaceFirst('{kind}', 'same_day');
+    expect(
+      (await call(
+        'POST',
+        ackPath,
+        token: ownerToken,
+        body: {'scheduleGeneration': 'two'},
+      )).status,
+      400,
+    );
+    expect(
+      (await call(
+        'POST',
+        ackPath,
+        token: ownerToken,
+        body: {'generation': 2},
+      )).status,
+      400,
+    );
+    final emptyAck = await expectOk(
+      await call('POST', ackPath, token: ownerToken, body: const {}),
+    );
+    expect(emptyAck['acknowledged'], isA<bool>());
+  });
 }

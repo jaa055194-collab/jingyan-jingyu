@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/ai/companion/commitments.dart';
+import 'package:jingyu_host/src/ai/companion/companion_commitment_reschedule_migration.dart';
 import 'package:jingyu_host/src/ai/companion/companion_migrations.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_source_migration.dart';
 import 'package:jingyu_host/src/creative/sticky/sticky_migrations.dart';
@@ -181,6 +182,8 @@ VALUES(?,?,?,0,0,?,0,0)''',
         ownerAiProfileInvalidationMigration,
         ownerAiDirectSourceMigration,
         companionMigration,
+        // 约定域已推进到排期代次（1330）：候选创建/确认会写新列与排期表。
+        companionCommitmentRescheduleMigration,
         stickyNoteMigration,
       ],
     );
