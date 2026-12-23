@@ -223,6 +223,13 @@ abstract class ShellViewModel extends ChangeNotifier {
   /// the next login; HTTPS remains the default.
   bool get allowInsecureHttp => false;
   Future<void> setAllowInsecureHttp(bool value) async {}
+
+  /// R3/A3: whether the ordinary Settings entry opens the new "我的附件" list
+  /// (default) or the legacy read-only attachment list. Device-local preference;
+  /// both entries share the same source authorization. Older doubles default
+  /// to the new entry and accept/ignore the setter.
+  bool get myAttachmentsNewEntry => true;
+  Future<void> setMyAttachmentsNewEntry(bool value) async {}
   String? get roomPreview;
   String? get connectedAccountId => null;
 
@@ -633,6 +640,7 @@ class ShellMessage {
     this.attachmentId,
     this.attachmentName,
     this.imageAttachment = false,
+    this.fileAttachment = false,
     this.generated = false,
     this.generatedLabel,
     this.voiceAttachment = false,
@@ -662,6 +670,11 @@ class ShellMessage {
   final String? attachmentId;
   final String? attachmentName;
   final bool imageAttachment;
+
+  /// R3/A3: canonical `file` message with a host attachment id. The chat bubble
+  /// renders the shared download card (deterministic refId from [id]) instead
+  /// of a plain name; never set for recalled, pending or id-less rows.
+  final bool fileAttachment;
   final bool generated;
   final String? generatedLabel;
   final bool voiceAttachment;

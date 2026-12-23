@@ -14,6 +14,7 @@ import 'package:jingyu_plugin_runtime/jingyu_plugin_runtime.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../attachments/attachment_content.dart';
+import '../attachments/content_downloader.dart';
 import '../attachments/pending_attachments.dart';
 import '../data/file_persistence.dart';
 import '../data/account_snapshots.dart';
@@ -48,6 +49,7 @@ import '../net/attachment_api.dart';
 import '../net/attachment_send_flow.dart';
 import '../net/attachment_upload_api.dart';
 import '../net/chat_pins_api.dart';
+import '../net/content_download_api.dart';
 import '../net/favorites_api.dart';
 import '../net/flash_photo_api.dart';
 import '../net/friends_api.dart';
@@ -1750,6 +1752,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           message.kind == MessageKind.image &&
           message.body['attachmentId'] is String &&
           !recalled,
+      fileAttachment:
+          message.kind == MessageKind.file &&
+          message.body['attachmentId'] is String &&
+          !recalled,
       generated: generated,
       generatedLabel: generated ? '生成' : null,
       voiceAttachment: _voiceAttachmentOf(message) != null,
@@ -3244,6 +3250,52 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     return true;
   }
 
+  /// R3/A3: jump from "我的附件" to a message source.
+  ///
+  /// When the target row is already in the loaded window, reuse M4's stated
+  /// locate ([openSearchHit]) so the chat scrolls to and highlights it. When it
+  /// is not loaded, only open the source conversation ([openSearchConversation])
+  /// and report that no specific message was located — never claim a locate
+  /// that did not happen. Returns whether the conversation opened and whether
+  /// a locate was initiated; false/false when the session cannot navigate now.
+  Future<({bool opened, bool located})> openContentRefMessageSource({
+    required String conversationId,
+    required String messageId,
+  }) async {
+    if (_disposed ||
+        !_controllersReady ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _sessionRejected) {
+      return (opened: false, located: false);
+    }
+    if (conversationId.isEmpty || messageId.isEmpty) {
+      return (opened: false, located: false);
+    }
+    if (!_conversations.any((row) => row.id == conversationId)) {
+      return (opened: false, located: false);
+    }
+    int? seq;
+    for (final row in shell.messagesFor(conversationId)) {
+      if (row.messageId == messageId && row.seq >= 1) {
+        seq = row.seq;
+        break;
+      }
+    }
+    final targetSeq = seq;
+    if (targetSeq != null) {
+      final opened = await openSearchHit(
+        conversationId: conversationId,
+        messageId: messageId,
+        seq: targetSeq,
+      );
+      return (opened: opened, located: opened);
+    }
+    final opened = await openSearchConversation(conversationId: conversationId);
+    return (opened: opened, located: false);
+  }
+
   /// Publishes a conversation-only open request (no locate target) and ends
   /// any active locate: a deliberate conversation open is a genuinely new
   /// request, so no previous read ceiling/phase may survive it.
@@ -3500,6 +3552,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   @override
   Future<void> setAllowInsecureHttp(bool value) =>
       _applyPreference('allowInsecureHttp', value);
+
+  // R3/A3: device-wide entry choice between the new "我的附件" list (default)
+  // and the legacy read-only attachment list. Shared A1 visibility either way.
+  // Missing/older values fall back to the new entry.
+  @override
+  bool get myAttachmentsNewEntry =>
+      preferences['myAttachmentsNewEntry'] != false;
+  @override
+  Future<void> setMyAttachmentsNewEntry(bool value) =>
+      _applyPreference('myAttachmentsNewEntry', value);
 
   // R3/W6: device-wide explicit 3D street quality tier (low/mid/high, default
   // high) and the opt-in 1 Hz capture switch. Both 3D entries read these and
@@ -4509,6 +4571,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     _offlineMoments = null;
     _offlineWorld = null;
     _offlineSticky.clear();
+    // R3/A3：已校验文件的暂存与下载任务绝不跨账号/锁定/登出保留；旧下载器
+    // 取消在途任务并清空暂存，下一次进入「我的附件」按当前会话重建。
+    final downloader = _contentDownloader;
+    _contentDownloader = null;
+    if (downloader != null) unawaited(downloader.clear());
     // 会话纪元变化（登出/账号切换/锁定/终态认证）：室内首页状态绝不跨账号
     // 保留，旧空间的撤权锁与事件去重表一并清空。
     homeSync.reset();
@@ -4525,6 +4592,45 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   }
 
   HostConnection? _submissionTransport;
+
+  /// R3/A3: the active session's verified-file downloader (A2 [ContentDownloader]).
+  ///
+  /// Staging lives under `<dataRoot>/content_refs/<accountId>/...`, i.e. the
+  /// app-private files directory the Android FileProvider exposes only for
+  /// `content_refs/`. Lock, logout and account switch drop the downloader and
+  /// clear its staging in [_dropOfflineCaches]; the next open rebuilds it for
+  /// the then-current session. Null while signed out, locked, switching, or
+  /// before the data root exists.
+  ContentDownloader? get contentDownloader {
+    final currentConnection = connection;
+    final accountId = connectedAccountId;
+    if (!_dataRootReady ||
+        currentConnection == null ||
+        accountId == null ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _sessionRejected ||
+        _disposed) {
+      return null;
+    }
+    final existing = _contentDownloader;
+    if (existing != null && existing.activeAccountId == accountId) {
+      return existing;
+    }
+    final root = Directory(
+      '${_dataRoot.path}${Platform.pathSeparator}content_refs',
+    );
+    final created = ContentDownloader(
+      root: root,
+      source: ContentDownloadApi(currentConnection),
+      accountId: accountId,
+    );
+    _contentDownloader = created;
+    return created;
+  }
+
+  ContentDownloader? _contentDownloader;
 
   @override
   Future<void> logout() async {

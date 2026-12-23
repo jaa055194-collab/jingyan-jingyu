@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../data/companion_cache.dart';
+import '../../net/attachment_api.dart';
 import '../../net/companion_api.dart';
 import '../../net/creative_api.dart';
 import '../../net/device_sessions_api.dart';
@@ -34,6 +35,8 @@ import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_slot_view.dart';
 import '../agent/agent_api_client.dart';
 import '../agent/agent_switch_center_screen.dart';
+import '../attachments/attachments_list_screen.dart';
+import '../attachments/my_attachments_screen.dart';
 import '../official_agent/official_web_entry.dart';
 import '../profile/profile_avatar.dart';
 import '../world/street3d_quality.dart';
@@ -1024,6 +1027,60 @@ class SettingsScreen extends StatelessWidget {
             const JySectionHeader(title: '通用'),
             JyGroup(
               children: [
+                ListTile(
+                  key: const Key('open-my-attachments'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.attach_file_outlined),
+                  title: Text(model.myAttachmentsNewEntry ? '我的附件' : '附件列表'),
+                  subtitle: Text(
+                    model.myAttachmentsNewEntry
+                        ? '当前账号可读的全部来源引用：预览、隐藏、撤销、下载、保存与分享'
+                        : '旧入口：只读列出当前账号附件元数据；可在开发者工具中切回「我的附件」',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    final current = model;
+                    final ClientRuntime? runtime = current is ClientRuntime
+                        ? current
+                        : null;
+                    if (model.myAttachmentsNewEntry) {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => runtime == null
+                              ? const MyAttachmentsScreen()
+                              : MyAttachmentsScreen(runtime: runtime),
+                        ),
+                      );
+                      return;
+                    }
+                    AttachmentLister? listAttachments;
+                    final connection = runtime?.connection;
+                    if (connection != null) {
+                      final api = AttachmentApi(connection);
+                      listAttachments =
+                          ({
+                            String? conversationId,
+                            required int limit,
+                            DateTime? before,
+                          }) => api.listAttachments(
+                            conversationId: conversationId,
+                            limit: limit,
+                            before: before,
+                          );
+                    }
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => AttachmentsListScreen(
+                          listAttachments: listAttachments,
+                        ),
+                      ),
+                    );
+                  },
+                ),
                 SwitchListTile(
                   title: const Text('开机自启动'),
                   subtitle: const Text('由设备平台能力决定是否可用'),

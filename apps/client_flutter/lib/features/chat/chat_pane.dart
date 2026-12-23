@@ -24,6 +24,7 @@ import '../favorites/favorites_screen.dart';
 import '../group_tools/group_tools_hub.dart';
 import '../settings/model_access_route.dart';
 import '../sticky/sticky_chat_banner.dart';
+import 'chat_file_download_card.dart';
 import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_message_card.dart';
 import '../plugins/plugin_slot_view.dart';
@@ -2654,6 +2655,15 @@ class _ChatPaneState extends State<ChatPane> {
             controller: widget.plugins!,
             content: pluginCard,
             fallback: plainText(),
+          )
+        else if (message.fileAttachment)
+          // R3/A3: canonical `file` messages render the shared download card
+          // (deterministic refId from the message id); names stay safe.
+          ChatFileDownloadCard(
+            model: model,
+            messageId: message.id,
+            conversationId: env.conversationId,
+            name: message.attachmentName,
           )
         else
           plainText(),

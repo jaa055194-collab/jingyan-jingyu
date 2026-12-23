@@ -3,6 +3,8 @@ package com.jingyu.client_flutter
 import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.hardware.biometrics.BiometricPrompt
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,11 +14,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import androidx.core.content.FileProvider
 import com.jingyu.client_flutter.official.AgentTaskNotifications
 import com.jingyu.client_flutter.official.AgentTaskRecoveryChannel
 import com.jingyu.client_flutter.official.AgentTaskRecoveryScheduler
@@ -43,6 +47,11 @@ private const val REQUEST_RECORD_AUDIO = 1203
         private const val REQUEST_VOICE_RECORD = 1301
         private const val PICK_LIVE2D_ZIP_REQUEST = 1401
         private const val PICK_VRM_REQUEST = 1402
+        // R3/A3: system document picker for a verified, app-private staged
+        // content-reference file. The picker only selects the destination;
+        // bytes are streamed after Dart re-verifies the session/source/version.
+        private const val REQUEST_SAVE_STAGED = 1205
+        private const val MAX_STAGED_FILE_BYTES = 128L * 1024 * 1024
         private const val MAX_BACKUP_BYTES = 4 * 1024 * 1024
         private const val MAX_VRM_BYTES = 128L * 1024 * 1024
         // The Live2D archive picker accepts ZIP and RAR; the extractor decides by content, never
@@ -96,6 +105,13 @@ private const val REQUEST_RECORD_AUDIO = 1203
     private var pendingShare: Map<String, Any?>? = null
     private var pendingNotificationTarget: Map<String, Any?>? = null
     private var pendingFileResult: MethodChannel.Result? = null
+    private var pendingStagedSaveResult: MethodChannel.Result? = null
+    private var pendingStagedSaveFile: File? = null
+    private var pendingStagedSaveName: String? = null
+    private var pendingStagedSaveBytes: Long = 0
+    private var pendingStagedSaveUri: Uri? = null
+    private var pendingStagedSaveHandle: String? = null
+    private var pendingStagedSaveCopying = false
     private var pendingBackupResult: MethodChannel.Result? = null
     private var pendingBackupBytes: ByteArray? = null
     private var pendingBackupName: String? = null
@@ -387,7 +403,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
                         result.success(true)
                     }
                     "pickAttachment" -> {
-                        if (pendingFileResult != null || pendingBackupResult != null) {
+                        if (pendingFileResult != null || pendingBackupResult != null || stagedSaveBusy()) {
                             result.error("busy", "A file dialog is already open", null)
                         } else {
                             val kind = call.argument<String>("kind")
@@ -409,7 +425,7 @@ private const val REQUEST_RECORD_AUDIO = 1203
                         }
                     }
                     "saveBackupFile" -> {
-                        if (pendingFileResult != null || pendingBackupResult != null) {
+                        if (pendingFileResult != null || pendingBackupResult != null || stagedSaveBusy()) {
                             result.error("busy", "A file dialog is already open", null)
                         } else {
                             val bytes = call.argument<ByteArray>("bytes")
@@ -446,6 +462,174 @@ private const val REQUEST_RECORD_AUDIO = 1203
                                     pendingBackupName = null
                                     result.error("save_failed", "Cannot open save dialog", null)
                                 }
+                            }
+                        }
+                    }
+                    // R3/A3 phase 1: choose one destination through the system document
+                    // picker and return an opaque handle. No bytes are copied until Dart
+                    // re-verifies the current account, source permission and version.
+                    "pickStagedSaveDestination" -> {
+                        if (pendingFileResult != null || pendingBackupResult != null || stagedSaveBusy()) {
+                            result.error("busy", "A file dialog is already open", null)
+                        } else {
+                            val file = try {
+                                resolveStagedFile(call.argument<String>("path"))
+                            } catch (error: Exception) {
+                                null
+                            }
+                            val name = StagedFilePolicy.sanitizeDisplayName(call.argument<String>("suggestedName"))
+                            val mime = StagedFilePolicy.normalizeMime(call.argument<String>("mime"))
+                            val length = file?.length() ?: -1L
+                            if (file == null || name == null || length < 1L || length > MAX_STAGED_FILE_BYTES) {
+                                result.error("invalid_arguments", "Staged file, name and MIME are required", null)
+                            } else {
+                                pendingStagedSaveResult = result
+                                pendingStagedSaveFile = file
+                                pendingStagedSaveName = name
+                                pendingStagedSaveBytes = length
+                                pendingStagedSaveUri = null
+                                pendingStagedSaveHandle = null
+                                pendingStagedSaveCopying = false
+                                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                    addCategory(Intent.CATEGORY_OPENABLE)
+                                    type = mime
+                                    putExtra(Intent.EXTRA_TITLE, name)
+                                }
+                                try {
+                                    startActivityForResult(intent, REQUEST_SAVE_STAGED)
+                                } catch (error: Exception) {
+                                    clearPendingStagedSave()
+                                    result.error("save_unavailable", "Cannot open save dialog", null)
+                                }
+                            }
+                        }
+                    }
+                    // R3/A3 phase 2: after Dart has re-verified the session/source/version,
+                    // stream the verified staging file to the chosen document. The whole file
+                    // never crosses the MethodChannel.
+                    "completeStagedSave" -> {
+                        val handle = call.argument<String>("handle")
+                        val expectedHandle = pendingStagedSaveHandle
+                        val uri = pendingStagedSaveUri
+                        val source = pendingStagedSaveFile
+                        val name = pendingStagedSaveName
+                        val expectedBytes = pendingStagedSaveBytes
+                        if (!StagedFilePolicy.isHandle(handle) ||
+                            expectedHandle == null ||
+                            handle != expectedHandle ||
+                            uri == null ||
+                            source == null ||
+                            name == null ||
+                            pendingStagedSaveCopying ||
+                            pendingStagedSaveResult != null) {
+                            result.error("save_failed", "Save destination is no longer available", null)
+                        } else {
+                            pendingStagedSaveCopying = true
+                            filePickerExecutor.execute {
+                                try {
+                                    // Re-resolve at copy time: the source must still be the same
+                                    // app-private, verified staging file with unchanged length.
+                                    val current = resolveStagedFile(source.absolutePath)
+                                        ?: error("Staged file is no longer available")
+                                    if (current.length() != expectedBytes) error("Staged file changed")
+                                    var copied = 0L
+                                    val output = contentResolver.openOutputStream(uri, "wt")
+                                        ?: error("Cannot open save destination")
+                                    current.inputStream().use { input ->
+                                        output.use { target ->
+                                            val buffer = ByteArray(64 * 1024)
+                                            while (true) {
+                                                val read = input.read(buffer)
+                                                if (read <= 0) break
+                                                target.write(buffer, 0, read)
+                                                copied += read
+                                            }
+                                            target.flush()
+                                        }
+                                    }
+                                    if (copied != expectedBytes) error("Saved size does not match")
+                                    val providedName = contentResolver.query(
+                                        uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null
+                                    )?.use { cursor ->
+                                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                                    }
+                                    val actualName = safeDisplayName(providedName) ?: name
+                                    val writtenBytes = contentResolver.openFileDescriptor(uri, "r")
+                                        ?.use { descriptor -> descriptor.statSize }
+                                        ?.takeIf { it == expectedBytes }
+                                        ?: error("Save destination size does not match")
+                                    runOnUiThread {
+                                        if (!isDestroyed) {
+                                            clearPendingStagedSave()
+                                            result.success(mapOf("name" to actualName, "bytes" to writtenBytes.toInt()))
+                                        }
+                                    }
+                                } catch (error: Exception) {
+                                    // A failed/partial document is never reported as success and
+                                    // is removed as this attempt's residue (best effort).
+                                    deleteStagedSaveDestination(uri)
+                                    runOnUiThread {
+                                        if (!isDestroyed) {
+                                            clearPendingStagedSave()
+                                            result.error("save_failed", "Cannot save staged file", null)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // R3/A3: drop a chosen destination (e.g. account switched or permission
+                    // revoked while the picker was open) and remove its empty document.
+                    "cancelStagedSave" -> {
+                        val handle = call.argument<String>("handle")
+                        val expectedHandle = pendingStagedSaveHandle
+                        if (!StagedFilePolicy.isHandle(handle) ||
+                            expectedHandle == null ||
+                            handle != expectedHandle ||
+                            pendingStagedSaveCopying ||
+                            pendingStagedSaveResult != null) {
+                            result.success(false)
+                        } else {
+                            val uri = pendingStagedSaveUri
+                            clearPendingStagedSave()
+                            result.success(deleteStagedSaveDestination(uri))
+                        }
+                    }
+                    // R3/A3: share one verified staged file through FileProvider with a
+                    // temporary read grant and the system share sheet.
+                    "shareStagedFile" -> {
+                        val file = try {
+                            resolveStagedFile(call.argument<String>("path"))
+                        } catch (error: Exception) {
+                            null
+                        }
+                        val name = StagedFilePolicy.sanitizeDisplayName(call.argument<String>("suggestedName"))
+                        val mime = StagedFilePolicy.normalizeMime(call.argument<String>("mime"))
+                        if (file == null || name == null) {
+                            result.error("invalid_arguments", "Staged file and name are required", null)
+                        } else {
+                            try {
+                                val uri = FileProvider.getUriForFile(
+                                    this,
+                                    "$packageName.fileprovider",
+                                    file
+                                )
+                                val send = Intent(Intent.ACTION_SEND).apply {
+                                    type = mime
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    clipData = ClipData.newUri(contentResolver, name, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                val chooser = Intent.createChooser(send, "分享").apply {
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    clipData = send.clipData
+                                }
+                                startActivity(chooser)
+                                result.success(true)
+                            } catch (error: ActivityNotFoundException) {
+                                result.error("share_unavailable", "No app can receive this file", null)
+                            } catch (error: IllegalArgumentException) {
+                                result.error("share_failed", "Cannot share staged file", null)
                             }
                         }
                     }
@@ -589,6 +773,10 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
             finishVrmPick(resultCode, data)
             return
         }
+        if (requestCode == REQUEST_SAVE_STAGED) {
+            finishSaveStaged(resultCode, data)
+            return
+        }
         if (requestCode == REQUEST_SAVE_BACKUP) {
             finishSaveBackup(resultCode, data)
             return
@@ -687,6 +875,91 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
                 }
             }
         }
+    }
+
+    // R3/A3: the picker returned. Hand Dart an opaque handle; it must re-verify the
+    // current account, source permission and download version before any copy.
+    private fun finishSaveStaged(resultCode: Int, data: Intent?) {
+        val result = pendingStagedSaveResult ?: return
+        pendingStagedSaveResult = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            clearPendingStagedSave()
+            result.success(null)
+            return
+        }
+        if (uri.scheme != "content" || pendingStagedSaveFile == null || pendingStagedSaveName == null) {
+            clearPendingStagedSave()
+            result.error("save_failed", "Save destination is unavailable", null)
+            return
+        }
+        val handle = UUID.randomUUID().toString().replace("-", "")
+        pendingStagedSaveUri = uri
+        pendingStagedSaveHandle = handle
+        result.success(handle)
+    }
+
+    private fun stagedSaveBusy(): Boolean =
+        pendingStagedSaveResult != null || pendingStagedSaveHandle != null || pendingStagedSaveCopying
+
+    private fun clearPendingStagedSave() {
+        pendingStagedSaveResult = null
+        pendingStagedSaveFile = null
+        pendingStagedSaveName = null
+        pendingStagedSaveBytes = 0
+        pendingStagedSaveUri = null
+        pendingStagedSaveHandle = null
+        pendingStagedSaveCopying = false
+    }
+
+    // Best-effort removal of the document this save attempt created. Returns true when
+    // there is nothing left to clean (no URI, or the provider confirmed deletion).
+    private fun deleteStagedSaveDestination(uri: Uri?): Boolean {
+        if (uri == null) return true
+        return try {
+            if (DocumentsContract.isDocumentUri(this, uri)) {
+                DocumentsContract.deleteDocument(contentResolver, uri)
+            } else {
+                contentResolver.delete(uri, null, null) > 0
+            }
+        } catch (_: Exception) {
+            try {
+                contentResolver.delete(uri, null, null) > 0
+            } catch (_: Exception) {
+                false
+            }
+        }
+    }
+
+    private fun canonicalOrNull(file: File): File? = try {
+        file.canonicalFile
+    } catch (error: IOException) {
+        null
+    }
+
+    // Only app-private ContentDownloader staging files may be saved or shared:
+    // canonical path under filesDir/cacheDir `content_refs/` and a name of the
+    // form v<version>-<sha256>. Symlinks/`..` cannot escape the staging root.
+    private fun resolveStagedFile(rawPath: String?): File? {
+        if (rawPath.isNullOrEmpty() || rawPath.length > 1024 || rawPath.contains('\u0000')) return null
+        val file = File(rawPath)
+        if (!file.isAbsolute) return null
+        val canonical = canonicalOrNull(file) ?: return null
+        val inside = listOf(
+            File(filesDir, "content_refs"),
+            File(cacheDir, "content_refs")
+        ).any { root ->
+            val rootCanonical = canonicalOrNull(root) ?: return@any false
+            canonical.path.startsWith(rootCanonical.path + File.separator)
+        }
+        if (!inside || !canonical.isFile || !StagedFilePolicy.isStagedFileName(canonical.name)) return null
+        val length = try {
+            canonical.length()
+        } catch (error: IOException) {
+            return null
+        }
+        if (length < 1L || length > MAX_STAGED_FILE_BYTES) return null
+        return canonical
     }
 
     private fun clearPendingBackup() {
@@ -888,6 +1161,12 @@ private fun startVoiceCapture(result: MethodChannel.Result) {
         pendingBackupResult = null
         pendingBackupBytes = null
         pendingBackupName = null
+        pendingStagedSaveResult?.success(null)
+        if (!pendingStagedSaveCopying) {
+            // A picked but not yet copied destination is this attempt's residue.
+            deleteStagedSaveDestination(pendingStagedSaveUri)
+        }
+        clearPendingStagedSave()
         pendingRecordPermissionResult?.success(mapOf("ok" to false, "reason" to "unavailable"))
         pendingRecordPermissionResult = null
         pendingCameraPermissionResult?.success(mapOf("ok" to false, "reason" to "unavailable"))

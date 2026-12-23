@@ -4,4 +4,8 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-files-path name="app_updates" path="app-updates/" />
     <files-path name="app_updates_internal" path="app-updates/" />
+    <!-- R3/A3：已校验的内容引用下载暂存（ContentDownloader staging）。
+         只暴露该 app 私有子目录；分享时由系统分享面板临时授予读取权限。 -->
+    <files-path name="content_refs" path="content_refs/" />
+    <cache-path name="content_refs_cache" path="content_refs/" />
 </paths>

@@ -114,6 +114,24 @@ class DeveloperSettingsScreen extends StatelessWidget {
                   );
                 },
               ),
+              SwitchListTile(
+                key: const Key('toggle-my-attachments-new-entry'),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: JySpace.lg,
+                ),
+                dense: true,
+                visualDensity: VisualDensity.compact,
+                title: const Text('普通入口使用新版「我的附件」'),
+                subtitle: const Text(
+                  '开：设置→「我的附件」打开新版列表（预览/隐藏/撤销/下载卡/保存分享，与旧入口共用 A1 可见性）；'
+                  '关：普通入口退回旧「附件列表」。设备级偏好，仅影响本机入口，不改服务端数据。',
+                ),
+                value: model.myAttachmentsNewEntry,
+                // No `model.busy` gate here: this page is also rendered by test
+                // doubles that implement ShellViewModel through noSuchMethod, and
+                // the switch only writes a device-local entry preference.
+                onChanged: model.setMyAttachmentsNewEntry,
+              ),
               _entry(
                 context,
                 key: const Key('open-attachments-list'),
