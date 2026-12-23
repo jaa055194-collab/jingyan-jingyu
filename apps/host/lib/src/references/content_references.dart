@@ -350,6 +350,52 @@ class ContentReferenceService {
     return rows.isEmpty ? null : ContentRef.fromRow(rows.single);
   }
 
+  /// R3/A3: integer microsecond ordering key derived from the reference's
+  /// creation time. Text ISO timestamps (`...123Z` vs `...123001Z`) do not sort
+  /// correctly, so listing orders by this value.
+  static int createdAtUsOf(String createdAt) {
+    final parsed = DateTime.tryParse(createdAt);
+    if (parsed == null) return 0;
+    return parsed.toUtc().microsecondsSinceEpoch;
+  }
+
+  /// R3/A3: evaluate one already-loaded reference with the same live per-source
+  /// evidence as [decide], inside the caller's transaction. Used by the
+  /// reference-paginated "my attachments" query so it can scan candidates in
+  /// batches and skip denied rows without opening nested transactions.
+  Future<RefDecision> evaluateRefInTransaction(
+    Tx tx,
+    String principal,
+    ContentRef ref, {
+    String purpose = 'list',
+  }) => _evaluateRef(tx, principal, ref, purpose);
+
+  /// R3/A3: optimistic-concurrency guard used by each source's revoke operation
+  /// inside its own write transaction. A missing reference or a different
+  /// revision returns conflict so the caller re-reads instead of mutating a
+  /// stale target.
+  Future<Result<ContentRef>> assertRefRevisionInTransaction(
+    Tx tx, {
+    required String sourceKind,
+    required String sourceId,
+    String slot = _contentSlot,
+    required int expectedRevision,
+  }) async {
+    final ref = await refForInTransaction(
+      tx,
+      sourceKind,
+      sourceId,
+      slot: slot,
+    );
+    if (ref == null) {
+      return err(FailureCode.conflict, 'reference revision mismatch');
+    }
+    if (ref.revision != expectedRevision) {
+      return err(FailureCode.conflict, 'reference revision mismatch');
+    }
+    return Ok(ref);
+  }
+
   /// Transactional write-path maintenance for one source slot.
   ///
   /// - Same content, scope, sequence and active state: no-op (keeps revision).
@@ -421,7 +467,7 @@ class ContentReferenceService {
       await tx.execute(
         'INSERT INTO content_refs(ref_id, source_kind, source_id, slot, '
         'attachment_id, scope_id, source_seq, revision, state, created_at, '
-        'updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+        'updated_at, created_at_us) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
         'ON CONFLICT(source_kind, source_id, slot) DO NOTHING',
         [
           ref.refId,
@@ -435,6 +481,7 @@ class ContentReferenceService {
           ref.state,
           ref.createdAt,
           ref.updatedAt,
+          createdAtUsOf(ref.createdAt),
         ],
       );
       return;
@@ -495,7 +542,7 @@ class ContentReferenceService {
     await tx.execute(
       'INSERT INTO content_refs(ref_id, source_kind, source_id, slot, '
       'attachment_id, scope_id, source_seq, revision, state, created_at, '
-      'updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
+      'updated_at, created_at_us) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) '
       'ON CONFLICT(source_kind, source_id, slot) DO NOTHING',
       [
         ref.refId,
@@ -509,6 +556,7 @@ class ContentReferenceService {
         ref.state,
         ref.createdAt,
         ref.updatedAt,
+        createdAtUsOf(ref.createdAt),
       ],
     );
     return true;

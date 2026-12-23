@@ -27,9 +27,13 @@ import '../push/push_service.dart';
 import '../references/content_download.dart';
 import '../references/content_ref_backfill.dart';
 import '../references/content_references.dart';
+import '../references/my_attachments.dart';
 import '../social/combined_membership.dart';
 import '../social/conversation_service.dart';
 import '../social/friendship_service.dart';
+import '../social/group_tools/group_album_service.dart';
+import '../social/group_tools/group_files_service.dart';
+import '../social/group_tools/group_media_storage.dart';
 import '../social/group_tools/group_tools_module.dart';
 import '../social/owner_ai_direct_consent.dart';
 import '../social/private_conversations.dart';
@@ -412,6 +416,93 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     messages: messagesModule,
     clock: clock,
   );
+  // R3/A3: one unified single-reference revoke entry. Each source keeps its own
+  // authorization and transaction; the group media services below are only used
+  // for their item-delete transaction (the HTTP delete routes additionally call
+  // AttachmentService.deleteAttachment, which is forbidden for single-ref
+  // revoke because it marks every active reference of the object deleted).
+  final groupMediaStorage = GroupMediaStorage(
+    mediaDir: '${inputs.dataDir}/media',
+  );
+  final groupFilesForRevoke = GroupFilesService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    storage: groupMediaStorage,
+    references: references,
+  );
+  final groupAlbumForRevoke = GroupAlbumService(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    storage: groupMediaStorage,
+    references: references,
+  );
+  final myAttachments = MyAttachmentsService(
+    references: references,
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    audit: storage.auditLog,
+    revokeMessage:
+        ({
+          required String accountId,
+          required String conversationId,
+          required String sourceId,
+          required int expectedRevision,
+        }) async {
+          final result = await messagesModule.recallMessage(
+            accountId: accountId,
+            conversationId: conversationId,
+            messageId: sourceId,
+            expectedRefRevision: expectedRevision,
+          );
+          if (result.isErr) return Err<void>(result.failureOrNull!);
+          return const Ok<void>(null);
+        },
+    revokeGroupFile:
+        ({
+          required String accountId,
+          required String conversationId,
+          required String sourceId,
+          required int expectedRevision,
+        }) async {
+          final result = await groupFilesForRevoke.delete(
+            actorAccountId: accountId,
+            conversationId: conversationId,
+            fileId: sourceId,
+            expectedRefRevision: expectedRevision,
+          );
+          if (result.isErr) return Err<void>(result.failureOrNull!);
+          return const Ok<void>(null);
+        },
+    revokeGroupAlbum:
+        ({
+          required String accountId,
+          required String conversationId,
+          required String sourceId,
+          required int expectedRevision,
+        }) async {
+          final result = await groupAlbumForRevoke.delete(
+            actorAccountId: accountId,
+            conversationId: conversationId,
+            itemId: sourceId,
+            expectedRefRevision: expectedRevision,
+          );
+          if (result.isErr) return Err<void>(result.failureOrNull!);
+          return const Ok<void>(null);
+        },
+    revokeMoment:
+        ({
+          required String accountId,
+          required String momentId,
+          required int expectedRevision,
+        }) => moments.deleteMoment(
+          actorAccountId: accountId,
+          momentId: momentId,
+          expectedRefRevision: expectedRevision,
+        ),
+  );
   return (
     messages: messages,
     attachments: attachments,
@@ -430,6 +521,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
       attachments: attachments,
       references: references,
       downloads: downloads,
+      myAttachments: myAttachments,
     ),
     socialModule: SocialModule(
       direct: direct,

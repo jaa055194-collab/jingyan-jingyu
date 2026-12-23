@@ -257,6 +257,17 @@ abstract final class Routes {
   static const String contentReferenceContent =
       '$prefix/content-refs/{refId}/content';
 
+  /// R3/A3: my attachments — visible source references, keyset paginated.
+  static const String myAttachments = '$prefix/my-attachments';
+
+  /// R3/A3: hide or restore one visible reference in the caller's own list.
+  static const String contentReferenceHidden =
+      '$prefix/content-refs/{refId}/hidden';
+
+  /// R3/A3: revoke one reference through its source authority (expectedRevision).
+  static const String contentReferenceRevoke =
+      '$prefix/content-refs/{refId}/revoke';
+
   /// 记忆管理。
   static const String memories = '$prefix/memories';
 

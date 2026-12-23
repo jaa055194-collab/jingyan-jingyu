@@ -118,6 +118,7 @@ abstract class MessageStore {
     required String conversationId,
     required String messageId,
     required String senderId,
+    int? expectedRefRevision,
   });
 
   /// 编辑自己的未撤回消息：旧正文写入加密编辑历史，返回新消息与旧版本 id。
@@ -270,6 +271,7 @@ class InMemoryMessageStore implements MessageStore {
     required String conversationId,
     required String messageId,
     required String senderId,
+    int? expectedRefRevision,
   }) async {
     final list = _byConversation[conversationId];
     final index = list == null

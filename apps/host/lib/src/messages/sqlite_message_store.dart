@@ -513,6 +513,7 @@ SELECT * FROM messages WHERE conversation_id = ? AND message_id = ?
     required String conversationId,
     required String messageId,
     required String senderId,
+    int? expectedRefRevision,
   }) => _database.transaction((tx) async {
     final rows = await tx.query(
       '''
@@ -532,6 +533,24 @@ WHERE conversation_id = ? AND message_id = ?
     final sentAt = DateTime.parse(row['sent_at'] as String).toUtc();
     if (clock.now().toUtc().difference(sentAt) > const Duration(hours: 24)) {
       return err(FailureCode.forbidden, 'recall window expired');
+    }
+    if (expectedRefRevision != null) {
+      final refs = _references;
+      if (refs != null) {
+        final guard = await refs.assertRefRevisionInTransaction(
+          tx,
+          sourceKind: ContentRefKind.message,
+          sourceId: messageId,
+          slot: ContentReferenceService.messageAttachmentSlot,
+          expectedRevision: expectedRefRevision,
+        );
+        if (guard.isErr) {
+          return err<RecallResult>(
+            FailureCode.conflict,
+            guard.failureOrNull!.message,
+          );
+        }
+      }
     }
     // P1-03：撤回原地更新正文并保留 seq，会话修订号单调前进，然后返回新的
     // 占位行；另一端靠修订号增量合并，撤回保持终态。

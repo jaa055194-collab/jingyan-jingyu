@@ -12,6 +12,7 @@ import 'package:jingyu_host/src/lifecycle/quota_migrations.dart';
 import 'package:jingyu_host/src/lifecycle/reclaim_migrations.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/references/content_references.dart';
+import 'package:jingyu_host/src/references/my_attachments_migrations.dart';
 import 'package:jingyu_host/src/references/reference_migrations.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
@@ -44,6 +45,7 @@ void main() {
         ...referenceMigrations,
         ...quotaMigrations,
         ...reclaimMigrations,
+        ...myAttachmentsMigrations,
       ],
     );
     cipher = AesGcmColumnCipher(List<int>.generate(32, (i) => i));
