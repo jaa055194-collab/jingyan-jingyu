@@ -230,14 +230,27 @@ class WorldPresenceRecord {
   final Map<String, Object>? publicVrm;
 
   static Map<String, Object>? _roomModel(Object? raw, String owner) {
-    if (raw is! Map || raw['ownerId'] != owner) return null;
+    if (raw is! Map || raw['ownerId'] != owner) {
+      return null;
+    }
     final id = raw['assetId'];
     final digest = raw['sha256'];
     final size = raw['sizeBytes'];
-    if (id is! String || !VrmPublicLimits.validAssetId(id) ||
-        digest is! String || !VrmPublicLimits.validSha256(digest) ||
-        size is! int || size <= 0 || size > VrmPublicLimits.maxModelBytes) return null;
-    return {'ownerId': owner, 'assetId': id, 'sha256': digest, 'sizeBytes': size};
+    if (id is! String ||
+        !VrmPublicLimits.validAssetId(id) ||
+        digest is! String ||
+        !VrmPublicLimits.validSha256(digest) ||
+        size is! int ||
+        size <= 0 ||
+        size > VrmPublicLimits.maxModelBytes) {
+      return null;
+    }
+    return {
+      'ownerId': owner,
+      'assetId': id,
+      'sha256': digest,
+      'sizeBytes': size,
+    };
   }
 
   static const Set<String> _motions = {'idle', 'walk', 'sit', 'wave'};
@@ -800,8 +813,7 @@ class WorldSnapshot {
             (frozenSince is! int || frozenSince < 0 || frozen != true)) ||
         (reason != null &&
             (reason is! String || reason.length > 64 || revoked != true)) ||
-        (hasObjects &&
-            (rawObjects is! List || rawObjects.length > 96)) ||
+        (hasObjects && (rawObjects is! List || rawObjects.length > 96)) ||
         (rawGeneration != null &&
             (rawGeneration is! int || rawGeneration < 0)) ||
         (revoked == true && hasObjects)) {
@@ -1444,8 +1456,7 @@ class WorldInteractReceipt {
     final duplicate = details['duplicate'];
     final landing = details['landing'];
     if ((state != null &&
-            (state is! String ||
-                !WorldObjectStates.all.contains(state))) ||
+            (state is! String || !WorldObjectStates.all.contains(state))) ||
         (claimId != null && !_isHomeRenderableId(claimId)) ||
         (objectRevision != null &&
             (objectRevision is! int || objectRevision < 0)) ||
@@ -1611,12 +1622,8 @@ class WorldRecoverySelf {
   }
 
   /// 宿主落位点（房间/朝向未知时仍可用于安全点 x/z）。
-  WorldSafePoint toSafePoint() => WorldSafePoint(
-    x: x,
-    z: z,
-    roomId: roomId,
-    cellId: cellId,
-  );
+  WorldSafePoint toSafePoint() =>
+      WorldSafePoint(x: x, z: z, roomId: roomId, cellId: cellId);
 }
 
 /// R3/W5 恢复快照里的一条行程结果。
@@ -2669,9 +2676,19 @@ class WorldApi {
   }
 
   Future<void> abortPublicVrmDraft(String assetId) async {
-    if (!VrmPublicLimits.validAssetId(assetId)) throw const FormatException('Invalid asset id');
-    final asset = Routes.vrmAsset.replaceFirst('{assetId}', Uri.encodeComponent(assetId));
-    await connection.request('DELETE', '$asset/draft', retryAuthentication: false, allowEmptySuccess: true);
+    if (!VrmPublicLimits.validAssetId(assetId)) {
+      throw const FormatException('Invalid asset id');
+    }
+    final asset = Routes.vrmAsset.replaceFirst(
+      '{assetId}',
+      Uri.encodeComponent(assetId),
+    );
+    await connection.request(
+      'DELETE',
+      '$asset/draft',
+      retryAuthentication: false,
+      allowEmptySuccess: true,
+    );
   }
 
   Future<void> deletePublicVrmAsset(String assetId) async {
@@ -2795,7 +2812,11 @@ class WorldApi {
         Routes.vrmAssetChunks
             .replaceFirst('{assetId}', Uri.encodeComponent(assetId))
             .replaceFirst('{index}', '$index'),
-        query: {'owner': ownerId, if (transfer != null) 'transfer': transfer, if (cancel) 'cancel': '1'},
+        query: {
+          'owner': ownerId,
+          'transfer': ?transfer,
+          if (cancel) 'cancel': '1',
+        },
         maxResponseBytes: VrmPublicLimits.chunkBytes,
         idleTimeout: vrmChunkIdleTimeout,
         cancellation: stop,

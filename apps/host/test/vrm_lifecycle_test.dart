@@ -129,7 +129,11 @@ Future<void> _uploadComplete(
       index: index,
       bytes: data.sublist(start, end),
     );
-    expect(written.isOk, isTrue, reason: 'chunk $index: ${written.failureOrNull}');
+    expect(
+      written.isOk,
+      isTrue,
+      reason: 'chunk $index: ${written.failureOrNull}',
+    );
   }
   final done = await service.complete(
     ownerId: ownerId,
@@ -148,7 +152,11 @@ void main() {
       addTearDown(fx.dispose);
       final policy = _Policy();
       final store = fx.openStore();
-      final service = VrmAssetService(store: store, policy: policy, clock: clock);
+      final service = VrmAssetService(
+        store: store,
+        policy: policy,
+        clock: clock,
+      );
 
       final valid = _bytes(_chunk + 700);
       await _uploadComplete(
@@ -163,7 +171,10 @@ void main() {
       expect(donePart.existsSync(), isFalse, reason: '草稿残片在发布后已改名');
 
       // 过期草稿：留下残片与索引行，但长时间未续传。
-      expect((await service.create(ownerId: 'owner_a', assetId: 'stale')).isOk, isTrue);
+      expect(
+        (await service.create(ownerId: 'owner_a', assetId: 'stale')).isOk,
+        isTrue,
+      );
       expect(
         (await service.uploadChunk(
           ownerId: 'owner_a',
@@ -175,7 +186,10 @@ void main() {
       );
 
       // 活跃草稿：刚创建并续传，不能被回收误删。
-      expect((await service.create(ownerId: 'owner_a', assetId: 'active')).isOk, isTrue);
+      expect(
+        (await service.create(ownerId: 'owner_a', assetId: 'active')).isOk,
+        isTrue,
+      );
       expect(
         (await service.uploadChunk(
           ownerId: 'owner_a',
@@ -207,11 +221,7 @@ void main() {
         "WHERE owner_id = 'owner_a' AND asset_id = 'stale'",
       );
 
-      final module = VrmAssetModule(
-        store: store,
-        policy: policy,
-        clock: clock,
-      );
+      final module = VrmAssetModule(store: store, policy: policy, clock: clock);
       await module.start();
       final report = module.lastRecovery!;
       expect(report.expiredDrafts, 1);
@@ -276,7 +286,10 @@ void main() {
       );
 
       final data = _bytes(_chunk + 123);
-      expect((await service1.create(ownerId: 'owner_a', assetId: 'resume')).isOk, isTrue);
+      expect(
+        (await service1.create(ownerId: 'owner_a', assetId: 'resume')).isOk,
+        isTrue,
+      );
       expect(
         (await service1.uploadChunk(
           ownerId: 'owner_a',
@@ -336,7 +349,10 @@ void main() {
 
       // 取消/中止后，迟到的分片与完成回包不得发布任何内容。
       final cancelled = _bytes(1024, seed: 5);
-      expect((await service2.create(ownerId: 'owner_a', assetId: 'cancelled')).isOk, isTrue);
+      expect(
+        (await service2.create(ownerId: 'owner_a', assetId: 'cancelled')).isOk,
+        isTrue,
+      );
       expect(
         (await service2.uploadChunk(
           ownerId: 'owner_a',
@@ -373,11 +389,17 @@ void main() {
         )).failureOrNull?.code,
         FailureCode.notFound,
       );
-      expect(File('${fx.root.path}/owner_a/cancelled.glb').existsSync(), isFalse);
+      expect(
+        File('${fx.root.path}/owner_a/cancelled.glb').existsSync(),
+        isFalse,
+      );
 
       // 模拟发布边界中断：字节已改名为 .glb，但索引行仍是草稿（DB 未提交）。
       final crash = _bytes(1024, seed: 9);
-      expect((await service2.create(ownerId: 'owner_a', assetId: 'crash')).isOk, isTrue);
+      expect(
+        (await service2.create(ownerId: 'owner_a', assetId: 'crash')).isOk,
+        isTrue,
+      );
       expect(
         (await service2.uploadChunk(
           ownerId: 'owner_a',
@@ -397,7 +419,7 @@ void main() {
       );
       final recovered = await service3.recover();
       expect(recovered.isOk, isTrue);
-      expect(recovered.value!.removedOrphans, 1);
+      expect(recovered.value.removedOrphans, 1);
       expect(glb.existsSync(), isFalse);
       expect(
         (await service3.download(
@@ -609,13 +631,19 @@ void main() {
       );
       // 取消（delete）立即释放名额与字节预占。
       expect((await service.create(ownerId: 'a', assetId: 'one')).isOk, isTrue);
-      expect((await service.create(ownerId: 'a', assetId: 'two')).isErr, isTrue);
+      expect(
+        (await service.create(ownerId: 'a', assetId: 'two')).isErr,
+        isTrue,
+      );
       expect((await service.delete('a', 'one')).isOk, isTrue);
       expect((await service.create(ownerId: 'a', assetId: 'two')).isOk, isTrue);
 
       // 超时回收：超过草稿存活期的上传残片被清掉并释放名额。
       clock.advance(const Duration(hours: 2));
-      expect((await service.create(ownerId: 'a', assetId: 'three')).isOk, isTrue);
+      expect(
+        (await service.create(ownerId: 'a', assetId: 'three')).isOk,
+        isTrue,
+      );
       expect((await store.get('a', 'two')).valueOrNull, isNull);
 
       // 完成后重试：只计量一次，不改写结果。
@@ -671,11 +699,24 @@ void main() {
         ),
       );
       final data = _bytes(1024);
-      await _uploadComplete(service, ownerId: 'owner_a', assetId: 'same', data: data);
-      expect((await service.create(ownerId: 'owner_a', assetId: 'other')).isErr, isTrue);
+      await _uploadComplete(
+        service,
+        ownerId: 'owner_a',
+        assetId: 'same',
+        data: data,
+      );
+      expect(
+        (await service.create(ownerId: 'owner_a', assetId: 'other')).isErr,
+        isTrue,
+      );
 
       // B 不被 A 的配额/占用影响，可使用相同 assetId。
-      await _uploadComplete(service, ownerId: 'owner_b', assetId: 'same', data: data);
+      await _uploadComplete(
+        service,
+        ownerId: 'owner_b',
+        assetId: 'same',
+        data: data,
+      );
       expect((await service.list('owner_a')).value, hasLength(1));
       expect((await service.list('owner_b')).value, hasLength(1));
       expect(
@@ -696,7 +737,10 @@ void main() {
         isTrue,
       );
       // 重启（新服务共享存储）后配额仍按账号独立计算。
-      expect((await service.create(ownerId: 'owner_a', assetId: 'again')).isOk, isTrue);
+      expect(
+        (await service.create(ownerId: 'owner_a', assetId: 'again')).isOk,
+        isTrue,
+      );
     });
 
     test('重启回收过期残片后释放配额', () async {
@@ -714,7 +758,10 @@ void main() {
           draftTtl: Duration(hours: 1),
         ),
       );
-      expect((await service.create(ownerId: 'a', assetId: 'stale')).isOk, isTrue);
+      expect(
+        (await service.create(ownerId: 'a', assetId: 'stale')).isOk,
+        isTrue,
+      );
       expect(
         (await service.uploadChunk(
           ownerId: 'a',
@@ -737,9 +784,12 @@ void main() {
         ),
       );
       final recovered = await restarted.recover();
-      expect(recovered.value!.expiredDrafts, 1);
+      expect(recovered.value.expiredDrafts, 1);
       expect(File('${fx.root.path}/a/stale.part').existsSync(), isFalse);
-      expect((await restarted.create(ownerId: 'a', assetId: 'fresh')).isOk, isTrue);
+      expect(
+        (await restarted.create(ownerId: 'a', assetId: 'fresh')).isOk,
+        isTrue,
+      );
     });
   });
 
@@ -750,14 +800,31 @@ void main() {
       addTearDown(fx.dispose);
       final store = fx.openStore();
       final registry = SqliteAvatarRegistry(database: fx.db, clock: clock);
-      final service = VrmAssetService(store: store, policy: _Policy(), clock: clock);
+      final service = VrmAssetService(
+        store: store,
+        policy: _Policy(),
+        clock: clock,
+      );
       final data = _bytes(128);
       for (final owner in ['owner_a', 'owner_b']) {
-        await _uploadComplete(service, ownerId: owner, assetId: 'm', data: data);
-        final profile = (await registry.register(ownerId: owner, deviceId: 'device',
-            kind: AvatarKind.vrm, modelId: _sha(data))).value;
-        Future<Result<AvatarProfile>> enable() => registry.enable(ownerId: owner,
-            deviceId: 'device', avatarId: profile.avatarId, expectedRevision: 1);
+        await _uploadComplete(
+          service,
+          ownerId: owner,
+          assetId: 'm',
+          data: data,
+        );
+        final profile = (await registry.register(
+          ownerId: owner,
+          deviceId: 'device',
+          kind: AvatarKind.vrm,
+          modelId: _sha(data),
+        )).value;
+        Future<Result<AvatarProfile>> enable() => registry.enable(
+          ownerId: owner,
+          deviceId: 'device',
+          avatarId: profile.avatarId,
+          expectedRevision: 1,
+        );
         if (owner == 'owner_a') {
           final activation = enable();
           final deletion = service.delete(owner, 'm');
@@ -780,12 +847,26 @@ void main() {
       final fx = await _Disk.open(clock: clock);
       addTearDown(fx.dispose);
       final store = fx.openStore();
-      final service = VrmAssetService(store: store, policy: _Policy(), clock: clock);
+      final service = VrmAssetService(
+        store: store,
+        policy: _Policy(),
+        clock: clock,
+      );
       final data = _bytes(128);
       await service.create(ownerId: 'a', assetId: 'm');
-      await service.uploadChunk(ownerId: 'a', assetId: 'm', index: 0, bytes: data);
+      await service.uploadChunk(
+        ownerId: 'a',
+        assetId: 'm',
+        index: 0,
+        bytes: data,
+      );
       final cancel = service.abortDraft('a', 'm');
-      final late = service.complete(ownerId: 'a', assetId: 'm', sha256: _sha(data), sizeBytes: data.length);
+      final late = service.complete(
+        ownerId: 'a',
+        assetId: 'm',
+        sha256: _sha(data),
+        sizeBytes: data.length,
+      );
       expect((await cancel).isOk, isTrue);
       expect((await late).isErr, isTrue);
       expect((await service.abortDraft('a', 'm')).isOk, isTrue);
@@ -801,58 +882,118 @@ void main() {
       final fx = await _Disk.open(clock: clock);
       addTearDown(fx.dispose);
       final data = _bytes(_chunk);
-      for (final store in <VrmAssetStore>[InMemoryVrmAssetStore(clock: clock), fx.openStore()]) {
-        final service = VrmAssetService(store: store, policy: _Policy(), clock: clock);
+      for (final store in <VrmAssetStore>[
+        InMemoryVrmAssetStore(clock: clock),
+        fx.openStore(),
+      ]) {
+        final service = VrmAssetService(
+          store: store,
+          policy: _Policy(),
+          clock: clock,
+        );
         await service.create(ownerId: 'a', assetId: 'm');
-        await service.uploadChunk(ownerId: 'a', assetId: 'm', index: 0, bytes: data);
-        final finish = service.complete(ownerId: 'a', assetId: 'm', sha256: _sha(data), sizeBytes: data.length);
-        final late = service.uploadChunk(ownerId: 'a', assetId: 'm', index: 1, bytes: [7]);
+        await service.uploadChunk(
+          ownerId: 'a',
+          assetId: 'm',
+          index: 0,
+          bytes: data,
+        );
+        final finish = service.complete(
+          ownerId: 'a',
+          assetId: 'm',
+          sha256: _sha(data),
+          sizeBytes: data.length,
+        );
+        final late = service.uploadChunk(
+          ownerId: 'a',
+          assetId: 'm',
+          index: 1,
+          bytes: [7],
+        );
         expect((await finish).isOk, isTrue);
         expect((await late).isErr, isTrue);
-        expect((await store.writeChunk(ownerId: 'a', assetId: 'm', index: 1, bytes: [7])).isErr, isTrue);
-        final reopened = store is InMemoryVrmAssetStore ? store : fx.openStore();
-        await reopened.recover(now: clock.now(), draftTtl: const Duration(days: 1));
+        expect(
+          (await store.writeChunk(
+            ownerId: 'a',
+            assetId: 'm',
+            index: 1,
+            bytes: [7],
+          )).isErr,
+          isTrue,
+        );
+        final reopened = store is InMemoryVrmAssetStore
+            ? store
+            : fx.openStore();
+        await reopened.recover(
+          now: clock.now(),
+          draftTtl: const Duration(days: 1),
+        );
         final bytes = (await reopened.readBytes('a', 'm')).valueOrNull!;
         expect(bytes.length, data.length);
         expect(_sha(bytes), _sha(data));
         expect((await reopened.ownerBytes('a')).value, data.length);
       }
     });
-    test('indoor projection isolates viewers and clears only the private model', () async {
-      final clock = FakeClock(DateTime.utc(2026, 12, 21));
-      final fx = await _Disk.open(clock: clock);
-      addTearDown(fx.dispose);
-      final store = fx.openStore();
-      final policy = _Policy();
-      final service = VrmAssetService(store: store, policy: policy, clock: clock);
-      for (final owner in ['alice', 'bob']) {
-        policy.befriend('viewer', owner);
-        await _uploadComplete(service, ownerId: owner, assetId: 'm', data: _bytes(128));
-      }
-      final digest = (await store.get('alice', 'm')).valueOrNull!.sha256;
-      Future<Map<String, Object>?> project(String viewer, String owner) =>
-          service.roomModel(viewerId: viewer, ownerId: owner, activeModelId: digest);
-      expect((await project('viewer', 'alice'))?['assetId'], 'm');
-      expect(await project('stranger', 'alice'), isNull);
-      final other = await project('viewer', 'bob');
-      expect(other, isNotNull);
-      await service.setVisibility('alice', 'm', VrmVisibility.private);
-      expect(await project('viewer', 'alice'), isNull);
-      expect(await project('viewer', 'bob'), other);
-      expect((await store.ownerBytes('alice')).value, 128);
-    });
+    test(
+      'indoor projection isolates viewers and clears only the private model',
+      () async {
+        final clock = FakeClock(DateTime.utc(2026, 12, 21));
+        final fx = await _Disk.open(clock: clock);
+        addTearDown(fx.dispose);
+        final store = fx.openStore();
+        final policy = _Policy();
+        final service = VrmAssetService(
+          store: store,
+          policy: policy,
+          clock: clock,
+        );
+        for (final owner in ['alice', 'bob']) {
+          policy.befriend('viewer', owner);
+          await _uploadComplete(
+            service,
+            ownerId: owner,
+            assetId: 'm',
+            data: _bytes(128),
+          );
+        }
+        final digest = (await store.get('alice', 'm')).valueOrNull!.sha256;
+        Future<Map<String, Object>?> project(String viewer, String owner) =>
+            service.roomModel(
+              viewerId: viewer,
+              ownerId: owner,
+              activeModelId: digest,
+            );
+        expect((await project('viewer', 'alice'))?['assetId'], 'm');
+        expect(await project('stranger', 'alice'), isNull);
+        final other = await project('viewer', 'bob');
+        expect(other, isNotNull);
+        await service.setVisibility('alice', 'm', VrmVisibility.private);
+        expect(await project('viewer', 'alice'), isNull);
+        expect(await project('viewer', 'bob'), other);
+        expect((await store.ownerBytes('alice')).value, 128);
+      },
+    );
     test('跨块持有、取消、重启与并发回收', () async {
       final clock = FakeClock(DateTime.utc(2026, 12, 21));
       final fx = await _Disk.open(clock: clock);
       addTearDown(fx.dispose);
       final store = fx.openStore();
-      VrmAssetService open() => VrmAssetService(store: store, policy: _Policy(), clock: clock);
+      VrmAssetService open() =>
+          VrmAssetService(store: store, policy: _Policy(), clock: clock);
       var service = open();
       final bytes = _bytes(_chunk + 1);
       await _uploadComplete(service, ownerId: 'a', assetId: 'm', data: bytes);
-      Future<Result<VrmDownloadedChunk>> read(int index, {bool cancel = false}) =>
-          service.downloadChunk(ownerId: 'a', viewerId: 'a', assetId: 'm',
-              index: index, transfer: 'export', cancel: cancel);
+      Future<Result<VrmDownloadedChunk>> read(
+        int index, {
+        bool cancel = false,
+      }) => service.downloadChunk(
+        ownerId: 'a',
+        viewerId: 'a',
+        assetId: 'm',
+        index: index,
+        transfer: 'export',
+        cancel: cancel,
+      );
       expect((await read(0)).isOk, isTrue);
       expect((await service.delete('a', 'm')).isErr, isTrue);
       expect((await store.ownerBytes('a')).value, bytes.length);
@@ -870,11 +1011,15 @@ void main() {
         (avatar_id, owner_id, device_id, kind, model_id, profile_rev, updated_at)
         SELECT 'active', owner_id, 'device', 'vrm', sha256, 1, updated_at
         FROM vrm_assets WHERE owner_id = 'a' AND asset_id = 'm' ''');
-      await fx.db.query("INSERT INTO world_avatar_active VALUES ('a','device','active',1)");
+      await fx.db.query(
+        "INSERT INTO world_avatar_active VALUES ('a','device','active',1)",
+      );
       expect((await service.delete('a', 'm')).isErr, isTrue);
       expect((await store.ownerBytes('a')).value, bytes.length);
       await fx.db.query("DELETE FROM world_avatar_active WHERE owner_id = 'a'");
-      final results = await Future.wait(List.generate(4, (_) => service.delete('a', 'm')));
+      final results = await Future.wait(
+        List.generate(4, (_) => service.delete('a', 'm')),
+      );
       expect(results.every((r) => r.isOk), isTrue);
       expect((await store.ownerBytes('a')).value, 0);
     });
@@ -889,7 +1034,12 @@ void main() {
         clock: clock,
       );
       final data = _bytes(_chunk * 2 + 300);
-      await _uploadComplete(service, ownerId: 'owner_a', assetId: 'm', data: data);
+      await _uploadComplete(
+        service,
+        ownerId: 'owner_a',
+        assetId: 'm',
+        data: data,
+      );
 
       Future<Result<VrmDownloadedChunk>> chunk(String viewer, int index) =>
           service.downloadChunk(
@@ -1011,7 +1161,10 @@ void main() {
         final total = mib * 1024 * 1024;
         final chunkCount = (total + _chunk - 1) ~/ _chunk;
         final assetId = 'model-$mib';
-        expect((await service.create(ownerId: 'owner_big', assetId: assetId)).isOk, isTrue);
+        expect(
+          (await service.create(ownerId: 'owner_big', assetId: assetId)).isOk,
+          isTrue,
+        );
 
         final uploadSink = _DigestSink();
         final uploadDigest = sha256.startChunkedConversion(uploadSink);
@@ -1026,7 +1179,11 @@ void main() {
             index: index,
             bytes: bytes,
           );
-          expect(written.isOk, isTrue, reason: 'chunk $index: ${written.failureOrNull}');
+          expect(
+            written.isOk,
+            isTrue,
+            reason: 'chunk $index: ${written.failureOrNull}',
+          );
           // 限速：每片之间让出，模拟慢速上传并保持逐片落盘。
           await Future<void>.delayed(const Duration(milliseconds: 1));
         }
@@ -1054,7 +1211,11 @@ void main() {
             assetId: assetId,
             index: index,
           );
-          expect(read.isOk, isTrue, reason: 'read $index: ${read.failureOrNull}');
+          expect(
+            read.isOk,
+            isTrue,
+            reason: 'read $index: ${read.failureOrNull}',
+          );
           final chunk = read.value;
           expect(chunk.offset, start);
           expect(chunk.chunkCount, chunkCount);

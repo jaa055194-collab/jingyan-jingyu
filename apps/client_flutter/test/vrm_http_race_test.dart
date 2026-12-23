@@ -20,7 +20,7 @@ void main() {
         workingDirectory: '../host',
         runInShell: Platform.isWindows,
       );
-      host.stderr.transform(utf8.decoder).listen(print);
+      host.stderr.transform(utf8.decoder).listen(stderr.writeln);
       final lines = StreamIterator(
         host.stdout.transform(utf8.decoder).transform(const LineSplitter()),
       );
