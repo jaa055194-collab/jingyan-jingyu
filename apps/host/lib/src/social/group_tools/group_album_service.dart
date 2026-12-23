@@ -328,6 +328,7 @@ class GroupAlbumService {
     required String actorAccountId,
     required String conversationId,
     required String itemId,
+    int? expectedRefRevision,
   }) async {
     if (!_validIds([actorAccountId, conversationId, itemId])) {
       return _invalid();
@@ -347,6 +348,20 @@ class GroupAlbumService {
       final uploaderId = row['uploader_id'] as String;
       if (actorAccountId != uploaderId && actorAccountId != access.ownerId) {
         return _forbidden();
+      }
+      if (expectedRefRevision != null) {
+        final guard = await _references?.assertRefRevisionInTransaction(
+          tx,
+          sourceKind: ContentRefKind.groupAlbum,
+          sourceId: itemId,
+          expectedRevision: expectedRefRevision,
+        );
+        if (guard != null && guard.isErr) {
+          return err<GroupAlbumDeleted>(
+            FailureCode.conflict,
+            'reference revision mismatch',
+          );
+        }
       }
       final attachmentId = row['attachment_id'] as String;
       await tx.execute(

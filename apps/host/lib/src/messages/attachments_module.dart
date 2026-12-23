@@ -9,24 +9,29 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../references/content_download.dart';
 import '../references/content_references.dart';
+import '../references/my_attachments.dart';
 import 'attachments.dart';
 import 'messages_module.dart' show MembershipCheck;
 
 /// 附件模块。R3/A1：装配 [ContentReferenceService] 后，旧详情与列表统一走引用
 /// 可见性裁决（无证据一律 404）；未装配时保持升级前行为，供独立夹具使用。
 /// R3/A2：装配 [ContentDownloadService] 后暴露按引用元数据与有界分块读取。
+/// R3/A3：装配 [MyAttachmentsService] 后暴露我的附件分页、隐藏与单引用撤销。
 class AttachmentsModule extends HostModule {
   AttachmentsModule({
     required AttachmentService attachments,
     ContentReferenceService? references,
     ContentDownloadService? downloads,
+    MyAttachmentsService? myAttachments,
   }) : _attachments = attachments,
        _references = references,
-       _downloads = downloads;
+       _downloads = downloads,
+       _myAttachments = myAttachments;
 
   final AttachmentService _attachments;
   final ContentReferenceService? _references;
   final ContentDownloadService? _downloads;
+  final MyAttachmentsService? _myAttachments;
   late HostServices _services;
 
   @override
@@ -48,6 +53,9 @@ class AttachmentsModule extends HostModule {
     router.delete(Routes.attachment, _delete);
     router.get(Routes.contentReference, _contentMetadata);
     router.get(Routes.contentReferenceContent, _contentChunk);
+    router.get(Routes.myAttachments, _listMyAttachments);
+    router.put(Routes.contentReferenceHidden, _setRefHidden);
+    router.post(Routes.contentReferenceRevoke, _revokeRef);
   }
 
   Future<HostResponse> _initiate(HostRequest request) async {
@@ -328,5 +336,109 @@ class AttachmentsModule extends HostModule {
         'x-content-size': '${chunk.size}',
       },
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // R3/A3: my attachments
+  // ---------------------------------------------------------------------------
+
+  HostResponse _myAttachmentsUnavailable() => HostResponse.failure(
+    const Failure(FailureCode.unavailable, 'my attachments unavailable'),
+  );
+
+  static const Map<String, String> _myAttachmentsHeaders = {
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  };
+
+  Future<HostResponse> _listMyAttachments(HostRequest request) async {
+    final service = _myAttachments;
+    if (service == null) return _myAttachmentsUnavailable();
+    if (request.body != null) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad body'),
+      );
+    }
+    const allowed = {'limit', 'cursor', 'sourceKind', 'conversationId'};
+    if (request.query.keys.any((key) => !allowed.contains(key))) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad query'),
+      );
+    }
+    var limit = MyAttachmentsService.defaultLimit;
+    final rawLimit = request.query['limit'];
+    if (rawLimit != null) {
+      final parsed = int.tryParse(rawLimit);
+      if (parsed == null) {
+        return HostResponse.failure(
+          const Failure(FailureCode.invalidArgument, 'bad limit'),
+        );
+      }
+      limit = parsed;
+    }
+    final result = await service.list(
+      principal: request.principal!.accountId,
+      limit: limit,
+      cursor: request.query['cursor'],
+      sourceKind: request.query['sourceKind'],
+      conversationId: request.query['conversationId'],
+    );
+    if (result.isErr) return HostResponse.failure(result.failureOrNull!);
+    return HostResponse(200, json: result.value, headers: _myAttachmentsHeaders);
+  }
+
+  Future<HostResponse> _setRefHidden(HostRequest request) async {
+    final service = _myAttachments;
+    if (service == null) return _myAttachmentsUnavailable();
+    if (request.query.isNotEmpty) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad query'),
+      );
+    }
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final json = body.value;
+    if (json.length != 1 || json['hidden'] is! bool) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad body'),
+      );
+    }
+    final result = await service.setHidden(
+      principal: request.principal!.accountId,
+      refId: request.pathParams['refId']!,
+      hidden: json['hidden'] as bool,
+    );
+    if (result.isErr) return HostResponse.failure(result.failureOrNull!);
+    return HostResponse(200, json: result.value, headers: _myAttachmentsHeaders);
+  }
+
+  Future<HostResponse> _revokeRef(HostRequest request) async {
+    final service = _myAttachments;
+    if (service == null) return _myAttachmentsUnavailable();
+    if (request.query.isNotEmpty) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad query'),
+      );
+    }
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final json = body.value;
+    final expected = json['expectedRevision'];
+    if (json.length != 1 || expected is! int || expected < 1) {
+      return HostResponse.failure(
+        const Failure(FailureCode.invalidArgument, 'bad body'),
+      );
+    }
+    final result = await service.revoke(
+      principal: request.principal!.accountId,
+      refId: request.pathParams['refId']!,
+      expectedRevision: expected,
+    );
+    if (result.isErr) return HostResponse.failure(result.failureOrNull!);
+    return HostResponse(200, json: result.value, headers: _myAttachmentsHeaders);
   }
 }

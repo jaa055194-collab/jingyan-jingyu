@@ -671,6 +671,7 @@ INSERT INTO moments(
   Future<Result<void>> deleteMoment({
     required String actorAccountId,
     required String momentId,
+    int? expectedRefRevision,
   }) => _database.transaction((tx) async {
     final actor = await _writer(tx, actorAccountId);
     if (actor.isErr) return Err(actor.failureOrNull!);
@@ -681,6 +682,20 @@ INSERT INTO moments(
     );
     if (rows.isEmpty || rows.single['author_account_id'] != actorAccountId) {
       return _notFound();
+    }
+    if (expectedRefRevision != null) {
+      final refs = _references;
+      if (refs != null) {
+        final guard = await refs.assertRefRevisionInTransaction(
+          tx,
+          sourceKind: ContentRefKind.moment,
+          sourceId: momentId,
+          expectedRevision: expectedRefRevision,
+        );
+        if (guard.isErr) {
+          return err<void>(FailureCode.conflict, 'reference revision mismatch');
+        }
+      }
     }
     await tx.execute('DELETE FROM moments WHERE id=?', [momentId]);
     await _references?.markSourceStateInTransaction(
