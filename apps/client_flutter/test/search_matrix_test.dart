@@ -491,37 +491,74 @@ void main() {
     expect(find.textContaining('链接已复制'), findsWidgets);
   });
 
-  testWidgets(
-    'file, favorite without source, and moment show honest source notices',
-    (tester) async {
-      final recorder = Recorder()
-        ..respond = (request) async => switch (request.type) {
-          'file' => SearchLoaded([file()], domain: SearchDomain.file),
-          'favorite' => SearchLoaded([
-            favorite(source: false),
-          ], domain: SearchDomain.favorite),
-          'moment' => SearchLoaded([moment()], domain: SearchDomain.moment),
-          _ => const SearchLoaded(<SearchHit>[]),
-        };
-      await pumpSearch(tester, recorder, initialDomain: SearchDomain.file);
-      await submit(tester);
-      await tapKey(tester, const Key('search-act-att-1'));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('search-action-notice')), findsOneWidget);
-      expect(find.textContaining('暂无可直达的附件页面'), findsOneWidget);
-      expect(find.textContaining('conv-1'), findsWidgets);
-      await domain(tester, SearchDomain.favorite);
-      await submit(tester);
-      await tapKey(tester, const Key('search-act-fav-1'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('没有可定位的原消息'), findsOneWidget);
-      await domain(tester, SearchDomain.moment);
-      await submit(tester);
-      await tapKey(tester, const Key('search-act-moment-1'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('动态定位入口'), findsOneWidget);
-    },
-  );
+  testWidgets('file hit opens its source conversation and stays honest on failure', (
+    tester,
+  ) async {
+    final recorder = Recorder()
+      ..outcome = SearchLoaded([file()], domain: SearchDomain.file);
+    final conversations = <String>[];
+    await pumpSearch(
+      tester,
+      recorder,
+      initialDomain: SearchDomain.file,
+      onOpenConversation: (id) async => conversations.add(id),
+    );
+    await submit(tester);
+    await tapKey(tester, const Key('search-act-att-1'));
+    await tester.pumpAndSettle();
+    // The protocol carries attachmentId + conversationId, so the reliable
+    // destination is the source conversation; the hit never pretends to
+    // locate a specific message/ref.
+    expect(conversations, ['conv-1']);
+    expect(find.byKey(const Key('search-action-notice')), findsNothing);
+
+    // No conversation opener wired: stay on Search and explain.
+    await pumpSearch(tester, recorder, initialDomain: SearchDomain.file);
+    await submit(tester);
+    await tapKey(tester, const Key('search-act-att-1'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('search-action-notice')), findsOneWidget);
+    expect(find.textContaining('当前页面未连接会话打开入口'), findsOneWidget);
+    expect(find.textContaining('conv-1'), findsWidgets);
+
+    // Conversation no longer visible: the callback throws, Search stays put.
+    await pumpSearch(
+      tester,
+      recorder,
+      initialDomain: SearchDomain.file,
+      onOpenConversation: (id) async => throw StateError('unavailable'),
+    );
+    await submit(tester);
+    await tapKey(tester, const Key('search-act-att-1'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('search-action-notice')), findsOneWidget);
+    expect(find.textContaining('无法打开文件「鲸落方案.pdf」的来源会话'), findsOneWidget);
+    expect(find.byKey(const Key('search-act-att-1')), findsOneWidget);
+  });
+
+  testWidgets('favorite without source and moment show honest source notices', (
+    tester,
+  ) async {
+    final recorder = Recorder()
+      ..respond = (request) async => switch (request.type) {
+        'file' => SearchLoaded([file()], domain: SearchDomain.file),
+        'favorite' => SearchLoaded([
+          favorite(source: false),
+        ], domain: SearchDomain.favorite),
+        'moment' => SearchLoaded([moment()], domain: SearchDomain.moment),
+        _ => const SearchLoaded(<SearchHit>[]),
+      };
+    await pumpSearch(tester, recorder, initialDomain: SearchDomain.favorite);
+    await submit(tester);
+    await tapKey(tester, const Key('search-act-fav-1'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('没有可定位的原消息'), findsOneWidget);
+    await domain(tester, SearchDomain.moment);
+    await submit(tester);
+    await tapKey(tester, const Key('search-act-moment-1'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('动态定位入口'), findsOneWidget);
+  });
 
   testWidgets('favorite with a source locates it; no callback is unavailable', (
     tester,

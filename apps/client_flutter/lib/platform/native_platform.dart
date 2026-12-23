@@ -39,6 +39,156 @@ class NativePlatform implements NativeLockAuth {
     required String mime,
   }) => _saveFile(suggestedName: suggestedName, bytes: bytes, mime: mime);
 
+  /// R3/A3 第一阶段：打开系统文档选择器，返回不透明保存目标句柄；用户取消返回 null。
+  ///
+  /// 此时**尚未复制任何字节**。调用方必须在选择器返回后、调用
+  /// [completeStagedSave] 前，重新核验当前账号、引用权限与下载版本；不通过时
+  /// 调用 [cancelStagedSave] 清理本次创建的目标文档。只有暂存文件路径、建议
+  /// 文件名与 MIME 经过 MethodChannel；暂存文件必须是 `ContentDownloader`
+  /// 产出的 `v<version>-<sha256>`（位于 `content_refs/`）。
+  Future<String?> pickStagedSaveDestination({
+    required String path,
+    required String suggestedName,
+    required String mime,
+  }) async {
+    final validated = _validateStagedRequest(
+      path: path,
+      suggestedName: suggestedName,
+      mime: mime,
+    );
+    final int stagedBytes;
+    try {
+      stagedBytes = await File(validated.path).length();
+    } on FileSystemException {
+      throw const FormatException('暂存文件不可用');
+    }
+    if (stagedBytes < 1 || stagedBytes > maxStagedFileBytes) {
+      throw const FormatException('暂存文件不可用');
+    }
+    final raw = await invoke<Object?>('pickStagedSaveDestination', {
+      'path': validated.path,
+      'suggestedName': validated.name,
+      'mime': validated.mime,
+    });
+    if (raw == null) return null;
+    if (raw is! String || !_handlePattern.hasMatch(raw)) {
+      throw const FormatException('保存目标无效');
+    }
+    return raw;
+  }
+
+  /// R3/A3 第二阶段：在调用方完成选择器返回后的权限/版本复核后，把已校验的
+  /// app 私有暂存文件流式复制到 [handle] 对应的目标文档。
+  ///
+  /// 原生侧在复制前再次确认源文件仍是同一暂存文件且大小未变，关闭输出流并核对
+  /// 目标大小后才报告成功；失败时尽力清理本次创建的目标文档。
+  Future<PlatformSavedFile> completeStagedSave(String handle) async {
+    _validateHandle(handle);
+    final raw = await invoke<Object?>('completeStagedSave', {'handle': handle});
+    if (raw is! Map) throw const FormatException('保存结果无效');
+    final name = raw['name'];
+    final written = raw['bytes'];
+    if (name is! String ||
+        name.trim().isEmpty ||
+        name.contains('/') ||
+        name.contains(r'\') ||
+        name.codeUnits.any((unit) => unit < 0x20) ||
+        written is! int ||
+        written < 1 ||
+        written > maxStagedFileBytes) {
+      throw const FormatException('保存结果无效');
+    }
+    return PlatformSavedFile(name: name.trim(), bytes: written);
+  }
+
+  /// R3/A3：取消尚未提交的保存目标（例如选择器返回后发现已切号/撤权/离线），
+  /// 尽力删除本次创建的空目标文档并释放句柄。
+  Future<bool> cancelStagedSave(String handle) async {
+    _validateHandle(handle);
+    return await invoke<bool>('cancelStagedSave', {'handle': handle}) == true;
+  }
+
+  /// R3/A3: 通过 FileProvider 临时读授权 + 系统分享面板分享一个已校验暂存文件。
+  ///
+  /// 返回是否已调起系统分享面板；文件字节不经过 MethodChannel。
+  Future<bool> shareStagedFile({
+    required String path,
+    required String suggestedName,
+    required String mime,
+  }) async {
+    final validated = _validateStagedRequest(
+      path: path,
+      suggestedName: suggestedName,
+      mime: mime,
+    );
+    return await invoke<bool>('shareStagedFile', {
+          'path': validated.path,
+          'suggestedName': validated.name,
+          'mime': validated.mime,
+        }) ==
+        true;
+  }
+
+  /// 普通文件下载上限（与 A2 `ContentDownloadLimits.maxBytes` 一致）。
+  static const int maxStagedFileBytes = 128 * 1024 * 1024;
+
+  /// 暂存文件名：`v<version>-<64 位小写 sha256>`，由 `ContentDownloader` 生成。
+  static final RegExp _stagedNamePattern = RegExp(r'^v[1-9][0-9]*-[0-9a-f]{64}$');
+  static final RegExp _mimePattern = RegExp(
+    r'^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$',
+  );
+
+  /// 原生返回的保存目标句柄：32 位小写十六进制 UUID（不携带路径或 URI）。
+  static final RegExp _handlePattern = RegExp(r'^[0-9a-f]{32}$');
+
+  static void _validateHandle(String handle) {
+    if (!_handlePattern.hasMatch(handle)) {
+      throw ArgumentError.value(handle, 'handle', '保存目标句柄无效');
+    }
+  }
+
+  static ({String path, String name, String mime}) _validateStagedRequest({
+    required String path,
+    required String suggestedName,
+    required String mime,
+  }) {
+    if (path.isEmpty ||
+        path.length > 1024 ||
+        path.contains('\u0000') ||
+        !Uri.file(path).isAbsolute) {
+      throw ArgumentError.value(path, 'path', '暂存文件路径无效');
+    }
+    final segments = path.split(RegExp(r'[/\\]'));
+    if (segments.length < 3 ||
+        !segments.contains('content_refs') ||
+        !_stagedNamePattern.hasMatch(segments.last)) {
+      throw ArgumentError.value(path, 'path', '仅允许保存或分享已校验的附件暂存文件');
+    }
+    final trimmedName = suggestedName.trim();
+    if (trimmedName.isEmpty ||
+        trimmedName.length > 120 ||
+        trimmedName.contains('/') ||
+        trimmedName.contains(r'\') ||
+        trimmedName == '.' ||
+        trimmedName == '..' ||
+        trimmedName.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f)) {
+      throw ArgumentError.value(suggestedName, 'suggestedName');
+    }
+    final normalizedMime = mime.trim().toLowerCase();
+    if (normalizedMime.isEmpty ||
+        normalizedMime.length > 129 ||
+        normalizedMime.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f)) {
+      throw ArgumentError.value(mime, 'mime');
+    }
+    return (
+      path: path,
+      name: trimmedName,
+      mime: _mimePattern.hasMatch(normalizedMime)
+          ? normalizedMime
+          : 'application/octet-stream',
+    );
+  }
+
   /// Shared explicit-save implementation: a plain display name, a non-empty
   /// bounded byte payload, and a name/size echoed back by the platform.
   /// [mime] only tells the document picker which destination type to show; the

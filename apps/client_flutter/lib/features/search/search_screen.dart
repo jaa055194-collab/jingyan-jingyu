@@ -665,7 +665,10 @@ class _SearchScreenState extends State<SearchScreen> {
       if (mounted) setState(() => _actionNotice = message);
     }
 
-    Future<void> open(Future<void> Function() action) async {
+    Future<void> open(
+      Future<void> Function() action, {
+      String? failure,
+    }) async {
       try {
         await action();
         if (widget.closeOnOpen && mounted) {
@@ -674,7 +677,7 @@ class _SearchScreenState extends State<SearchScreen> {
         }
       } catch (_) {
         // Transport and runtime details never reach the UI.
-        notice('打开失败：当前会话不可用或已锁定，请返回后重试。');
+        notice(failure ?? '打开失败：当前会话不可用或已锁定，请返回后重试。');
       }
     }
 
@@ -702,15 +705,24 @@ class _SearchScreenState extends State<SearchScreen> {
         }
         await open(() => openHit(hit));
       case FileHit(
-        :final attachmentId,
         :final conversationId,
         :final name,
-        :final mime,
-        :final size,
       ):
-        notice(
-          '暂无可直达的附件页面，未打开文件「$name」（附件 $attachmentId，来源会话 $conversationId，'
-          '$mime，$size 字节）。请到对应会话中查看附件。',
+        // R3/A3: a file hit can reliably reach its source conversation only
+        // (the hit carries attachmentId + conversationId, not a refId or
+        // messageId). Open that conversation; stay on Search with an honest
+        // notice when it is no longer available.
+        final openConversation = widget.onOpenConversation;
+        if (openConversation == null) {
+          notice(
+            '当前页面未连接会话打开入口，无法打开文件「$name」的来源会话（$conversationId）。',
+          );
+          return;
+        }
+        await open(
+          () => openConversation(conversationId),
+          failure:
+              '无法打开文件「$name」的来源会话（会话可能已不可见、已退出或当前离线）；未打开文件。',
         );
       case FavoriteHit(:final id, :final title):
         if (!hit.hasSourceMessage) {
@@ -1497,7 +1509,7 @@ class _HitCardState extends State<_HitCard> {
         hit.snippet.trim().isEmpty
             ? '仅按文件名/元数据命中（宿主未返回正文摘要）'
             : _fold(hit.snippet),
-        '查看来源说明',
+        '打开来源会话',
       ),
       LinkHit() => (
         hit.url,
