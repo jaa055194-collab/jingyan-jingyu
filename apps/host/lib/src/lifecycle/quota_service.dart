@@ -1,12 +1,14 @@
 /// M12 quota 接入层：把纯 [QuotaPolicy] 与账号用量账本、磁盘状态、并发闸门接在一起。
 ///
-/// 本文件不执行磁盘 I/O 或网络；[QuotaStore] 的持久化实现（SQLite）必须通过
-/// `test/quota_store_contract.dart` 的同一组契约测试，见 docs/modules/M12-lifecycle.md。
+/// R3/A4：生产装配注入 [QuotaLedger]（SQLite 对象计量 + 上传预占/结算 +
+/// 阈值事件 + 真实磁盘探测）；未注入账本的独立夹具继续使用 [QuotaStore]
+/// 内存/SQLite 累加账本，保持既有契约测试兼容。
 library;
 
 import 'package:jingyu_core/jingyu_core.dart';
 
 import 'quota.dart';
+import 'quota_ledger.dart';
 
 /// 磁盘剩余/总量（字节）。
 class DiskSpace {
@@ -19,7 +21,7 @@ class DiskSpace {
   static const DiskSpace unknown = DiskSpace(freeBytes: 1, totalBytes: 1);
 }
 
-/// 每账号配额用量账本 + 全局磁盘状态。
+/// 每账号配额用量账本 + 全局磁盘状态（旧累加式实现）。
 ///
 /// 实现只做计数，不做策略判断；非法输入（负字节、free > total）抛
 /// [ArgumentError]，属于调用方编程缺陷，不是可预期业务失败。
@@ -77,19 +79,30 @@ class InMemoryQuotaStore implements QuotaStore {
 /// 面向路由/上传流程的 quota 门面。
 class QuotaService {
   QuotaService({
-    required QuotaStore store,
-    this.quotaBytes = QuotaPolicy.defaultQuotaBytes,
+    QuotaStore? store,
+    QuotaLedger? ledger,
+    int? quotaBytes,
     UploadGate? gate,
-  }) : _store = store,
+  }) : _store = store ?? InMemoryQuotaStore(),
+       _ledger = ledger,
+       _quotaBytes =
+           quotaBytes ?? ledger?.quotaBytes ?? QuotaPolicy.defaultQuotaBytes,
        gate = gate ?? UploadGate();
 
   final QuotaStore _store;
-  final int quotaBytes;
+  final QuotaLedger? _ledger;
+  final int _quotaBytes;
+
+  /// 当前生效的每账号聊天配额（字节）。
+  int get quotaBytes => _ledger?.quotaBytes ?? _quotaBytes;
+
+  /// 注入的 SQLite 账本；未注入时为 null。
+  QuotaLedger? get ledger => _ledger;
 
   /// 单账号并发上传 ≤3（B-6）。
   final UploadGate gate;
 
-  /// 结合账本用量与磁盘状态评估一次上传；不写账。
+  /// 结合账本用量与磁盘状态评估一次上传；不写账、不预占。
   Future<Result<QuotaDecision>> evaluate({
     required String accountId,
     required UploadKind kind,
@@ -97,6 +110,20 @@ class QuotaService {
   }) async {
     if (accountId.trim().isEmpty) {
       return err(FailureCode.invalidArgument, '账号标识不能为空');
+    }
+    final ledger = _ledger;
+    if (ledger != null) {
+      final usage = await ledger.usage(accountId);
+      final disk = await diskSpace();
+      return QuotaPolicy.evaluate(
+        usedBytes: usage.usedBytes,
+        reservedBytes: usage.reservedBytes,
+        quotaBytes: ledger.quotaBytes,
+        kind: kind,
+        uploadBytes: uploadBytes,
+        diskFreeBytes: disk.freeBytes,
+        diskTotalBytes: disk.totalBytes,
+      );
     }
     final used = await _store.usedBytes(accountId);
     final disk = await _store.diskSpace();
@@ -110,7 +137,7 @@ class QuotaService {
     );
   }
 
-  /// 上传成功后按 [QuotaDecision.countedBytes] 记账（文字/图片为 0，不累加）。
+  /// 旧累加账本的上传记账（文字/图片/VRM 为 0，不累加）。
   Future<Result<void>> commit({
     required String accountId,
     required QuotaDecision decision,
@@ -121,14 +148,118 @@ class QuotaService {
     return const Ok<void>(null);
   }
 
-  /// 当前已用配额字节（只读）。
-  Future<int> usedBytes(String accountId) => _store.usedBytes(accountId);
+  /// 当前已用配额字节（只读；账本模式下按对象实时聚合）。
+  Future<int> usedBytes(String accountId) async {
+    final ledger = _ledger;
+    if (ledger != null) return (await ledger.usage(accountId)).usedBytes;
+    return _store.usedBytes(accountId);
+  }
 
-  /// 当前磁盘状态（只读）。
-  Future<DiskSpace> diskSpace() => _store.diskSpace();
+  /// 当前在途预占字节（旧累加账本无预占，恒为 0）。
+  Future<int> reservedBytes(String accountId) async {
+    final ledger = _ledger;
+    if (ledger != null) return (await ledger.usage(accountId)).reservedBytes;
+    return 0;
+  }
+
+  /// 当前用量快照（含告警与阈值事件）。
+  Future<QuotaUsage> usage(String accountId) async {
+    final ledger = _ledger;
+    if (ledger != null) return ledger.usage(accountId);
+    final used = await _store.usedBytes(accountId);
+    return QuotaUsage(
+      usedBytes: used,
+      reservedBytes: 0,
+      quotaBytes: quotaBytes,
+      quotaWarning: QuotaPolicy.isWarning(used, quotaBytes),
+      aboveFull: QuotaPolicy.isFull(used, quotaBytes),
+      alerts: const <QuotaAlert>[],
+    );
+  }
+
+  /// 最近阈值告警事件（旧累加账本没有持久化事件）。
+  Future<List<QuotaAlert>> alerts(String accountId, {int limit = 20}) async {
+    final ledger = _ledger;
+    if (ledger == null) return const <QuotaAlert>[];
+    return ledger.alerts(accountId, limit: limit);
+  }
+
+  /// 当前磁盘状态（账本模式使用真实卷探测/注入探针）。
+  Future<DiskSpace> diskSpace() async {
+    final ledger = _ledger;
+    if (ledger != null) {
+      final value = await ledger.diskSpace();
+      return DiskSpace(freeBytes: value.freeBytes, totalBytes: value.totalBytes);
+    }
+    return _store.diskSpace();
+  }
 
   Result<UploadPermit> acquireUploadSlot(String accountId) =>
       gate.acquire(accountId);
 
   Result<void> releaseUploadSlot(UploadPermit permit) => gate.release(permit);
+
+  /// 启动/按需对账（释放超时预占、重算缓存用量与阈值状态）。
+  Future<QuotaReconcileReport> reconcile({String? ownerAccountId}) async {
+    final ledger = _ledger;
+    if (ledger == null) {
+      return const QuotaReconcileReport(
+        releasedReservations: 0,
+        syncedOwners: 0,
+        alertsCreated: 0,
+      );
+    }
+    return ledger.reconcile(ownerAccountId: ownerAccountId);
+  }
+
+  /// 兼容旧上传预检路由：账本模式下真实预占；旧模式仅评估。
+  Future<Result<QuotaDecision>> reserveCompat({
+    required String accountId,
+    required String permitId,
+    required UploadKind kind,
+    required int uploadBytes,
+  }) {
+    final ledger = _ledger;
+    if (ledger == null) {
+      return evaluate(
+        accountId: accountId,
+        kind: kind,
+        uploadBytes: uploadBytes,
+      );
+    }
+    return ledger.reserveCompat(
+      ownerAccountId: accountId,
+      permitId: permitId,
+      kind: kind,
+      declaredBytes: uploadBytes,
+    );
+  }
+
+  /// 兼容旧上传记用量路由：账本模式下真实结算；旧模式累加。
+  Future<Result<void>> settleCompat({
+    required String accountId,
+    required String permitId,
+    required UploadKind kind,
+    required int countedBytes,
+    required QuotaDecision decision,
+  }) {
+    final ledger = _ledger;
+    if (ledger == null) {
+      return commit(accountId: accountId, decision: decision);
+    }
+    return ledger.settleCompat(
+      ownerAccountId: accountId,
+      permitId: permitId,
+      kind: kind,
+      actualBytes: countedBytes,
+    );
+  }
+
+  /// 释放兼容预占（账本模式）。
+  Future<void> releaseCompat({
+    required String accountId,
+    required String permitId,
+  }) async {
+    await _ledger?.releaseCompat(ownerAccountId: accountId, permitId: permitId);
+  }
 }

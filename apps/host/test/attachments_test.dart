@@ -526,7 +526,11 @@ void main() {
         expect(results[1].value, {'received': 3, 'nextChunk': 1});
         expect(results[2].isOk, isTrue, reason: '${results[2].failureOrNull}');
         final attachmentId = results[2].value['id'];
-        expect(results[3].failureOrNull?.code, FailureCode.conflict);
+        // R3/A4: a duplicate completion (lost ACK / concurrent retry) is
+        // idempotent and returns the same receipt instead of a conflict.
+        expect(results[3].isOk, isTrue, reason: '${results[3].failureOrNull}');
+        expect(results[3].value['id'], attachmentId);
+        expect(results[3].value['sha256'], results[2].value['sha256']);
         expect(
           await File('$mediaDir/$owner/$attachmentId').readAsString(),
           'abc',

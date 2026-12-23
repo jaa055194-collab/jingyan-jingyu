@@ -76,10 +76,85 @@ void main() {
       expect(result.quotaBytes, 100);
       expect(result.diskFreeBytes, 10);
       expect(result.diskTotalBytes, 20);
+      expect(result.reservedBytes, 0);
+      expect(result.quotaWarning, isFalse, reason: 'legacy host: 5/100 is below 80%');
+      expect(result.diskWarning, isFalse, reason: '10/20 is not below 10%');
+      expect(result.alerts, isEmpty);
       expect(result.toString(), isNot(contains(_secret)));
       expect(requests, [('GET', _quotaPath, 'Bearer fixture-token', '')]);
     },
   );
+
+  test('readQuota accepts R3/A4 extended fields with reserved bytes and alerts', () async {
+    payload = {
+      ..._quota(used: 86, quota: 100, free: 9, total: 100),
+      'reservedBytes': 4,
+      'quotaWarning': true,
+      'diskWarning': true,
+      'alerts': [
+        {
+          'id': 1,
+          'threshold': 'warning_80',
+          'usedBytes': 86,
+          'reservedBytes': 0,
+          'quotaBytes': 100,
+          'createdAt': '2026-12-20T10:00:00.000000Z',
+        },
+        {
+          'id': 2,
+          'threshold': 'full_100',
+          'usedBytes': 100,
+          'reservedBytes': 0,
+          'quotaBytes': 100,
+          'createdAt': '2026-12-20T11:00:00.000000Z',
+        },
+      ],
+    };
+    final result = await api.readQuota();
+    expect(result.usedBytes, 86);
+    expect(result.quotaBytes, 100);
+    expect(result.reservedBytes, 4);
+    expect(result.quotaWarning, isTrue);
+    expect(result.diskWarning, isTrue);
+    expect(result.alerts.map((a) => a.threshold), ['warning_80', 'full_100']);
+    expect(result.alerts.first.usedBytes, 86);
+    expect(result.toString(), isNot(contains(_secret)));
+  });
+
+  test('readQuota rejects malformed extended fields safely', () async {
+    final good = {
+      ..._quota(),
+      'reservedBytes': 0,
+      'quotaWarning': false,
+      'diskWarning': false,
+      'alerts': <Object?>[],
+    };
+    final bad = <Object?>[
+      {...good, 'reservedBytes': -1},
+      {...good, 'quotaWarning': 'yes'},
+      {...good, 'diskWarning': 1},
+      {...good, 'alerts': 'none'},
+      {
+        ...good,
+        'alerts': [
+          {'id': 1, 'threshold': 'unknown', 'usedBytes': 1, 'reservedBytes': 0, 'quotaBytes': 100, 'createdAt': 'x'},
+        ],
+      },
+      {...good, 'extra': _secret},
+    ];
+    for (final value in bad) {
+      payload = value;
+      await expectLater(
+        api.readQuota(),
+        throwsA(
+          predicate(
+            (e) =>
+                e is FormatException && !e.toString().contains(_secret),
+          ),
+        ),
+      );
+    }
+  });
 
   test('readQuota rejects malformed, negative, nonpositive and inconsistent schema safely', () async {
     final bad = <Object?>[

@@ -138,4 +138,46 @@ void main() {
     // Without a runtime connection the actions stay honestly disabled.
     expect(SettingsScreen.lifecycleScreenFor(TestShellModel()).api, isNull);
   });
+
+  testWidgets('renders R3/A4 real usage, reserved bytes, warnings and alert', (
+    tester,
+  ) async {
+    final quota = LifecycleQuotaStatus.fromJson({
+      'usedBytes': 900 * 1024 * 1024,
+      'quotaBytes': 1024 * 1024 * 1024,
+      'reservedBytes': 16 * 1024 * 1024,
+      'diskFreeBytes': 9,
+      'diskTotalBytes': 100,
+      'quotaWarning': true,
+      'diskWarning': true,
+      'alerts': [
+        {
+          'id': 1,
+          'threshold': 'warning_80',
+          'usedBytes': 900 * 1024 * 1024,
+          'reservedBytes': 16 * 1024 * 1024,
+          'quotaBytes': 1024 * 1024 * 1024,
+          'createdAt': '2026-12-20T10:00:00.000000Z',
+        },
+      ],
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BackupQuotaScreen(
+          loadQuota: () async => quota,
+          loadSurvey: () async => _survey(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('已用：900.0 MiB'), findsOneWidget);
+    expect(find.textContaining('配额：1.0 GiB'), findsOneWidget);
+    expect(find.textContaining('在途预占：16.0 MiB'), findsOneWidget);
+    expect(find.textContaining('最近阈值告警：已达 80%'), findsOneWidget);
+    expect(find.byKey(const Key('quota-warning')), findsOneWidget);
+    expect(find.byKey(const Key('disk-warning')), findsOneWidget);
+    expect(find.textContaining('已达到 80% 聊天配额'), findsOneWidget);
+    expect(find.textContaining('磁盘剩余低于 10%'), findsOneWidget);
+  });
 }

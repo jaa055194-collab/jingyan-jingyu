@@ -445,11 +445,46 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
                     children: [
                       _fieldRow('已用：${_bytes(_quota!.usedBytes)}'),
                       _fieldRow('配额：${_bytes(_quota!.quotaBytes)}'),
+                      if (_quota!.reservedBytes > 0)
+                        _fieldRow(
+                          '在途预占：${_bytes(_quota!.reservedBytes)}',
+                        ),
                       _fieldRow(
                         '磁盘可用：${_bytes(_quota!.diskFreeBytes)} / '
                         '${_bytes(_quota!.diskTotalBytes)}',
                       ),
+                      if (_quota!.alerts.isNotEmpty)
+                        _fieldRow(
+                          '最近阈值告警：${_quota!.alerts.first.threshold == 'full_100' ? '已达 100%' : '已达 80%'}'
+                          '（已用 ${_bytes(_quota!.alerts.first.usedBytes)}，'
+                          '预占 ${_bytes(_quota!.alerts.first.reservedBytes)}）',
+                        ),
                     ],
+                  ),
+                if (!_loading &&
+                    _unknown == null &&
+                    _quota != null &&
+                    _quota!.quotaWarning)
+                  Padding(
+                    padding: const EdgeInsets.only(top: JySpace.sm),
+                    child: JyBanner(
+                      key: const Key('quota-warning'),
+                      kind: JyBannerKind.error,
+                      message:
+                          '已达到 80% 聊天配额：满额后仅拦截大于 50 MiB 的新文件，≤50 MiB 文件与语音仍可发送；请清理或导出。',
+                    ),
+                  ),
+                if (!_loading &&
+                    _unknown == null &&
+                    _quota != null &&
+                    _quota!.diskWarning)
+                  Padding(
+                    padding: const EdgeInsets.only(top: JySpace.sm),
+                    child: JyBanner(
+                      key: const Key('disk-warning'),
+                      kind: JyBannerKind.error,
+                      message: '磁盘剩余低于 10%：已暂停全部新上传，优先保护数据库。',
+                    ),
                   ),
                 if (!_loading && _unknown == null && _survey != null)
                   JyGroup(
@@ -547,6 +582,18 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
                     _cleanupRows(_cleanupPreview!.expiring),
                     const Text('当前持有的可过期媒体：'),
                     _cleanupRows(_cleanupPreview!.totalHeld),
+                    if (_cleanupPreview!.items.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        '即将到期 / 已到期条目（到期前可在本页「导出」；到期后读取停止，原消息保留占位）：',
+                      ),
+                      for (final item in _cleanupPreview!.items)
+                        Text(
+                          '${_cleanupKindLabel(item.kind)} · ${_bytes(item.sizeBytes)} · '
+                          '${item.state == 'expired' ? '已到期' : '剩余 ${item.daysLeft} 天'}',
+                          key: Key('expiring-${item.attachmentId}'),
+                        ),
+                    ],
                   ],
                   OutlinedButton(
                     key: const Key('cleanup-preview-refresh'),

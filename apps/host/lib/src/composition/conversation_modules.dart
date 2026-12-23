@@ -74,6 +74,7 @@ typedef ConversationInputs = ({
 typedef ConversationComposition = ({
   SqliteMessageStore messages,
   AttachmentService attachments,
+  ContentDownloadService downloads,
   BlindIndexService blindIndex,
   MessageSearchService search,
   FavoritesService favorites,
@@ -581,6 +582,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     moments: moments,
     imageDeliveryService: imageDelivery,
     references: references,
+    downloads: downloads,
     referenceBackfill: referenceBackfill,
     seqGapBackfill: seqGapBackfill,
     pushService: pushService,

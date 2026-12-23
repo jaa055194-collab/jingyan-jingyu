@@ -14,30 +14,31 @@ void main() {
 
   setUp(() {
     store = InMemoryQuotaStore();
-    service = QuotaService(store: store, quotaBytes: 20 * gib);
+    service = QuotaService(store: store);
   });
 
   group('QuotaService.evaluate 接入用量账本', () {
-    test('读取已用字节并触发 80% 告警，账号之间隔离', () async {
-      await store.setUsedBytes('a', 16 * gib); // 80% of 20 GiB
+    test('默认配额为 1 GiB，读取已用字节并触发 80% 告警，账号之间隔离', () async {
+      expect(service.quotaBytes, gib);
+      await store.setUsedBytes('a', 858993460); // ceil(80% of 1 GiB)
       await store.addUsage('b', 1);
       final a = await service.evaluate(
         accountId: 'a',
         kind: UploadKind.file,
-        uploadBytes: 1 * gib,
+        uploadBytes: 1 * 1024 * 1024,
       );
       expect(a.isOk, isTrue);
       expect(a.value.quotaWarning, isTrue);
       final b = await service.evaluate(
         accountId: 'b',
         kind: UploadKind.file,
-        uploadBytes: 1 * gib,
+        uploadBytes: 1 * 1024 * 1024,
       );
       expect(b.value.quotaWarning, isFalse);
     });
 
-    test('100% 时只停 >50 MiB 的大文件，文字/小图/语音仍可发', () async {
-      await store.setUsedBytes('a', 20 * gib);
+    test('100% 时只停 >50 MiB 的大文件，文字/小图/语音/VRM 仍可发', () async {
+      await store.setUsedBytes('a', gib);
       final big = await service.evaluate(
         accountId: 'a',
         kind: UploadKind.file,
@@ -53,7 +54,12 @@ void main() {
       );
       expect(small.isOk, isTrue);
 
-      for (final kind in [UploadKind.text, UploadKind.image, UploadKind.voice]) {
+      for (final kind in [
+        UploadKind.text,
+        UploadKind.image,
+        UploadKind.voice,
+        UploadKind.live2d,
+      ]) {
         final r = await service.evaluate(
           accountId: 'a',
           kind: kind,
@@ -65,7 +71,7 @@ void main() {
 
     test('磁盘剩余 <10% 时停全部新上传，优先于配额判断', () async {
       await store.setDiskSpace(freeBytes: 9, totalBytes: 100);
-      await store.setUsedBytes('a', 20 * gib);
+      await store.setUsedBytes('a', gib);
       final r = await service.evaluate(
         accountId: 'a',
         kind: UploadKind.text,
@@ -89,6 +95,17 @@ void main() {
       );
       expect(negative.failureOrNull?.code, FailureCode.invalidArgument);
     });
+
+    test('usage 返回告警状态，旧账本无持久化阈值事件', () async {
+      await store.setUsedBytes('a', 858993460);
+      final usage = await service.usage('a');
+      expect(usage.usedBytes, 858993460);
+      expect(usage.reservedBytes, 0);
+      expect(usage.quotaBytes, gib);
+      expect(usage.quotaWarning, isTrue);
+      expect(usage.alerts, isEmpty);
+      expect(await service.reservedBytes('a'), 0);
+    });
   });
 
   group('QuotaService.commit 记账', () {
@@ -101,13 +118,19 @@ void main() {
       await service.commit(accountId: 'a', decision: fileDecision.value);
       expect(await store.usedBytes('a'), 123);
 
-      final textDecision = await service.evaluate(
-        accountId: 'a',
-        kind: UploadKind.text,
-        uploadBytes: 999,
-      );
-      await service.commit(accountId: 'a', decision: textDecision.value);
-      expect(await store.usedBytes('a'), 123, reason: '文字不计入配额');
+      for (final kind in [
+        UploadKind.text,
+        UploadKind.image,
+        UploadKind.live2d,
+      ]) {
+        final decision = await service.evaluate(
+          accountId: 'a',
+          kind: kind,
+          uploadBytes: 999,
+        );
+        await service.commit(accountId: 'a', decision: decision.value);
+      }
+      expect(await store.usedBytes('a'), 123, reason: '文字/图片/VRM 不计入聊天配额');
     });
   });
 

@@ -260,12 +260,29 @@ class SqliteDepartureStore implements DepartureStore {
       [accountId],
     );
 
+    // R3/A4-2: 注销只清理独占内容。仍被群文件/群相册/动态等合法来源引用的
+    // 共享对象保留（不绕过 A1 引用判断删除他人仍可用的字节）；其余对象的引用
+    // 在同一事务标记 deleted，再删除附件行，blob 仍按提交后删除。
+    final hasRefs = await _tableExists(tx, 'content_refs');
+    final retainedAttachments = <String>{
+      if (hasRefs)
+        for (final row in await tx.query(
+          "SELECT DISTINCT r.attachment_id AS id FROM content_refs r "
+          'JOIN attachments a ON a.id = r.attachment_id '
+          "WHERE a.owner_account_id = ? AND r.state = 'active' "
+          "AND r.source_kind IN ('group_file','group_album','moment')",
+          [accountId],
+        ))
+          row['id']! as String,
+    };
+
     final blobPaths = <String>[
       for (final row in await tx.query(
-        'SELECT rel_path FROM attachments WHERE owner_account_id = ?',
+        'SELECT id, rel_path FROM attachments WHERE owner_account_id = ?',
         [accountId],
       ))
-        row['rel_path']! as String,
+        if (!retainedAttachments.contains(row['id']! as String))
+          row['rel_path']! as String,
     ];
 
     // --- 2) 会话与消息 -------------------------------------------------------
@@ -498,9 +515,31 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
       'DELETE FROM attachment_uploads WHERE owner_account_id = ?',
       [accountId],
     );
-    await tx.execute('DELETE FROM attachments WHERE owner_account_id = ?', [
-      accountId,
-    ]);
+    if (hasRefs) {
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      for (final id in [
+        for (final row in await tx.query(
+          'SELECT id FROM attachments WHERE owner_account_id = ?',
+          [accountId],
+        ))
+          row['id']! as String,
+      ]) {
+        if (retainedAttachments.contains(id)) continue;
+        await tx.execute(
+          "UPDATE content_refs SET state = 'deleted', revision = revision + 1, "
+          "updated_at = ? WHERE attachment_id = ? AND state IN ('active','pending')",
+          [nowIso, id],
+        );
+        await tx.execute(
+          'DELETE FROM attachments WHERE id = ? AND owner_account_id = ?',
+          [id, accountId],
+        );
+      }
+    } else {
+      await tx.execute('DELETE FROM attachments WHERE owner_account_id = ?', [
+        accountId,
+      ]);
+    }
 
     // --- 4) 记忆（FR-49：来源用户离开时删除其来源条目） ----------------------
     // 来源边已在删除 messages 之前清空（见 2 节），这里只删记忆行本身，

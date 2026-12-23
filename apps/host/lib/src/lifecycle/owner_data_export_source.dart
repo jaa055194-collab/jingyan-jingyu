@@ -13,6 +13,7 @@ import 'dart:typed_data';
 import '../storage/cipher.dart';
 import '../storage/database.dart';
 import '../references/content_references.dart';
+import 'attachment_reclaim.dart';
 import 'export.dart';
 
 /// owner 级默认导出源。
@@ -21,22 +22,37 @@ class OwnerDataExportSource
         ExportSource,
         ExportCoveredDomains,
         ExportDomainPresence,
-        ExportAttachmentContent {
+        ExportAttachmentContent,
+        ExportAttachmentHolds {
   OwnerDataExportSource({
     required ExportSource chat,
     required Database database,
     required ColumnCipher cipher,
     String? mediaDir,
     ContentReferenceService? references,
+    AttachmentReclaimService? reclaim,
   }) : _chat = chat,
        _database = database,
        _cipher = cipher,
        _mediaDir = mediaDir,
-       _references = references;
+       _references = references,
+       _reclaim = reclaim;
 
   final ExportSource _chat;
   final Database _database;
   final ColumnCipher _cipher;
+
+  /// R3/A4-2 导出冻结范围持有；未接线时导出不含任何在途持有。
+  final AttachmentReclaimService? _reclaim;
+
+  @override
+  Future<String?> beginAttachmentHold(String ownerAccountId) async =>
+      _reclaim?.beginExportHolds(ownerAccountId);
+
+  @override
+  Future<void> endAttachmentHold(String ownerAccountId, String holderId) async {
+    await _reclaim?.endExportHolds(holderId);
+  }
 
   /// R3/A1 unified reference decision. When wired, the attachment domain
   /// exports only objects with at least one currently visible reference for the

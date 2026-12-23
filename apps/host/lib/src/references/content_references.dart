@@ -221,6 +221,39 @@ typedef RefMomentVisibleInTx =
       String momentId,
     );
 
+/// R3/A4 object lifecycle gate port (implemented by the lifecycle reclaim
+/// service). Reads deny expired / deleting / deleted objects; binding a new
+/// active reference to such an object is refused so a reclaim claim and a new
+/// reference can never both win.
+abstract interface class AttachmentLifecycleGate {
+  /// Private-content-free denial reason (`expired`, `deleting`,
+  /// `content_missing`), or null when the read may proceed.
+  Future<String?> denyReasonInTransaction(
+    Tx tx, {
+    required String attachmentId,
+    required String purpose,
+    DateTime? at,
+  });
+
+  /// Throws [AttachmentNotBindable] when no new reference may bind the object.
+  Future<void> assertBindableInTransaction(
+    Tx tx, {
+    required String attachmentId,
+    DateTime? at,
+  });
+}
+
+/// Raised when a write tries to bind a new active reference to an object that
+/// is expired, being deleted or already deleted.
+class AttachmentNotBindable implements Exception {
+  const AttachmentNotBindable(this.reason);
+
+  final String reason;
+
+  @override
+  String toString() => 'AttachmentNotBindable($reason)';
+}
+
 /// Reference index writer and unified visibility resolver.
 class ContentReferenceService {
   ContentReferenceService({
@@ -243,6 +276,10 @@ class ContentReferenceService {
   RefHistoryFloorInTx? _historyFloor;
   Future<bool> Function(String accountId, String conversationId)? _canRead;
   RefMomentVisibleInTx? _momentVisible;
+
+  /// R3/A4 lifecycle gate. The composition root wires the reclaim service
+  /// after the lifecycle module is composed; null keeps pre-A4 behavior.
+  AttachmentLifecycleGate? lifecycleGate;
 
   /// Late composition hook: membership and moment services are built after the
   /// attachment service, so the composition root wires these callbacks once.
@@ -384,6 +421,19 @@ class ContentReferenceService {
       sourceId,
       slot: slot,
     );
+    // R3/A4: a write that newly binds or replaces an active reference must not
+    // attach to an expired / deleting / deleted object. Lifecycle-only changes
+    // (revoke, supersede, idempotent reindex of the same active object) stay
+    // allowed so recalls and edits never break.
+    if (state == ContentRefState.active &&
+        (existing == null ||
+            existing.attachmentId != attachmentId ||
+            existing.state != ContentRefState.active)) {
+      await lifecycleGate?.assertBindableInTransaction(
+        tx,
+        attachmentId: attachmentId,
+      );
+    }
     if (existing != null &&
         existing.attachmentId == attachmentId &&
         existing.scopeId == scopeId &&
@@ -885,6 +935,15 @@ class ContentReferenceService {
     final attachment = await _attachmentRow(tx, ref.attachmentId);
     if (attachment == null) {
       return const RefDecision.denied('content_missing');
+    }
+    final gate = lifecycleGate;
+    if (gate != null) {
+      final reason = await gate.denyReasonInTransaction(
+        tx,
+        attachmentId: ref.attachmentId,
+        purpose: purpose,
+      );
+      if (reason != null) return RefDecision.denied(reason);
     }
     switch (ref.sourceKind) {
       case ContentRefKind.message:
