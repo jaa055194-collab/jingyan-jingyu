@@ -7,6 +7,7 @@ import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/agent/agent_broker.dart';
 import 'package:jingyu_host/src/agent/agent_migrations.dart';
 import 'package:jingyu_host/src/agent/agent_policy_store.dart';
+import 'package:jingyu_host/src/agent/agent_schedules.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_source_migration.dart';
 import 'package:jingyu_host/src/messages/message_store.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
@@ -103,6 +104,7 @@ void main() {
   AgentBroker broker(
     AgentRunSessionFactory factory, {
     Duration approvalTtl = const Duration(seconds: 5),
+    bool executionEnabled = true,
   }) => AgentBroker(
     database: database,
     cipher: cipher,
@@ -115,6 +117,7 @@ void main() {
       return session;
     },
     approvalTtl: approvalTtl,
+    executionEnabled: executionEnabled,
     fallback: (message, notice) async => fallbacks.add((message, notice)),
   );
 
@@ -131,6 +134,7 @@ void main() {
     String ai = 'agent-ai',
     String status = 'completed',
     required String createdAt,
+    String? sourceMessageId,
   }) async {
     await database.execute(
       'INSERT INTO agent_runs(id,owner_id,ai_id,ai_account_id,conversation_id,'
@@ -142,7 +146,7 @@ void main() {
         ai,
         'ai-account',
         'direct',
-        'src-$id',
+        sourceMessageId ?? 'src-$id',
         status,
         1,
         0,
@@ -216,6 +220,113 @@ void main() {
     expect(await database.query('SELECT * FROM agent_runs'), isEmpty);
     expect(fallbacks, isEmpty);
   });
+
+  test(
+    'execution switch off freezes recovery and rejects new chat without fallback',
+    () async {
+      await insertRun(
+        'queued-before-switch',
+        status: 'queued',
+        createdAt: '2026-12-11T10:00:00.000Z',
+      );
+      await insertRun(
+        'running-before-switch',
+        status: 'running',
+        createdAt: '2026-12-11T11:00:00.000Z',
+      );
+      var sessions = 0;
+      final service = broker(
+        (launch) {
+          sessions++;
+          return _FakeSession.success();
+        },
+        executionEnabled: false,
+      );
+
+      await service.recover();
+      expect(await service.handleAccepted(incoming), isFalse);
+
+      final rows = await database.query(
+        'SELECT id,status FROM agent_runs ORDER BY id',
+      );
+      expect(rows, [
+        {'id': 'queued-before-switch', 'status': 'queued'},
+        {'id': 'running-before-switch', 'status': 'running'},
+      ]);
+      expect(sessions, 0);
+      expect(fallbacks, isEmpty);
+    },
+  );
+
+  test(
+    'execution switch off keeps an already claimed source out of ordinary chat',
+    () async {
+      await insertRun(
+        'claimed-before-switch',
+        status: 'completed',
+        createdAt: '2026-12-11T10:00:00.000Z',
+        sourceMessageId: incoming.messageId,
+      );
+      var sessions = 0;
+      final service = broker(
+        (launch) {
+          sessions++;
+          return _FakeSession.success();
+        },
+        executionEnabled: false,
+      );
+
+      expect(await service.handleAccepted(incoming), isTrue);
+      expect(sessions, 0);
+      expect(fallbacks, isEmpty);
+      expect(await database.query('SELECT * FROM agent_runs'), hasLength(1));
+    },
+  );
+
+  test(
+    'execution switch off skips a due schedule without claiming or running it',
+    () async {
+      final dueAt = DateTime.utc(2026, 12, 11, 12);
+      final schedule = AgentSchedule(
+        id: 'schedule-before-switch',
+        ownerId: 'owner',
+        aiId: 'agent-ai',
+        aiAccountId: 'ai-account',
+        prompt: 'read the latest conversation',
+        dueAt: dueAt,
+        recurrence: AgentScheduleRecurrence.once,
+        enabled: true,
+        allowedToolIds: const ['read'],
+        caps: const AgentScheduleCaps(
+          maxSteps: 1,
+          maxToolCalls: 1,
+          maxDurationSeconds: 60,
+          maxTokens: 100,
+          maxCostMicros: 100,
+        ),
+        createdAt: dueAt.subtract(const Duration(hours: 1)),
+        updatedAt: dueAt.subtract(const Duration(hours: 1)),
+      );
+      var sessions = 0;
+      final service = broker(
+        (launch) {
+          sessions++;
+          return _FakeSession.success();
+        },
+        executionEnabled: false,
+      );
+
+      final admission = await service.admitScheduled(
+        schedule,
+        schedule.runFor(dueAt),
+      );
+
+      expect(admission.state, AgentScheduledLaunchState.skipped);
+      expect(admission.errorCode, 'host_agent_disabled');
+      expect(sessions, 0);
+      expect(await database.query('SELECT * FROM agent_runs'), isEmpty);
+    },
+  );
 
   test(
     'successful run sequences events and appends encrypted audited answer once',

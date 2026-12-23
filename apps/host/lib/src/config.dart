@@ -22,10 +22,18 @@ class HostConfig {
     this.hostDeviceId,
     this.appReleaseDir,
     this.agentMcpAllowlistPath,
+    this.agentExecutionEnabled = true,
   });
 
   /// Operator-owned absolute file. Assembly awaits DNS validation once.
   final String? agentMcpAllowlistPath;
+
+  /// Whether the host may start, recover, queue or schedule Agent runs.
+  ///
+  /// This is an execution switch only: history, migrations and read surfaces
+  /// stay available so retirement can drain and preserve existing records.
+  /// It defaults to enabled; deployment must opt out explicitly.
+  final bool agentExecutionEnabled;
 
   Future<AgentMcpAllowlist> loadAgentMcpAllowlist({UrlGuard? urlGuard}) =>
       AgentMcpAllowlist.load(path: agentMcpAllowlistPath, urlGuard: urlGuard);
@@ -112,6 +120,15 @@ class HostConfig {
     if (port == null || port <= 0 || port > 65535) {
       throw FormatException('JINGYU_PORT 必须是 1–65535 的整数', portRaw);
     }
+    final agentExecutionRaw = env['JINGYU_AGENT_EXECUTION_ENABLED'];
+    final agentExecutionEnabled = switch (agentExecutionRaw) {
+      null || 'true' => true,
+      'false' => false,
+      _ => throw FormatException(
+        'JINGYU_AGENT_EXECUTION_ENABLED 必须是 true 或 false',
+        agentExecutionRaw,
+      ),
+    };
     return HostConfig(
       bindAddress: env['JINGYU_BIND'] ?? '127.0.0.1',
       port: port,
@@ -122,6 +139,7 @@ class HostConfig {
       hostDeviceId: env['JINGYU_HOST_DEVICE_ID'],
       appReleaseDir: env['JINGYU_APP_RELEASE_DIR'],
       agentMcpAllowlistPath: env['JINGYU_AGENT_MCP_ALLOWLIST'],
+      agentExecutionEnabled: agentExecutionEnabled,
     );
   }
 }
