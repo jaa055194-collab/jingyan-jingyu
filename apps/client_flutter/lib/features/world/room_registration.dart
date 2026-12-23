@@ -2,6 +2,10 @@
 class RoomRegistration {
   int _generation = 0;
 
+  /// 当前登记代次。调用 [replace] 时同步前进，调用方可在发起后立刻读取，
+  /// 用来判定一次延迟的 `onExhausted` 是否仍属于最新登记周期。
+  int get generation => _generation;
+
   void invalidate() => _generation++;
 
   Future<void> replace({

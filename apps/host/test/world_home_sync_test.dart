@@ -4,6 +4,7 @@
 /// 直接驱动 `WorldModule` 路由与 `WorldSyncService` tick（不经过 dart:io），
 /// 用捕获 `WorldFrameSink` 校验实际下发的 `world.snapshot` 帧。
 library;
+
 import 'dart:async';
 import 'package:jingyu_host/src/accounts/db_authenticator.dart';
 import 'package:jingyu_host/src/audit/audit_log.dart';
@@ -44,7 +45,9 @@ abstract class _IdentityStub {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
 class _Session extends _IdentityStub implements AccountSession {}
+
 class _TestAccounts extends _IdentityStub implements AccountsDomain {
   @override
   Future<Principal?> authenticate(String bearer) async => switch (bearer) {
@@ -58,8 +61,7 @@ class _TestAccounts extends _IdentityStub implements AccountsDomain {
 
 class _CaptureSink implements WorldFrameSink {
   final List<({String accountId, String deviceId, int order, Frame frame})>
-      delivered =
-      <({String accountId, String deviceId, int order, Frame frame})>[];
+  delivered = <({String accountId, String deviceId, int order, Frame frame})>[];
   int _order = 0;
   Socket? viewer;
 
@@ -71,7 +73,8 @@ class _CaptureSink implements WorldFrameSink {
   }) {
     final decoded = decodeFrame(encoded);
     if (decoded.isErr) return;
-    if (accountId == 'guest1' && decoded.value is WorldSnapshotFrame &&
+    if (accountId == 'guest1' &&
+        decoded.value is WorldSnapshotFrame &&
         (decoded.value as WorldSnapshotFrame).home) {
       viewer?.writeln(encoded);
     }
@@ -87,23 +90,21 @@ class _CaptureSink implements WorldFrameSink {
     String accountId,
     String spaceId, {
     bool? home,
-  }) =>
-      [
-        for (final d in delivered)
-          if (d.accountId == accountId &&
-              d.frame is WorldSnapshotFrame &&
-              (d.frame as WorldSnapshotFrame).spaceId == spaceId &&
-              (home == null || (d.frame as WorldSnapshotFrame).home == home))
-            d.frame as WorldSnapshotFrame,
-      ];
+  }) => [
+    for (final d in delivered)
+      if (d.accountId == accountId &&
+          d.frame is WorldSnapshotFrame &&
+          (d.frame as WorldSnapshotFrame).spaceId == spaceId &&
+          (home == null || (d.frame as WorldSnapshotFrame).home == home))
+        d.frame as WorldSnapshotFrame,
+  ];
 
   List<WorldEventFrame> events({String? spaceId}) => [
-        for (final d in delivered)
-          if (d.frame is WorldEventFrame &&
-              (spaceId == null ||
-                  (d.frame as WorldEventFrame).spaceId == spaceId))
-            d.frame as WorldEventFrame,
-      ];
+    for (final d in delivered)
+      if (d.frame is WorldEventFrame &&
+          (spaceId == null || (d.frame as WorldEventFrame).spaceId == spaceId))
+        d.frame as WorldEventFrame,
+  ];
 }
 
 class _Fixture {
@@ -235,8 +236,7 @@ class _Fixture {
         ? (await presence.grantInvitation(
             hostOwnerId: hostOwnerId,
             visitorId: guestId,
-          ))
-            .value
+          )).value
         : null;
     final result = await presence.requestVisit(
       visitorId: guestId,
@@ -249,11 +249,11 @@ class _Fixture {
   }
 
   Future<HostResponse> enterAs(String guestId, String spaceId) => call(
-        'POST',
-        enterPath(spaceId),
-        principal: Principal(accountId: guestId, deviceId: '$guestId-phone'),
-        body: {},
-      );
+    'POST',
+    enterPath(spaceId),
+    principal: Principal(accountId: guestId, deviceId: '$guestId-phone'),
+    body: {},
+  );
 }
 
 const _owner = Principal(accountId: 'owner_b', deviceId: 'owner-phone');
@@ -262,27 +262,27 @@ const _stranger = Principal(accountId: 'stranger', deviceId: 'stranger-phone');
 
 /// 视图无关字段（主人与有效室内访客应逐字段一致）。
 Map<String, Object?> _scene(WorldSnapshotFrame frame) => {
-      'residents': [
-        for (final r in frame.residents)
-          {
-            'residentId': r['residentId'],
-            'spaceId': r['spaceId'],
-            'position': r['position'],
-            'motion': r['motion'],
-            'location': r['location'],
-            'cellId': r['cellId'],
-            'yaw': r['yaw'],
-            'updatedAt': r['updatedAt'],
-          },
-      ],
-      'doors': frame.doors,
-      'seq': frame.seq,
-      'epoch': frame.epoch,
-      'tServer': frame.tServer,
-      'home': frame.home,
-      'frozen': frame.frozen,
-      'frozenSince': frame.frozenSince,
-    };
+  'residents': [
+    for (final r in frame.residents)
+      {
+        'residentId': r['residentId'],
+        'spaceId': r['spaceId'],
+        'position': r['position'],
+        'motion': r['motion'],
+        'location': r['location'],
+        'cellId': r['cellId'],
+        'yaw': r['yaw'],
+        'updatedAt': r['updatedAt'],
+      },
+  ],
+  'doors': frame.doors,
+  'seq': frame.seq,
+  'epoch': frame.epoch,
+  'tServer': frame.tServer,
+  'home': frame.home,
+  'frozen': frame.frozen,
+  'frozenSince': frame.frozenSince,
+};
 
 void main() {
   group('selectHomeResidents 视图无关投影', () {
@@ -291,35 +291,52 @@ void main() {
       required String space,
       VisitLocation? location,
       required DateTime at,
-    }) =>
-        PresenceRecord(
-          residentId: id,
-          spaceId: space,
-          position: const Position(0, 0, 0),
-          motion: PresenceMotion.idle,
-          updatedAt: at,
-          location: location,
-        );
+    }) => PresenceRecord(
+      residentId: id,
+      spaceId: space,
+      position: const Position(0, 0, 0),
+      motion: PresenceMotion.idle,
+      updatedAt: at,
+      location: location,
+    );
 
     test('排序：本家居民 → 室内居民 → 其他；同级 updatedAt 新者优先，再按 id', () {
       final t0 = DateTime.utc(2026, 12, 17, 12);
       final list = [
-        rec('b', space: 'villa',
-            location: VisitLocation.indoor, at: t0.add(const Duration(seconds: 1))),
-        rec('a', space: 'villa',
-            location: VisitLocation.indoor, at: t0.add(const Duration(seconds: 1))),
-        rec('yard', space: 'villa',
-            location: VisitLocation.yard, at: t0.add(const Duration(seconds: 9))),
-        rec('villa', space: 'villa',
-            location: VisitLocation.indoor, at: t0),
-        rec('c', space: 'villa',
-            location: VisitLocation.indoor, at: t0.add(const Duration(seconds: 2))),
+        rec(
+          'b',
+          space: 'villa',
+          location: VisitLocation.indoor,
+          at: t0.add(const Duration(seconds: 1)),
+        ),
+        rec(
+          'a',
+          space: 'villa',
+          location: VisitLocation.indoor,
+          at: t0.add(const Duration(seconds: 1)),
+        ),
+        rec(
+          'yard',
+          space: 'villa',
+          location: VisitLocation.yard,
+          at: t0.add(const Duration(seconds: 9)),
+        ),
+        rec('villa', space: 'villa', location: VisitLocation.indoor, at: t0),
+        rec(
+          'c',
+          space: 'villa',
+          location: VisitLocation.indoor,
+          at: t0.add(const Duration(seconds: 2)),
+        ),
       ];
       final ordered = selectHomeResidents(list, spaceId: 'villa');
-      expect(
-        ordered.map((r) => r.residentId),
-        ['villa', 'c', 'a', 'b', 'yard'],
-      );
+      expect(ordered.map((r) => r.residentId), [
+        'villa',
+        'c',
+        'a',
+        'b',
+        'yard',
+      ]);
     });
 
     test('同屏上限 8：输入顺序不影响，溢出截断', () {
@@ -338,10 +355,16 @@ void main() {
       expect(a, hasLength(maxHomeResidents));
       expect(maxHomeResidents, 8);
       expect(a.map((r) => r.residentId), b.map((r) => r.residentId));
-      expect(
-        a.map((r) => r.residentId),
-        ['r11', 'r10', 'r9', 'r8', 'r7', 'r6', 'r5', 'r4'],
-      );
+      expect(a.map((r) => r.residentId), [
+        'r11',
+        'r10',
+        'r9',
+        'r8',
+        'r7',
+        'r6',
+        'r5',
+        'r4',
+      ]);
     });
   });
 
@@ -605,9 +628,27 @@ void main() {
             .last
             .residents
             .firstWhere((r) => r['residentId'] == _home)['publicVrm'];
+        var authGeneration = 1;
+        var operation = 0;
+        final captures = <Map<String, dynamic>>[];
+        void capture(String label, {String version = 'v1'}) {
+          final frame = f.sink.snapshots('guest1', _home, home: true).last;
+          final wire = jsonDecode(encodeFrame(frame)) as Map<String, dynamic>;
+          wire['w7Trace'] = {
+            'owner': _home,
+            'version': version,
+            'authGeneration': authGeneration,
+            'op': ++operation,
+            'label': label,
+          };
+          captures.add(wire);
+          print('W7 trace ${jsonEncode(wire['w7Trace'])}');
+        }
+
         await f.sync.tick();
         expect(model('guest1'), containsPair('sha256', digest));
         expect(model('guest2'), isNull);
+        capture('v1-shared', version: 'v1');
         await service.setVisibility(_home, 'asset', VrmVisibility.private);
         await f.sync.tick();
         expect(model('guest1'), isNull);
@@ -625,22 +666,6 @@ void main() {
         await f.sync.tick();
         expect(model('guest1'), isNotNull);
         expect(model('guest2'), isNull);
-        var authGeneration = 1;
-        var operation = 0;
-        final captures = <Map<String, dynamic>>[];
-        void capture(String label, {String version = 'v1'}) {
-          final frame = f.sink.snapshots('guest1', _home, home: true).last;
-          final wire = jsonDecode(encodeFrame(frame)) as Map<String, dynamic>;
-          wire['w7Trace'] = {
-            'owner': _home,
-            'version': version,
-            'authGeneration': authGeneration,
-            'op': ++operation,
-            'label': label,
-          };
-          captures.add(wire);
-          print('W7 trace ${jsonEncode(wire['w7Trace'])}');
-        }
 
         Future<void> switchModel() async {
           final next = live
@@ -747,7 +772,10 @@ void main() {
             ],
             workingDirectory: '../client_flutter',
             runInShell: Platform.isWindows,
-            environment: {'W7_LIVE_PORT': listener.port.toString()},
+            environment: {
+              'W7_LIVE_PORT': listener.port.toString(),
+              'W7_FRIEND_HTTP_PORT': http.port.toString(),
+            },
           );
           child.stdout.transform(utf8.decoder).listen(print);
           child.stderr.transform(utf8.decoder).listen(print);
@@ -783,20 +811,29 @@ void main() {
           }
 
           await subscribe();
+          // v1 first: the page must actually download, register and report v1
+          // ready before the host switches the shared model to v2.
+          await f.sync.tick();
+          expect(model('guest1'), containsPair('sha256', digest));
+          capture('v1-shared', version: 'v1');
+          await ack('v1-ready');
           await switchModel();
           for (final stage in ['downloading', 'visible']) {
             await ack(stage);
             await mutate('POST', Routes.friendBlock);
             authGeneration++;
             await f.sync.tick();
+            capture('blocked', version: 'v2');
             await ack('revoked');
             await mutate('DELETE', Routes.friendBlock);
             await subscribe();
+            capture('unblocked-still-hidden', version: 'v2');
             await ack('still-hidden');
             await mutate('POST', Routes.friendRequest, guest: true);
             await mutate('POST', Routes.friendAccept);
             authGeneration++;
             await f.sync.tick();
+            capture('reaccepted', version: 'v2');
           }
           await ack('restored');
           socket.destroy();
@@ -867,18 +904,32 @@ void main() {
       var shared = true;
       f.sync.roomModel = (viewer, resident) async =>
           shared && viewer == 'guest1' && resident == 'owner_b'
-              ? {'ownerId': resident, 'assetId': 'm', 'sha256': 'a' * 64, 'sizeBytes': 128}
-              : null;
+          ? {
+              'ownerId': resident,
+              'assetId': 'm',
+              'sha256': 'a' * 64,
+              'sizeBytes': 128,
+            }
+          : null;
       await f.visit('guest1', VisitLocation.indoor);
-      final entered = await f.call('POST', f.enterPath(_home), principal: _guest, body: {});
+      final entered = await f.call(
+        'POST',
+        f.enterPath(_home),
+        principal: _guest,
+        body: {},
+      );
       expect(entered.status, 200);
       await f.sync.tick();
-      WorldSnapshotFrame latest(String viewer) => f.sink.snapshots(viewer, _home, home: true).last;
+      WorldSnapshotFrame latest(String viewer) =>
+          f.sink.snapshots(viewer, _home, home: true).last;
       final before = latest('guest1');
       await f.sync.tick();
       expect(latest('guest1').seq, before.seq);
       expect(before.residents.any((r) => r['publicVrm'] != null), isTrue);
-      expect(latest('owner_b').residents.every((r) => r['publicVrm'] == null), isTrue);
+      expect(
+        latest('owner_b').residents.every((r) => r['publicVrm'] == null),
+        isTrue,
+      );
       shared = false;
       await f.sync.tick();
       final after = latest('guest1');
@@ -888,7 +939,10 @@ void main() {
       expect(latest('guest1').seq, after.seq);
       shared = true;
       await f.sync.tick();
-      expect(latest('guest1').residents.any((r) => r['publicVrm'] != null), isTrue);
+      expect(
+        latest('guest1').residents.any((r) => r['publicVrm'] != null),
+        isTrue,
+      );
     });
 
     test('主人与有效室内访客：初始与增量帧同 seq、同居民/位置/门', () async {
@@ -906,10 +960,10 @@ void main() {
       var guestFrame = f.sink.snapshots('guest1', _home, home: true).last;
       expect(ownerFrame.seq, guestFrame.seq);
       expect(_scene(ownerFrame), _scene(guestFrame));
-      expect(
-        ownerFrame.residents.map((r) => r['residentId']).toSet(),
-        {'owner_b', 'guest1'},
-      );
+      expect(ownerFrame.residents.map((r) => r['residentId']).toSet(), {
+        'owner_b',
+        'guest1',
+      });
 
       // 访客跨房：R3/W3 换房须经可通行门洞——先开 ldk_corridor 门，再提交
       // 室内行走意图（ldk → corridor）→ walk tick → sync tick。
@@ -979,8 +1033,9 @@ void main() {
       final late = f.sink.snapshots('guest1', _home, home: true).single;
       expect(late.home, isTrue);
       expect(late.full, isTrue);
-      final ownerInLate =
-          late.residents.firstWhere((r) => r['residentId'] == 'owner_b');
+      final ownerInLate = late.residents.firstWhere(
+        (r) => r['residentId'] == 'owner_b',
+      );
       expect(ownerInLate['cellId'], 'gallery');
 
       // 后续变化：主人换到 master（gallery→master 的铰链门先打开），晚入访客
@@ -1014,8 +1069,9 @@ void main() {
       expect(ownerFrame.seq, guestFrame.seq);
       expect(_scene(ownerFrame), _scene(guestFrame));
       expect(
-        guestFrame.residents
-            .firstWhere((r) => r['residentId'] == 'owner_b')['cellId'],
+        guestFrame.residents.firstWhere(
+          (r) => r['residentId'] == 'owner_b',
+        )['cellId'],
         'master',
       );
     });
@@ -1026,10 +1082,7 @@ void main() {
       f.clock.advance(const Duration(milliseconds: 250));
       await f.sync.tick();
       await f.sync.tick();
-      expect(
-        f.sink.snapshots('owner_b', _home, home: true).length,
-        before,
-      );
+      expect(f.sink.snapshots('owner_b', _home, home: true).length, before);
     });
   });
 
@@ -1053,8 +1106,7 @@ void main() {
       final token = (await f.presence.grantInvitation(
         hostOwnerId: 'owner_b',
         visitorId: 'guest5',
-      ))
-          .value;
+      )).value;
       final fifth = await f.presence.requestVisit(
         visitorId: 'guest5',
         hostOwnerId: 'owner_b',
@@ -1144,13 +1196,21 @@ void main() {
       await f.registerGuest('guest1');
       await f.visit('guest1', VisitLocation.indoor);
       expect(
-        (await f.call('POST', f.enterPath(_home), principal: _owner, body: {}))
-            .status,
+        (await f.call(
+          'POST',
+          f.enterPath(_home),
+          principal: _owner,
+          body: {},
+        )).status,
         200,
       );
       expect(
-        (await f.call('POST', f.enterPath(_home), principal: _guest, body: {}))
-            .status,
+        (await f.call(
+          'POST',
+          f.enterPath(_home),
+          principal: _guest,
+          body: {},
+        )).status,
         200,
       );
       await f.sync.tick();
@@ -1158,8 +1218,7 @@ void main() {
 
     test('离线：下一 tick 发出 frozen 帧（frozenSince=离线时刻），位置不再推进；恢复后解除', () async {
       final before = f.sink.snapshots('owner_b', _home, home: true).last;
-      final beforeCount =
-          f.sink.snapshots('owner_b', _home, home: true).length;
+      final beforeCount = f.sink.snapshots('owner_b', _home, home: true).length;
       expect(before.frozen, isFalse);
 
       f.clock.advance(const Duration(seconds: 5));
@@ -1219,8 +1278,12 @@ void main() {
       await f.registerGuest('guest1');
       await f.visit('guest1', VisitLocation.indoor);
       expect(
-        (await f.call('POST', f.enterPath(_home), principal: _owner, body: {}))
-            .status,
+        (await f.call(
+          'POST',
+          f.enterPath(_home),
+          principal: _owner,
+          body: {},
+        )).status,
         200,
       );
     });
@@ -1239,8 +1302,7 @@ void main() {
       expect(f.sync.homeSubscriberCount, 1);
 
       // 触发变化：只投递给切换后的 guest1，不再投递给 owner_b。
-      final beforeOwner =
-          f.sink.snapshots('owner_b', _home, home: true).length;
+      final beforeOwner = f.sink.snapshots('owner_b', _home, home: true).length;
       final doorPath = Routes.worldSpaceDoor
           .replaceFirst('{spaceId}', _home)
           .replaceFirst('{doorId}', 'front');

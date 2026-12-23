@@ -32,12 +32,14 @@ class PublicVrmService {
            JsonPublicVrmSelectionStore(
              File.fromUri(cacheDir.uri.resolve('selection.json')),
            ),
-       _cache = cache ?? PublicVrmCache(store: FileVrmPublicCacheStore(cacheDir));
+       _cache =
+           cache ?? PublicVrmCache(store: FileVrmPublicCacheStore(cacheDir));
 
   final String accountId;
   final PublicVrmHostApi api;
   final Directory _cacheDir;
-  String roomPath(String digest) => File.fromUri(_cacheDir.uri.resolve('$digest.glb')).path;
+  String roomPath(String digest) =>
+      File.fromUri(_cacheDir.uri.resolve('$digest.glb')).path;
   final PublicVrmSelectionStore _selectionStore;
   final PublicVrmCache _cache;
 
@@ -59,6 +61,29 @@ class PublicVrmService {
   final Map<String, Set<VrmDownloadCancellation>> _activeDownloads =
       <String, Set<VrmDownloadCancellation>>{};
   Future<void>? _initializing;
+
+  /// A digest is shared content, not owner-exclusive storage. Resolve and purge
+  /// for the same digest are serialized so a late owner removal cannot delete a
+  /// file which another owner has just resolved or started referencing.
+  final Map<String, Future<void>> _modelOperations = <String, Future<void>>{};
+
+  Future<T> _serializeModel<T>(String modelId, Future<T> Function() operation) {
+    final previous = _modelOperations[modelId] ?? Future<void>.value();
+    final gate = Completer<void>();
+    final queued = previous.catchError((_) {}).then((_) async {
+      try {
+        return await operation();
+      } finally {
+        gate.complete();
+      }
+    });
+    _modelOperations[modelId] = gate.future;
+    return queued.whenComplete(() {
+      if (identical(_modelOperations[modelId], gate.future)) {
+        _modelOperations.remove(modelId);
+      }
+    });
+  }
 
   File _revocationsFile() =>
       File.fromUri(_cacheDir.uri.resolve('revocations.json'));
@@ -225,8 +250,16 @@ class PublicVrmService {
       // The resolver touches the file-backed cache (real disk I/O). Running it
       // in the root zone lets widget tests that drive it from fake async still
       // complete the I/O instead of hanging on never-completing file futures.
-      Zone.root.run(() => _resolveFriend(ref,
-          cancellation: cancellation, onProgress: onProgress));
+      Zone.root.run(
+        () => _serializeModel(
+          ref.modelId,
+          () => _resolveFriend(
+            ref,
+            cancellation: cancellation,
+            onProgress: onProgress,
+          ),
+        ),
+      );
 
   Future<PublicVrmResolution> _resolveFriend(
     PublicVrmRef ref, {
@@ -256,16 +289,33 @@ class PublicVrmService {
       if (_cache.entry(ref.modelId) != null) {
         var authorized = false;
         try {
-          final first = await api.downloadChunk(ref: ref, index: 0, cancellation: linked);
-          authorized = first.assetSha256 == ref.sha256 && first.totalBytes == ref.sizeBytes;
+          final first = await api.downloadChunk(
+            ref: ref,
+            index: 0,
+            cancellation: linked,
+          );
+          authorized =
+              first.assetSha256 == ref.sha256 &&
+              first.totalBytes == ref.sizeBytes;
         } on VrmDownloadException catch (error) {
-          if (linked.isCancelled || error.failure == VrmDownloadFailure.cancelled) {
-            return PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault, ref: ref, reason: 'cancelled');
+          if (linked.isCancelled ||
+              error.failure == VrmDownloadFailure.cancelled) {
+            return PublicVrmResolution(
+              kind: PublicVrmResolutionKind.fallbackDefault,
+              ref: ref,
+              reason: 'cancelled',
+            );
           }
-          if (const {VrmDownloadFailure.network, VrmDownloadFailure.timeout,
-              VrmDownloadFailure.unavailable}.contains(error.failure)) {
-            return PublicVrmResolution(kind: PublicVrmResolutionKind.fallbackDefault,
-                ref: ref, reason: error.failure.name);
+          if (const {
+            VrmDownloadFailure.network,
+            VrmDownloadFailure.timeout,
+            VrmDownloadFailure.unavailable,
+          }.contains(error.failure)) {
+            return PublicVrmResolution(
+              kind: PublicVrmResolutionKind.fallbackDefault,
+              ref: ref,
+              reason: error.failure.name,
+            );
           }
           if (error.failure == VrmDownloadFailure.notFound &&
               ref.sizeBytes <= VrmPublicLimits.legacyJsonDownloadMaxBytes &&
@@ -284,9 +334,12 @@ class PublicVrmService {
         downloader: api,
         chunkDownloader: api,
         blacklistedOwners: _blockedOwners,
-        isRevoked: (ownerId) => _blockedOwners.contains(ownerId) || _revokedOwners.contains(ownerId),
+        isRevoked: (ownerId) =>
+            _blockedOwners.contains(ownerId) ||
+            _revokedOwners.contains(ownerId),
       );
-      if (host is WorldPublicVrmApi && _cache.entry(ref.modelId) == null &&
+      if (host is WorldPublicVrmApi &&
+          _cache.entry(ref.modelId) == null &&
           ref.sizeBytes > VrmPublicLimits.chunkBytes) {
         host.beginTransfer(linked);
       }
@@ -296,7 +349,8 @@ class PublicVrmService {
         onProgress: onProgress,
       );
       // 撤权与完成的竞态：撤权后不得留下可命中的模型或返回 ready 结果。
-      if ((linked.isCancelled || _blockedOwners.contains(ref.ownerId) ||
+      if ((linked.isCancelled ||
+              _blockedOwners.contains(ref.ownerId) ||
               _revokedOwners.contains(ref.ownerId)) &&
           result.ready) {
         await _cache.removeOwner(ref.ownerId);
@@ -322,13 +376,43 @@ class PublicVrmService {
   bool isDenied(String ownerId) =>
       _blockedOwners.contains(ownerId) || _revokedOwners.contains(ownerId);
 
+  /// 该 owner 是否被本机拉黑。本机拉黑只能由本机解除，宿主的好友关系与
+  /// 共享状态都不足以覆盖它。
+  bool isLocallyBlocked(String ownerId) => _blockedOwners.contains(ownerId);
+
   /// 拉黑 owner：永不请求其模型，取消在途读取并清理受控缓存。
-  Future<int> purgeRoomOwner(String ownerId) async {
+  /// [retain] 在执行每个摘要锁时重新判断；当前仍被其他房间居民引用的
+  /// 共享摘要不得删除。resolveFriend 使用同一把摘要锁，避免检查与删除竞态。
+  Future<int> purgeRoomOwner(
+    String ownerId, {
+    bool Function(String modelId)? retain,
+  }) async {
     if (ownerId == accountId) return 0;
-    for (final token in _activeDownloads[ownerId]?.toList() ?? const <VrmDownloadCancellation>[]) {
+    for (final token
+        in _activeDownloads[ownerId]?.toList() ??
+            const <VrmDownloadCancellation>[]) {
       token.cancel();
     }
-    return _cache.removeOwner(ownerId);
+    await _cache.load();
+    final candidates = <String>[
+      for (final modelId in _cache.modelIds)
+        if (_cache.entry(modelId)?.ownerId == ownerId) modelId,
+    ];
+    var purged = 0;
+    for (final modelId in candidates) {
+      purged += await _serializeModel(modelId, () async {
+        await _cache.load();
+        final entry = _cache.entry(modelId);
+        if (entry == null ||
+            entry.ownerId != ownerId ||
+            (retain?.call(modelId) ?? false)) {
+          return 0;
+        }
+        await _cache.remove(modelId);
+        return 1;
+      });
+    }
+    return purged;
   }
 
   Future<int> blockOwner(String ownerId) =>
@@ -356,17 +440,16 @@ class PublicVrmService {
   /// 持久化撤权；解析会回退默认形象，直到 [restoreFriend] 重新授权。
   Future<int> revokeFriend(String ownerId, {bool blocked = false}) async {
     await _ensureState();
-    final changed = blocked
-        ? !_blockedOwners.contains(ownerId)
-        : !_blockedOwners.contains(ownerId) &&
-              !_revokedOwners.contains(ownerId);
     if (blocked) {
       _blockedOwners.add(ownerId);
       _revokedOwners.remove(ownerId);
     } else {
       if (!_blockedOwners.contains(ownerId)) _revokedOwners.add(ownerId);
     }
-    if (changed) _advanceAuthorization(ownerId);
+    // Every explicit revocation is also an invalidation event. Advancing even
+    // on a duplicate call prevents an already captured host grant from being
+    // applied after the newer revocation.
+    _advanceAuthorization(ownerId);
     final active = _activeDownloads[ownerId];
     if (active != null) {
       for (final token in active.toList()) {
@@ -389,12 +472,52 @@ class PublicVrmService {
     await _persistRevocations();
   }
 
+  /// 生产好友路由确认了与 [ownerId] 的有效好友关系：这是唯一可以清除「宿主
+  /// 拒绝」但不属于本机操作的新授权依据。本机拉黑永不被宿主好友关系覆盖；
+  /// 其余情况丢弃本地撤权标记并前进授权代次，室内下一次解析会用同一引用重新
+  /// 经宿主逐块鉴权（字节仍由宿主按当前共享状态决定是否给出）。
+  ///
+  /// 返回清除掉的本地撤权标记数（0 表示本来就没有本地撤权，或本机拉黑）。
+  Future<int> confirmHostGrant(
+    String ownerId, {
+    int? expectedAuthorizationGeneration,
+  }) async {
+    await _ensureState();
+    if (_blockedOwners.contains(ownerId)) return 0;
+    if (expectedAuthorizationGeneration != null &&
+        authorizationGeneration(ownerId) != expectedAuthorizationGeneration) {
+      // A revocation present when the poll started is legitimate to reauthorize.
+      // Only a newer mutation invalidates the captured route response; every
+      // explicit revoke (including a duplicate) advances this generation.
+      return 0;
+    }
+    final wasRevoked = _revokedOwners.remove(ownerId);
+    _advanceAuthorization(ownerId);
+    for (final token
+        in _activeDownloads[ownerId]?.toList() ??
+            const <VrmDownloadCancellation>[]) {
+      token.cancel();
+    }
+    await _persistRevocations();
+    return wasRevoked ? 1 : 0;
+  }
+
+  /// 删除单个模型摘要的受控缓存（换版时定向清理旧引用，不取消该 owner 的
+  /// 新在途读取，也不动同 owner 的其他缓存条目）。
+  Future<void> forgetCachedModel(String modelId) =>
+      _serializeModel(modelId, () async {
+        await _cache.load();
+        await _cache.remove(modelId);
+      });
+
   /// 断线重连/好友列表刷新后对账：不在最新好友名单中的缓存拥有者立即撤权清理。
   Future<int> reconcileFriends(Iterable<String> friendOwnerIds) async {
     await _ensureState();
     final allowed = friendOwnerIds.toSet();
     for (final owner in _revokedOwners.intersection(allowed)) {
-      await restoreFriend(owner);
+      // A production friend-list read is a trusted grant: it may clear a host
+      // refusal and advance the epoch, but it never overrides a local block.
+      await confirmHostGrant(owner);
     }
     await _cache.load();
     final cachedOwners = <String>{..._activeDownloads.keys};
@@ -404,8 +527,12 @@ class PublicVrmService {
       if (entry == null || entry.ownerId == accountId) continue;
       cachedOwners.add(entry.ownerId);
       if (allowed.contains(entry.ownerId)) {
-        final ref = PublicVrmRef(ownerId: entry.ownerId, assetId: entry.assetId,
-            sha256: entry.modelId, sizeBytes: entry.sizeBytes);
+        final ref = PublicVrmRef(
+          ownerId: entry.ownerId,
+          assetId: entry.assetId,
+          sha256: entry.modelId,
+          sizeBytes: entry.sizeBytes,
+        );
         final resolution = await resolveFriend(ref);
         if (!resolution.ready) purged++;
       }

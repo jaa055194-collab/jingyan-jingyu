@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show Listenable, defaultTargetPlatform;
+
 import 'dart:async' show unawaited;
 
 import 'package:material_ui/material_ui.dart';
@@ -491,8 +492,7 @@ class _ShellHomeState extends State<_ShellHome> {
     widget.navigation.removeListener(_onNavigationChanged);
     final OfficialAgentController? agent = _officialAgent;
     _officialAgent = null;
-    final OfficialLocalAgentService? localService =
-        _officialLocalAgentService;
+    final OfficialLocalAgentService? localService = _officialLocalAgentService;
     _officialLocalAgentService = null;
     final OfficialSessionCoordinator? sessionCoordinator =
         _officialSessionCoordinator;
@@ -735,6 +735,7 @@ class _ShellHomeState extends State<_ShellHome> {
             final runtime = model is ClientRuntime ? model : null;
             final offlineWorld = runtime?.offlineWorld;
             final selfId = model.connectedAccountId;
+            final connection = runtime?.connection;
             // Non-runtime test doubles keep the honest unconnected street; the
             // real client always reads through its offline source.
             final Street3DDataSource? source =
@@ -743,6 +744,11 @@ class _ShellHomeState extends State<_ShellHome> {
                 : null;
             return Street3DScreen(
               publicVrm: source == null ? null : runtime?.publicVrm,
+              // 授权恢复的唯一外部依据：生产好友关系路由（GET /friends/{id}），
+              // 不读取房间帧里的 publicVrm 是否存在来猜测授权。
+              hostFriendState: connection == null
+                  ? null
+                  : (id) => FriendsApi(connection).state(id),
               // Session identity, not the transport object: an account or
               // session switch rebuilds the page, while reconnecting the same
               // session keeps the cached street visible.
@@ -1306,7 +1312,10 @@ class _ShellHomeState extends State<_ShellHome> {
       final bool officialOverlayVisible =
           officialAgent != null && officialAgent.overlayVisible;
       final bool canLeave =
-          !officialOverlayVisible && !settings && !backToChat && destination == 0;
+          !officialOverlayVisible &&
+          !settings &&
+          !backToChat &&
+          destination == 0;
       final Widget shell = PopScope(
         canPop: canLeave,
         onPopInvokedWithResult: (didPop, result) {
