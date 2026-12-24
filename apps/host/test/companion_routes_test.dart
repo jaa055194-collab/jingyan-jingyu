@@ -952,7 +952,8 @@ void main() {
       expect(stale['acknowledged'], false);
       expect(stale['staleSchedule'], true);
       expect(stale['currentScheduleGeneration'], 2);
-      // 旧客户端（只发空 body）迟到回执：新提醒尚未到点，不能被提前确认。
+      // 旧客户端（只发空 body）在约定已改期后不再能确认：
+      // scheduleGenerationRequired=true，零写入；新提醒尚未到点也不会被误确认。
       final legacyLate = await expectOk(
         await call(
           'POST',
@@ -962,6 +963,7 @@ void main() {
         ),
       );
       expect(legacyLate['acknowledged'], false);
+      expect(legacyLate['scheduleGenerationRequired'], true);
       final newReminder = (await db.query(
         'SELECT delivered_at FROM companion_commitment_reminders '
         'WHERE commitment_id = ? AND schedule_generation = 2 '

@@ -359,11 +359,12 @@ void main() {
     expect(stale['staleSchedule'], isTrue);
     expect(stale['scheduleGeneration'], 1);
     expect(stale['currentScheduleGeneration'], 2);
-    // 2) 旧客户端不带代次的迟到回执：只作用于当前有效排期，且只确认已到期
-    //    的提醒——新代次的提醒 12-05 才到点，此刻不能被提前确认。
+    // 2) 旧客户端不带代次的迟到回执：约定已经改期 → scheduleGenerationRequired，
+    //    零写入；新代次的提醒不能被提前确认，也不会被误确认。
     final legacyLate = await ack(id, 'three_days_before');
     expect(legacyLate['acknowledged'], isFalse);
     expect(legacyLate['staleSchedule'], isFalse);
+    expect(legacyLate['scheduleGenerationRequired'], isTrue);
     final newReminder = (await reminders(id)).singleWhere(
       (r) =>
           r['schedule_generation'] == 2 &&
@@ -403,14 +404,95 @@ void main() {
       isFalse,
     );
 
-    // 5) 旧客户端（不带代次）在提醒到期后仍可回执当前有效排期。
+    // 5) 旧客户端（不带代次）在改期之后即使提醒已到期也不能确认：
+    //    scheduleGenerationRequired=true，零写入；带回当前代次才可确认。
     clock.set(DateTime.utc(2026, 12, 8, 1));
     final sameDay = await dueItems();
     expect(sameDay.single['kind'], 'same_day');
     final legacyAck = await ack(id, 'same_day');
-    expect(legacyAck['acknowledged'], isTrue);
-    expect(legacyAck['scheduleGeneration'], 2);
+    expect(legacyAck['acknowledged'], isFalse);
+    expect(legacyAck['scheduleGenerationRequired'], isTrue);
+    expect((await dueItems()).single['kind'], 'same_day', reason: '旧回执零写入');
+    final genAck = await ack(id, 'same_day', scheduleGeneration: 2);
+    expect(genAck['acknowledged'], isTrue);
+    expect(genAck['scheduleGeneration'], 2);
     expect(await dueItems(), isEmpty);
+  });
+
+  // GPT 2026-12-24 收口点 2 的关键回归：A→B→A 连续改期，第三代提醒已到期时
+  // 第一代 ACK 与无代次 ACK 都必须影响 0 行；第三代提醒仍可见；只有携带第三代
+  // 的 ACK 才能成功确认。
+  test('A→B→A 改期后旧代次与无代次 ACK 均零写入，第三代 ACK 才可确认', () async {
+    final id = await createConfirmed();
+    final toB = await reschedule(
+      id,
+      startsAt: _bStart,
+      endsAt: _bEnd,
+      expectedRevision: 1,
+      commandId: 'cmd-aba-1',
+    );
+    expect(toB.isOk, isTrue, reason: '${toB.failureOrNull}');
+    final backToA = await reschedule(
+      id,
+      startsAt: _aStart,
+      endsAt: _aEnd,
+      expectedRevision: 2,
+      commandId: 'cmd-aba-2',
+    );
+    expect(backToA.isOk, isTrue, reason: '${backToA.failureOrNull}');
+    expect((await view(id))['schedule_generation'], 3);
+    expect((await view(id))['starts_at'], _aStart);
+
+    // 第三代的三天前提醒（12-02 01:00Z）到点可展示。
+    clock.set(DateTime.utc(2026, 12, 2, 1));
+    final shown = await dueItems();
+    expect(shown.length, 1);
+    expect(shown.single['scheduleGeneration'], 3);
+    expect(shown.single['dueAt'], _aThreeDays);
+
+    Future<void> expectZeroRows() async {
+      final row = (await reminders(id)).singleWhere(
+        (r) =>
+            r['schedule_generation'] == 3 &&
+            r['reminder_kind'] == 'three_days_before',
+      );
+      expect(row['delivered_at'], isNull, reason: '第三代提醒仍可见');
+      expect((await dueItems()).length, 1, reason: '第三代提醒仍待展示');
+    }
+
+    // 第一代 ACK：staleSchedule=true，0 行受影响。
+    final firstGen = await ack(id, 'three_days_before', scheduleGeneration: 1);
+    expect(firstGen['acknowledged'], isFalse);
+    expect(firstGen['staleSchedule'], isTrue);
+    expect(firstGen['currentScheduleGeneration'], 3);
+    await expectZeroRows();
+
+    // 无代次 ACK：约定已改期 → scheduleGenerationRequired=true，0 行受影响。
+    final legacy = await ack(id, 'three_days_before');
+    expect(legacy['acknowledged'], isFalse);
+    expect(legacy['scheduleGenerationRequired'], isTrue);
+    expect(legacy['scheduleGeneration'], isNull);
+    expect(legacy['currentScheduleGeneration'], 3);
+    await expectZeroRows();
+
+    // 只有携带第三代代次的 ACK 才能确认。
+    final thirdGen = await ack(
+      id,
+      'three_days_before',
+      scheduleGeneration: 3,
+    );
+    expect(thirdGen['acknowledged'], isTrue);
+    expect(thirdGen['scheduleGeneration'], 3);
+    expect(await dueItems(), isEmpty);
+    // 幂等重放：再次确认返回 acknowledged=false，不影响其他代次。
+    expect(
+      (await ack(
+        id,
+        'three_days_before',
+        scheduleGeneration: 3,
+      ))['acknowledged'],
+      isFalse,
+    );
   });
 
   test('改期与取消并发：后到者按 CAS 冲突或明确终态，不出现两个有效排期', () async {

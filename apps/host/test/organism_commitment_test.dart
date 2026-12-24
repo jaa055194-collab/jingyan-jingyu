@@ -8,9 +8,13 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/ai/companion/commitments.dart';
+import 'package:jingyu_host/src/ai/life/life_engine.dart';
+import 'package:jingyu_host/src/ai/life/life_persona_sync.dart';
+import 'package:jingyu_host/src/ai/life/life_rules.dart';
 import 'package:jingyu_host/src/ai/life/life_scheduler.dart';
 import 'package:jingyu_host/src/ai/life/owner_model_proactive.dart';
 import 'package:jingyu_host/src/ai/life/proactive_history.dart';
@@ -20,6 +24,7 @@ import 'package:jingyu_host/src/ai/organism/commitment_followup_projection.dart'
 import 'package:jingyu_host/src/ai/organism/commitment_followup_service.dart';
 import 'package:jingyu_host/src/ai/organism/organism_commitment_switch.dart';
 import 'package:jingyu_host/src/ai/organism/organism_events.dart';
+import 'package:jingyu_host/src/ai/persona/persona_service.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
 import 'package:jingyu_host/src/config.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
@@ -948,6 +953,9 @@ void main() {
             as String;
     expect(await candidates(), isEmpty);
     // 另一实例：自己的授权 + 自己的试点开关才有候选，且只有自己的约定。
+    // 但授权前（未授权期间）创建的约定不得在重新授权后复活为候选
+    // （GPT 收口点 1：不补采未授权期间的经历）。
+    clock.advance(const Duration(minutes: 1));
     await OwnerAiDirectConsent(database: db, clock: clock).open(
       ownerId: _otherOwner,
       aiProfileId: _otherProfile,
@@ -962,13 +970,46 @@ void main() {
         aiProfileId: _otherProfile,
       ),
     );
+    await otherOrganism.syncCommitmentEvents(
+      ownerId: _otherOwner,
+      aiProfileId: _otherProfile,
+    );
     expect(
       (await candidates(
         owner: _otherOwner,
         profile: _otherProfile,
         service: otherOrganism,
       )).map((c) => c['rootCommitmentId']),
-      [otherRoot],
+      isEmpty,
+      reason: '授权前创建的约定 $otherRoot 不在授权后复活为候选',
+    );
+    // 授权后新创建的约定带当前授权代次，正常成为候选。
+    final freshOther = await commitments.createConfirmed(
+      ownerAccountId: _otherOwner,
+      aiAccountId: _otherAiAccount,
+      title: '授权后的新约定',
+      startsAt: '2026-01-01T11:00:00.000Z',
+      endsAt: '2026-01-01T13:00:00.000Z',
+      utcOffsetMinutes: 0,
+    );
+    expect(freshOther.isOk, isTrue);
+    final freshOtherRoot =
+        (freshOther.value['commitment']! as Map<String, Object?>)['id']!
+            as String;
+    // 主实例的约定服务挂的是主实例的事件出口；另一实例的采集经它自己的
+    // 回填路径（更新时间晚于授权时刻的变更才会被补采）。
+    await otherOrganism.syncCommitmentEvents(
+      ownerId: _otherOwner,
+      aiProfileId: _otherProfile,
+    );
+    expect(
+      (await candidates(
+        owner: _otherOwner,
+        profile: _otherProfile,
+        service: otherOrganism,
+      )).map((c) => c['rootCommitmentId']),
+      [freshOtherRoot],
+      reason: '授权后新创建的约定成为候选',
     );
     // 撤回授权：候选立即退出；提交复验 revoked_followup。
     final revoked = await OwnerAiDirectConsent(
@@ -1356,15 +1397,32 @@ void main() {
       expect(dueItems.single['kind'], 'three_days_before');
       expect(dueItems.single['scheduleGeneration'], 2);
       expect(dueItems.single['title'], _title);
-      // 旧客户端（不带代次）仍可确认当前有效排期的到期提醒。
+      // 旧客户端（不带代次）在约定已改期后不再能确认：scheduleGenerationRequired，
+      // 零写入；只有携带当前代次的回执才能确认（GPT 收口点 2 裁决）。
       final legacyAck = await commitments.acknowledgeReminder(
         ownerAccountId: _owner,
         aiAccountId: _aiAccount,
         commitmentId: root,
         kind: 'three_days_before',
       );
-      expect(legacyAck.value['acknowledged'], isTrue);
-      expect(legacyAck.value['scheduleGeneration'], 2);
+      expect(legacyAck.value['acknowledged'], isFalse);
+      expect(legacyAck.value['scheduleGenerationRequired'], isTrue);
+      final afterLegacy = await db.query(
+        'SELECT delivered_at FROM companion_commitment_reminders '
+        'WHERE commitment_id = ? AND schedule_generation = 2 '
+        'AND reminder_kind = ?',
+        [root, 'three_days_before'],
+      );
+      expect(afterLegacy.single['delivered_at'], isNull, reason: '零写入');
+      final genAck = await commitments.acknowledgeReminder(
+        ownerAccountId: _owner,
+        aiAccountId: _aiAccount,
+        commitmentId: root,
+        kind: 'three_days_before',
+        scheduleGeneration: 2,
+      );
+      expect(genAck.value['acknowledged'], isTrue);
+      expect(genAck.value['scheduleGeneration'], 2);
     },
   );
 
@@ -1766,6 +1824,301 @@ void main() {
     expect(cancelled.isOk, isTrue);
     expect(await candidates(), isEmpty);
     expect(await followupCount(root), 0);
+  });
+
+  // ---------------------------------------------------------------------------
+  // GPT 收口点 1：shadow 与 pilot 共用 I6 采集准入（四组回归）
+  // ---------------------------------------------------------------------------
+
+  test('GPT 收口点1·无授权实例零采集：事件 0、投影 0、候选 0', () async {
+    buildServices(projection: 'shadow');
+    // _otherProfile 属于 _otherOwner，从未建立 owner↔AI 直连授权。
+    final created = await commitments.createConfirmed(
+      ownerAccountId: _otherOwner,
+      aiAccountId: _otherAiAccount,
+      title: '无授权实例的约定',
+      startsAt: '2026-01-01T10:00:00.000Z',
+      endsAt: '2026-01-01T12:00:00.000Z',
+      utcOffsetMinutes: 0,
+    );
+    expect(created.isOk, isTrue, reason: '业务隔离：约定的创建按业务权限执行');
+    expect(
+      (await db.query(
+        'SELECT COUNT(*) AS c FROM organism_events '
+        'WHERE owner_id=? AND ai_profile_id=?',
+        [_otherOwner, _otherProfile],
+      )).single['c'],
+      0,
+      reason: '无授权实例零新增事件',
+    );
+    expect(
+      await organism.syncCommitmentEvents(
+        ownerId: _otherOwner,
+        aiProfileId: _otherProfile,
+      ),
+      0,
+      reason: '无授权实例零回填',
+    );
+    expect(
+      await organism.candidates(
+        ownerId: _otherOwner,
+        aiProfileId: _otherProfile,
+        now: clock.now().toUtc(),
+      ),
+      isEmpty,
+      reason: '无授权实例零候选',
+    );
+  });
+
+  test('GPT 收口点1·运行中撤权：事件停、候选清零、待发正文作废', () async {
+    buildServices(projection: 'pilot:$_owner:$_profile');
+    final root = await createConfirmed(
+      title: '撤权前已确认',
+      startsAt: '2026-01-01T10:00:00.000Z',
+      endsAt: '2026-01-01T12:00:00.000Z',
+    );
+    final eventsBefore =
+        (await db.query(
+              'SELECT COUNT(*) AS c FROM organism_events WHERE stable_source_id=?',
+              [root],
+            )).single['c']
+            as int;
+    expect(eventsBefore, greaterThanOrEqualTo(1));
+    // 撤权：enabled=false，授权代次 +1（新授权代次的基准）。
+    final consent = OwnerAiDirectConsent(database: db, clock: clock);
+    final revoked = await consent.revoke(
+      ownerId: _owner,
+      aiProfileId: _profile,
+      expectedRevision: grantRevision,
+    );
+    expect(revoked.isOk, isTrue, reason: '${revoked.failureOrNull}');
+    // 撤权后候选清零；业务照常（业务隔离），但零新增事件。
+    expect(await candidates(), isEmpty, reason: '撤权立即退出候选');
+    final cancelled = await commitments.transition(
+      ownerAccountId: _owner,
+      aiAccountId: _aiAccount,
+      commitmentId: root,
+      status: 'cancelled',
+    );
+    expect(cancelled.isOk, isTrue, reason: '业务隔离：取消按业务权限执行');
+    final eventsAfter =
+        (await db.query(
+              'SELECT COUNT(*) AS c FROM organism_events WHERE stable_source_id=?',
+              [root],
+            )).single['c']
+            as int;
+    expect(eventsAfter, eventsBefore, reason: '撤权后零新增事件');
+    // 撤权时立即作废待发正文：pilot 实例但授权不活跃 → 与 off 实例同样清理。
+    final discarded = await organism.discardPendingPilotBodies();
+    expect(discarded, isA<int>(), reason: '清理入口可用且不抛错');
+  });
+
+  test('GPT 收口点1·撤权后重新授权：新代次，不补采，旧候选不复活', () async {
+    buildServices(projection: 'pilot:$_owner:$_profile');
+    final root = await createConfirmed(
+      title: '授权期间的约定',
+      startsAt: '2026-01-01T10:00:00.000Z',
+      endsAt: '2026-01-01T12:00:00.000Z',
+    );
+    final consent = OwnerAiDirectConsent(database: db, clock: clock);
+    final revoked = await consent.revoke(
+      ownerId: _owner,
+      aiProfileId: _profile,
+      expectedRevision: grantRevision,
+    );
+    expect(revoked.isOk, isTrue);
+    final newRevision = revoked.value['revision']! as int;
+    // 未授权期间的业务变更照常执行，但零事件采集。
+    final completedWhileUnauthorized = await commitments.transition(
+      ownerAccountId: _owner,
+      aiAccountId: _aiAccount,
+      commitmentId: root,
+      status: 'completed',
+    );
+    expect(completedWhileUnauthorized.isOk, isTrue);
+    final eventsForOldRoot =
+        (await db.query(
+              'SELECT COUNT(*) AS c FROM organism_events WHERE stable_source_id=?',
+              [root],
+            )).single['c']
+            as int;
+    expect(eventsForOldRoot, 1, reason: '未授权期间零补采');
+    // 重新授权：新授权代次。
+    final reopened = await consent.open(
+      ownerId: _owner,
+      aiProfileId: _profile,
+      expectedRevision: newRevision,
+    );
+    expect(reopened.isOk, isTrue, reason: '${reopened.failureOrNull}');
+    expect(
+      await organism.syncCommitmentEvents(
+        ownerId: _owner,
+        aiProfileId: _profile,
+      ),
+      0,
+      reason: '重新授权不补采未授权期间的经历',
+    );
+    expect(await candidates(), isEmpty, reason: '旧候选不复活');
+    // 新授权代次下的业务变更带新代次进入账本，并可重新成为候选。
+    final root2 = await createConfirmed(
+      title: '重新授权后的约定',
+      startsAt: '2026-01-01T10:00:00.000Z',
+      endsAt: '2026-01-01T12:00:00.000Z',
+    );
+    final epoch =
+        (await db.query(
+              'SELECT auth_epoch FROM organism_events WHERE stable_source_id=?',
+              [root2],
+            )).single['auth_epoch']
+            as int;
+    expect(epoch, greaterThan(grantRevision), reason: '新授权代次');
+    final list = await organism.candidates(
+      ownerId: _owner,
+      aiProfileId: _profile,
+      now: clock.now().toUtc(),
+    );
+    expect(
+      list.map((candidate) => candidate.rootCommitmentId),
+      [root2],
+      reason: '旧候选不复活，新代次事件成为候选',
+    );
+  });
+
+  test('GPT 收口点1·同一主人两个 AI 仅授权其中一个：只采集获准实例', () async {
+    final secondAi = 'org-second-ai';
+    final secondProfile = 'org-second-profile';
+    await seedAccount(secondAi, 'ai');
+    await db.execute('INSERT INTO ai_operator VALUES (?, ?)', [
+      secondAi,
+      _owner,
+    ]);
+    await db.execute('INSERT INTO ai_profile VALUES (?, ?)', [
+      secondProfile,
+      secondAi,
+    ]);
+    buildServices(projection: 'shadow');
+    final grantedRoot = await createConfirmed(
+      title: '获准实例',
+      startsAt: '2026-01-01T10:00:00.000Z',
+      endsAt: '2026-01-01T12:00:00.000Z',
+    );
+    final ungranted = await commitments.createConfirmed(
+      ownerAccountId: _owner,
+      aiAccountId: secondAi,
+      title: '未获准实例',
+      startsAt: '2026-01-01T10:00:00.000Z',
+      endsAt: '2026-01-01T12:00:00.000Z',
+      utcOffsetMinutes: 0,
+    );
+    expect(ungranted.isOk, isTrue);
+    final grantedEvents =
+        (await db.query(
+              'SELECT COUNT(*) AS c FROM organism_events '
+              'WHERE owner_id=? AND ai_profile_id=?',
+              [_owner, _profile],
+            )).single['c']
+            as int;
+    final ungrantedEvents =
+        (await db.query(
+              'SELECT COUNT(*) AS c FROM organism_events '
+              'WHERE owner_id=? AND ai_profile_id=?',
+              [_owner, secondProfile],
+            )).single['c']
+            as int;
+    expect(grantedEvents, greaterThanOrEqualTo(1));
+    expect(ungrantedEvents, 0, reason: '同一主人下未授权 AI 零采集');
+    expect(
+      (await organism.candidates(
+        ownerId: _owner,
+        aiProfileId: _profile,
+        now: clock.now().toUtc(),
+      )).map((candidate) => candidate.rootCommitmentId),
+      contains(grantedRoot),
+    );
+    expect(
+      await organism.candidates(
+        ownerId: _owner,
+        aiProfileId: secondProfile,
+        now: clock.now().toUtc(),
+      ),
+      isEmpty,
+    );
+  });
+
+  // ---------------------------------------------------------------------------
+  // GPT 收口点 4 要求的 CI 交叉回归：P2 同步 + 重启 + 重放
+  // ---------------------------------------------------------------------------
+
+  test('GPT 收口点4·P2 同步 + 重启重放：取消的候选仍失效、已追问不重发', () async {
+    // 1) 先让一条约定被真实追问一次（pilot 默认实例）。
+    final asked = await createConfirmed(
+      title: '会被追问的约定',
+      startsAt: '2026-01-01T10:00:00.000Z',
+      endsAt: '2026-01-01T12:00:00.000Z',
+    );
+    expect(await proactive.poll(), 1);
+    expect(await followupCount(asked), 1);
+    final sentBefore = await messageCount();
+
+    // 2) 触发一次 LifePersonaSync 的 P2 自迭代：先有 owner 初始化的人格卡。
+    final ownerPersona = SqlitePersonaService.forOwner(
+      ownerId: _owner,
+      actorAccountId: _owner,
+      database: db,
+      cipher: cipher,
+      clock: clock,
+    );
+    final initialized = await ownerPersona.initialize(
+      ai,
+      initial: PersonaLayers(
+        p0: const {'名字': '鲸言'},
+        p1: const {'口吻': '简短自然'},
+        p2: const {'当前心情': '平静'},
+      ),
+    );
+    expect(initialized.isOk, isTrue, reason: '${initialized.failureOrNull}');
+    final engine = LifeEngine.forOwner(
+      ownerId: _owner,
+      db: db,
+      clock: clock,
+      ruleSelector: defaultLifeRuleSelector(random: Random(11)),
+      gapThreshold: const Duration(minutes: 5),
+    );
+    final record = await engine.tick(ai);
+    expect(record.isOk, isTrue, reason: '${record.failureOrNull}');
+    expect(record.value, isNotNull);
+    await LifePersonaSync(database: db, cipher: cipher, clock: clock).apply([
+      record.value!,
+    ]);
+    final history = await ownerPersona.history(ai);
+    final lastChange = history.value.last;
+    expect(lastChange.kind, PersonaChangeKind.selfIterate);
+    expect(lastChange.diff.p2, isNotEmpty, reason: 'P2 自迭代确实发生');
+    expect(lastChange.diff.p0, isEmpty, reason: 'AI 只写 P2，不写 P0');
+    expect(lastChange.diff.p1, isEmpty, reason: 'AI 只写 P2，不写 P1');
+
+    // 3) 再建一条约定并取消；重启（同一数据库重建服务）后再次 P2 同步并重放。
+    final cancelled = await createConfirmed(
+      title: '将被取消的约定',
+      startsAt: '2026-01-02T10:00:00.000Z',
+      endsAt: '2026-01-02T12:00:00.000Z',
+    );
+    await commitments.transition(
+      ownerAccountId: _owner,
+      aiAccountId: _aiAccount,
+      commitmentId: cancelled,
+      status: 'cancelled',
+    );
+    buildServices(projection: 'pilot:$_owner:$_profile');
+    await LifePersonaSync(database: db, cipher: cipher, clock: clock).apply([
+      record.value!,
+    ]);
+    expect(await candidates(), isEmpty, reason: '已追问不候选；取消的候选仍失效');
+    expect(await followupCount(asked), 1, reason: '已追问的根不重发');
+    expect(await followupCount(cancelled), 0, reason: '取消的约定不产生追问');
+    expect(await proactive.poll(), 0, reason: '重启后没有第二条追问');
+    expect(await messageCount(), sentBefore);
+    expect(modelCalls.length, 1, reason: '重放不再调用模型');
   });
 
   test(

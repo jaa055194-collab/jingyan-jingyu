@@ -916,13 +916,16 @@ ORDER BY r.due_at LIMIT 50
 
   /// 客户端展示提醒后回执（只标记已展示，不删除提醒记录）。
   ///
-  /// 代次规则（防迟到旧回执误确认新提醒）：
-  /// * [scheduleGeneration] 传入时按代次精确匹配：只有**当前有效代次**的回执
-  ///   才会标记提醒；旧代次（或未知代次）回执视为无效——不确认新提醒、也不
-  ///   报错成失约，返回 `acknowledged=false` 与 `staleSchedule=true`。
-  /// * 不传代次（旧客户端只发 `(commitmentId, kind)`）时只作用于当前有效排期，
-  ///   且只确认**已到期**的提醒：改期刚发生时新提醒尚未到点，迟到的旧客户端
-  ///   回执不会提前把新提醒标成已展示。
+  /// 代次规则（GPT 2026-12-24 收口点 2 裁决：宿主侧关闭误确认窗口）：
+  /// * 携带**当前有效代次**且提醒已到期 → 正常幂等确认（`delivered_at IS NULL`）。
+  /// * 携带**旧代次**（或未知代次）→ `acknowledged=false` + `staleSchedule=true`，
+  ///   不确认新提醒、不报错成失约。
+  /// * **缺少代次且约定从未改期**（`schedule_generation == 1`）→ 兼容旧客户端，
+  ///   按原规则只确认已到期的当前提醒。
+  /// * **缺少代次且约定已经改期**（`schedule_generation > 1`）→
+  ///   `acknowledged=false` + `scheduleGenerationRequired=true`，零写入：旧客户端
+  ///   无法确认改期后的提醒（可能重复展示），但绝不会误确认导致新提醒永久消失。
+  /// 代次、有效状态、到期时间与回执写入在同一事务内裁决。
   Future<Result<Map<String, Object?>>> acknowledgeReminder({
     required String ownerAccountId,
     required String aiAccountId,
@@ -960,20 +963,26 @@ ORDER BY r.due_at LIMIT 50
           'staleSchedule': true,
         });
       }
-      final changed = scheduleGeneration != null
-          ? await tx.execute(
-              'UPDATE companion_commitment_reminders SET delivered_at = ? '
-              'WHERE commitment_id = ? AND reminder_kind = ? '
-              'AND schedule_generation = ? AND delivered_at IS NULL',
-              [nowIso, commitmentId, kind, currentGeneration],
-            )
-          : await tx.execute(
-              'UPDATE companion_commitment_reminders SET delivered_at = ? '
-              'WHERE commitment_id = ? AND reminder_kind = ? '
-              'AND schedule_generation = ? AND delivered_at IS NULL '
-              'AND due_at <= ?',
-              [nowIso, commitmentId, kind, currentGeneration, nowIso],
-            );
+      if (scheduleGeneration == null && currentGeneration > 1) {
+        // 约定已改期：旧客户端不带代次的回执不再作用于新排期。
+        return Ok(<String, Object?>{
+          'acknowledged': false,
+          'commitmentId': commitmentId,
+          'kind': kind,
+          'scheduleGeneration': null,
+          'currentScheduleGeneration': currentGeneration,
+          'staleSchedule': false,
+          'scheduleGenerationRequired': true,
+        });
+      }
+      // 携带当前代次，或旧客户端对"从未改期"约定的兼容回执：仅确认已到期提醒。
+      final changed = await tx.execute(
+        'UPDATE companion_commitment_reminders SET delivered_at = ? '
+        'WHERE commitment_id = ? AND reminder_kind = ? '
+        'AND schedule_generation = ? AND delivered_at IS NULL '
+        'AND due_at <= ?',
+        [nowIso, commitmentId, kind, currentGeneration, nowIso],
+      );
       return Ok(<String, Object?>{
         'acknowledged': changed > 0,
         'commitmentId': commitmentId,

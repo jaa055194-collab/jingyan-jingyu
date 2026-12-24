@@ -97,6 +97,16 @@ final class OrganismCommitmentFollowups {
         OrganismCommitmentMode.off) {
       return;
     }
+    // I6 采集准入（GPT 2026-12-24 收口点 1 裁决）：shadow 与 pilot 共用同一道
+    // 授权门禁。写入事件就是持久化采集，所以必须在写入前校验：有效直连授权、
+    // 实例归属、owner 私聊 scope；无授权 / 已撤权 / 授权不明确 → 零新增事件。
+    if (!await _grantActiveInTx(
+      tx,
+      ownerId: ownerAccountId,
+      aiProfileId: profileId,
+    )) {
+      return;
+    }
     final sourceIds = await _sourceMessageIdsInTx(tx, commitmentId);
     final result = await events.recordEventInTx(
       tx,
@@ -144,6 +154,30 @@ final class OrganismCommitmentFollowups {
     return _database.transaction((tx) async {
       final account = await _accountForProfileInTx(tx, aiProfileId);
       if (account == null) return 0;
+      if (!await _grantActiveInTx(
+        tx,
+        ownerId: ownerId,
+        aiProfileId: aiProfileId,
+      )) {
+        return 0;
+      }
+      // 重新授权后使用新授权代次，禁止补采未授权期间的经历：事件账本里一旦
+      // 存在旧代次（authEpoch < 当前代次），说明期间发生过撤权，本次不回填；
+      // 之后只有业务事务里的新变更（带新代次）才会进入账本。
+      final currentEpoch = await _authEpochInTx(tx, ownerId, aiProfileId);
+      final olderEpoch = await tx.query(
+        'SELECT 1 FROM organism_events WHERE owner_id=? AND ai_profile_id=? '
+        'AND auth_epoch<? LIMIT 1',
+        [ownerId, aiProfileId, currentEpoch],
+      );
+      if (olderEpoch.isNotEmpty) return 0;
+      // 回填边界（GPT 收口点 1）：只补记"授权生效之后"发生的变更，未授权期间
+      // 的经历不补采。授权时间取直连授权行的 updated_at（代次递增时递增）。
+      final authorizedSinceMs = await _grantUpdatedAtMsInTx(
+        tx,
+        ownerId,
+        aiProfileId,
+      );
       final rows = await tx.query(
         'SELECT * FROM companion_commitments '
         'WHERE owner_account_id=? AND ai_account_id=? ORDER BY id',
@@ -153,6 +187,12 @@ final class OrganismCommitmentFollowups {
       for (final row in rows) {
         final root = row['id']! as String;
         final revision = row['revision']! as int;
+        final rowUpdatedMs =
+            DateTime.tryParse(
+              row['updated_at'] as String? ?? '',
+            )?.millisecondsSinceEpoch ??
+            0;
+        if (rowUpdatedMs < authorizedSinceMs) continue;
         final already = await tx.query(
           'SELECT 1 FROM organism_events WHERE owner_id=? AND ai_profile_id=? '
           'AND source_domain=? AND stable_source_id=? AND source_revision=?',
@@ -243,6 +283,20 @@ final class OrganismCommitmentFollowups {
         aiAccountId: account,
         aiProfileId: aiProfileId,
       );
+      // 只认"当前授权代次下观察到的事实"：撤权后重新授权使用新代次，旧代次
+      // 事件不复活旧候选；未授权期间的业务变更也不会被补采成候选依据。
+      final currentEpoch = await _authEpochInTx(tx, ownerId, aiProfileId);
+      final observed = await _currentEpochFactKeysInTx(
+        tx,
+        ownerId: ownerId,
+        aiProfileId: aiProfileId,
+        currentEpoch: currentEpoch,
+      );
+      final authorizedFacts = [
+        for (final fact in facts)
+          if (observed.contains('${fact.rootCommitmentId}@${fact.revision}'))
+            fact,
+      ];
       final asked = await _askedRootSetInTx(
         tx,
         ownerId: ownerId,
@@ -254,7 +308,7 @@ final class OrganismCommitmentFollowups {
         facts: facts,
       );
       return projectCommitmentFollowups(
-        facts: facts,
+        facts: authorizedFacts,
         askedRootIds: asked,
         blockedRootIds: blocked,
         observedAt: now,
@@ -377,6 +431,18 @@ final class OrganismCommitmentFollowups {
     if (blocked.contains(parsed.rootCommitmentId)) {
       return 'expired_followup_source_deleted';
     }
+    // I6：候选必须是在当前授权代次下被观察到的事实；撤权后重新授权使用新
+    // 代次，旧代次的候选不复活（须有新代次下的业务变更才重新进入候选）。
+    final currentEpoch = await _authEpochInTx(tx, ownerId, aiProfileId);
+    final observed = await _currentEpochFactKeysInTx(
+      tx,
+      ownerId: ownerId,
+      aiProfileId: aiProfileId,
+      currentEpoch: currentEpoch,
+    );
+    if (!observed.contains('${fact.rootCommitmentId}@${fact.revision}')) {
+      return 'revoked_followup';
+    }
     return null;
   }
 
@@ -466,8 +532,12 @@ final class OrganismCommitmentFollowups {
   // 开关关闭 / 非试点：废弃试点遗留待发正文
   // ---------------------------------------------------------------------------
 
-  /// 关闭 / 旁路 / 不匹配实例：清掉试点期间保留的追问待发正文（sealed body），
-  /// 使旧稿不会被投递；槽位本身保留，下一轮按当前开关的路径重新生成。
+  /// 关闭 / 旁路 / 不匹配实例 / 已撤权实例：清掉试点期间保留的追问待发正文
+  /// （sealed body），使旧稿不会被投递；槽位本身保留，下一轮按当前开关的路径
+  /// 重新生成。
+  ///
+  /// 撤权时立即作废待发正文（GPT 2026-12-24 收口点 1 裁决）：pilot 实例一旦
+  /// 授权不活跃，与 off 实例同样清理；重新授权后不会复活旧稿。
   ///
   /// 只清 `followup_ref` 指向约定追问的生成/延迟尝试；旧 `life_followups`
   /// 路径保留的正文（R3/T2 静默延后复用）不受影响。返回清理的行数。
@@ -486,7 +556,8 @@ final class OrganismCommitmentFollowups {
         final owner = row['owner_id']! as String;
         final ai = row['ai_profile_id']! as String;
         if (modeFor(ownerId: owner, aiProfileId: ai) ==
-            OrganismCommitmentMode.pilot) {
+                OrganismCommitmentMode.pilot &&
+            await _grantActiveInTx(tx, ownerId: owner, aiProfileId: ai)) {
           continue;
         }
         cleared += await tx.execute(
@@ -596,6 +667,36 @@ final class OrganismCommitmentFollowups {
     return rows.isNotEmpty;
   }
 
+  /// 当前授权代次下已观察到的事实键（`<root>@<revision>`）。
+  ///
+  /// 只有带当前 `auth_epoch` 的约定事件才算"重新授权后的有效候选依据"：
+  /// 撤权前的旧代次事件不复活旧候选，未授权期间也不补采。
+  Future<Set<String>> _currentEpochFactKeysInTx(
+    Tx tx, {
+    required String ownerId,
+    required String aiProfileId,
+    required int currentEpoch,
+  }) async {
+    if (!await _tableExistsInTx(tx, 'organism_events')) {
+      return const <String>{};
+    }
+    final rows = await tx.query(
+      'SELECT stable_source_id, source_revision FROM organism_events '
+      'WHERE owner_id=? AND ai_profile_id=? AND source_domain=? '
+      'AND auth_epoch=?',
+      [
+        ownerId,
+        aiProfileId,
+        OrganismCommitmentEvents.companionDomain,
+        currentEpoch,
+      ],
+    );
+    return {
+      for (final row in rows)
+        '${row['stable_source_id']}@${row['source_revision']}',
+    };
+  }
+
   /// 屏蔽根：来源消息被删除（消息墓碑）或约定早于 owner 级清除水位（旧备份
   /// 恢复不得复活已删信息）。
   Future<Set<String>> _blockedRootsInTx(
@@ -688,6 +789,19 @@ WHERE g.owner_account_id=? AND g.ai_profile_id=? AND g.enabled=1''',
       [ownerId, aiProfileId],
     );
     return rows.isEmpty ? 0 : (rows.single['revision'] as int? ?? 0);
+  }
+
+  /// 当前有效授权的生效时刻（毫秒）。无授权行返回 0；代次递增时该时刻递增。
+  Future<int> _grantUpdatedAtMsInTx(Tx tx, String ownerId, String aiProfileId) async {
+    if (!await _tableExistsInTx(tx, 'owner_ai_direct_grants')) return 0;
+    final rows = await tx.query(
+      'SELECT updated_at FROM owner_ai_direct_grants '
+      'WHERE owner_account_id=? AND ai_profile_id=? AND enabled=1',
+      [ownerId, aiProfileId],
+    );
+    if (rows.isEmpty) return 0;
+    final raw = rows.single['updated_at'];
+    return raw is int ? raw : (raw is num ? raw.toInt() : 0);
   }
 
   Future<List<String>> _sourceMessageIdsInTx(Tx tx, String commitmentId) async {
