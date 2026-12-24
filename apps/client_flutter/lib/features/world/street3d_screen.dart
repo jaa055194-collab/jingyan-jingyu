@@ -3427,49 +3427,61 @@ class _Street3DScreenState extends State<Street3DScreen>
               right: 0,
               child: LinearProgressIndicator(key: Key('street3d-loading')),
             ),
-          if (her.isNotEmpty)
-            Positioned(
-              top: 12,
-              left: 12,
-              right: 12,
-              child: IgnorePointer(child: _HerStatusCard(statuses: her)),
-            ),
-          if (homeBanner != null)
-            Positioned(
-              top: 12,
-              left: 12,
-              right: 12,
-              child: SafeArea(child: _Banner(homeBanner)),
-            ),
-          if (home != null)
-            Positioned(
-              left: 12,
-              right: 12,
-              bottom: 12,
-              child: SafeArea(
-                child: _HomeControls(
-                  home: home,
-                  room: _homeRoom,
-                  roomIndex: _homeRoomIndex,
-                  onSelect: _selectHomeRoom,
-                  hostLabel: _homeVisitor ? _homeHostLabel : null,
+          // R3/U1 W5: overlays share one column instead of independently pinned
+          // boxes. Her status card and a top banner can no longer occupy the
+          // same top:12 slot, and the interact notice sits directly above the
+          // home controls instead of a fixed bottom:116 that the controls grow
+          // into at large text. The empty middle stays pointer-transparent so
+          // the page keeps its gestures; when 200% text needs more room than
+          // the screen has, the bottom group scrolls rather than covering the
+          // status card or clipping the reason.
+          Positioned.fill(
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (her.isNotEmpty)
+                      IgnorePointer(child: _HerStatusCard(statuses: her)),
+                    if (her.isNotEmpty && homeBanner != null)
+                      const SizedBox(height: 8),
+                    if (homeBanner != null) _Banner(homeBanner),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: SingleChildScrollView(
+                          reverse: true,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (interactNotice != null) ...[
+                                _InteractNotice(text: interactNotice),
+                                const SizedBox(height: 8),
+                              ],
+                              if (home != null)
+                                _HomeControls(
+                                  home: home,
+                                  room: _homeRoom,
+                                  roomIndex: _homeRoomIndex,
+                                  onSelect: _selectHomeRoom,
+                                  hostLabel: _homeVisitor
+                                      ? _homeHostLabel
+                                      : null,
+                                )
+                              else if (banner != null)
+                                _Banner(banner),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            )
-          else if (banner != null)
-            Positioned(
-              left: 12,
-              right: 12,
-              bottom: 12,
-              child: SafeArea(child: _Banner(banner)),
             ),
-          if (interactNotice != null)
-            Positioned(
-              left: 12,
-              right: 12,
-              bottom: 116,
-              child: SafeArea(child: _InteractNotice(text: interactNotice)),
-            ),
+          ),
         ],
       );
     }
@@ -3506,26 +3518,33 @@ class _InteractNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final palette = theme.colorScheme;
-    return Material(
-      key: const Key('street3d-interact-notice'),
-      color: palette.surfaceContainerHigh.withValues(alpha: 0.96),
-      borderRadius: BorderRadius.circular(12),
-      elevation: 3,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Row(
-          children: [
-            Icon(Icons.info_outline, size: 18, color: palette.onSurfaceVariant),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                text,
-                style: theme.textTheme.bodyMedium,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
+    return Semantics(
+      liveRegion: true,
+      child: Material(
+        key: const Key('street3d-interact-notice'),
+        color: palette.surfaceContainerHigh.withValues(alpha: 0.96),
+        borderRadius: BorderRadius.circular(12),
+        elevation: 3,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: [
+              Icon(
+                Icons.info_outline,
+                size: 18,
+                color: palette.onSurfaceVariant,
               ),
-            ),
-          ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  text,
+                  style: theme.textTheme.bodyMedium,
+                  // R3/U1 W5: the reason must stay readable at 200% text; the
+                  // overlay column gives it room instead of ellipsizing it.
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -3540,14 +3559,17 @@ class _Banner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Material(
-      key: const Key('street3d-banner'),
-      color: theme.colorScheme.surfaceContainerHigh.withValues(alpha: 0.94),
-      borderRadius: BorderRadius.circular(12),
-      elevation: 2,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Text(text, style: theme.textTheme.bodyMedium),
+    return Semantics(
+      liveRegion: true,
+      child: Material(
+        key: const Key('street3d-banner'),
+        color: theme.colorScheme.surfaceContainerHigh.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(12),
+        elevation: 2,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Text(text, style: theme.textTheme.bodyMedium),
+        ),
       ),
     );
   }

@@ -1,0 +1,190 @@
+
+00:00 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart                              
+00:01 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart                              
+00:02 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart                              
+00:03 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart                              
+00:04 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart                              
+00:05 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart                              
+00:06 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart                              
+00:06 +0: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart: ... query and parses every hit field
+00:07 +0: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart: ... query and parses every hit field
+00:07 +1: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart: ... query and parses every hit field
+00:07 +1: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart: ... and omits every optional filter 
+00:07 +2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart: ... and omits every optional filter 
+00:07 +2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart: ... an invented match or mode claim 
+00:07 +3: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart: ... an invented match or mode claim 
+00:07 +3: ... rejects invalid request parameters before any transport call                                                                                                                             
+00:07 +4: ... rejects invalid request parameters before any transport call                                                                                                                             
+00:07 +4: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart: ... not to an empty result          
+00:07 +5: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart: ... not to an empty result          
+00:07 +5: ... maps server failures and transport errors to unavailable                                                                                                                                 
+00:07 +6: ... maps server failures and transport errors to unavailable                                                                                                                                 
+00:07 +6: ... malformed payloads are reported as malformed, never partially used                                                                                                                       
+00:07 +7: ... malformed payloads are reported as malformed, never partially used                                                                                                                       
+00:07 +7: ... paged request sends paged=1 and parses hasMore/nextCursor                                                                                                                                
+00:07 +8: ... paged request sends paged=1 and parses hasMore/nextCursor                                                                                                                                
+00:07 +8: ... non-paged requests keep the legacy request and strict {hits} envelope                                                                                                                    
+00:07 +9: ... non-paged requests keep the legacy request and strict {hits} envelope                                                                                                                    
+00:07 +9: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart: ... without paged fields is complete
+00:07 +10: ... a paged request to a legacy host without paged fields is complete                                                                                                                       
+00:07 +10: ... a legacy host that rejects paged with 400 gets one legacy retry, treated as complete                                                                                                    
+00:07 +11: ... a legacy host that rejects paged with 400 gets one legacy retry, treated as complete                                                                                                    
+00:07 +11: ... a fallback that also fails keeps the host error classification                                                                                                                          
+00:07 +12: ... a fallback that also fails keeps the host error classification                                                                                                                          
+00:07 +12: ... a fallback with a malformed legacy payload is malformed, not partial                                                                                                                    
+00:07 +13: ... a fallback with a malformed legacy payload is malformed, not partial                                                                                                                    
+00:07 +13: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_api_test.dart: ... and never retried as legacy    
+00:07 +14: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:07 +15: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:08 +15: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:08 +16: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:08 +17: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:08 +18: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:08 +19: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:08 +20: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:08 +21: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:08 +22: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:08 +23: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:08 +24: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:08 +25: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:08 +26: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:09 +26: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:10 +26: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:11 +26: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... is fetched on screen load   
+00:11 +27: ... all six domain tabs and the grouped summary tab are present                                                                                                                             
+00:12 +27: ... all six domain tabs and the grouped summary tab are present                                                                                                                             
+00:13 +27: ... all six domain tabs and the grouped summary tab are present                                                                                                                             
+00:13 +28: ... all six domain tabs and the grouped summary tab are present                                                                                                                             
+00:13 +29: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... seq and snippet for each hit
+00:14 +29: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... seq and snippet for each hit
+00:15 +29: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_screen_test.dart: ... seq and snippet for each hit
+00:15 +30: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... and never reuses a cursor   
+00:16 +30: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... and never reuses a cursor   
+00:16 +31: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... and never reuses a cursor   
+00:17 +31: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... and never reuses a cursor   
+00:17 +32: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... and never reuses a cursor   
+00:17 +33: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... and never reuses a cursor   
+00:18 +33: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... and never reuses a cursor   
+00:18 +34: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:18 +35: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:19 +35: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:19 +36: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:19 +37: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:20 +37: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:20 +38: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:20 +39: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:21 +39: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:21 +40: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:21 +41: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:22 +41: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:22 +42: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:23 +42: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:23 +43: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:24 +43: ... a tapped older message is revealed and highlighted                                                                                                                                      
+00:24 +44: ... message filter matrix forwards conversation, sender, kind, time                                                                                                                         
+00:25 +44: ... message filter matrix forwards conversation, sender, kind, time                                                                                                                         
+00:25 +45: ... message filter matrix forwards conversation, sender, kind, time                                                                                                                         
+00:26 +45: ... message filter matrix forwards conversation, sender, kind, time                                                                                                                         
+00:26 +46: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_locate_test.dart: ... stays at the newest edge      
+00:26 +47: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_locate_test.dart: ... stays at the newest edge      
+00:27 +47: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_locate_test.dart: ... stays at the newest edge      
+00:27 +48: ... per-domain matrix exposes the contract fields and reset clears                                                                                                                          
+00:28 +48: ... per-domain matrix exposes the contract fields and reset clears                                                                                                                          
+00:28 +49: ... per-domain matrix exposes the contract fields and reset clears                                                                                                                          
+00:28 +50: ... per-domain matrix exposes the contract fields and reset clears                                                                                                                          
+00:29 +50: ... per-domain matrix exposes the contract fields and reset clears                                                                                                                          
+00:29 +51: ... per-domain matrix exposes the contract fields and reset clears                                                                                                                          
+00:29 +52: ... per-domain matrix exposes the contract fields and reset clears                                                                                                                          
+00:29 +53: ... explicit export then import renders summaries without file content                                                                                                                      
+00:29 +54: ... explicit export then import renders summaries without file content                                                                                                                      
+00:30 +54: ... explicit export then import renders summaries without file content                                                                                                                      
+00:30 +55: ... explicit export then import renders summaries without file content                                                                                                                      
+00:31 +55: ... explicit export then import renders summaries without file content                                                                                                                      
+00:31 +56: ... explicit export then import renders summaries without file content                                                                                                                      
+00:32 +56: ... explicit export then import renders summaries without file content                                                                                                                      
+00:32 +57: ... explicit export then import renders summaries without file content                                                                                                                      
+00:32 +58: ... explicit export then import renders summaries without file content                                                                                                                      
+00:33 +59: ... explicit export then import renders summaries without file content                                                                                                                      
+00:33 +60: ... explicit export then import renders summaries without file content                                                                                                                      
+00:34 +60: ... explicit export then import renders summaries without file content                                                                                                                      
+00:34 +61: ... explicit export then import renders summaries without file content                                                                                                                      
+00:34 +62: ... explicit export then import renders summaries without file content                                                                                                                      
+00:34 +63: ... explicit export then import renders summaries without file content                                                                                                                      
+00:35 +63: ... explicit export then import renders summaries without file content                                                                                                                      
+00:35 +64: ... explicit export then import renders summaries without file content                                                                                                                      
+00:36 +64: ... explicit export then import renders summaries without file content                                                                                                                      
+00:36 +65: ... a late response is dropped after domain and filter changes                                                                                                                              
+00:36 +66: ... a late response is dropped after domain and filter changes                                                                                                                              
+00:36 +67: ... a late response is dropped after domain and filter changes                                                                                                                              
+00:37 +67: ... a late response is dropped after domain and filter changes                                                                                                                              
+00:37 +68: ... partial chat export identifies missing domains without file contents                                                                                                                    
+00:37 +69: ... editing the field alone does not change what continue searches                                                                                                                          
+00:37 +70: ... a newer locate supersedes one waiting on history                                                                                                                                        
+00:38 +70: ... a newer locate supersedes one waiting on history                                                                                                                                        
+00:38 +71: ... a newer locate supersedes one waiting on history                                                                                                                                        
+00:38 +72: ... a newer locate supersedes one waiting on history                                                                                                                                        
+00:38 +73: ... a newer locate supersedes one waiting on history                                                                                                                                        
+00:39 +73: ... a newer locate supersedes one waiting on history                                                                                                                                        
+00:39 +74: ... 全部 queries six domains in parallel with a small limit and groups outcomes                                                                                                               
+00:39 +75: ... 全部 queries six domains in parallel with a small limit and groups outcomes                                                                                                               
+00:39 +76: ... a stale continue callback after rapid lock and unlock sends nothing                                                                                                                     
+00:39 +77: ... a conversation switch mid-locate cancels without a notice                                                                                                                               
+00:40 +77: ... a conversation switch mid-locate cancels without a notice                                                                                                                               
+00:40 +78: ... a conversation switch mid-locate cancels without a notice                                                                                                                               
+00:40 +79: ... legacy unsupported and legacy range-limited are honest states                                                                                                                           
+00:41 +79: ... legacy unsupported and legacy range-limited are honest states                                                                                                                           
+00:41 +80: ... an account switch during continue drops the in-flight next page                                                                                                                         
+00:41 +81: ... an account switch during continue drops the in-flight next page                                                                                                                         
+00:41 +82: ... an account switch mid-locate cancels without a notice                                                                                                                                   
+00:42 +82: ... an account switch mid-locate cancels without a notice                                                                                                                                   
+00:42 +83: ... conversation and message clicks invoke real navigation callbacks                                                                                                                        
+00:42 +84: ... conversation and message clicks invoke real navigation callbacks                                                                                                                        
+00:42 +85: ... conversation and message clicks invoke real navigation callbacks                                                                                                                        
+00:43 +85: ... conversation and message clicks invoke real navigation callbacks                                                                                                                        
+00:43 +86: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_locate_test.dart: ... reveal waits for the target   
+00:43 +87: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_locate_test.dart: ... reveal waits for the target   
+00:44 +87: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_locate_test.dart: ... reveal waits for the target   
+00:44 +88: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_locate_test.dart: ... reveal waits for the target   
+00:44 +89: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_locate_test.dart: ... reveal waits for the target   
+00:45 +89: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_locate_test.dart: ... reveal waits for the target   
+00:45 +90: ... link hit locates its message and offers clipboard copy                                                                                                                                  
+00:45 +91: ... locked or switched session cannot save or import the old bundle                                                                                                                         
+00:45 +92: ... a failed continuation is reported as unavailable, not as completion                                                                                                                     
+00:45 +93: ... each published revision is consumed once                                                                                                                                                
+00:46 +93: ... each published revision is consumed once                                                                                                                                                
+00:46 +94: ... each published revision is consumed once                                                                                                                                                
+00:46 +95: ... each published revision is consumed once                                                                                                                                                
+00:47 +95: ... each published revision is consumed once                                                                                                                                                
+00:47 +96: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... and stays honest on failure 
+00:47 +97: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... and stays honest on failure 
+00:47 +98: ... cancelling import confirmation performs no import                                                                                                                                       
+00:47 +99: ... a host error thrown by continue is classified as unauthenticated                                                                                                                        
+00:48 +99: ... a host error thrown by continue is classified as unauthenticated                                                                                                                        
+00:48 +100: ... favorite without source and moment show honest source notices                                                                                                                          
+00:48 +101: ... favorite without source and moment show honest source notices                                                                                                                          
+00:48 +102: ... favorite without source and moment show honest source notices                                                                                                                          
+00:48 +103: ... favorite without source and moment show honest source notices                                                                                                                          
+00:48 +104: ... favorite without source and moment show honest source notices                                                                                                                          
+00:49 +104: ... favorite without source and moment show honest source notices                                                                                                                          
+00:49 +105: ... a host error thrown by continue is classified as internal                                                                                                                              
+00:49 +106: ... a host error thrown by continue is classified as internal                                                                                                                              
+00:49 +107: ... favorite with a source locates it; no callback is unavailable                                                                                                                          
+00:49 +107 ~1: ... favorite with a source locates it; no callback is unavailable                                                                                                                       
+00:49 +107 ~2: ... favorite with a source locates it; no callback is unavailable                                                                                                                       
+00:50 +107 ~2: ... favorite with a source locates it; no callback is unavailable                                                                                                                       
+00:50 +108 ~2: ... favorite with a source locates it; no callback is unavailable                                                                                                                       
+00:50 +109 ~2: ... favorite with a source locates it; no callback is unavailable                                                                                                                       
+00:50 +110 ~2: ... no api keeps the honest cleanup gap text                                                                                                                                            
+00:50 +111 ~2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... fit 360.0 at 200% text  
+00:51 +111 ~2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... fit 360.0 at 200% text  
+00:51 +112 ~2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... fit 360.0 at 200% text  
+00:51 +113 ~2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... fit 360.0 at 200% text  
+00:51 +114 ~2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... fit 360.0 at 200% text  
+00:51 +115 ~2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... fit 360.0 at 200% text  
+00:51 +116 ~2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... fit 360.0 at 200% text  
+00:51 +116 ~2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... fit 390.0 at 200% text  
+00:52 +116 ~2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... fit 390.0 at 200% text  
+00:52 +117 ~2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/search_matrix_test.dart: ... fit 390.0 at 200% text  
+00:52 +117 ~2: 2 skipped tests.                                                                                                                                                                        
+
+00:52 +117 ~2: All other tests passed!                                                                                                                                                                 

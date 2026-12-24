@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/runtime.dart';
@@ -715,6 +716,23 @@ class SettingsScreen extends StatelessWidget {
             const JySectionHeader(title: '通知'),
             JyGroup(
               children: [
+                // R3/U1 N1: a system-level denial is not an app switch. Show
+                // the real permission state so the switches below are not
+                // mistaken for guaranteed delivery.
+                if (model is ClientRuntime &&
+                    (model as ClientRuntime).notificationPermission == false)
+                  Semantics(
+                    key: const Key('settings-notification-permission-denied'),
+                    container: true,
+                    liveRegion: true,
+                    excludeSemantics: true,
+                    label: '系统通知权限已拒绝。系统设置中允许通知后才会显示提醒；应用内开关不会覆盖系统权限。',
+                    child: ListTile(
+                      leading: const Icon(Icons.notifications_off_outlined),
+                      title: const Text('系统通知权限已拒绝'),
+                      subtitle: const Text('系统设置中允许通知后才会显示提醒；应用内开关不会覆盖系统权限。'),
+                    ),
+                  ),
                 SwitchListTile(
                   title: const Text('隐藏通知正文'),
                   subtitle: const Text('通知只显示有新消息'),
@@ -946,9 +964,7 @@ class SettingsScreen extends StatelessWidget {
                       final tile = SwitchListTile(
                         key: const Key('settings-agent-capability'),
                         title: const Text('Agent 能力'),
-                        subtitle: Text(
-                          error ?? '允许模型在逐次确认后调用已激活的受信任工具；默认关闭',
-                        ),
+                        subtitle: Text(error ?? '允许模型在逐次确认后调用已激活的受信任工具；默认关闭'),
                         value: controller.agentEnabled,
                         onChanged: controller.agentSettingsCanChange
                             ? (value) {
@@ -1164,8 +1180,7 @@ class _OfficialAgentSection extends StatelessWidget {
         final bool stopTimedOut = controller.stopTimedOut;
         final Color dotColor = switch (controller.statusText) {
           'Agent 运行中' => palette.success,
-          '正在启动…' || '正在准备运行时…' || '正在停止…' || '仍在停止' =>
-            palette.warning,
+          '正在启动…' || '正在准备运行时…' || '正在停止…' || '仍在停止' => palette.warning,
           'Agent 启动失败' || 'Agent 已中断' => palette.danger,
           _ => palette.outline,
         };
@@ -1258,9 +1273,7 @@ class _OfficialAgentSection extends StatelessWidget {
                       Icon(
                         Icons.hourglass_top_rounded,
                         size: 18,
-                        color: stopTimedOut
-                            ? palette.warning
-                            : palette.text3,
+                        color: stopTimedOut ? palette.warning : palette.text3,
                       ),
                       const SizedBox(width: JySpace.sm),
                       Expanded(
@@ -1353,10 +1366,7 @@ class _OfficialAgentSection extends StatelessWidget {
                           onPressed: controller.busy
                               ? null
                               : () => unawaited(controller.enterOfficialUi()),
-                          icon: const Icon(
-                            Icons.open_in_new_rounded,
-                            size: 18,
-                          ),
+                          icon: const Icon(Icons.open_in_new_rounded, size: 18),
                           label: Text(openLabel),
                         ),
                       if (controller.running)
@@ -1364,7 +1374,8 @@ class _OfficialAgentSection extends StatelessWidget {
                           key: OfficialAgentKeys.close,
                           onPressed: controller.busy
                               ? null
-                              : () => unawaited(controller.requestClose(context)),
+                              : () =>
+                                    unawaited(controller.requestClose(context)),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: palette.danger,
                           ),

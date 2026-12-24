@@ -1,0 +1,212 @@
+
+00:00 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/official_web_screen_test.dart                     
+00:01 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/official_web_screen_test.dart                     
+00:02 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/official_web_screen_test.dart                     
+00:03 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/official_web_screen_test.dart                     
+00:04 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/official_web_screen_test.dart                     
+00:05 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/official_web_screen_test.dart                     
+00:05 +0: ... official web screen open → overlay → return → re-enter → close keeps the page and draft                                                                                                  
+00:06 +0: ... official web screen open → overlay → return → re-enter → close keeps the page and draft                                                                                                  
+00:06 +1: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                             
+00:06 +2: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                             
+00:07 +2: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                             
+00:07 +3: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                             
+00:07 +4: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                             
+00:07 +5: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                             
+00:07 +6: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                             
+00:07 +7: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                             
+00:07 +8: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                             
+00:07 +9: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                             
+00:07 +10: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                            
+00:07 +11: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                            
+00:07 +12: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                            
+00:07 +13: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                            
+00:07 +14: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                            
+00:08 +14: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                            
+00:08 +15: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                            
+00:08 +16: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                            
+00:08 +17: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                            
+00:08 +17 ~1: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                         
+00:08 +18 ~1: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                         
+00:08 +19 ~1: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                         
+00:08 +20 ~1: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                         
+00:08 +21 ~1: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                         
+00:08 +22 ~1: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                         
+00:08 +23 ~1: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                         
+00:08 +24 ~1: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                         
+00:08 +25 ~1: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                         
+00:08 +26 ~1: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                         
+00:08 +27 ~1: ... official Agent entry toggle on auto-opens the enabled generation; return, repeated running events and re-enter keep the page                                                         
+00:08 +28 ~1: ... official web screen portrait, landscape, wide and large text never overflow                                                                                                          
+00:08 +29 ~1: ... official web screen portrait, landscape, wide and large text never overflow                                                                                                          
+00:09 +29 ~1: ... official web screen portrait, landscape, wide and large text never overflow                                                                                                          
+00:09 +30 ~1: ... official web screen portrait, landscape, wide and large text never overflow                                                                                                          
+00:09 +31 ~1: ... official Agent entry auto-open requires the current account and the generation produced by the enable                                                                                
+00:09 +32 ~1: ... official Agent entry auto-open requires the current account and the generation produced by the enable                                                                                
+00:09 +33 ~1: ... official Agent entry auto-open requires the current account and the generation produced by the enable                                                                                
+00:09 +34 ~1: ... official Agent entry auto-open requires the current account and the generation produced by the enable                                                                                
+00:09 +35 ~1: ... official Agent entry auto-open requires the current account and the generation produced by the enable                                                                                
+00:09 +36 ~1: ... official Agent entry auto-open requires the current account and the generation produced by the enable                                                                                
+00:09 +37 ~1: ... official Agent entry auto-open requires the current account and the generation produced by the enable                                                                                
+00:09 +38 ~1: ... official web screen reduced motion uses a ≤120ms mask fade; dark theme follows the app                                                                                               
+00:09 +39 ~1: ... official Agent entry closing with unfinished tasks shows counts; cancel keeps it; both stop modes are sent                                                                           
+00:10 +39 ~1: ... official Agent entry closing with unfinished tasks shows counts; cancel keeps it; both stop modes are sent                                                                           
+00:11 +39 ~1: ... official Agent entry closing with unfinished tasks shows counts; cancel keeps it; both stop modes are sent                                                                           
+00:11 +40 ~1: ... 逐次确认弹层只显示工具名，取消与允许都有明确结果                                                                                                                                                             
+00:11 +41 ~1: ... 逐次确认弹层只显示工具名，取消与允许都有明确结果                                                                                                                                                             
+00:11 +42 ~1: ... 逐次确认弹层只显示工具名，取消与允许都有明确结果                                                                                                                                                             
+00:11 +43 ~1: ... reduced motion keeps indeterminate download progress static                                                                                                                          
+00:12 +43 ~1: ... reduced motion keeps indeterminate download progress static                                                                                                                          
+00:12 +44 ~1: ... reduced motion keeps indeterminate download progress static                                                                                                                          
+00:12 +45 ~1: ... chat file card derives the host-compatible refId and title                                                                                                                           
+00:12 +46 ~1: ... chat file card derives the host-compatible refId and title                                                                                                                           
+00:12 +47 ~1: ... official Agent entry an interrupted Agent with the switch off is really restarted by 重试; a still-desired failure only re-reads                                                       
+00:12 +48 ~1: ... download completion and failure are live regions                                                                                                                                     
+00:13 +48 ~1: ... download completion and failure are live regions                                                                                                                                     
+00:13 +49 ~1: ... download completion and failure are live regions                                                                                                                                     
+00:13 +50 ~1: ... download completion and failure are live regions                                                                                                                                     
+00:13 +51 ~1: ... download completion and failure are live regions                                                                                                                                     
+00:13 +52 ~1: ... downloads through A2, re-verifies before save, saves and shares through the platform channel                                                                                         
+00:13 +53 ~1: ... downloads through A2, re-verifies before save, saves and shares through the platform channel                                                                                         
+00:13 +54 ~1: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                           
+00:14 +54 ~1: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                           
+00:14 +55 ~1: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                           
+00:14 +56 ~1: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                           
+00:14 +57 ~1: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                           
+00:14 +58 ~1: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                           
+00:14 +59 ~1: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                           
+00:14 +60 ~1: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                           
+00:15 +60 ~1: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                           
+00:15 +61 ~1: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                           
+00:15 +62 ~1: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                           
+00:15 +63 ~1: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                           
+00:15 +64 ~1: ... shows real per-chunk progress, cancels with staging cleanup, retries                                                                                                                 
+00:15 +65 ~1: ... shows real per-chunk progress, cancels with staging cleanup, retries                                                                                                                 
+00:15 +66 ~1: ... shows real per-chunk progress, cancels with staging cleanup, retries                                                                                                                 
+00:16 +67 ~1: ... shows real per-chunk progress, cancels with staging cleanup, retries                                                                                                                 
+00:16 +68 ~1: ... shows real per-chunk progress, cancels with staging cleanup, retries                                                                                                                 
+00:16 +69 ~1: ... shows real per-chunk progress, cancels with staging cleanup, retries                                                                                                                 
+00:16 +70 ~1: ... without a host loader the surface is an honest unbound state                                                                                                                         
+00:16 +71 ~1: ... without a host loader the surface is an honest unbound state                                                                                                                         
+00:16 +72 ~1: ... without a host loader the surface is an honest unbound state                                                                                                                         
+00:17 +72 ~1: ... without a host loader the surface is an honest unbound state                                                                                                                         
+00:17 +73 ~1: ... without a host loader the surface is an honest unbound state                                                                                                                         
+00:17 +74 ~1: ... without a host loader the surface is an honest unbound state                                                                                                                         
+00:17 +75 ~1: ... without a host loader the surface is an honest unbound state                                                                                                                         
+00:17 +76 ~1: ... G3a runtime material publish/revoke wiring real local material + binding sync: auto-open publishes, persona change and revocation withdraw through the runtime channel               
+00:17 +77 ~1: ... G3a runtime material publish/revoke wiring real local material + binding sync: auto-open publishes, persona change and revocation withdraw through the runtime channel               
+00:17 +78 ~1: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                    
+00:17 +79 ~1: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                    
+00:17 +80 ~1: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                    
+00:17 +81 ~1: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                    
+00:18 +81 ~1: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                    
+00:18 +82 ~1: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                    
+00:18 +83 ~1: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                    
+00:18 +84 ~1: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                    
+00:18 +85 ~1: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                    
+00:18 +86 ~1: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                    
+00:18 +87 ~1: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                    
+00:18 +88 ~1: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                    
+00:18 +89 ~1: ... shell wiring overlay is the root-stack top layer; system back goes to the controller first; returned page stays offstage; close removes it                                           
+00:19 +89 ~1: ... shell wiring overlay is the root-stack top layer; system back goes to the controller first; returned page stays offstage; close removes it                                           
+00:19 +90 ~1: ... shell wiring overlay is the root-stack top layer; system back goes to the controller first; returned page stays offstage; close removes it                                           
+00:19 +91 ~1: ... shell wiring overlay is the root-stack top layer; system back goes to the controller first; returned page stays offstage; close removes it                                           
+00:19 +92 ~1: ... offline verification keeps verified staging; save failure keeps the card ready                                                                                                       
+00:19 +93 ~1: ... offline verification keeps verified staging; save failure keeps the card ready                                                                                                       
+00:19 +94 ~1: ... offline verification keeps verified staging; save failure keeps the card ready                                                                                                       
+00:19 +95 ~1: ... offline verification keeps verified staging; save failure keeps the card ready                                                                                                       
+00:19 +96 ~1: ... offline verification keeps verified staging; save failure keeps the card ready                                                                                                       
+00:19 +97 ~1: ... hide / undo and revoke hide removes only the list row; undo restores it                                                                                                              
+00:19 +98 ~1: ... hide / undo and revoke hide removes only the list row; undo restores it                                                                                                              
+00:20 +98 ~1: ... hide / undo and revoke hide removes only the list row; undo restores it                                                                                                              
+00:20 +99 ~1: ... hide / undo and revoke hide removes only the list row; undo restores it                                                                                                              
+00:20 +100 ~1: ... revoked after download but before share: never shares, deletes staging, clears cache and refreshes                                                                                  
+00:20 +101 ~1: ... revoked after download but before share: never shares, deletes staging, clears cache and refreshes                                                                                  
+00:20 +102 ~1: ... revoked after download but before share: never shares, deletes staging, clears cache and refreshes                                                                                  
+00:20 +103 ~1: ... revoked after download but before share: never shares, deletes staging, clears cache and refreshes                                                                                  
+00:20 +104 ~1: ... revoked after download but before share: never shares, deletes staging, clears cache and refreshes                                                                                  
+00:20 +105 ~1: ... hide / undo and revoke revoke requires confirmation, uses expectedRevision and removes only that ref                                                                                
+00:21 +105 ~1: ... hide / undo and revoke revoke requires confirmation, uses expectedRevision and removes only that ref                                                                                
+00:21 +106 ~1: ... hide / undo and revoke revoke requires confirmation, uses expectedRevision and removes only that ref                                                                                
+00:21 +107 ~1: ... hide / undo and revoke revoke requires confirmation, uses expectedRevision and removes only that ref                                                                                
+00:21 +108 ~1: ... rate limiting, budget and internal failures stay distinct                                                                                                                           
+00:21 +109 ~1: ... rate limiting, budget and internal failures stay distinct                                                                                                                           
+00:21 +110 ~1: ... rate limiting, budget and internal failures stay distinct                                                                                                                           
+00:21 +111 ~1: ... rate limiting, budget and internal failures stay distinct                                                                                                                           
+00:21 +112 ~1: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                             
+00:21 +113 ~1: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                             
+00:21 +114 ~1: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                             
+00:21 +115 ~1: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                             
+00:21 +116 ~1: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                             
+00:21 +117 ~1: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                             
+00:21 +118 ~1: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                             
+00:21 +119 ~1: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                             
+00:21 +120 ~1: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                             
+00:21 +121 ~1: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                             
+00:21 +122 ~1: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                             
+00:21 +123 ~1: ... hide / undo and revoke message source jump leaves the route when opened; failure is honest                                                                                          
+00:21 +124 ~1: ... hide / undo and revoke message source jump leaves the route when opened; failure is honest                                                                                          
+00:21 +124 ~1: ... hide / undo and revoke unavailable source jump keeps the page and explains                                                                                                          
+00:22 +124 ~1: ... hide / undo and revoke unavailable source jump keeps the page and explains                                                                                                          
+00:22 +125 ~1: ... hide / undo and revoke unavailable source jump keeps the page and explains                                                                                                          
+00:22 +125 ~1: ... hide / undo and revoke load-more failure stays beside the list end at phone height                                                                                                  
+00:22 +126 ~1: ... hide / undo and revoke load-more failure stays beside the list end at phone height                                                                                                  
+00:22 +126 ~1: ... hide / undo and revoke attachment notices are live regions for screen readers                                                                                                       
+00:22 +127 ~1: ... bound write-back and G3b reuse a bound turn writes question+answer+artifact v1, records receipts/versions/ack and updates the mapping/sourceMap                                     
+00:23 +127 ~1: ... bound write-back and G3b reuse a bound turn writes question+answer+artifact v1, records receipts/versions/ack and updates the mapping/sourceMap                                     
+00:23 +128 ~1: ... round-trip, restart and single-checkpoint writes a full ledger round-trips and survives a restart                                                                                   
+00:23 +129 ~1: ... hide / undo and revoke reduced motion keeps thumbnail loading static                                                                                                                
+00:23 +130 ~1: ... hide / undo and revoke reduced motion keeps thumbnail loading static                                                                                                                
+00:23 +131 ~1: ... hide / undo and revoke reduced motion keeps thumbnail loading static                                                                                                                
+00:23 +132 ~1: ... hide / undo and revoke reduced motion keeps thumbnail loading static                                                                                                                
+00:23 +133 ~1: ... hide / undo and revoke reduced motion keeps thumbnail loading static                                                                                                                
+00:23 +134 ~1: ... hide / undo and revoke reduced motion keeps thumbnail loading static                                                                                                                
+00:23 +135 ~1: ... hide / undo and revoke reduced motion keeps thumbnail loading static                                                                                                                
+00:23 +136 ~1: ... hide / undo and revoke reduced motion keeps thumbnail loading static                                                                                                                
+00:23 +137 ~1: ... hide / undo and revoke reduced motion keeps thumbnail loading static                                                                                                                
+00:23 +138 ~1: ... hide / undo and revoke reduced motion keeps thumbnail loading static                                                                                                                
+00:23 +139 ~1: ... hide / undo and revoke reduced motion keeps thumbnail loading static                                                                                                                
+00:23 +140 ~1: ... replay, restart and ACK loss ACK lost after host commit: receipts are read back (per operation) and the turn is not resubmitted                                                     
+00:23 +141 ~1: ... strict fail-closed decode malformed receipts/outbox/approvals/identity fail closed                                                                                                  
+00:23 +142 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +143 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +144 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +145 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +146 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +147 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +148 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +149 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +150 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +151 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +152 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +153 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +154 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +155 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +156 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 1.0x                                                                                                                              
+00:23 +157 ~1: ... weekly-report scenario (two-page RTF v1 -> v2 table) seed + real RTF v1/v2 write-back: history carries real artifact id/version, re-prepare reuses and replays are free             
+00:23 +158 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 2.0x                                                                                                                              
+00:23 +159 ~1: ... U1 12-cell visual matrix attachments 360x844 dark 2.0x                                                                                                                              
+00:23 +159 ~1: ... U1 12-cell visual matrix attachments 360x844 light 1.0x                                                                                                                             
+00:23 +160 ~1: ... U1 12-cell visual matrix attachments 360x844 light 1.0x                                                                                                                             
+00:23 +160 ~1: ... U1 12-cell visual matrix attachments 360x844 light 2.0x                                                                                                                             
+00:23 +161 ~1: ... U1 12-cell visual matrix attachments 360x844 light 2.0x                                                                                                                             
+00:23 +161 ~1: ... U1 12-cell visual matrix attachments 390x844 dark 1.0x                                                                                                                              
+00:24 +161 ~1: ... U1 12-cell visual matrix attachments 390x844 dark 1.0x                                                                                                                              
+00:24 +162 ~1: ... U1 12-cell visual matrix attachments 390x844 dark 1.0x                                                                                                                              
+00:24 +162 ~1: ... U1 12-cell visual matrix attachments 390x844 dark 2.0x                                                                                                                              
+00:24 +163 ~1: ... U1 12-cell visual matrix attachments 390x844 dark 2.0x                                                                                                                              
+00:24 +163 ~1: ... U1 12-cell visual matrix attachments 390x844 light 1.0x                                                                                                                             
+00:24 +164 ~1: ... U1 12-cell visual matrix attachments 390x844 light 1.0x                                                                                                                             
+00:24 +164 ~1: ... U1 12-cell visual matrix attachments 390x844 light 2.0x                                                                                                                             
+00:24 +165 ~1: ... U1 12-cell visual matrix attachments 390x844 light 2.0x                                                                                                                             
+00:24 +165 ~1: ... U1 12-cell visual matrix attachments 1280x960 dark 1.0x                                                                                                                             
+00:24 +166 ~1: ... U1 12-cell visual matrix attachments 1280x960 dark 1.0x                                                                                                                             
+00:24 +166 ~1: ... U1 12-cell visual matrix attachments 1280x960 dark 2.0x                                                                                                                             
+00:24 +167 ~1: ... U1 12-cell visual matrix attachments 1280x960 dark 2.0x                                                                                                                             
+00:24 +167 ~1: ... U1 12-cell visual matrix attachments 1280x960 light 1.0x                                                                                                                            
+00:24 +168 ~1: ... U1 12-cell visual matrix attachments 1280x960 light 1.0x                                                                                                                            
+00:24 +168 ~1: ... U1 12-cell visual matrix attachments 1280x960 light 2.0x                                                                                                                            
+00:24 +169 ~1: ... U1 12-cell visual matrix attachments 1280x960 light 2.0x                                                                                                                            
+00:24 +169 ~1: 1 skipped test.                                                                                                                                                                         
+
+00:24 +169 ~1: All other tests passed!                                                                                                                                                                 

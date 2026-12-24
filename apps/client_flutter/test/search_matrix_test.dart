@@ -491,50 +491,51 @@ void main() {
     expect(find.textContaining('链接已复制'), findsWidgets);
   });
 
-  testWidgets('file hit opens its source conversation and stays honest on failure', (
-    tester,
-  ) async {
-    final recorder = Recorder()
-      ..outcome = SearchLoaded([file()], domain: SearchDomain.file);
-    final conversations = <String>[];
-    await pumpSearch(
-      tester,
-      recorder,
-      initialDomain: SearchDomain.file,
-      onOpenConversation: (id) async => conversations.add(id),
-    );
-    await submit(tester);
-    await tapKey(tester, const Key('search-act-att-1'));
-    await tester.pumpAndSettle();
-    // The protocol carries attachmentId + conversationId, so the reliable
-    // destination is the source conversation; the hit never pretends to
-    // locate a specific message/ref.
-    expect(conversations, ['conv-1']);
-    expect(find.byKey(const Key('search-action-notice')), findsNothing);
+  testWidgets(
+    'file hit opens its source conversation and stays honest on failure',
+    (tester) async {
+      final recorder = Recorder()
+        ..outcome = SearchLoaded([file()], domain: SearchDomain.file);
+      final conversations = <String>[];
+      await pumpSearch(
+        tester,
+        recorder,
+        initialDomain: SearchDomain.file,
+        onOpenConversation: (id) async => conversations.add(id),
+      );
+      await submit(tester);
+      await tapKey(tester, const Key('search-act-att-1'));
+      await tester.pumpAndSettle();
+      // The protocol carries attachmentId + conversationId, so the reliable
+      // destination is the source conversation; the hit never pretends to
+      // locate a specific message/ref.
+      expect(conversations, ['conv-1']);
+      expect(find.byKey(const Key('search-action-notice')), findsNothing);
 
-    // No conversation opener wired: stay on Search and explain.
-    await pumpSearch(tester, recorder, initialDomain: SearchDomain.file);
-    await submit(tester);
-    await tapKey(tester, const Key('search-act-att-1'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('search-action-notice')), findsOneWidget);
-    expect(find.textContaining('当前页面未连接会话打开入口'), findsOneWidget);
-    expect(find.textContaining('conv-1'), findsWidgets);
+      // No conversation opener wired: stay on Search and explain.
+      await pumpSearch(tester, recorder, initialDomain: SearchDomain.file);
+      await submit(tester);
+      await tapKey(tester, const Key('search-act-att-1'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('search-action-notice')), findsOneWidget);
+      expect(find.textContaining('当前页面未连接会话打开入口'), findsOneWidget);
+      expect(find.textContaining('conv-1'), findsWidgets);
 
-    // Conversation no longer visible: the callback throws, Search stays put.
-    await pumpSearch(
-      tester,
-      recorder,
-      initialDomain: SearchDomain.file,
-      onOpenConversation: (id) async => throw StateError('unavailable'),
-    );
-    await submit(tester);
-    await tapKey(tester, const Key('search-act-att-1'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('search-action-notice')), findsOneWidget);
-    expect(find.textContaining('无法打开文件「鲸落方案.pdf」的来源会话'), findsOneWidget);
-    expect(find.byKey(const Key('search-act-att-1')), findsOneWidget);
-  });
+      // Conversation no longer visible: the callback throws, Search stays put.
+      await pumpSearch(
+        tester,
+        recorder,
+        initialDomain: SearchDomain.file,
+        onOpenConversation: (id) async => throw StateError('unavailable'),
+      );
+      await submit(tester);
+      await tapKey(tester, const Key('search-act-att-1'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('search-action-notice')), findsOneWidget);
+      expect(find.textContaining('无法打开文件「鲸落方案.pdf」的来源会话'), findsOneWidget);
+      expect(find.byKey(const Key('search-act-att-1')), findsOneWidget);
+    },
+  );
 
   testWidgets('favorite without source and moment show honest source notices', (
     tester,
@@ -583,4 +584,88 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('当前页面未连接定位入口'), findsOneWidget);
   });
+
+  // U1: 200% text on a 360/390 phone must keep every action control reachable
+  // and must not overflow the grouped summary action row or the link hit
+  // action row.
+  for (final width in [360.0, 390.0]) {
+    testWidgets('summary and link hit action rows fit $width at 200% text', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final recorder = Recorder()
+        ..respond = (request) async => switch (request.type) {
+          'link' => SearchLoaded([
+            LinkHit(
+              conversationId: 'conv-1',
+              messageId: 'msg-link',
+              seq: 8,
+              senderId: 'acc-2',
+              url: 'https://example.com/jingyu',
+              domain: 'example.com',
+              snippet:
+                  '这是一段足够长的链接摘要，用来在窄屏和大字号下触发折叠，'
+                  '从而同时显示定位、复制链接与展开三个操作。',
+              sentAt: DateTime.utc(2026, 11, 14),
+              mode: SearchHitMode.scan,
+            ),
+          ], domain: SearchDomain.link),
+          _ => const SearchLoaded(<SearchHit>[]),
+        };
+      await pumpSearch(tester, recorder, initialDomain: SearchDomain.all);
+      await tester.binding.setSurfaceSize(Size(width, 7000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpAndSettle();
+      await submit(tester);
+
+      final summary = find.byKey(const Key('search-summary-message'));
+      expect(summary, findsOneWidget);
+      for (final value in SearchDomain.searchable) {
+        expect(
+          find.byKey(Key('search-summary-open-${value.wire}')),
+          findsOneWidget,
+        );
+      }
+      final summaryException = tester.takeException();
+      final summaryWidth = tester.getSize(summary).width;
+      // The honest status block must keep at least half the card width at
+      // large text instead of being crushed beside the full-label button.
+      final summaryTextWidth = tester
+          .getSize(
+            find.descendant(of: summary, matching: find.byType(Column)).first,
+          )
+          .width;
+
+      await domain(tester, SearchDomain.link);
+      await submit(tester);
+      const hitKey = 'msg-link|https://example.com/jingyu';
+      final hitException = tester.takeException();
+      final hitReachable = <String, bool>{
+        for (final key in [
+          'search-act-$hitKey',
+          'search-link-copy-$hitKey',
+          'search-hit-expand-$hitKey',
+        ])
+          key: find.byKey(Key(key)).hitTestable().evaluate().isNotEmpty,
+      };
+
+      expect(
+        <String, Object?>{
+          'summary action row': summaryException,
+          'summary text width fraction': summaryTextWidth / summaryWidth,
+          'link hit action row': hitException,
+          ...hitReachable,
+        },
+        {
+          'summary action row': isNull,
+          'summary text width fraction': greaterThanOrEqualTo(0.5),
+          'link hit action row': isNull,
+          'search-act-$hitKey': isTrue,
+          'search-link-copy-$hitKey': isTrue,
+          'search-hit-expand-$hitKey': isTrue,
+        },
+      );
+    });
+  }
 }

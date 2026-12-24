@@ -1,0 +1,78 @@
+
+00:00 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_file_download_card_test.dart                 
+00:01 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_file_download_card_test.dart                 
+00:02 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_file_download_card_test.dart                 
+00:03 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_file_download_card_test.dart                 
+00:04 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_file_download_card_test.dart                 
+00:05 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/chat_file_download_card_test.dart                 
+00:05 +0: ... chat file card derives the host-compatible refId and title                                                                                                                               
+00:06 +0: ... chat file card derives the host-compatible refId and title                                                                                                                               
+00:07 +0: ... chat file card derives the host-compatible refId and title                                                                                                                               
+00:07 +1: ... disconnected file card explains why download is unavailable                                                                                                                              
+00:07 +2: ... disconnected file card explains why download is unavailable                                                                                                                              
+00:07 +3: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                               
+00:08 +3: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                               
+00:08 +4: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                               
+00:08 +5: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                               
+00:08 +6: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                               
+00:09 +6: ... list, states and preview renders rows with shared labels, download card and source actions                                                                                               
+00:09 +7: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                           
+00:09 +8: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                           
+00:09 +9: ... download verifies bytes, then save and share work                                                                                                                                        
+00:09 +10: ... download verifies bytes, then save and share work                                                                                                                                       
+00:09 +11: ... download verifies bytes, then save and share work                                                                                                                                       
+00:10 +11: ... download verifies bytes, then save and share work                                                                                                                                       
+00:10 +12: ... download verifies bytes, then save and share work                                                                                                                                       
+00:10 +13: ... download verifies bytes, then save and share work                                                                                                                                       
+00:10 +14: ... system notification denial is visible and clears when granted                                                                                                                           
+00:10 +15: ... list, states and preview image preview failure is honest and retryable                                                                                                                  
+00:10 +16: ... shows real per-chunk progress, cancels with staging cleanup, retries                                                                                                                    
+00:11 +16: ... shows real per-chunk progress, cancels with staging cleanup, retries                                                                                                                    
+00:11 +17: ... shows real per-chunk progress, cancels with staging cleanup, retries                                                                                                                    
+00:12 +17: ... shows real per-chunk progress, cancels with staging cleanup, retries                                                                                                                    
+00:12 +18: ... filters and pagination source chip, valid/invalid conversation filter and clear filters                                                                                                 
+00:12 +19: ... revoked source shows an honest placeholder and offers retry                                                                                                                             
+00:12 +20: ... revoked source shows an honest placeholder and offers retry                                                                                                                             
+00:12 +21: ... filters and pagination load-more failure keeps rows and can retry the same cursor                                                                                                       
+00:12 +22: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                       
+00:13 +22: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                       
+00:13 +23: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                       
+00:13 +24: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                       
+00:13 +25: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                       
+00:14 +25: ... stale staging is deleted on a changed source; revoked denies save                                                                                                                       
+00:14 +26: ... hide / undo and revoke revoke requires confirmation, uses expectedRevision and removes only that ref                                                                                    
+00:14 +27: ... offline verification keeps verified staging; save failure keeps the card ready                                                                                                          
+00:14 +28: ... offline verification keeps verified staging; save failure keeps the card ready                                                                                                          
+00:15 +28: ... offline verification keeps verified staging; save failure keeps the card ready                                                                                                          
+00:15 +29: ... hide / undo and revoke message source jump leaves the route when opened; failure is honest                                                                                              
+00:15 +30: ... revoked after download but before share: never shares, deletes staging, clears cache and refreshes                                                                                      
+00:15 +31: ... revoked after download but before share: never shares, deletes staging, clears cache and refreshes                                                                                      
+00:15 +32: ... revoked after download but before share: never shares, deletes staging, clears cache and refreshes                                                                                      
+00:15 +33: ... hide / undo and revoke attachment notices are live regions for screen readers                                                                                                           
+00:15 +34: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                                 
+00:16 +34: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                                 
+00:16 +35: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                                 
+00:16 +36: ... picker-return re-check sees revocation: save aborts before copy and reports unavailable                                                                                                 
+00:16 +37: ... U1 12-cell visual matrix attachments 360x844 light 1.0x                                                                                                                                 
+00:16 +38: ... U1 12-cell visual matrix attachments 360x844 light 1.0x                                                                                                                                 
+00:16 +38: ... U1 12-cell visual matrix attachments 360x844 light 2.0x                                                                                                                                 
+00:16 +39: ... U1 12-cell visual matrix attachments 360x844 light 2.0x                                                                                                                                 
+00:16 +39: ... U1 12-cell visual matrix attachments 390x844 dark 1.0x                                                                                                                                  
+00:17 +39: ... U1 12-cell visual matrix attachments 390x844 dark 1.0x                                                                                                                                  
+00:17 +40: ... U1 12-cell visual matrix attachments 390x844 dark 1.0x                                                                                                                                  
+00:17 +40: ... U1 12-cell visual matrix attachments 390x844 dark 2.0x                                                                                                                                  
+00:17 +41: ... U1 12-cell visual matrix attachments 390x844 dark 2.0x                                                                                                                                  
+00:17 +41: ... U1 12-cell visual matrix attachments 390x844 light 1.0x                                                                                                                                 
+00:17 +42: ... U1 12-cell visual matrix attachments 390x844 light 1.0x                                                                                                                                 
+00:17 +42: ... U1 12-cell visual matrix attachments 390x844 light 2.0x                                                                                                                                 
+00:17 +43: ... U1 12-cell visual matrix attachments 390x844 light 2.0x                                                                                                                                 
+00:17 +43: ... U1 12-cell visual matrix attachments 1280x960 dark 1.0x                                                                                                                                 
+00:17 +44: ... U1 12-cell visual matrix attachments 1280x960 dark 1.0x                                                                                                                                 
+00:17 +44: ... U1 12-cell visual matrix attachments 1280x960 dark 2.0x                                                                                                                                 
+00:17 +45: ... U1 12-cell visual matrix attachments 1280x960 dark 2.0x                                                                                                                                 
+00:17 +45: ... U1 12-cell visual matrix attachments 1280x960 light 1.0x                                                                                                                                
+00:17 +46: ... U1 12-cell visual matrix attachments 1280x960 light 1.0x                                                                                                                                
+00:17 +46: ... U1 12-cell visual matrix attachments 1280x960 light 2.0x                                                                                                                                
+00:17 +47: ... U1 12-cell visual matrix attachments 1280x960 light 2.0x                                                                                                                                
+00:18 +47: ... U1 12-cell visual matrix attachments 1280x960 light 2.0x                                                                                                                                
+00:18 +47: All tests passed!                                                                                                                                                                           

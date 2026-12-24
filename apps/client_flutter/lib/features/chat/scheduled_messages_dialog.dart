@@ -959,8 +959,11 @@ class _ScheduledMessagesScreenState extends State<ScheduledMessagesScreen> {
                         Text('发送时刻：${_formatLocal(_review!.at)}'),
                         Text('UTC：${_review!.at.toIso8601String()}'),
                         const Text('仅发送一次绝对时刻；不承诺本地重复、通知或送达。'),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
+                        // Large text on a phone must not overflow the review
+                        // actions: they wrap to a second line instead.
+                        Wrap(
+                          spacing: JySpace.xs,
+                          runSpacing: JySpace.xs,
                           children: [
                             TextButton(
                               key: const Key('schedule-review-cancel'),
@@ -1081,13 +1084,16 @@ class _ScheduledMessagesScreenState extends State<ScheduledMessagesScreen> {
                       const Divider(),
                       Row(
                         children: [
-                          Text(
-                            _tab == _PageTab.pending
-                                ? '本人待发送'
-                                : '历史 · ${_historyLabel(_historyStatus)}',
-                            style: Theme.of(context).textTheme.titleMedium,
+                          // Large text wraps the title instead of pushing the
+                          // refresh action out of the dialog.
+                          Expanded(
+                            child: Text(
+                              _tab == _PageTab.pending
+                                  ? '本人待发送'
+                                  : '历史 · ${_historyLabel(_historyStatus)}',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
                           ),
-                          const Spacer(),
                           IconButton(
                             key: const Key('schedule-list-refresh'),
                             tooltip: '重新读取',

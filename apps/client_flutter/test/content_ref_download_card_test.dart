@@ -3,30 +3,34 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:client_flutter/attachments/content_downloader.dart';
+import 'package:client_flutter/attachments/content_ref_view.dart';
+import 'package:client_flutter/features/attachments/content_ref_download_card.dart';
 import 'package:client_flutter/features/attachments/content_ref_file_actions.dart';
 import 'package:client_flutter/features/attachments/my_attachments_controller.dart';
 import 'package:client_flutter/features/attachments/my_attachments_screen.dart';
 import 'package:client_flutter/net/content_download_api.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/net/my_attachments_api.dart';
+import 'package:client_flutter/ui/ui.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-MyAttachmentItem _fileItem() => MyAttachmentItem.fromJson(<String, Object?>{
-  'refId': 'ref_row_01',
-  'sourceKind': 'message',
-  'sourceId': 'msg_row_1',
-  'slot': 'attachment',
-  'scopeId': 'conv_row_1',
-  'attachmentId': 'att_row_1',
-  'kind': 'file',
-  'mime': 'application/pdf',
-  'size': 8,
-  'revision': 1,
-  'contentVersion': 1,
-  'createdAt': '2026-12-21T01:00:00.000000Z',
-});
+MyAttachmentItem _fileItem({int size = 8}) =>
+    MyAttachmentItem.fromJson(<String, Object?>{
+      'refId': 'ref_row_01',
+      'sourceKind': 'message',
+      'sourceId': 'msg_row_1',
+      'slot': 'attachment',
+      'scopeId': 'conv_row_1',
+      'attachmentId': 'att_row_1',
+      'kind': 'file',
+      'mime': 'application/pdf',
+      'size': size,
+      'revision': 1,
+      'contentVersion': 1,
+      'createdAt': '2026-12-21T01:00:00.000000Z',
+    });
 
 String _hex(List<int> bytes) => sha256.convert(bytes).toString();
 
@@ -85,6 +89,18 @@ class _FakeSource implements ContentDownloadSource {
   }
 }
 
+class _PendingMetadataSource extends _FakeSource {
+  _PendingMetadataSource() : super(Uint8List.fromList(<int>[1, 2, 3, 4]));
+
+  final gate = Completer<ContentDownloadMetadata>();
+
+  @override
+  Future<ContentDownloadMetadata> readMetadata(
+    String refId, {
+    HostReadCancellation? cancellation,
+  }) => gate.future;
+}
+
 class _CardActions {
   final checks = <ContentRefFileCheck>[];
   ContentRefFileCheck checkResult = ContentRefFileCheck.ok;
@@ -109,12 +125,20 @@ class _CardActions {
     checks.add(result);
     // The verifier always sees the downloader's staged v<version>-<sha> file.
     expect(staged.isAbsolute, isTrue);
-    expect(RegExp(r'^v[1-9][0-9]*-[0-9a-f]{64}$').hasMatch(staged.uri.pathSegments.last), isTrue);
+    expect(
+      RegExp(r'^v[1-9][0-9]*-[0-9a-f]{64}$')
+          .hasMatch(staged.uri.pathSegments.last),
+      isTrue,
+    );
     return result;
   };
 
   ContentRefFileSaver get save =>
-      (view, staged, {Future<ContentRefFileCheck> Function()? verifyAfterPicker}) async {
+      (
+        view,
+        staged, {
+        Future<ContentRefFileCheck> Function()? verifyAfterPicker,
+      }) async {
         saveCalls++;
         if (verifyAfterPicker != null) {
           pickerRechecks++;
@@ -136,7 +160,8 @@ class _CardActions {
   ContentRefFileSharer get share => (view, staged) async {
     shareCalls++;
     shared.add(view.suggestedFileName);
-    return shareResult ?? ContentRefFileActionResult.shared(view.suggestedFileName);
+    return shareResult ??
+        ContentRefFileActionResult.shared(view.suggestedFileName);
   };
 }
 
@@ -146,15 +171,11 @@ MyAttachmentsController _controller(
 ) => MyAttachmentsController(
   deps: MyAttachmentsControllerDeps(
     readAccess: () => ContentRefAccess.ready,
-    loadPage: ({
-      required limit,
-      cursor,
-      sourceKind,
-      conversationId,
-    }) async => MyAttachmentsPage(
-      items: <MyAttachmentItem>[_fileItem()],
-      nextCursor: null,
-    ),
+    loadPage: ({required limit, cursor, sourceKind, conversationId}) async =>
+        MyAttachmentsPage(
+          items: <MyAttachmentItem>[_fileItem()],
+          nextCursor: null,
+        ),
     downloader: () => downloader,
     verify: actions.verify,
     save: actions.save,
@@ -220,10 +241,120 @@ void main() {
   ContentDownloader downloaderFor(_FakeSource source) =>
       ContentDownloader(root: root, source: source, accountId: 'acc_owner');
 
+  ContentRefView view({int size = 8}) =>
+      ContentRefView.fromItem(_fileItem(size: size));
+
+  testWidgets('reduced motion keeps indeterminate download progress static', (
+    tester,
+  ) async {
+    final source = _PendingMetadataSource();
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: ContentRefDownloadCard(
+            view: view(size: 0),
+            keyPrefix: 'file-ref_row_01',
+            downloader: downloaderFor(source),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.byType(JyBusyIndicator), findsOneWidget);
+    expect(find.byKey(const Key('file-ref_row_01-progress')), findsOneWidget);
+  });
+
+  testWidgets('disconnected file card explains why download is unavailable', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ContentRefDownloadCard(
+            view: view(),
+            keyPrefix: 'file-ref_row_01',
+            downloader: null,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('当前会话不可下载'), findsOneWidget);
+    final button = tester.widget<FilledButton>(
+      find.byKey(const Key('file-ref_row_01-download')),
+    );
+    expect(button.onPressed, isNotNull);
+    await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('file-ref_row_01-failure')), findsOneWidget);
+    expect(find.byKey(const Key('file-ref_row_01-retry')), findsOneWidget);
+  });
+
+  testWidgets('download completion and failure are live regions', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    Future<void> pumpCard(ContentDownloader downloader) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ContentRefDownloadCard(
+              key: ObjectKey(downloader),
+              view: view(),
+              keyPrefix: 'file-ref_row_01',
+              downloader: downloader,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    final source = _FakeSource(Uint8List.fromList(<int>[1, 2, 3, 4]));
+    await pumpCard(downloaderFor(source));
+    await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
+    await _waitFor(
+      tester,
+      () => _found(const Key('file-ref_row_01-downloaded')),
+      reason: 'download to complete',
+    );
+    expect(
+      tester.getSemantics(find.byKey(const Key('file-ref_row_01-downloaded'))),
+      isSemantics(isLiveRegion: true),
+    );
+
+    final revoked = _FakeSource(Uint8List.fromList(<int>[1, 2, 3, 4]))
+      ..metadataError = const ContentDownloadException(
+        ContentDownloadFailure.revoked,
+        'revoked',
+      );
+    await pumpCard(downloaderFor(revoked));
+    await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
+    await _waitFor(
+      tester,
+      () => _found(const Key('file-ref_row_01-failure')),
+      reason: 'revoked failure',
+    );
+    expect(
+      tester.getSemantics(find.byKey(const Key('file-ref_row_01-failure'))),
+      isSemantics(isLiveRegion: true),
+    );
+    semantics.dispose();
+  });
+
   testWidgets('download verifies bytes, then save and share work', (
     tester,
   ) async {
-    final source = _FakeSource(Uint8List.fromList(List<int>.generate(8, (i) => i + 1)));
+    final source = _FakeSource(
+      Uint8List.fromList(List<int>.generate(8, (i) => i + 1)),
+    );
     final actions = _CardActions();
     final downloader = downloaderFor(source);
     await _pump(tester, _controller(downloader, actions));
@@ -271,68 +402,75 @@ void main() {
     expect(await _exists(tester, staged), isTrue);
   });
 
-  testWidgets('shows real per-chunk progress, cancels with staging cleanup, retries', (
-    tester,
-  ) async {
-    final source = _FakeSource(Uint8List.fromList(List<int>.generate(8, (i) => i + 1)));
-    source.gates.addAll(<Completer<void>>[Completer<void>(), Completer<void>()]);
-    final actions = _CardActions();
-    final downloader = downloaderFor(source);
-    await _pump(tester, _controller(downloader, actions));
+  testWidgets(
+    'shows real per-chunk progress, cancels with staging cleanup, retries',
+    (tester) async {
+      final source = _FakeSource(
+        Uint8List.fromList(List<int>.generate(8, (i) => i + 1)),
+      );
+      source.gates.addAll(<Completer<void>>[
+        Completer<void>(),
+        Completer<void>(),
+      ]);
+      final actions = _CardActions();
+      final downloader = downloaderFor(source);
+      await _pump(tester, _controller(downloader, actions));
 
-    await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
-    await _waitFor(
-      tester,
-      () =>
-          _found(const Key('file-ref_row_01-progress')) &&
-          _textFound('正在下载 0 B / 8 B'),
-      reason: 'initial progress',
-    );
-    expect(find.byKey(const Key('file-ref_row_01-progress')), findsOneWidget);
-    expect(find.textContaining('正在下载 0 B / 8 B'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
+      await _waitFor(
+        tester,
+        () =>
+            _found(const Key('file-ref_row_01-progress')) &&
+            _textFound('正在下载 0 B / 8 B'),
+        reason: 'initial progress',
+      );
+      expect(find.byKey(const Key('file-ref_row_01-progress')), findsOneWidget);
+      expect(find.textContaining('正在下载 0 B / 8 B'), findsOneWidget);
 
-    source.gates[0].complete();
-    await _waitFor(
-      tester,
-      () => _textFound('正在下载 4 B / 8 B'),
-      reason: 'first chunk progress',
-    );
-    expect(find.textContaining('正在下载 4 B / 8 B'), findsOneWidget);
+      source.gates[0].complete();
+      await _waitFor(
+        tester,
+        () => _textFound('正在下载 4 B / 8 B'),
+        reason: 'first chunk progress',
+      );
+      expect(find.textContaining('正在下载 4 B / 8 B'), findsOneWidget);
 
-    final refDir = Directory(
-      '${root.path}${Platform.pathSeparator}acc_owner${Platform.pathSeparator}ref_row_01',
-    );
-    await tester.tap(find.byKey(const Key('file-ref_row_01-cancel')));
-    source.gates[1].complete();
-    await _waitFor(
-      tester,
-      () =>
-          _textFound('已取消下载') &&
-          !refDir.existsSync(),
-      reason: 'cancel cleanup',
-    );
-    expect(find.textContaining('已取消下载'), findsOneWidget);
-    expect(find.byKey(const Key('file-ref_row_01-download')), findsOneWidget);
-    // Cancellation removed the reference's staging directory.
-    expect(await tester.runAsync(refDir.exists), isFalse);
+      final refDir = Directory(
+        '${root.path}${Platform.pathSeparator}acc_owner${Platform.pathSeparator}ref_row_01',
+      );
+      await tester.tap(find.byKey(const Key('file-ref_row_01-cancel')));
+      source.gates[1].complete();
+      await _waitFor(
+        tester,
+        () => _textFound('已取消下载') && !refDir.existsSync(),
+        reason: 'cancel cleanup',
+      );
+      expect(find.textContaining('已取消下载'), findsOneWidget);
+      expect(find.byKey(const Key('file-ref_row_01-download')), findsOneWidget);
+      // Cancellation removed the reference's staging directory.
+      expect(await tester.runAsync(refDir.exists), isFalse);
 
-    // Retry after cleanup: a fresh download completes and can be saved.
-    source.gates.clear();
-    await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
-    await _waitFor(
-      tester,
-      () => _found(const Key('file-ref_row_01-downloaded')),
-      reason: 'retry download',
-    );
-    expect(find.byKey(const Key('file-ref_row_01-downloaded')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('file-ref_row_01-save')));
-    await _waitFor(
-      tester,
-      () => actions.saveCalls == 1 && _textFound('已保存'),
-      reason: 'save after retry',
-    );
-    expect(actions.saveCalls, 1);
-  });
+      // Retry after cleanup: a fresh download completes and can be saved.
+      source.gates.clear();
+      await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
+      await _waitFor(
+        tester,
+        () => _found(const Key('file-ref_row_01-downloaded')),
+        reason: 'retry download',
+      );
+      expect(
+        find.byKey(const Key('file-ref_row_01-downloaded')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('file-ref_row_01-save')));
+      await _waitFor(
+        tester,
+        () => actions.saveCalls == 1 && _textFound('已保存'),
+        reason: 'save after retry',
+      );
+      expect(actions.saveCalls, 1);
+    },
+  );
 
   testWidgets('revoked source shows an honest placeholder and offers retry', (
     tester,
@@ -369,167 +507,191 @@ void main() {
     expect(find.byKey(const Key('file-ref_row_01-downloaded')), findsOneWidget);
   });
 
-  testWidgets('stale staging is deleted on a changed source; revoked denies save', (
-    tester,
-  ) async {
-    final source = _FakeSource(Uint8List.fromList(List<int>.generate(8, (i) => i + 1)));
-    final actions = _CardActions();
-    final downloader = downloaderFor(source);
-    await _pump(tester, _controller(downloader, actions));
-    await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
-    await _waitFor(
-      tester,
-      () => _found(const Key('file-ref_row_01-downloaded')),
-      reason: 'initial download',
-    );
+  testWidgets(
+    'stale staging is deleted on a changed source; revoked denies save',
+    (tester) async {
+      final source = _FakeSource(
+        Uint8List.fromList(List<int>.generate(8, (i) => i + 1)),
+      );
+      final actions = _CardActions();
+      final downloader = downloaderFor(source);
+      await _pump(tester, _controller(downloader, actions));
+      await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
+      await _waitFor(
+        tester,
+        () => _found(const Key('file-ref_row_01-downloaded')),
+        reason: 'initial download',
+      );
 
-    final staged = File(
-      '${root.path}${Platform.pathSeparator}acc_owner${Platform.pathSeparator}ref_row_01${Platform.pathSeparator}v1-${_hex(source.bytes)}',
-    );
-    expect(await _exists(tester, staged), isTrue);
+      final staged = File(
+        '${root.path}${Platform.pathSeparator}acc_owner${Platform.pathSeparator}ref_row_01${Platform.pathSeparator}v1-${_hex(source.bytes)}',
+      );
+      expect(await _exists(tester, staged), isTrue);
 
-    actions.checkResult = ContentRefFileCheck.changed;
-    await tester.tap(find.byKey(const Key('file-ref_row_01-save')));
-    await _waitFor(
-      tester,
-      () => _textFound('来源内容已更新'),
-      reason: 'stale notice',
-    );
-    expect(actions.saveCalls, 0);
-    expect(await _exists(tester, staged), isFalse);
-    expect(find.textContaining('来源内容已更新'), findsOneWidget);
+      actions.checkResult = ContentRefFileCheck.changed;
+      await tester.tap(find.byKey(const Key('file-ref_row_01-save')));
+      await _waitFor(
+        tester,
+        () => _textFound('来源内容已更新'),
+        reason: 'stale notice',
+      );
+      expect(actions.saveCalls, 0);
+      expect(await _exists(tester, staged), isFalse);
+      expect(find.textContaining('来源内容已更新'), findsOneWidget);
 
-    // Re-download, then a revoked source cannot be shared either.
-    await tester.tap(find.byKey(const Key('file-ref_row_01-retry')));
-    await _waitFor(
-      tester,
-      () =>
-          _found(const Key('file-ref_row_01-downloaded')) &&
-          staged.existsSync(),
-      reason: 'fresh download',
-    );
-    expect(await _exists(tester, staged), isTrue);
-    actions.checkResult = ContentRefFileCheck.revoked;
-    await tester.tap(find.byKey(const Key('file-ref_row_01-share')));
-    await _waitFor(
-      tester,
-      () => _textFound('附件已不可用') && !staged.existsSync(),
-      reason: 'revoked share cleanup and refresh',
-    );
-    expect(actions.shareCalls, 0);
-    expect(await _exists(tester, staged), isFalse);
-    expect(find.textContaining('附件已不可用'), findsWidgets);
-    expect(find.byKey(const Key('file-ref_row_01-share')), findsNothing);
-  });
+      // Re-download, then a revoked source cannot be shared either.
+      await tester.tap(find.byKey(const Key('file-ref_row_01-retry')));
+      await _waitFor(
+        tester,
+        () =>
+            _found(const Key('file-ref_row_01-downloaded')) &&
+            staged.existsSync(),
+        reason: 'fresh download',
+      );
+      expect(await _exists(tester, staged), isTrue);
+      actions.checkResult = ContentRefFileCheck.revoked;
+      await tester.tap(find.byKey(const Key('file-ref_row_01-share')));
+      await _waitFor(
+        tester,
+        () => _textFound('附件已不可用') && !staged.existsSync(),
+        reason: 'revoked share cleanup and refresh',
+      );
+      expect(actions.shareCalls, 0);
+      expect(await _exists(tester, staged), isFalse);
+      expect(find.textContaining('附件已不可用'), findsWidgets);
+      expect(find.byKey(const Key('file-ref_row_01-share')), findsNothing);
+    },
+  );
 
-  testWidgets('offline verification keeps verified staging; save failure keeps the card ready', (
-    tester,
-  ) async {
-    final source = _FakeSource(Uint8List.fromList(List<int>.generate(8, (i) => i + 1)));
-    final actions = _CardActions();
-    await _pump(tester, _controller(downloaderFor(source), actions));
-    await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
-    await _waitFor(
-      tester,
-      () => _found(const Key('file-ref_row_01-downloaded')),
-      reason: 'download for offline checks',
-    );
+  testWidgets(
+    'offline verification keeps verified staging; save failure keeps the card ready',
+    (tester) async {
+      final source = _FakeSource(
+        Uint8List.fromList(List<int>.generate(8, (i) => i + 1)),
+      );
+      final actions = _CardActions();
+      await _pump(tester, _controller(downloaderFor(source), actions));
+      await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
+      await _waitFor(
+        tester,
+        () => _found(const Key('file-ref_row_01-downloaded')),
+        reason: 'download for offline checks',
+      );
 
-    actions.checkResult = ContentRefFileCheck.offline;
-    await tester.tap(find.byKey(const Key('file-ref_row_01-save')));
-    await _waitFor(
-      tester,
-      () => _textFound('当前离线或宿主暂不可用'),
-      reason: 'offline notice',
-    );
-    expect(actions.saveCalls, 0);
-    expect(find.textContaining('当前离线或宿主暂不可用'), findsOneWidget);
-    expect(find.byKey(const Key('file-ref_row_01-downloaded')), findsOneWidget);
+      actions.checkResult = ContentRefFileCheck.offline;
+      await tester.tap(find.byKey(const Key('file-ref_row_01-save')));
+      await _waitFor(
+        tester,
+        () => _textFound('当前离线或宿主暂不可用'),
+        reason: 'offline notice',
+      );
+      expect(actions.saveCalls, 0);
+      expect(find.textContaining('当前离线或宿主暂不可用'), findsOneWidget);
+      expect(
+        find.byKey(const Key('file-ref_row_01-downloaded')),
+        findsOneWidget,
+      );
 
-    actions.checkResult = ContentRefFileCheck.ok;
-    actions.saveResult = ContentRefFileActionResult.failed('保存失败，请重试');
-    await tester.tap(find.byKey(const Key('file-ref_row_01-save')));
-    await _waitFor(
-      tester,
-      () => actions.saveCalls == 1 && _textFound('保存失败，请重试'),
-      reason: 'save failure notice',
-    );
-    expect(actions.saveCalls, 1);
-    expect(find.text('保存失败，请重试'), findsOneWidget);
-    expect(find.byKey(const Key('file-ref_row_01-downloaded')), findsOneWidget);
-    expect(find.byKey(const Key('file-ref_row_01-share')), findsOneWidget);
-  });
+      actions.checkResult = ContentRefFileCheck.ok;
+      actions.saveResult = ContentRefFileActionResult.failed('保存失败，请重试');
+      await tester.tap(find.byKey(const Key('file-ref_row_01-save')));
+      await _waitFor(
+        tester,
+        () => actions.saveCalls == 1 && _textFound('保存失败，请重试'),
+        reason: 'save failure notice',
+      );
+      expect(actions.saveCalls, 1);
+      expect(find.text('保存失败，请重试'), findsOneWidget);
+      expect(
+        find.byKey(const Key('file-ref_row_01-downloaded')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('file-ref_row_01-share')), findsOneWidget);
+    },
+  );
 
-  testWidgets('revoked after download but before share: never shares, deletes staging, clears cache and refreshes', (
-    tester,
-  ) async {
-    final source = _FakeSource(Uint8List.fromList(List<int>.generate(8, (i) => i + 1)));
-    final actions = _CardActions();
-    await _pump(tester, _controller(downloaderFor(source), actions));
-    await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
-    await _waitFor(
-      tester,
-      () => _found(const Key('file-ref_row_01-downloaded')),
-      reason: 'download before revocation',
-    );
-    final staged = File(
-      '${root.path}${Platform.pathSeparator}acc_owner${Platform.pathSeparator}ref_row_01${Platform.pathSeparator}v1-${_hex(source.bytes)}',
-    );
-    expect(await _exists(tester, staged), isTrue);
+  testWidgets(
+    'revoked after download but before share: never shares, deletes staging, clears cache and refreshes',
+    (tester) async {
+      final source = _FakeSource(
+        Uint8List.fromList(List<int>.generate(8, (i) => i + 1)),
+      );
+      final actions = _CardActions();
+      await _pump(tester, _controller(downloaderFor(source), actions));
+      await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
+      await _waitFor(
+        tester,
+        () => _found(const Key('file-ref_row_01-downloaded')),
+        reason: 'download before revocation',
+      );
+      final staged = File(
+        '${root.path}${Platform.pathSeparator}acc_owner${Platform.pathSeparator}ref_row_01${Platform.pathSeparator}v1-${_hex(source.bytes)}',
+      );
+      expect(await _exists(tester, staged), isTrue);
 
-    actions.nextVerifyResult = ContentRefFileCheck.revoked;
-    await tester.tap(find.byKey(const Key('file-ref_row_01-share')));
-    await _waitFor(
-      tester,
-      () =>
-          actions.shareCalls == 0 &&
-          _textFound('附件已不可用') &&
-          !staged.existsSync(),
-      reason: 'revoked share refusal and cleanup',
-    );
-    expect(actions.shareCalls, 0);
-    expect(actions.shared, isEmpty);
-    expect(actions.checks.last, ContentRefFileCheck.revoked);
-    expect(await _exists(tester, staged), isFalse);
-    // The list row reports the honest unavailable state and refreshes; no
-    // stale download/share button remains after the reload settles.
-    await _waitFor(
-      tester,
-      () => !_found(const Key('file-ref_row_01-share')),
-      reason: 'reload after unavailable download',
-    );
-    expect(find.byKey(const Key('file-ref_row_01-downloaded')), findsNothing);
-  });
+      actions.nextVerifyResult = ContentRefFileCheck.revoked;
+      await tester.tap(find.byKey(const Key('file-ref_row_01-share')));
+      await _waitFor(
+        tester,
+        () =>
+            actions.shareCalls == 0 &&
+            _textFound('附件已不可用') &&
+            !staged.existsSync(),
+        reason: 'revoked share refusal and cleanup',
+      );
+      expect(actions.shareCalls, 0);
+      expect(actions.shared, isEmpty);
+      expect(actions.checks.last, ContentRefFileCheck.revoked);
+      expect(await _exists(tester, staged), isFalse);
+      // The list row reports the honest unavailable state and refreshes; no
+      // stale download/share button remains after the reload settles.
+      await _waitFor(
+        tester,
+        () => !_found(const Key('file-ref_row_01-share')),
+        reason: 'reload after unavailable download',
+      );
+      expect(find.byKey(const Key('file-ref_row_01-downloaded')), findsNothing);
+    },
+  );
 
-  testWidgets('picker-return re-check sees revocation: save aborts before copy and reports unavailable', (
-    tester,
-  ) async {
-    final source = _FakeSource(Uint8List.fromList(List<int>.generate(8, (i) => i + 1)));
-    final actions = _CardActions();
-    await _pump(tester, _controller(downloaderFor(source), actions));
-    await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
-    await _waitFor(
-      tester,
-      () => _found(const Key('file-ref_row_01-downloaded')),
-      reason: 'download before picker recheck',
-    );
+  testWidgets(
+    'picker-return re-check sees revocation: save aborts before copy and reports unavailable',
+    (tester) async {
+      final source = _FakeSource(
+        Uint8List.fromList(List<int>.generate(8, (i) => i + 1)),
+      );
+      final actions = _CardActions();
+      await _pump(tester, _controller(downloaderFor(source), actions));
+      await tester.tap(find.byKey(const Key('file-ref_row_01-download')));
+      await _waitFor(
+        tester,
+        () => _found(const Key('file-ref_row_01-downloaded')),
+        reason: 'download before picker recheck',
+      );
 
-    actions.verifyQueue.addAll(<ContentRefFileCheck>[
-      ContentRefFileCheck.ok,
-      ContentRefFileCheck.revoked,
-    ]);
-    await tester.tap(find.byKey(const Key('file-ref_row_01-save')));
-    await _waitFor(
-      tester,
-      () =>
-          actions.saveCalls == 1 &&
-          actions.pickerRechecks == 1 &&
-          _textFound('附件已不可用'),
-      reason: 'picker-return refusal',
-    );
-    expect(actions.saveCalls, 1);
-    expect(actions.pickerRechecks, 1);
-    expect(actions.checks, [ContentRefFileCheck.ok, ContentRefFileCheck.revoked]);
-    expect(actions.saved, isEmpty); // The saver refused after the picker returned.
-  });
+      actions.verifyQueue.addAll(<ContentRefFileCheck>[
+        ContentRefFileCheck.ok,
+        ContentRefFileCheck.revoked,
+      ]);
+      await tester.tap(find.byKey(const Key('file-ref_row_01-save')));
+      await _waitFor(
+        tester,
+        () =>
+            actions.saveCalls == 1 &&
+            actions.pickerRechecks == 1 &&
+            _textFound('附件已不可用'),
+        reason: 'picker-return refusal',
+      );
+      expect(actions.saveCalls, 1);
+      expect(actions.pickerRechecks, 1);
+      expect(actions.checks, [
+        ContentRefFileCheck.ok,
+        ContentRefFileCheck.revoked,
+      ]);
+      expect(
+        actions.saved,
+        isEmpty,
+      ); // The saver refused after the picker returned.
+    },
+  );
 }

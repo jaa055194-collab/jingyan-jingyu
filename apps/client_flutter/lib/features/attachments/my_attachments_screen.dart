@@ -288,7 +288,8 @@ class _MyAttachmentsScreenState extends State<MyAttachmentsScreen> {
               key: const Key('my-attachments-refresh'),
               tooltip: '刷新',
               icon: const Icon(Icons.refresh),
-              onPressed: controller.access == ContentRefAccess.ready &&
+              onPressed:
+                  controller.access == ContentRefAccess.ready &&
                       !controller.loading
                   ? () => controller.load()
                   : null,
@@ -324,10 +325,7 @@ class _MyAttachmentsScreenState extends State<MyAttachmentsScreen> {
     );
   }
 
-  List<Widget> _body(
-    BuildContext context,
-    MyAttachmentsController controller,
-  ) {
+  List<Widget> _body(BuildContext context, MyAttachmentsController controller) {
     switch (controller.access) {
       case ContentRefAccess.locked:
         return <Widget>[
@@ -375,10 +373,7 @@ class _MyAttachmentsScreenState extends State<MyAttachmentsScreen> {
         break;
     }
     return <Widget>[
-      _Filters(
-        controller: controller,
-        conversation: _conversation,
-      ),
+      _Filters(controller: controller, conversation: _conversation),
       if (controller.conversationError != null)
         Padding(
           padding: const EdgeInsets.only(top: JySpace.xs),
@@ -390,7 +385,8 @@ class _MyAttachmentsScreenState extends State<MyAttachmentsScreen> {
           ),
         ),
       const SizedBox(height: JySpace.md),
-      if (controller.notice != null) _NoticeBanner(controller: controller),
+      if (controller.notice != null && !controller.noticeAtLoadMore)
+        _NoticeBanner(controller: controller),
       if (controller.loading)
         const Padding(
           padding: EdgeInsets.symmetric(vertical: JySpace.x3),
@@ -451,6 +447,11 @@ class _MyAttachmentsScreenState extends State<MyAttachmentsScreen> {
             onOpenSource: () => _openSource(view),
           ),
         ],
+        if (controller.notice != null && controller.noticeAtLoadMore)
+          Padding(
+            padding: const EdgeInsets.only(top: JySpace.sm),
+            child: _NoticeBanner(controller: controller),
+          ),
         if (controller.hasMore) ...<Widget>[
           const SizedBox(height: JySpace.sm),
           Center(
@@ -482,9 +483,8 @@ class _Note extends StatelessWidget {
         Expanded(
           child: Text(
             message,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: palette.text3),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: palette.text3),
           ),
         ),
       ],
@@ -544,9 +544,8 @@ class _Filters extends StatelessWidget {
             const SizedBox(width: JySpace.sm),
             FilledButton.tonal(
               key: const Key('my-attachments-conversation-apply'),
-              onPressed: () => controller.applyConversationFilter(
-                conversation.text,
-              ),
+              onPressed: () =>
+                  controller.applyConversationFilter(conversation.text),
               child: const Text('应用'),
             ),
             if (controller.conversationId != null)
@@ -613,11 +612,15 @@ class _NoticeBanner extends StatelessWidget {
               ),
               const SizedBox(width: JySpace.sm),
               Expanded(
-                child: Text(
-                  notice ?? '',
-                  key: const Key('my-attachments-notice-text'),
-                  style: text.bodySmall?.copyWith(
-                    color: error ? palette.text1 : palette.text2,
+                child: Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: Text(
+                    notice ?? '',
+                    key: const Key('my-attachments-notice-text'),
+                    style: text.bodySmall?.copyWith(
+                      color: error ? palette.text1 : palette.text2,
+                    ),
                   ),
                 ),
               ),
@@ -763,7 +766,9 @@ class _AttachmentRow extends StatelessWidget {
                         ),
                         TextButton(
                           key: Key('my-attachment-$refId-revoke'),
-                          style: TextButton.styleFrom(foregroundColor: palette.danger),
+                          style: TextButton.styleFrom(
+                            foregroundColor: palette.danger,
+                          ),
                           onPressed: busy
                               ? null
                               : () => _confirmRevoke(context),
@@ -810,8 +815,7 @@ class _AttachmentRow extends StatelessWidget {
               '图片超过 8 MiB，不生成缩略图；可点「预览」或在来源中查看。',
             ContentRefThumbnailFailure.denied =>
               '媒体不可用或无权查看（来源可能已撤销）；可点「预览」重试。',
-            ContentRefThumbnailFailure.offline =>
-              '当前离线，缩略图暂不可用；联网后重试。',
+            ContentRefThumbnailFailure.offline => '当前离线，缩略图暂不可用；联网后重试。',
             ContentRefThumbnailFailure.oversizedImage =>
               '图片解码像素超过缩略图预算；可点「预览」或在来源中查看。',
             _ => '缩略图无法生成（${entry.message}）；可点「预览」重试。',
@@ -864,7 +868,8 @@ class _AttachmentRow extends StatelessWidget {
         ContentRefSourceKind.groupAlbum => '将删除来源群相册条目（需为上传者或群主）。',
         ContentRefSourceKind.moment => '将删除来源动态（仅作者）。',
         ContentRefSourceKind.generatedImage => '将撤销该生成图引用（仅所有者）；不会删除其他引用。',
-        ContentRefSourceKind.agentArtifact => '将删除你的 Agent 产物库条目（仅所有者）；附件字节保留给其他合法引用。',
+        ContentRefSourceKind.agentArtifact =>
+          '将删除你的 Agent 产物库条目（仅所有者）；附件字节保留给其他合法引用。',
       };
 }
 
@@ -972,9 +977,8 @@ class _ContentRefThumbnailState extends State<_ContentRefThumbnail> {
             const SizedBox(height: 2),
             Text(
               '重试',
-              style: Theme.of(
-                context,
-              ).textTheme.labelSmall?.copyWith(color: palette.text2),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: palette.text2),
             ),
           ],
         ),
@@ -986,7 +990,7 @@ class _ContentRefThumbnailState extends State<_ContentRefThumbnail> {
         context,
         SizedBox.square(
           dimension: 18,
-          child: CircularProgressIndicator(strokeWidth: 2, color: palette.text3),
+          child: JyBusyIndicator(label: '正在生成缩略图'),
         ),
         onTap: widget.onPreview,
       );
@@ -1149,7 +1153,9 @@ class _ContentRefImagePreviewScreenState
                                 StackTrace? _,
                               ) => Text(
                                 '图片无法显示（解码失败）',
-                                key: const Key('content-ref-preview-decode-error'),
+                                key: const Key(
+                                  'content-ref-preview-decode-error',
+                                ),
                                 style: text.bodyMedium?.copyWith(
                                   color: palette.text2,
                                 ),

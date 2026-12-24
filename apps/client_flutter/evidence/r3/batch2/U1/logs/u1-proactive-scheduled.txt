@@ -1,0 +1,201 @@
+
+00:00 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/owner_model_proactive_ui_test.dart                
+00:01 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/owner_model_proactive_ui_test.dart                
+00:02 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/owner_model_proactive_ui_test.dart                
+00:03 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/owner_model_proactive_ui_test.dart                
+00:04 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/owner_model_proactive_ui_test.dart                
+00:05 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/owner_model_proactive_ui_test.dart                
+00:06 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/owner_model_proactive_ui_test.dart                
+00:07 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/owner_model_proactive_ui_test.dart                
+00:08 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/owner_model_proactive_ui_test.dart                
+00:09 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/owner_model_proactive_ui_test.dart                
+00:10 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/owner_model_proactive_ui_test.dart                
+00:11 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/owner_model_proactive_ui_test.dart                
+00:11 +0: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:12 +0: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:13 +0: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:14 +0: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:15 +0: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:16 +0: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:17 +0: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:18 +0: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:19 +0: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:20 +0: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:21 +0: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:21 +1: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:22 +1: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:23 +1: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:24 +1: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:25 +1: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:26 +1: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:27 +1: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:28 +1: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:28 +2: ... per-AI opt-in requires review and explicit confirmation of the schedule                                                                                                                  
+00:28 +3: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:28 +4: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:29 +4: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:30 +4: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:30 +5: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:31 +5: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:32 +5: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:32 +6: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:32 +7: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:33 +7: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:34 +7: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:35 +7: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:35 +8: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:36 +8: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:36 +9: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                         
+00:36 +10: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                        
+00:37 +10: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                        
+00:37 +11: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                        
+00:37 +12: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                        
+00:38 +12: ... only explicit confirmation creates a plain text schedule and preserves the draft                                                                                                        
+00:38 +13: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:38 +14: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:39 +14: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:40 +14: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:41 +14: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:42 +14: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:42 +15: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:43 +15: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:43 +16: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:43 +17: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:44 +17: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:44 +18: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:45 +18: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:45 +19: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:45 +20: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:46 +20: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:46 +21: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:47 +21: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:47 +22: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:48 +22: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:49 +22: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:49 +23: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:50 +23: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:50 +24: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:50 +25: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:50 +26: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:51 +26: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:51 +27: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:51 +28: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:51 +29: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:52 +29: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:52 +30: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:52 +31: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:52 +32: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:52 +33: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:53 +33: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:53 +34: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:54 +34: ... 51 条待发：第二页翻到远期第 51 条并取消，历史独立                                                                                                                                                            
+00:54 +35: ... T3 逐 ID 展示下次计划、补发截止、待处理状态与跳过原因                                                                                                                                                          
+00:55 +35: ... T3 逐 ID 展示下次计划、补发截止、待处理状态与跳过原因                                                                                                                                                          
+00:55 +36: ... only a pending known ID can be cancelled after explicit confirmation                                                                                                                    
+00:55 +37: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 同微秒并列待发按 id 排序续页     
+00:56 +37: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 同微秒并列待发按 id 排序续页     
+00:57 +37: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 同微秒并列待发按 id 排序续页     
+00:57 +38: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 同微秒并列待发按 id 排序续页     
+00:57 +39: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 同微秒并列待发按 id 排序续页     
+00:57 +40: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 同微秒并列待发按 id 排序续页     
+00:57 +41: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 同微秒并列待发按 id 排序续页     
+00:57 +42: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+00:57 +43: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+00:57 +44: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+00:57 +45: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+00:58 +45: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+00:58 +46: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+00:58 +47: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+00:58 +48: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+00:58 +49: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+00:58 +50: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+00:58 +51: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+00:58 +52: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+00:59 +52: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:00 +52: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:00 +53: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:00 +54: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:00 +55: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:00 +56: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:00 +57: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:00 +58: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:00 +59: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:00 +60: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:00 +61: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:00 +62: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:00 +63: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:00 +64: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:01 +64: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:01 +65: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:02 +65: ... 51 条待发：第 2 页拿到远期第 51 条并取消，请求带 status/limit/cursor                                                                                                                                       
+01:02 +66: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:02 +66: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_ui_test.dart: direct and offline conversations cannot enter schedule flow
+Client refresh failed: HostRequestException
+#0      HostConnection._requestJson (package:client_flutter/net/host_connection.dart:511:7)
+<asynchronous suspension>
+#1      HostConnection.request (package:client_flutter/net/host_connection.dart:69:21)
+<asynchronous suspension>
+#2      ClientRuntime._performRefresh (package:client_flutter/app/runtime.dart:5046:22)
+<asynchronous suspension>
+#3      StackZoneSpecification._registerCallback.<anonymous closure> (package:stack_trace/src/stack_zone_specification.dart:114:42)
+<asynchronous suspension>
+#4      ClientRuntime.refreshConversations (package:client_flutter/app/runtime.dart:5781:5)
+<asynchronous suspension>
+#5      _AsyncCompleter.complete (dart:async/future_impl.dart:96:3)
+<asynchronous suspension>
+#6      main.<anonymous closure> (file:///C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_ui_test.dart:253:5)
+<asynchronous suspension>
+#7      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#8      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+<asynchronous suspension>
+#9      StackZoneSpecification._registerCallback.<anonymous closure> (package:stack_trace/src/stack_zone_specification.dart:114:42)
+<asynchronous suspension>
+
+
+01:02 +67: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:03 +67: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:03 +68: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:04 +68: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:04 +69: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:04 +70: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:05 +70: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:06 +70: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:06 +71: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:07 +71: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:07 +72: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:08 +72: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:09 +72: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:09 +73: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:10 +74: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:10 +75: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:11 +75: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:11 +76: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 50 条终态按状态独立筛选，互不影响待发页
+01:11 +77: ... schedule review and list title fit 390.0 at 200% text                                                                                                                                   
+01:11 +78: ... 异常回执：正在核对发送状态 + 自动回读一次 + 重新查询                                                                                                                                                           
+01:11 +79: ... 远期待发 + 50 条终态：待发页直接找到并取消目标项                                                                                                                                                             
+01:12 +79: ... 远期待发 + 50 条终态：待发页直接找到并取消目标项                                                                                                                                                             
+01:12 +80: ... 远期待发 + 50 条终态：待发页直接找到并取消目标项                                                                                                                                                             
+01:13 +80: ... 远期待发 + 50 条终态：待发页直接找到并取消目标项                                                                                                                                                             
+01:13 +81: ... 远期待发 + 50 条终态：待发页直接找到并取消目标项                                                                                                                                                             
+01:13 +81: ... 旧宿主：400 回退无筛选列表，本地筛选且保留范围提示                                                                                                                                                             
+01:14 +81: ... 旧宿主：400 回退无筛选列表，本地筛选且保留范围提示                                                                                                                                                             
+01:14 +82: ... 旧宿主：400 回退无筛选列表，本地筛选且保留范围提示                                                                                                                                                             
+01:14 +82: ... 旧宿主：返回的 50 条里没有待发，范围提示仍保留                                                                                                                                                               
+01:15 +82: ... 旧宿主：返回的 50 条里没有待发，范围提示仍保留                                                                                                                                                               
+01:15 +83: ... 旧宿主：返回的 50 条里没有待发，范围提示仍保留                                                                                                                                                               
+01:15 +83: ... 取消被拒 400：自动按 ID 回读 delivered 并移出待发                                                                                                                                                      
+01:16 +83: ... 取消被拒 400：自动按 ID 回读 delivered 并移出待发                                                                                                                                                      
+01:16 +84: ... 取消被拒 400：自动按 ID 回读 delivered 并移出待发                                                                                                                                                      
+01:16 +84: ... 取消回执异常且回读仍 pending：核对中可重新查询                                                                                                                                                             
+01:17 +84: ... 取消回执异常且回读仍 pending：核对中可重新查询                                                                                                                                                             
+01:17 +85: ... 取消回执异常且回读仍 pending：核对中可重新查询                                                                                                                                                             
+01:17 +85: ... 续页重复游标/重复记录：保留已加载并显示加载异常                                                                                                                                                                
+01:18 +85: ... 续页重复游标/重复记录：保留已加载并显示加载异常                                                                                                                                                                
+01:19 +85: ... 续页重复游标/重复记录：保留已加载并显示加载异常                                                                                                                                                                
+01:19 +86: ... 续页重复游标/重复记录：保留已加载并显示加载异常                                                                                                                                                                
+01:19 +86: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 切页签废弃在途页响应，迟到结果不覆盖新列表
+01:20 +86: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 切页签废弃在途页响应，迟到结果不覆盖新列表
+01:21 +86: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 切页签废弃在途页响应，迟到结果不覆盖新列表
+01:21 +87: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/scheduled_messages_m3_ui_test.dart: 切页签废弃在途页响应，迟到结果不覆盖新列表
+01:21 +87: All tests passed!                                                                                                                                                                           

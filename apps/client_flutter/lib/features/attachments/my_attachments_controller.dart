@@ -34,26 +34,27 @@ enum ContentRefOpenOutcome {
   unavailable,
 }
 
-typedef ContentRefPageLoader =
-    Future<MyAttachmentsPage> Function({
-      required int limit,
-      String? cursor,
-      ContentRefSourceKind? sourceKind,
-      String? conversationId,
-    });
-typedef ContentRefHideAction =
-    Future<void> Function(String refId, {required bool hidden});
-typedef ContentRefRevokeAction =
-    Future<MyAttachmentRevokeResult> Function(
-      String refId, {
-      required int expectedRevision,
-    });
-typedef ContentRefSourceOpener =
-    Future<ContentRefOpenOutcome> Function(ContentRefView view);
-typedef ContentRefImageReader =
-    Future<Uint8List> Function(ContentRefView view);
-typedef ContentRefAudioReader =
-    Future<ContentRefAudioPayload> Function(ContentRefView view);
+typedef ContentRefPageLoader = Future<MyAttachmentsPage> Function({
+  required int limit,
+  String? cursor,
+  ContentRefSourceKind? sourceKind,
+  String? conversationId,
+});
+typedef ContentRefHideAction = Future<void> Function(
+  String refId, {
+  required bool hidden,
+});
+typedef ContentRefRevokeAction = Future<MyAttachmentRevokeResult> Function(
+  String refId, {
+  required int expectedRevision,
+});
+typedef ContentRefSourceOpener = Future<ContentRefOpenOutcome> Function(
+  ContentRefView view,
+);
+typedef ContentRefImageReader = Future<Uint8List> Function(ContentRefView view);
+typedef ContentRefAudioReader = Future<ContentRefAudioPayload> Function(
+  ContentRefView view,
+);
 
 /// 控制器依赖。空能力表示对应入口未绑定（诚实显示不可用）。
 final class MyAttachmentsControllerDeps {
@@ -117,6 +118,7 @@ class MyAttachmentsController extends ChangeNotifier {
   String? _errorMessage;
   String? _notice;
   bool _noticeIsError = false;
+  bool _noticeAtLoadMore = false;
   MyAttachmentsUndo? _undo;
   bool _undoing = false;
   final Set<String> _busy = <String>{};
@@ -137,10 +139,10 @@ class MyAttachmentsController extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   String? get notice => _notice;
   bool get noticeIsError => _noticeIsError;
+  bool get noticeAtLoadMore => _noticeAtLoadMore;
   MyAttachmentsUndo? get undo => _undo;
   bool get undoing => _undoing;
-  bool get hasActiveFilters =>
-      _sourceKind != null || _conversationId != null;
+  bool get hasActiveFilters => _sourceKind != null || _conversationId != null;
 
   ContentRefThumbnailCache? get thumbnails => _deps.thumbnails;
   ContentDownloader? get downloader => _deps.downloader?.call();
@@ -193,7 +195,9 @@ class MyAttachmentsController extends ChangeNotifier {
       return;
     }
     notifyListeners();
-    if (previous != ContentRefAccess.ready && _loadedOnce == false && !_loading) {
+    if (previous != ContentRefAccess.ready &&
+        _loadedOnce == false &&
+        !_loading) {
       unawaited(load());
     }
   }
@@ -223,6 +227,7 @@ class MyAttachmentsController extends ChangeNotifier {
     _errorMessage = null;
     _notice = null;
     _noticeIsError = false;
+    _noticeAtLoadMore = false;
     _undo = null;
     _nextCursor = null;
     _items.clear();
@@ -271,6 +276,7 @@ class MyAttachmentsController extends ChangeNotifier {
     _loadingMore = true;
     _notice = null;
     _noticeIsError = false;
+    _noticeAtLoadMore = false;
     notifyListeners();
     try {
       final page = await loadPage(
@@ -291,14 +297,17 @@ class MyAttachmentsController extends ChangeNotifier {
       if (_disposed || epoch != _epoch) return;
       _notice = '加载更多失败：${_hostMessage(error.failure)}';
       _noticeIsError = true;
+      _noticeAtLoadMore = true;
     } on FormatException {
       if (_disposed || epoch != _epoch) return;
       _notice = '加载更多失败：分页响应无效；不会猜测后续内容。';
       _noticeIsError = true;
+      _noticeAtLoadMore = true;
     } catch (_) {
       if (_disposed || epoch != _epoch) return;
       _notice = '加载更多失败：读取失败或结果未确认。';
       _noticeIsError = true;
+      _noticeAtLoadMore = true;
     } finally {
       if (!_disposed && epoch == _epoch) {
         _loadingMore = false;
@@ -397,22 +406,26 @@ class MyAttachmentsController extends ChangeNotifier {
       _undo = MyAttachmentsUndo(view: view, index: index < 0 ? 0 : index);
       _notice = '已从「我的附件」隐藏。仅影响你的列表，不改来源、他人可见性、存储或配额。';
       _noticeIsError = false;
+      _noticeAtLoadMore = false;
       _deps.thumbnails?.evictRef(view.refId);
       return true;
     } on HostRequestException catch (error) {
       if (_disposed) return false;
       _notice = '隐藏失败：${_hostMessage(error.failure)}';
       _noticeIsError = true;
+      _noticeAtLoadMore = false;
       return false;
     } on FormatException {
       if (_disposed) return false;
       _notice = '隐藏响应无效，未确认已隐藏；请刷新后重试。';
       _noticeIsError = true;
+      _noticeAtLoadMore = false;
       return false;
     } catch (_) {
       if (_disposed) return false;
       _notice = '隐藏失败或结果未确认；不会猜测已隐藏。';
       _noticeIsError = true;
+      _noticeAtLoadMore = false;
       return false;
     } finally {
       _busy.remove(view.refId);
@@ -428,6 +441,7 @@ class MyAttachmentsController extends ChangeNotifier {
     if (action == null || _deps.readAccess() != ContentRefAccess.ready) {
       _notice = '当前会话不可恢复隐藏项，请稍后重试';
       _noticeIsError = true;
+      _noticeAtLoadMore = false;
       notifyListeners();
       return;
     }
@@ -441,6 +455,7 @@ class MyAttachmentsController extends ChangeNotifier {
       if (_disposed) return;
       _notice = '已恢复显示：${undo.view.title}';
       _noticeIsError = false;
+      _noticeAtLoadMore = false;
     } on HostRequestException catch (error) {
       if (_disposed) return;
       _undo = null;
@@ -448,6 +463,7 @@ class MyAttachmentsController extends ChangeNotifier {
       if (_disposed) return;
       _notice = '恢复失败：${_hostMessage(error.failure)}；已重新读取列表核对。';
       _noticeIsError = true;
+      _noticeAtLoadMore = false;
     } catch (_) {
       if (_disposed) return;
       _undo = null;
@@ -455,6 +471,7 @@ class MyAttachmentsController extends ChangeNotifier {
       if (_disposed) return;
       _notice = '恢复结果未确认；已重新读取列表核对。';
       _noticeIsError = true;
+      _noticeAtLoadMore = false;
     } finally {
       _undoing = false;
       if (!_disposed) notifyListeners();
@@ -484,6 +501,7 @@ class MyAttachmentsController extends ChangeNotifier {
           ? '已删除该来源条目；仅此引用失效，其他合法引用与文件字节不受影响。'
           : '已撤销该引用；仅此引用失效，其他合法引用不受影响。';
       _noticeIsError = false;
+      _noticeAtLoadMore = false;
       return true;
     } on HostRequestException catch (error) {
       if (_disposed) return false;
@@ -497,10 +515,7 @@ class MyAttachmentsController extends ChangeNotifier {
           code == FailureCode.forbidden ||
           code == FailureCode.unauthenticated) {
         _deps.thumbnails?.evictRef(view.refId);
-        await _refreshWithNotice(
-          '无权撤销或该引用已不可用；已清理对应缓存并重新读取列表核对。',
-          error: true,
-        );
+        await _refreshWithNotice('无权撤销或该引用已不可用；已清理对应缓存并重新读取列表核对。', error: true);
       } else {
         await _refreshWithNotice(
           '撤销结果未确认（${_hostMessage(error.failure)}）；已重新读取列表核对，请以列表为准。',
@@ -510,17 +525,11 @@ class MyAttachmentsController extends ChangeNotifier {
       return false;
     } on FormatException {
       if (_disposed) return false;
-      await _refreshWithNotice(
-        '撤销响应无效，结果未确认；已重新读取列表核对，请以列表为准。',
-        error: true,
-      );
+      await _refreshWithNotice('撤销响应无效，结果未确认；已重新读取列表核对，请以列表为准。', error: true);
       return false;
     } catch (_) {
       if (_disposed) return false;
-      await _refreshWithNotice(
-        '撤销结果未确认；已重新读取列表核对，请以列表为准。',
-        error: true,
-      );
+      await _refreshWithNotice('撤销结果未确认；已重新读取列表核对，请以列表为准。', error: true);
       return false;
     } finally {
       _busy.remove(view.refId);
@@ -534,10 +543,7 @@ class MyAttachmentsController extends ChangeNotifier {
     if (_disposed) return;
     _deps.thumbnails?.evictRef(view.refId);
     downloader?.cancel(view.refId);
-    await _refreshWithNotice(
-      '附件已不可用（可能已撤销或清理）；已清理对应缓存并重新读取列表核对。',
-      error: true,
-    );
+    await _refreshWithNotice('附件已不可用（可能已撤销或清理）；已清理对应缓存并重新读取列表核对。', error: true);
   }
 
   Future<void> _refreshWithNotice(String message, {required bool error}) async {
@@ -545,6 +551,7 @@ class MyAttachmentsController extends ChangeNotifier {
     if (_disposed) return;
     _notice = message;
     _noticeIsError = error;
+    _noticeAtLoadMore = false;
     notifyListeners();
   }
 
@@ -570,6 +577,7 @@ class MyAttachmentsController extends ChangeNotifier {
     if (_disposed) return;
     _notice = message;
     _noticeIsError = error;
+    _noticeAtLoadMore = false;
     notifyListeners();
   }
 
@@ -577,13 +585,16 @@ class MyAttachmentsController extends ChangeNotifier {
     if (_disposed || _notice == null) return;
     _notice = null;
     _noticeIsError = false;
+    _noticeAtLoadMore = false;
     notifyListeners();
   }
 
   /// 读取图片预览字节（受当前会话门控）。
   Future<Uint8List> readImagePreview(ContentRefView view) async {
     final reader = _deps.readImage;
-    if (_disposed || reader == null || _deps.readAccess() != ContentRefAccess.ready) {
+    if (_disposed ||
+        reader == null ||
+        _deps.readAccess() != ContentRefAccess.ready) {
       throw const ContentRefThumbnailFetchException(
         ContentRefThumbnailFailure.unavailable,
         '当前会话不可预览，请先登录、解锁并保持在线',
@@ -595,7 +606,9 @@ class MyAttachmentsController extends ChangeNotifier {
   /// 读取语音预览载荷（受当前会话门控）。
   Future<ContentRefAudioPayload> readAudioPreview(ContentRefView view) async {
     final reader = _deps.readAudio;
-    if (_disposed || reader == null || _deps.readAccess() != ContentRefAccess.ready) {
+    if (_disposed ||
+        reader == null ||
+        _deps.readAccess() != ContentRefAccess.ready) {
       throw const ContentRefPreviewUnsupported('当前会话不可预览语音，请先登录、解锁并保持在线');
     }
     return reader(view);
