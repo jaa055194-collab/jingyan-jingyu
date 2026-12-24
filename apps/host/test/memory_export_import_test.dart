@@ -28,7 +28,8 @@ import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:test/test.dart';
 
-Map<String, Object?> _object(Object? value) => (value as Map).cast<String, Object?>();
+Map<String, Object?> _object(Object? value) =>
+    (value as Map).cast<String, Object?>();
 
 List<Migration> _migrations() => [
   ...allMigrations,
@@ -63,23 +64,27 @@ Future<void> _seedOwnerAi(
        VALUES (?, ?, 'ai', 0, 0, NULL, 0, 0)''',
     [aiAccount, aiAccount],
   );
-  await db.execute('INSERT INTO ai_operator (ai_id, operator_id) VALUES (?, ?)', [
-    aiAccount,
-    owner,
-  ]);
+  await db.execute(
+    'INSERT INTO ai_operator (ai_id, operator_id) VALUES (?, ?)',
+    [aiAccount, owner],
+  );
   await db.execute('INSERT INTO ai_profile (id, account_id) VALUES (?, ?)', [
     profile,
     aiAccount,
   ]);
 }
 
-Future<void> _seedMessage(Database db, String id, String conversationId, int seq) =>
-    db.execute(
-      '''INSERT INTO messages
+Future<void> _seedMessage(
+  Database db,
+  String id,
+  String conversationId,
+  int seq,
+) => db.execute(
+  '''INSERT INTO messages
          (message_id, conversation_id, seq, sender_id, client_msg_id, kind, body, sent_at)
          VALUES (?, ?, ?, 'owner-src', ?, 'text', 'seed', '2026-01-01T00:00:00.000Z')''',
-      [id, conversationId, seq, 'seed-$seq'],
-    );
+  [id, conversationId, seq, 'seed-$seq'],
+);
 
 Future<void> _seedMemory(
   Database db,
@@ -253,7 +258,10 @@ void main() {
     expect(memories['excludedT2Count'], 1);
     final entries = (memories['memories']! as List)
         .cast<Map<String, Object?>>();
-    expect(entries.map((entry) => entry['memoryId']), ['mem-private', 'mem-group']);
+    expect(entries.map((entry) => entry['memoryId']), [
+      'mem-private',
+      'mem-group',
+    ]);
     final private = entries.first;
     expect(private['memoryId'], 'mem-private');
     expect(private['tier'], 'T0');
@@ -308,7 +316,7 @@ void main() {
     expect(preflight['includedDomains'], ['memories']);
   });
 
-  test('干净宿主导入：重映射引用、重加密、重开读回；缺省来源消息引用被裁剪', () async {
+  test('干净宿主导入：重映射引用、重加密、重开读回；来源链接只按本批次写入映射重建', () async {
     final bundle = await exportMemories();
     await _seedHuman(dstDb, 'owner-dst');
     await _seedOwnerAi(
@@ -317,7 +325,9 @@ void main() {
       aiAccount: 'ai-dst',
       profile: 'profile-dst',
     );
-    // 目标宿主上已存在被导入的聊天消息（C1 聊天导入保留原 messageId）。
+    // 目标宿主上已存在同 ID 消息（例如别的批次导入过）：E1 PR2 起，记忆来源链接
+    // 只能由**本批次实际写入**的消息映射重建，不能因目标库存在同 ID 消息就自动
+    // 关联；包内没有会话/消息，因此这些来源都应记为「来源缺失」。
     await _seedMessage(dstDb, 'm-src-1', 'room-src', 1);
 
     final sink = SqliteImportSink(database: dstDb, cipher: dstCipher);
@@ -344,6 +354,10 @@ void main() {
     expect(report.importedMemories, 2);
     expect(report.importedPersona, 0);
     expect(report.importedConversations, 0);
+    // mem-private 引用 m-src-1；mem-group 引用 m-missing 与 m-src-1：本批次没有
+    // 写入任何消息，三条来源都按「来源缺失」计数，不会误挂目标端同 ID 旧消息。
+    expect(report.memorySourceMissing, 3);
+    expect(report.memoryWatermarkHits, 0);
 
     Future<void> verifyImported() async {
       final rows = await dstDb.query(
@@ -400,17 +414,9 @@ void main() {
       final links = await dstDb.query(
         'SELECT memory_id, source_message_id FROM memory_source_messages ORDER BY memory_id, source_message_id',
       );
-      expect(
-        links
-            .map((row) => '${row['memory_id']}:${row['source_message_id']}')
-            .toList(),
-        ['mem-group:m-src-1', 'mem-private:m-src-1'],
-      );
+      expect(links, isEmpty, reason: '本批次没有写入消息：不得按目标库存在同 ID 消息建立来源链接');
       // T2 与别人的记忆都不应出现。
-      expect(
-        rows.any((row) => row['tier'] == 't2'),
-        isFalse,
-      );
+      expect(rows.any((row) => row['tier'] == 't2'), isFalse);
       expect(byId.containsKey('mem-t2'), isFalse);
       expect(byId.containsKey('mem-other'), isFalse);
     }
@@ -484,10 +490,7 @@ void main() {
     });
     final files = {
       ...bundle.files,
-      'memories.json': jsonEncode({
-        'memories': entries,
-        'excludedT2Count': 1,
-      }),
+      'memories.json': jsonEncode({'memories': entries, 'excludedT2Count': 1}),
     };
     final multi = _resign(bundle, files);
     final sink = SqliteImportSink(database: dstDb, cipher: dstCipher);
@@ -498,9 +501,9 @@ void main() {
     )).value;
     expect(preflight['importable'], isFalse);
     expect(
-      (preflight['blockers']! as List)
-          .cast<Map<String, Object?>>()
-          .map((blocker) => '${blocker['domain']}:${blocker['code']}'),
+      (preflight['blockers']! as List).cast<Map<String, Object?>>().map(
+        (blocker) => '${blocker['domain']}:${blocker['code']}',
+      ),
       contains('memories:multipleSourceAiProfiles'),
     );
     final result = await ImportService().import(
@@ -553,9 +556,13 @@ void main() {
       'SELECT id, owning_operator_id FROM encrypted_memory ORDER BY owning_operator_id, id',
     );
     expect(rows, hasLength(3));
-    final others = rows.where((row) => row['owning_operator_id'] == 'someone-else').toList();
+    final others = rows
+        .where((row) => row['owning_operator_id'] == 'someone-else')
+        .toList();
     expect(others.single['id'], 'mem-private');
-    final imported = rows.where((row) => row['owning_operator_id'] == 'owner-dst').toList();
+    final imported = rows
+        .where((row) => row['owning_operator_id'] == 'owner-dst')
+        .toList();
     expect(imported, hasLength(2));
     expect(imported.map((row) => row['id']), isNot(contains('mem-private')));
   });

@@ -65,6 +65,9 @@ class SqliteImportSink implements ImportSink, ImportTargetProbe {
     }
   }
 
+  /// v2 发布事务回滚后，删除本次已写入的 blob 字节（避免孤儿文件）。
+  Future<void> discardWrittenBlobs() => _deleteWrittenBlobs();
+
   Tx? _tx;
   Completer<bool>? _release;
   Future<void>? _transaction;
@@ -194,6 +197,25 @@ WHERE o.operator_id = ?''';
     );
   }
 
+  /// R3/E1 PR2：v2 批次显式指定目标 AI profile 时，仍按与 v1 相同的自有/有效
+  /// 规则复核（profile 属于本 owner、AI 账号有效、owner 有效），不接受任意 id。
+  Future<({String id, String aiAccountId})> _explicitOwnedAiProfile(
+    Tx tx,
+    String ownerAccountId,
+    String targetProfileId,
+  ) async {
+    final rows = await tx.query('$_ownedAiProfilesSql AND p.id = ?', [
+      ownerAccountId,
+      targetProfileId,
+    ]);
+    if (rows.length != 1) throw const ImportRejected('targetAiProfile');
+    final row = rows.single;
+    return (
+      id: row['profile_id']! as String,
+      aiAccountId: row['ai_account_id']! as String,
+    );
+  }
+
   /// 账户引用重建：源 owner / 源 AI 账户 → 目标 owner / 目标 AI 账户；
   /// 其它账户若在目标存在则保留，否则返回 null（调用方决定归并/置空）。
   Future<String?> _resolveMemoryAccount(
@@ -242,9 +264,27 @@ WHERE o.operator_id = ?''';
     // ImportService 在 begin() 之后调用本方法：必须走当前导入事务的 Tx，
     // 不能再经 _database 排队（事务未提交前会与串行队列互等）。owner 已有
     // 任意人格卡即按冲突跳过（不覆盖，也不因目标有多个 AI profile 误删已有卡）。
-    final rows = await _active.query(
+    return hasAnyPersonaCard(_active, ownerAccountId);
+  }
+
+  /// 是否存在该 owner 的任意人格卡（v1/v2 共用）。
+  Future<bool> hasAnyPersonaCard(Tx tx, String ownerAccountId) async {
+    final rows = await tx.query(
       'SELECT 1 FROM persona_cards WHERE owner_id = ? LIMIT 1',
       [ownerAccountId],
+    );
+    return rows.isNotEmpty;
+  }
+
+  /// 是否存在该 owner 的某个目标 AI profile 的人格卡（v2 按 profile 冲突判定）。
+  Future<bool> hasPersonaCardFor(
+    Tx tx,
+    String ownerAccountId,
+    String targetProfileId,
+  ) async {
+    final rows = await tx.query(
+      'SELECT 1 FROM persona_cards WHERE owner_id = ? AND ai_profile_id = ? LIMIT 1',
+      [ownerAccountId, targetProfileId],
     );
     return rows.isNotEmpty;
   }
@@ -269,21 +309,34 @@ WHERE o.operator_id = ?''';
     final rawCard = rawList.single;
     if (rawCard is! Map) throw const ImportRejected('personaCard');
     final card = rawCard.cast<String, Object?>();
-    final layers = _validatePersonaLayers(card['layers']);
-    final locked = card['locked'] == true;
-
     final tx = _active;
     final profile = await _singleOwnedAiProfile(tx, ownerAccountId);
+    await writePersonaCard(tx, ownerAccountId, profile.id, card);
+  }
+
+  /// 把一个规范人格卡写到指定目标 AI profile（v1 单 profile / v2 显式映射共用）。
+  ///
+  /// 新格式 `{aiProfileId, aiAccountId, version, locked, layers}`；按目标 AAD 重加密
+  /// 并以 version=1 写入 `persona_cards` + 一条 `initialize` 人格历史。
+  /// 调用方负责冲突判定（目标 profile 已有卡时保留目标、不调用本方法）。
+  Future<void> writePersonaCard(
+    Tx tx,
+    String ownerAccountId,
+    String targetProfileId,
+    Map<String, Object?> card,
+  ) async {
+    final layers = _validatePersonaLayers(card['layers']);
+    final locked = card['locked'] == true;
     final existing = await tx.query(
-      'SELECT 1 FROM persona_cards WHERE owner_id = ? LIMIT 1',
-      [ownerAccountId],
+      'SELECT 1 FROM persona_cards WHERE owner_id = ? AND ai_profile_id = ? LIMIT 1',
+      [ownerAccountId, targetProfileId],
     );
     if (existing.isNotEmpty) throw const ImportRejected('personaExists');
 
     const version = 1;
     String seal(String field, Object? value) => _cipher.encrypt(
       jsonEncode(value),
-      aad: jsonEncode([ownerAccountId, profile.id, version, field]),
+      aad: jsonEncode([ownerAccountId, targetProfileId, version, field]),
     );
     await tx.execute(
       '''INSERT INTO persona_cards
@@ -291,7 +344,7 @@ WHERE o.operator_id = ?''';
          VALUES (?, ?, ?, ?, ?)''',
       [
         ownerAccountId,
-        profile.id,
+        targetProfileId,
         version,
         locked ? 1 : 0,
         seal('card', layers),
@@ -313,7 +366,7 @@ WHERE o.operator_id = ?''';
       [
         _personaChangeId(),
         ownerAccountId,
-        profile.id,
+        targetProfileId,
         version,
         ownerAccountId,
         clock.now().toUtc().toIso8601String(),
@@ -348,11 +401,12 @@ WHERE o.operator_id = ?''';
   }
 
   @override
-  Future<bool> hasConversation(
-    String ownerAccountId,
-    String conversationId,
-  ) async {
-    final rows = await _active.query(
+  Future<bool> hasConversation(String ownerAccountId, String conversationId) =>
+      conversationExists(_active, conversationId);
+
+  /// 目标库是否已占用该会话 id（群聊或私聊；v1/v2 共用）。
+  Future<bool> conversationExists(Tx tx, String conversationId) async {
+    final rows = await tx.query(
       'SELECT 1 FROM social_conversations WHERE id = ? '
       'UNION SELECT 1 FROM direct_conversations WHERE id = ?',
       [conversationId, conversationId],
@@ -371,8 +425,10 @@ WHERE o.operator_id = ?''';
   ///
   /// The watermark tables are optional in reduced migration sets, so their
   /// absence degrades to the old behaviour.
-  Future<Set<String>> _tombstonedMessageIds(List<String> messageIds) async {
-    final tx = _active;
+  Future<Set<String>> _tombstonedMessageIds(
+    Tx tx,
+    List<String> messageIds,
+  ) async {
     if (messageIds.isEmpty) return const <String>{};
     final present = await tx.query(
       "SELECT 1 FROM sqlite_master WHERE type='table' "
@@ -400,11 +456,26 @@ WHERE o.operator_id = ?''';
   Future<ImportConversationResult> putConversation(
     String ownerAccountId,
     String conversationId,
-    List<ExportMessage> messages,
-  ) async {
-    final tx = _active;
+    List<ExportMessage> messages, {
+    String Function(String sourceMessageId)? messageIdFor,
+  }) => writeConversation(
+    _active,
+    ownerAccountId,
+    conversationId,
+    messages,
+    messageIdFor: messageIdFor,
+  );
+
+  /// 在给定事务内写入一个会话与消息（v1/v2 共用；v2 由批次发布事务直接调用）。
+  Future<ImportConversationResult> writeConversation(
+    Tx tx,
+    String ownerAccountId,
+    String conversationId,
+    List<ExportMessage> messages, {
+    String Function(String sourceMessageId)? messageIdFor,
+  }) async {
     _validateId(conversationId);
-    final tombstoned = await _tombstonedMessageIds([
+    final tombstoned = await _tombstonedMessageIds(tx, [
       for (final message in messages) message.messageId,
     ]);
     final now = clock.now().toUtc();
@@ -440,6 +511,7 @@ WHERE o.operator_id = ?''';
     );
     var seq = 0;
     var written = 0;
+    final messageIdMap = <String, String>{};
     for (final message in retained) {
       _validateId(message.messageId);
       _validateId(message.senderId);
@@ -454,9 +526,13 @@ WHERE o.operator_id = ?''';
       } catch (_) {
         throw const ImportRejected('body');
       }
+      // 原始 ID 已先通过删除水位复验；只有保留消息才在这里分配目标 ID。
+      final targetMessageId =
+          messageIdFor?.call(message.messageId) ?? message.messageId;
+      _validateId(targetMessageId);
       final sealed = _cipher.encrypt(
         encoded,
-        aad: 'messages:body:${message.messageId}',
+        aad: 'messages:body:$targetMessageId',
       );
       seq += 1;
       final clientMsgId = 'imported-$seq';
@@ -467,7 +543,7 @@ WHERE o.operator_id = ?''';
             body, sent_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
         [
-          message.messageId,
+          targetMessageId,
           conversationId,
           seq,
           message.senderId,
@@ -477,6 +553,7 @@ WHERE o.operator_id = ?''';
           message.sentAt.toUtc().toIso8601String(),
         ],
       );
+      messageIdMap[message.messageId] = targetMessageId;
       written++;
     }
     await tx.execute(
@@ -487,32 +564,58 @@ WHERE o.operator_id = ?''';
     return ImportConversationResult(
       written: written,
       skipped: messages.length - written,
+      messageIdMap: messageIdMap,
+      tombstonedSourceIds: tombstoned,
     );
   }
 
   @override
   Future<int> putMemories(
     String ownerAccountId,
-    List<Map<String, Object?>> memories,
-  ) async {
+    List<Map<String, Object?>> memories, {
+    ImportMemoryLinkContext? linkContext,
+  }) => writeMemories(
+    _active,
+    ownerAccountId,
+    memories,
+    linkContext: linkContext,
+  );
+
+  /// 在给定事务内写入记忆（v1/v2 共用）。
+  ///
+  /// * v1（未传 [targetProfileId]）：沿用「目标账号唯一自有 AI profile」「单来源
+  ///   AI profile」规则。
+  /// * v2（[targetProfileId] 显式指定，来自冻结映射）：只写到一个目标 profile，
+  ///   调用方按来源 AI profile 分组，因此不再要求目标只有唯一 profile。
+  Future<int> writeMemories(
+    Tx tx,
+    String ownerAccountId,
+    List<Map<String, Object?>> memories, {
+    ImportMemoryLinkContext? linkContext,
+    String? targetProfileId,
+  }) async {
     if (memories.isEmpty) return 0;
-    final tx = _active;
-    final profile = await _singleOwnedAiProfile(tx, ownerAccountId);
+    final profile = targetProfileId == null
+        ? await _singleOwnedAiProfile(tx, ownerAccountId)
+        : await _explicitOwnedAiProfile(tx, ownerAccountId, targetProfileId);
 
     // 一个目标 AI profile 只能承接一个来源 AI profile 的记忆；多个来源在
     // scope 重映射后会合并语义（不同 AI 的记忆混在一起），必须整包拒绝。
-    final sourceProfiles = <String>{};
-    for (final memory in memories) {
-      final source = memory['aiProfileId'];
-      if (source is String && source.isNotEmpty) {
-        if (!_idPattern.hasMatch(source)) {
-          throw const ImportRejected('memoryProfile');
+    // v2 调用方已按来源分组，这里只对 v1 的「一次写入混合来源」拒绝。
+    if (targetProfileId == null) {
+      final sourceProfiles = <String>{};
+      for (final memory in memories) {
+        final source = memory['aiProfileId'];
+        if (source is String && source.isNotEmpty) {
+          if (!_idPattern.hasMatch(source)) {
+            throw const ImportRejected('memoryProfile');
+          }
+          sourceProfiles.add(source);
         }
-        sourceProfiles.add(source);
       }
-    }
-    if (sourceProfiles.length > 1) {
-      throw const ImportRejected('memoryProfiles');
+      if (sourceProfiles.length > 1) {
+        throw const ImportRejected('memoryProfiles');
+      }
     }
 
     var imported = 0;
@@ -691,39 +794,59 @@ WHERE o.operator_id = ?''';
         ],
       );
 
-      // 来源消息引用只保留目标宿主已存在的消息（聊天导入保留原 messageId）；
-      // 缺失的来源引用被裁剪，绝不制造悬挂外键。
+      // R3/E1：提供批次上下文时，来源链接只能由本批次实际写入的消息映射
+      // 重建；禁止仅凭目标库存在同 ID 消息自动关联。缺失与删除水位命中
+      // 分别计数，且同一原始 ID 只计一次。
       final rawLinks = memory['sourceMessageIds'];
       if (rawLinks != null && rawLinks is! List) {
         throw const ImportRejected('memorySource');
       }
-      final links = <String>{};
+      final sourceLinks = <String>{};
       if (rawLinks is List) {
         for (final link in rawLinks) {
           if (link is! String || !_idPattern.hasMatch(link)) {
             throw const ImportRejected('memorySource');
           }
-          links.add(link);
+          sourceLinks.add(link);
         }
       }
-      final linkList = links.toList()..sort();
-      for (var start = 0; start < linkList.length; start += 400) {
-        final chunk = linkList.sublist(
-          start,
-          min(start + 400, linkList.length),
-        );
-        final rows = await tx.query(
-          'SELECT message_id FROM messages WHERE message_id IN '
-          '(${List.filled(chunk.length, '?').join(',')})',
-          chunk,
-        );
-        for (final row in rows) {
-          await tx.execute(
-            'INSERT OR IGNORE INTO memory_source_messages '
-            '(memory_id, source_message_id) VALUES (?, ?)',
-            [newId, row['message_id']],
+      final targetLinks = <String>{};
+      if (linkContext == null) {
+        // 旧调用方（直接使用落点的测试/工具）保留存在性过滤；正式导入服务
+        // 始终提供 linkContext，因此不会走这条兼容路径。
+        for (var start = 0; start < sourceLinks.length; start += 400) {
+          final linkList = sourceLinks.toList()..sort();
+          final chunk = linkList.sublist(
+            start,
+            min(start + 400, linkList.length),
           );
+          final rows = await tx.query(
+            'SELECT message_id FROM messages WHERE message_id IN '
+            '(${List.filled(chunk.length, '?').join(',')})',
+            chunk,
+          );
+          targetLinks.addAll({
+            for (final row in rows) row['message_id']! as String,
+          });
         }
+      } else {
+        for (final sourceId in sourceLinks) {
+          final targetId = linkContext.messageIdMap[sourceId];
+          if (targetId != null) {
+            targetLinks.add(targetId);
+          } else if (linkContext.tombstonedSourceIds.contains(sourceId)) {
+            linkContext.watermarkHits++;
+          } else {
+            linkContext.sourceMissing++;
+          }
+        }
+      }
+      for (final targetId in targetLinks.toList()..sort()) {
+        await tx.execute(
+          'INSERT OR IGNORE INTO memory_source_messages '
+          '(memory_id, source_message_id) VALUES (?, ?)',
+          [newId, targetId],
+        );
       }
       imported++;
     }
@@ -750,10 +873,25 @@ WHERE o.operator_id = ?''';
     String ownerAccountId,
     List<Map<String, Object?>> attachments,
   ) async {
-    if (attachments.isEmpty) return;
+    await writeAttachments(_active, ownerAccountId, attachments);
+  }
+
+  /// 在给定事务内写入附件（v1/v2 共用），返回**实际写入**的条数
+  /// （同 owner 同 sha256 的既有条目跳过，不计数）。
+  ///
+  /// v2 包字节走分块落到暂存目录：条目带 `file`（包内相对路径）时由
+  /// [stagedFiles] 映射到磁盘绝对路径读取字节，不再要求 `blobBase64`；
+  /// 字节仍校验长度与 sha256，确认后写入 `{mediaDir}/{owner}/{id}`。
+  Future<int> writeAttachments(
+    Tx tx,
+    String ownerAccountId,
+    List<Map<String, Object?>> attachments, {
+    Map<String, String>? stagedFiles,
+  }) async {
+    if (attachments.isEmpty) return 0;
     final mediaDir = _mediaDir;
     if (mediaDir == null) throw const ImportUnsupported('attachments');
-    final tx = _active;
+    var inserted = 0;
 
     for (final attachment in attachments) {
       final rawId = attachment['attachmentId'];
@@ -774,12 +912,24 @@ WHERE o.operator_id = ?''';
         throw const ImportRejected('attachmentIndex');
       }
       final inline = attachment['blobBase64'];
-      if (inline is! String) throw const ImportUnsupported('attachments');
       final List<int> bytes;
-      try {
-        bytes = base64Decode(inline);
-      } catch (_) {
-        throw const ImportRejected('attachmentBlob');
+      final stagedPath = stagedFiles == null
+          ? null
+          : stagedFiles[attachment['file']];
+      if (inline is String) {
+        try {
+          bytes = base64Decode(inline);
+        } catch (_) {
+          throw const ImportRejected('attachmentBlob');
+        }
+      } else if (stagedPath != null) {
+        try {
+          bytes = await File(stagedPath).readAsBytes();
+        } catch (_) {
+          throw const ImportRejected('attachmentBlob');
+        }
+      } else {
+        throw const ImportUnsupported('attachments');
       }
       if (bytes.length != size || sha256.convert(bytes).toString() != digest) {
         throw const ImportRejected('attachmentBlob');
@@ -787,13 +937,15 @@ WHERE o.operator_id = ?''';
       final conversationRaw = attachment['conversationId'];
       String? conversationId;
       if (conversationRaw != null) {
-        if (conversationRaw is! String || !_idPattern.hasMatch(conversationRaw)) {
+        if (conversationRaw is! String ||
+            !_idPattern.hasMatch(conversationRaw)) {
           throw const ImportRejected('attachmentConversation');
         }
         conversationId = conversationRaw;
       }
       final statusRaw = attachment['extractionStatus'];
-      final status = statusRaw is String && _extractionStatuses.contains(statusRaw)
+      final status =
+          statusRaw is String && _extractionStatuses.contains(statusRaw)
           ? statusRaw
           : 'unsupported';
       final extractedRaw = attachment['extractedText'];
@@ -874,7 +1026,9 @@ WHERE o.operator_id = ?''';
           createdAt.toIso8601String(),
         ],
       );
+      inserted++;
     }
+    return inserted;
   }
 
   /// 会话/消息/账号 id 的生产字符集（与 `validateId` 一致：`[A-Za-z0-9_-]{1,128}`）。

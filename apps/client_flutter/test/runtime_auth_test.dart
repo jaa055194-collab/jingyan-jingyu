@@ -116,7 +116,18 @@ class Fixture {
     await server.close(force: true);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
-    await root.delete(recursive: true);
+    // Teardown is best-effort: a just-cancelled HTTP/file operation can keep
+    // a handle on a temp child for a few milliseconds. Cleanup must not turn
+    // an already completed assertion into a false test failure.
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        if (await root.exists()) await root.delete(recursive: true);
+        return;
+      } on FileSystemException {
+        if (attempt == 2) return;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
   }
 }
 

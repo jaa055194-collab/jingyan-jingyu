@@ -20,6 +20,7 @@ import 'departure.dart';
 import 'export.dart';
 import 'export_package.dart';
 import 'import.dart';
+import 'import_package.dart';
 import 'quota.dart';
 import 'quota_service.dart';
 
@@ -52,6 +53,7 @@ class LifecycleModule extends HostModule {
     ImportService? importService,
     DepartureService? departure,
     ImportSink? importSink,
+    ImportPackageService? importPackageService,
   }) {
     final effectiveAudit = audit ?? InMemoryAuditLog(clock: clock);
     return LifecycleModule._(
@@ -83,6 +85,7 @@ class LifecycleModule extends HostModule {
             audit: effectiveAudit,
           ),
       importSink: importSink ?? InMemoryImportSink(),
+      importPackageService: importPackageService,
     );
   }
 
@@ -95,6 +98,7 @@ class LifecycleModule extends HostModule {
     required this.importService,
     required this.departure,
     required this.importSink,
+    required this.importPackageService,
   });
 
   final Clock clock;
@@ -105,6 +109,9 @@ class LifecycleModule extends HostModule {
   final ImportService importService;
   final DepartureService departure;
   final ImportSink importSink;
+
+  /// R3/E1 PR2：v2 导入包服务（默认装配注入；内存默认装配为 null，路由返回不可用）。
+  final ImportPackageService? importPackageService;
 
   final Map<String, _PendingUpload> _pendingUploads =
       <String, _PendingUpload>{};
@@ -129,6 +136,12 @@ class LifecycleModule extends HostModule {
       ..provide<ExportPackageService>(exportPackageService, owner: name)
       ..provide<ImportService>(importService, owner: name)
       ..provide<DepartureService>(departure, owner: name);
+    if (importPackageService != null) {
+      services.provide<ImportPackageService>(
+        importPackageService!,
+        owner: name,
+      );
+    }
   }
 
   @override
@@ -144,6 +157,16 @@ class LifecycleModule extends HostModule {
     router.get(Routes.lifecycleExportPackageFile, _exportPackageFileChunk);
     router.post(Routes.lifecycleImport, _importData);
     router.post(Routes.lifecycleImportPreflight, _importPreflight);
+    // R3/E1 PR2：v2 导入包闭环（只追加路由）。
+    router.post(Routes.lifecycleImportPackages, _importPackageRegister);
+    router.get(Routes.lifecycleImportPackage, _importPackageStatus);
+    router.post(Routes.lifecycleImportPackageChunks, _importPackageChunk);
+    router.post(
+      Routes.lifecycleImportPackagePreflight,
+      _importPackagePreflight,
+    );
+    router.post(Routes.lifecycleImportPackageMapping, _importPackageMapping);
+    router.post(Routes.lifecycleImportPackageCommit, _importPackageCommit);
     router.get(Routes.lifecycleDepartureSurvey, _departureSurvey);
     router.post(Routes.lifecycleDepartureReceipt, _departureReceipt);
   }
@@ -151,6 +174,10 @@ class LifecycleModule extends HostModule {
   @override
   Future<void> start() async {
     _running = true;
+    // R3/E1 PR2：崩溃遗留的 publishing 批次回退为可重试（published 批次不受影响）。
+    try {
+      await importPackageService?.recover();
+    } catch (_) {}
     // R3/A4: release stale upload reservations and recompute cached usage /
     // alert state before serving uploads. Failures must not block boot; the
     // next upload reservation or daily run reconciles again.
@@ -483,6 +510,105 @@ class LifecycleModule extends HostModule {
       files[key] = value;
     }
     return (mode: mode, files: files, failure: null);
+  }
+
+  // --- R3/E1 PR2：v2 导入包闭环 ------------------------------------------------
+
+  HostResponse _importPackageUnavailable() => HostResponse.failure(
+    const Failure(FailureCode.unavailable, 'import packages unavailable'),
+  );
+
+  ImportPackageService? get _importPackages => importPackageService;
+
+  Future<HostResponse> _importPackageRegister(HostRequest request) async {
+    final service = _importPackages;
+    if (service == null) return _importPackageUnavailable();
+    final accountId = request.principal!.accountId;
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final result = await service.register(accountId, body.value);
+    if (result.isErr) {
+      final failure = result.failureOrNull!;
+      if (failure.code == FailureCode.conflict &&
+          failure.message == 'confirmCreateCopyRequired') {
+        // 新映射版本会再创建一份数据副本（不是替换旧批次）：明确告知，需客户端显式确认。
+        return HostResponse(
+          409,
+          json: <String, Object?>{
+            'error': ErrorCode.fromFailure(FailureCode.conflict).wire,
+            'reason': 'confirmCreateCopyRequired',
+            'willCreateCopy': true,
+            'mappingVersion': body.value['mappingVersion'],
+          },
+        );
+      }
+      return HostResponse.failure(failure);
+    }
+    return HostResponse.fromResult(result);
+  }
+
+  Future<HostResponse> _importPackageChunk(HostRequest request) async {
+    final service = _importPackages;
+    if (service == null) return _importPackageUnavailable();
+    final accountId = request.principal!.accountId;
+    final batchId = request.pathParams['batchId'] ?? '';
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final result = await service.uploadChunk(accountId, batchId, body.value);
+    return HostResponse.fromResult(result);
+  }
+
+  Future<HostResponse> _importPackagePreflight(HostRequest request) async {
+    final service = _importPackages;
+    if (service == null) return _importPackageUnavailable();
+    final accountId = request.principal!.accountId;
+    final result = await service.preflight(
+      accountId,
+      request.pathParams['batchId'] ?? '',
+    );
+    return HostResponse.fromResult(result);
+  }
+
+  Future<HostResponse> _importPackageMapping(HostRequest request) async {
+    final service = _importPackages;
+    if (service == null) return _importPackageUnavailable();
+    final accountId = request.principal!.accountId;
+    final body = request.jsonObject();
+    if (body is Err<Map<String, Object?>>) {
+      return HostResponse.failure(body.failure);
+    }
+    final result = await service.freezeMapping(
+      accountId,
+      request.pathParams['batchId'] ?? '',
+      body.value,
+    );
+    return HostResponse.fromResult(result);
+  }
+
+  Future<HostResponse> _importPackageCommit(HostRequest request) async {
+    final service = _importPackages;
+    if (service == null) return _importPackageUnavailable();
+    final accountId = request.principal!.accountId;
+    final result = await service.commit(
+      accountId,
+      request.pathParams['batchId'] ?? '',
+    );
+    return HostResponse.fromResult(result);
+  }
+
+  Future<HostResponse> _importPackageStatus(HostRequest request) async {
+    final service = _importPackages;
+    if (service == null) return _importPackageUnavailable();
+    final accountId = request.principal!.accountId;
+    final result = await service.status(
+      accountId,
+      request.pathParams['batchId'] ?? '',
+    );
+    return HostResponse.fromResult(result);
   }
 
   Future<HostResponse> _departureSurvey(HostRequest request) async {

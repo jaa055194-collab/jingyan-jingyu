@@ -2,10 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/status_panel.dart';
 import '../../net/lifecycle_api.dart';
+import '../../net/own_ai_api.dart';
 import '../../platform/native_platform.dart';
 import '../../ui/ui.dart';
 import 'backup_files.dart';
 import 'export_package_flow.dart';
+import 'import_package_flow.dart';
+import 'import_recovery_section.dart';
+import 'local_package_picker.dart';
 
 /// 导出范围提示（NFR-08 诚实口径；P2-10 分域能力）。
 ///
@@ -86,6 +90,9 @@ class BackupQuotaScreen extends StatefulWidget {
     this.backupPackages,
     this.maxExportPackageBytes = ExportPackageFlow.defaultMaxPackageBytes,
     this.canWritePlaintext = true,
+    this.importPackageTransport,
+    this.localPackagePicker,
+    this.listImportTargets,
   });
 
   final Future<LifecycleQuotaStatus> Function()? loadQuota;
@@ -116,6 +123,20 @@ class BackupQuotaScreen extends StatefulWidget {
   /// this is re-evaluated by the caller on every build; when false, no local
   /// plaintext write or host write is offered.
   final bool canWritePlaintext;
+
+  /// R3/E1 PR2: transport for the v2 recovery flow from a LOCAL package zip.
+  /// When omitted, [api] is used; without either the recovery section is not
+  /// offered at all. Independent of the in-memory `_exported` bundle.
+  final ImportPackageTransport? importPackageTransport;
+
+  /// Optional local package open boundary for recovery. When omitted but a
+  /// recovery transport exists, the platform document picker bridge is used.
+  final LocalPackagePicker? localPackagePicker;
+
+  /// Optional loader for the current account's own AI profiles (mapping
+  /// targets). When omitted but [api] is set, the existing own-AI read route
+  /// is used; disabled profiles are never offered as targets.
+  final Future<List<ImportTargetProfile>> Function()? listImportTargets;
 
   @override
   State<BackupQuotaScreen> createState() => _BackupQuotaScreenState();
@@ -447,8 +468,7 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
   ) {
     final counts = job?.counts;
     int? read(String packageKey, String domainId, String domainKey) =>
-        counts?[packageKey] ??
-        preflight.domain(domainId)?.counts[domainKey];
+        counts?[packageKey] ?? preflight.domain(domainId)?.counts[domainKey];
     String show(int? value) => value == null ? '—' : '$value';
     return [
       '会话 ${show(read('conversations', 'chatHistory', 'conversations'))}',
@@ -479,12 +499,13 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
           : '缺失 VRM 模型资产：模型资产域未导出，无法确认缺件。';
     }
     if (job.missingModels.isNotEmpty) {
-      final names = job.missingModels.map((model) => model.label).toSet().join('、');
+      final names = job.missingModels
+          .map((model) => model.label)
+          .toSet()
+          .join('、');
       return '缺失 VRM 模型资产：$names（恢复时回默认形象）。';
     }
-    return included
-        ? '缺失 VRM 模型资产：无。'
-        : '缺失 VRM 模型资产：模型资产域未导出，无法确认缺件。';
+    return included ? '缺失 VRM 模型资产：无。' : '缺失 VRM 模型资产：模型资产域未导出，无法确认缺件。';
   }
 
   /// Honest "not a complete account backup" notice for every excluded,
@@ -791,9 +812,7 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
                       _fieldRow('已用：${_bytes(_quota!.usedBytes)}'),
                       _fieldRow('配额：${_bytes(_quota!.quotaBytes)}'),
                       if (_quota!.reservedBytes > 0)
-                        _fieldRow(
-                          '在途预占：${_bytes(_quota!.reservedBytes)}',
-                        ),
+                        _fieldRow('在途预占：${_bytes(_quota!.reservedBytes)}'),
                       _fieldRow(
                         '磁盘可用：${_bytes(_quota!.diskFreeBytes)} / '
                         '${_bytes(_quota!.diskTotalBytes)}',
@@ -815,8 +834,7 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
                     child: JyBanner(
                       key: const Key('quota-warning'),
                       kind: JyBannerKind.error,
-                      message:
-                          '已达到 80% 聊天配额：满额后仅拦截大于 50 MiB 的新文件，≤50 MiB 文件与语音仍可发送；请清理或导出。',
+                      message: '已达到 80% 聊天配额：满额后仅拦截大于 50 MiB 的新文件，≤50 MiB 文件与语音仍可发送；请清理或导出。',
                     ),
                   ),
                 if (!_loading &&
@@ -888,8 +906,7 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
                   ],
                 ),
                 const SizedBox(height: 4),
-                if (!actionsAvailable)
-                  const Text('请先登录并解锁后使用导出/导入。'),
+                if (!actionsAvailable) const Text('请先登录并解锁后使用导出/导入。'),
                 if (actionsAvailable && _exported == null)
                   const Text('导入需先成功导出到内存。'),
                 if (actionsAvailable && widget.backupFiles == null)
@@ -903,6 +920,30 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
                     message: '当前已锁定或账号状态已变化：保存和导入已停用。',
                   ),
                 ..._accountPackageSection(secondaryButtonStyle),
+                if (widget.importPackageTransport != null || api != null)
+                  ImportRecoverySection(
+                    transport: widget.importPackageTransport ?? api!,
+                    picker:
+                        widget.localPackagePicker ??
+                        NativeLocalPackagePicker(NativePlatform()),
+                    canWritePlaintext: widget.canWritePlaintext,
+                    listTargets:
+                        widget.listImportTargets ??
+                        (api != null
+                            ? () async {
+                                final accounts = await OwnAiApi(api.connection)
+                                    .list();
+                                return [
+                                  for (final account in accounts)
+                                    if (!account.disabled)
+                                      ImportTargetProfile(
+                                        id: account.accountId,
+                                        displayName: account.displayName,
+                                      ),
+                                ];
+                              }
+                            : null),
+                  ),
                 if (actionsAvailable) ...[
                   Text(
                     '清理预览（只读，不执行）',
@@ -930,9 +971,7 @@ class _BackupQuotaScreenState extends State<BackupQuotaScreen> {
                     _cleanupRows(_cleanupPreview!.totalHeld),
                     if (_cleanupPreview!.items.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      const Text(
-                        '即将到期 / 已到期条目（到期前可在本页「导出」；到期后读取停止，原消息保留占位）：',
-                      ),
+                      const Text('即将到期 / 已到期条目（到期前可在本页「导出」；到期后读取停止，原消息保留占位）：'),
                       for (final item in _cleanupPreview!.items)
                         Text(
                           '${_cleanupKindLabel(item.kind)} · ${_bytes(item.sizeBytes)} · '
