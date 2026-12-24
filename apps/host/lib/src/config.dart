@@ -22,7 +22,14 @@ class HostConfig {
     this.hostDeviceId,
     this.appReleaseDir,
     this.agentMcpAllowlistPath,
+    this.organismCommitmentProjection,
   });
+
+  /// PR-1 约定追问投影开关原值（`JINGYU_ORGANISM_COMMITMENT_PROJECTION`）。
+  ///
+  /// 这里只原样保存：`off`（缺省/缺失/非法）| `shadow` | `pilot:<ownerId>:<aiProfileId>`，
+  /// 解析与"非法/实例不匹配一律按关闭"在 `OrganismCommitmentSwitch.parse`。
+  final String? organismCommitmentProjection;
 
   /// Operator-owned absolute file. Assembly awaits DNS validation once.
   final String? agentMcpAllowlistPath;
@@ -122,6 +129,8 @@ class HostConfig {
       hostDeviceId: env['JINGYU_HOST_DEVICE_ID'],
       appReleaseDir: env['JINGYU_APP_RELEASE_DIR'],
       agentMcpAllowlistPath: env['JINGYU_AGENT_MCP_ALLOWLIST'],
+      organismCommitmentProjection:
+          env['JINGYU_ORGANISM_COMMITMENT_PROJECTION'],
     );
   }
 }

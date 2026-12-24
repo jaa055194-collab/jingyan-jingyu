@@ -156,6 +156,30 @@ final class DueReminderView {
   };
 }
 
+/// 约定状态/排期变更的宿主事件出口（PR-1 organism 事件日志挂点）。
+///
+/// 由组合根注入（`OrganismCommitmentFollowups.recordCommitmentEventInTx`）；
+/// 必须在写入它的业务事务内、只用传入的 [tx] 记录，抛出即回滚整个业务事务。
+/// 未注入（多数单测）时只写既有审计。[transition] ∈ candidate / confirmed /
+/// rescheduled / cancelled / completed；[revision] 是变更后的修订号。
+typedef CommitmentEventSink =
+    Future<void> Function(
+      Tx tx, {
+      required String ownerAccountId,
+      required String aiAccountId,
+      required String commitmentId,
+      required String transition,
+      required int revision,
+      required String status,
+      required int scheduleGeneration,
+      required String scheduleId,
+      required String startsAt,
+      String? endsAt,
+      required int utcOffsetMinutes,
+      String? causeId,
+      DateTime? occurredAt,
+    });
+
 /// FR-53 约定服务。
 final class CommitmentService {
   CommitmentService({
@@ -163,16 +187,19 @@ final class CommitmentService {
     required ColumnCipher cipher,
     this.clock = const SystemClock(),
     CompanionAuditWriter? writeAudit,
+    CommitmentEventSink? onCommitmentEvent,
     String Function()? newId,
   }) : _database = database,
        _cipher = cipher,
        _writeAudit = writeAudit,
+       _onCommitmentEvent = onCommitmentEvent,
        _newId = newId ?? (() => newCompanionId('commitment'));
 
   final Database _database;
   final ColumnCipher _cipher;
   final Clock clock;
   final CompanionAuditWriter? _writeAudit;
+  final CommitmentEventSink? _onCommitmentEvent;
   final String Function() _newId;
 
   static const int maxTitleLength = 100;
@@ -428,6 +455,14 @@ final class CommitmentService {
         'SELECT * FROM companion_commitments WHERE id = ?',
         [commitmentId],
       )).single;
+      await _emitCommitmentEvent(
+        tx,
+        ownerAccountId: ownerAccountId,
+        aiAccountId: aiAccountId,
+        row: updated,
+        transition: status,
+        occurredAt: now,
+      );
       final view = await _renderInTx(tx, updated);
       if (view.isErr) return Err(view.failureOrNull!);
       return Ok(<String, Object?>{'commitment': view.value.toJson()});
@@ -654,6 +689,15 @@ final class CommitmentService {
         'SELECT * FROM companion_commitments WHERE id = ?',
         [commitmentId],
       )).single;
+      await _emitCommitmentEvent(
+        tx,
+        ownerAccountId: ownerAccountId,
+        aiAccountId: aiAccountId,
+        row: updated,
+        transition: 'rescheduled',
+        causeId: normalizedCommandId,
+        occurredAt: now,
+      );
       final view = await _renderInTx(tx, updated);
       if (view.isErr) return Err(view.failureOrNull!);
       return Ok(<String, Object?>{
@@ -689,7 +733,7 @@ final class CommitmentService {
     if (expiresAt is String && !now.isBefore(DateTime.parse(expiresAt))) {
       await tx.execute(
         "UPDATE companion_commitments SET status = 'cancelled', decided_at = ?, "
-        'updated_at = ? WHERE id = ?',
+        'revision = revision + 1, updated_at = ? WHERE id = ?',
         [now.toIso8601String(), now.toIso8601String(), commitmentId],
       );
       await writeCompanionAudit(
@@ -700,6 +744,19 @@ final class CommitmentService {
         action: 'commitment.candidateExpire',
         targetKind: 'commitment',
         targetId: commitmentId,
+      );
+      final expired = (await tx.query(
+        'SELECT * FROM companion_commitments WHERE id = ?',
+        [commitmentId],
+      )).single;
+      await _emitCommitmentEvent(
+        tx,
+        ownerAccountId: ownerAccountId,
+        aiAccountId: aiAccountId,
+        row: expired,
+        transition: 'cancelled',
+        causeId: 'expired',
+        occurredAt: now,
       );
       return err(FailureCode.conflict, 'Candidate expired');
     }
@@ -729,6 +786,14 @@ final class CommitmentService {
       'SELECT * FROM companion_commitments WHERE id = ?',
       [commitmentId],
     )).single;
+    await _emitCommitmentEvent(
+      tx,
+      ownerAccountId: ownerAccountId,
+      aiAccountId: aiAccountId,
+      row: updated,
+      transition: 'confirmed',
+      occurredAt: now,
+    );
     final view = await _renderInTx(tx, updated);
     if (view.isErr) return Err(view.failureOrNull!);
     return Ok(<String, Object?>{'commitment': view.value.toJson()});
@@ -746,7 +811,7 @@ final class CommitmentService {
       return err(FailureCode.notFound, 'AI not found');
     }
     final row = (await tx.query(
-      'SELECT status FROM companion_commitments '
+      'SELECT * FROM companion_commitments '
       'WHERE id = ? AND ai_account_id = ? AND owner_account_id = ?',
       [commitmentId, aiAccountId, ownerAccountId],
     )).firstOrNull;
@@ -756,7 +821,7 @@ final class CommitmentService {
     }
     await tx.execute(
       "UPDATE companion_commitments SET status = 'cancelled', decided_at = ?, "
-      'updated_at = ? WHERE id = ?',
+      'revision = revision + 1, updated_at = ? WHERE id = ?',
       [now.toIso8601String(), now.toIso8601String(), commitmentId],
     );
     await writeCompanionAudit(
@@ -768,6 +833,19 @@ final class CommitmentService {
       targetKind: 'commitment',
       targetId: commitmentId,
       meta: {'owner': ownerAccountId, 'ai': aiAccountId},
+    );
+    final rejected = (await tx.query(
+      'SELECT * FROM companion_commitments WHERE id = ?',
+      [commitmentId],
+    )).single;
+    await _emitCommitmentEvent(
+      tx,
+      ownerAccountId: ownerAccountId,
+      aiAccountId: aiAccountId,
+      row: rejected,
+      transition: 'cancelled',
+      causeId: 'rejected',
+      occurredAt: now,
     );
     return Ok(<String, Object?>{
       'id': commitmentId,
@@ -1044,6 +1122,14 @@ ORDER BY r.due_at LIMIT 50
         'SELECT * FROM companion_commitments WHERE id = ?',
         [id],
       )).single;
+      await _emitCommitmentEvent(
+        tx,
+        ownerAccountId: ownerAccountId,
+        aiAccountId: aiAccountId,
+        row: row,
+        transition: status == 'candidate' ? 'candidate' : 'confirmed',
+        occurredAt: now,
+      );
       final view = await _renderInTx(tx, row);
       if (view.isErr) return Err(view.failureOrNull!);
       return Ok(<String, Object?>{'commitment': view.value.toJson()});
@@ -1184,6 +1270,40 @@ ORDER BY r.due_at LIMIT 50
   static String _scheduleId(String commitmentId, int generation) =>
       '$commitmentId-g$generation';
 
+  /// 把一次状态/排期变更交给宿主事件出口（未注入时是 no-op）。
+  ///
+  /// 必须在写入它的业务事务内、变更行已落库之后调用；[row] 是变更后的完整行。
+  Future<void> _emitCommitmentEvent(
+    Tx tx, {
+    required String ownerAccountId,
+    required String aiAccountId,
+    required Map<String, Object?> row,
+    required String transition,
+    String? causeId,
+    DateTime? occurredAt,
+  }) async {
+    final sink = _onCommitmentEvent;
+    if (sink == null) return;
+    final id = row['id'] as String;
+    final generation = row['schedule_generation'] as int;
+    await sink(
+      tx,
+      ownerAccountId: ownerAccountId,
+      aiAccountId: aiAccountId,
+      commitmentId: id,
+      transition: transition,
+      revision: row['revision'] as int,
+      status: row['status'] as String,
+      scheduleGeneration: generation,
+      scheduleId: _scheduleId(id, generation),
+      startsAt: row['starts_at'] as String,
+      endsAt: row['ends_at'] as String?,
+      utcOffsetMinutes: row['utc_offset_minutes'] as int,
+      causeId: causeId,
+      occurredAt: occurredAt,
+    );
+  }
+
   Future<void> _expireCandidatesInTx(
     Tx tx, {
     required String ownerAccountId,
@@ -1200,7 +1320,7 @@ ORDER BY r.due_at LIMIT 50
       final id = row['id'] as String;
       await tx.execute(
         "UPDATE companion_commitments SET status = 'cancelled', decided_at = ?, "
-        'updated_at = ? WHERE id = ?',
+        'revision = revision + 1, updated_at = ? WHERE id = ?',
         [now.toIso8601String(), now.toIso8601String(), id],
       );
       await writeCompanionAudit(
@@ -1211,6 +1331,19 @@ ORDER BY r.due_at LIMIT 50
         action: 'commitment.candidateExpire',
         targetKind: 'commitment',
         targetId: id,
+      );
+      final expired = (await tx.query(
+        'SELECT * FROM companion_commitments WHERE id = ?',
+        [id],
+      )).single;
+      await _emitCommitmentEvent(
+        tx,
+        ownerAccountId: ownerAccountId,
+        aiAccountId: aiAccountId,
+        row: expired,
+        transition: 'cancelled',
+        causeId: 'expired',
+        occurredAt: now,
       );
     }
   }

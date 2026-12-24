@@ -884,12 +884,12 @@ void main() {
     expect(await legacy.schemaVersion(), 1329);
     await legacy.close();
 
-    // 升级：首次打开即应用 1330 并回填。
+    // 升级：首次打开即应用 1330/1331 并回填。
     var upgraded = await SqliteDatabase.open(
       path,
       migrations: defaultMigrationPlan(),
     );
-    expect(await upgraded.schemaVersion(), 1330);
+    expect(await upgraded.schemaVersion(), 1331);
     final row = (await upgraded.query(
       'SELECT revision, schedule_generation, starts_at, ends_at '
       'FROM companion_commitments WHERE id = ?',
@@ -964,7 +964,7 @@ void main() {
       migrations: defaultMigrationPlan(),
     );
     addTearDown(reopened.close);
-    expect(await reopened.schemaVersion(), 1330);
+    expect(await reopened.schemaVersion(), 1331);
     expect(
       await reopened.query(
         'SELECT version FROM schema_migrations WHERE version = 1330',

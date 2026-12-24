@@ -35,6 +35,8 @@ import '../ai/meme/owner_meme_library.dart';
 import '../ai/meme/owner_meme_library_module.dart';
 import '../ai/memory/owner_reply_preferences.dart';
 import '../ai/memory/owner_reply_preferences_module.dart';
+import '../ai/organism/commitment_followup_service.dart';
+import '../ai/organism/organism_commitment_switch.dart';
 import '../brain/semantic_memory.dart';
 import '../brain/semantic_memory_module.dart';
 import '../creative/sticky/sticky_module.dart';
@@ -64,6 +66,10 @@ typedef CompanionInputs = ({
 
   /// 组合根共享的本地 Kurolace 运行时；null 时本 composer 自建一个。
   KurolaceRuntime? kurolaceRuntime,
+
+  /// PR-1 开关原值（`JINGYU_ORGANISM_COMMITMENT_PROJECTION`）：约定状态变更
+  /// 事件只在开关非 off 时采集进 organism 事件账本。缺失/非法/不匹配 = off。
+  String? organismCommitmentProjection,
 });
 
 typedef CompanionComposition = ({
@@ -203,20 +209,14 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
         aiProfileId: aiProfileId,
       );
       if (grant == null) return null;
-      return (
-        conversationId: grant.conversationId,
-        revision: grant.revision,
-      );
+      return (conversationId: grant.conversationId, revision: grant.revision);
     },
   );
   final visibility = OwnerVisibility(
     database: storage.database,
     cipher: storage.cipher,
   );
-  final noreply = OwnerNoReply(
-    database: storage.database,
-    clock: clock,
-  );
+  final noreply = OwnerNoReply(database: storage.database, clock: clock);
   final memeLibrary = OwnerMemeLibrary(
     database: storage.database,
     clock: clock,
@@ -260,11 +260,20 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
       return (itinerary: switches.readItinerary, chat: switches.readChat);
     },
   );
+  // PR-1 约定事件挂点：只在开关非 off 的实例上采集；关闭时事件出口是 no-op，
+  // 约定域既有审计/状态机不变。
+  final organismCommitments = OrganismCommitmentFollowups(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    config: OrganismCommitmentSwitch.parse(inputs.organismCommitmentProjection),
+  );
   final commitmentService = CommitmentService(
     database: storage.database,
     cipher: storage.cipher,
     clock: clock,
     writeAudit: SqliteAuditLog.recordInTransaction,
+    onCommitmentEvent: organismCommitments.recordCommitmentEventInTx,
   );
   final stickyNoteService = StickyNoteService(
     database: storage.database,
@@ -383,10 +392,7 @@ CompanionComposition composeCompanion(CompanionInputs inputs) {
       visibility,
       inputs.auth.authenticate,
     ),
-    ownerNoReplyModule: OwnerNoReplyModule(
-      noreply,
-      inputs.auth.authenticate,
-    ),
+    ownerNoReplyModule: OwnerNoReplyModule(noreply, inputs.auth.authenticate),
     ownerMemeLibraryModule: OwnerMemeLibraryModule(
       memeLibrary,
       inputs.auth.authenticate,

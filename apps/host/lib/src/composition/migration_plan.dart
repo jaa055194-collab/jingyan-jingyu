@@ -8,6 +8,7 @@ import '../ai/history/owner_history_backfill_migration.dart';
 import '../ai/image/image_vision_migrations.dart';
 import '../ai/noreply/owner_noreply_migration.dart';
 import '../ai/meme/owner_meme_library_migration.dart';
+import '../ai/organism/organism_migrations.dart';
 import '../ai/life/life_migrations.dart';
 import '../ai/life/life_persona_sync_migration.dart';
 import '../ai/life/life_scheduler_migration.dart';
@@ -175,4 +176,5 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   ...reclaimMigrations,
   ...myAttachmentsMigrations,
   companionCommitmentRescheduleMigration,
+  organismMigration,
 ];
