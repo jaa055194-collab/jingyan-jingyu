@@ -8154,8 +8154,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   ///
   /// The host announces a decided reply with an empty start frame, streams
   /// deltas, then ends the attempt exactly once: `done` without an error code
-  /// means the canonical row replaces the preview, while an error code keeps
-  /// the preview visible as a failed reply (the host never re-dispatches it).
+  /// means the canonical row replaces the preview, while an error code (a
+  /// missing terminal, revocation, cancellation, truncation) ends the attempt
+  /// without a publishable reply, so the unfinished preview is cleared instead
+  /// of lingering as a partial assistant row. The host never re-dispatches it.
   void _applyAiReplyDelta(Map<String, Object?> payload) {
     final conversationId = payload['conversationId'];
     final requestId = payload['requestId'];
@@ -8199,9 +8201,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       if (errorCode == null) _scheduleAiDraftStaleSweep();
     }
     if (errorCode != null) {
-      // A failure can arrive before the first delta: the preview is created
-      // here so the reason is never silently dropped.
-      draft.fail(errorCode is String ? errorCode : '');
+      // A failed attempt has no publishable answer. Its preview (partial text
+      // included) is unfinished, so clear it rather than leaving a half reply
+      // that looks like a finished assistant message. A failure can arrive
+      // before the first delta; in that case there is nothing to show.
+      _aiReplyDrafts.remove(key);
       _removeOtherFailedAiDrafts(conversationId, key);
       notifyListeners();
       return;
