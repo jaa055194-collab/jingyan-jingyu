@@ -8,8 +8,15 @@ import 'package:jingyu_core/jingyu_core.dart';
 import '../http_server.dart' show maxJsonBodyBytes;
 import '../lifecycle/attachment_reclaim.dart';
 import '../lifecycle/chat_history_export_source.dart';
+import '../lifecycle/backup_config.dart';
+import '../lifecycle/backup_encryptor.dart';
+import '../lifecycle/backup_media_manifest.dart';
+import '../lifecycle/backup_remote_sink.dart';
+import '../lifecycle/backup_rotation.dart';
+import '../lifecycle/backup_snapshot_service.dart';
 import '../lifecycle/cleanup.dart';
 import '../lifecycle/departure.dart';
+import '../lifecycle/evidence_log.dart';
 import '../lifecycle/export.dart';
 import '../lifecycle/export_package.dart';
 import '../lifecycle/import.dart';
@@ -40,6 +47,7 @@ typedef LifecycleInputs = ({
   StoragePorts storage,
   Clock clock,
   String dataDir,
+  Map<String, String> environment,
   SqliteMessageStore messages,
   ConversationService conversations,
   PrivateConversations direct,
@@ -114,6 +122,48 @@ LifecycleModule composeLifecycle(LifecycleInputs inputs) {
     maxImportRequestBytes: maxJsonBodyBytes,
     source: ownerExportSource,
   );
+  // R3/E2：备份默认不启用（未配置第二磁盘/age 时不产生任何明文或伪备份）。
+  // 生产验证需要操作者经 stdin 提供 age 身份，宿主配置不持有身份；因此默认
+  // 装配只注入加密/证据同步/持有/远端端口，快照保持 `created` 并等待注入
+  // `RestoreVerifyService` 的验证端口（真实 age 加解密为本 PR 未验证边界）。
+  final backupConfig = BackupConfig.fromEnvironment(
+    inputs.environment,
+    // 备份配置要求绝对路径（第二磁盘/证据目录安全校验）；宿主 dataDir 允许相对。
+    dataDir: Directory(inputs.dataDir).absolute.path,
+  );
+  BackupSnapshotService? backupSnapshots;
+  BackupRotationService? backupRotations;
+  if (backupConfig.enabled && backupConfig.problems().isEmpty) {
+    final remote = backupConfig.remoteRoot == null
+        ? null
+        : DirectoryRemoteSink(rootDirectory: backupConfig.remoteRoot!);
+    final evidenceSync = EvidenceSyncService(
+      liveDatabasePath: backupConfig.resolvedDatabasePath,
+      evidenceDir: backupConfig.resolvedEvidenceDir,
+    );
+    final evidencePrune = EvidencePruneService(
+      evidenceDir: backupConfig.resolvedEvidenceDir,
+    );
+    backupSnapshots = BackupSnapshotService(
+      database: storage.database,
+      config: backupConfig,
+      clock: clock,
+      encryptor: BackupAgeEncryptor(
+        agePath: backupConfig.agePath!,
+        recipientPublicKey: backupConfig.recipientPublicKey!,
+      ),
+      holds: AttachmentHoldRegistryBackupHold(reclaim),
+      remote: remote,
+      evidenceSync: evidenceSync,
+    );
+    backupRotations = BackupRotationService(
+      database: storage.database,
+      config: backupConfig,
+      clock: clock,
+      remote: remote,
+      evidencePrune: evidencePrune,
+    );
+  }
   return LifecycleModule(
     clock: clock,
     audit: storage.auditLog,
@@ -160,6 +210,8 @@ LifecycleModule composeLifecycle(LifecycleInputs inputs) {
       clock: clock,
       audit: storage.auditLog,
     ),
+    backupSnapshots: backupSnapshots,
+    backupRotations: backupRotations,
   );
 }
 

@@ -29,22 +29,131 @@ import '../storage/database.dart';
 import '../storage/delete_watermark.dart';
 import '../storage/message_seq_deletions.dart';
 import 'departure.dart';
+import 'departure_job_store.dart';
 
 /// 举手表决：事务内用于"清点但不提交"的中断信号。
 class _SurveyAbort implements Exception {
   const _SurveyAbort();
 }
 
+/// 因仍被有效引用（A1 `content_refs.state='active'` 的群文件/群相册/动态来源）
+/// 而保留的共享附件：不删索引、不删 blob，列入回执 pending 并说明原因。
+class RetainedSharedAttachment {
+  const RetainedSharedAttachment({
+    required this.attachmentId,
+    required this.relPath,
+    required this.activeRefs,
+  });
+
+  final String attachmentId;
+  final String relPath;
+  final int activeRefs;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'attachmentId': attachmentId,
+    'relPath': relPath,
+    'activeRefs': activeRefs,
+  };
+}
+
+/// 需要在事务提交后删除的独占附件 blob 描述。
+class DepartureBlobEntry {
+  const DepartureBlobEntry({required this.attachmentId, required this.relPath});
+
+  final String attachmentId;
+  final String relPath;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'attachmentId': attachmentId,
+    'relPath': relPath,
+  };
+
+  static DepartureBlobEntry? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['attachmentId'] as String?;
+    final relPath = raw['relPath'] as String?;
+    if (id == null || relPath == null) return null;
+    return DepartureBlobEntry(attachmentId: id, relPath: relPath);
+  }
+}
+
+/// 单个 blob 的删除结果（逐项报告，不再吞掉失败）。
+class DepartureBlobResult {
+  const DepartureBlobResult({
+    required this.attachmentId,
+    required this.relPath,
+    required this.status,
+    this.reason,
+  });
+
+  /// 已删除。
+  static const String deleted = 'deleted';
+
+  /// 删除时文件已不存在（幂等重试/已由回收路径删除）。
+  static const String alreadyAbsent = 'alreadyAbsent';
+
+  /// 删除失败；[reason] 为安全原因（不含正文/完整路径）。
+  static const String failed = 'failed';
+
+  /// 未尝试删除（例如未装配 mediaDir）；[reason] 说明原因。
+  static const String notAttempted = 'notAttempted';
+
+  final String attachmentId;
+  final String relPath;
+  final String status;
+  final String? reason;
+
+  bool get isCleaned => status == deleted || status == alreadyAbsent;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'attachmentId': attachmentId,
+    'relPath': relPath,
+    'status': status,
+    if (reason != null) 'reason': reason,
+  };
+
+  static DepartureBlobResult? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['attachmentId'] as String?;
+    final relPath = raw['relPath'] as String?;
+    final status = raw['status'] as String?;
+    if (id == null || relPath == null || status == null) return null;
+    return DepartureBlobResult(
+      attachmentId: id,
+      relPath: relPath,
+      status: status,
+      reason: raw['reason'] as String?,
+    );
+  }
+}
+
+/// 一次清理的完整结果：计数 + 保留的共享附件 + 逐 blob 删除结果。
+class DepartureCleanupOutcome {
+  const DepartureCleanupOutcome({
+    required this.counts,
+    required this.momentsAnonymized,
+    required this.retainedShared,
+    required this.blobResults,
+  });
+
+  final Map<String, int> counts;
+  final int momentsAnonymized;
+  final List<RetainedSharedAttachment> retainedShared;
+  final List<DepartureBlobResult> blobResults;
+}
+
 class _PurgeOutcome {
   const _PurgeOutcome({
     required this.counts,
     required this.moments,
-    required this.blobPaths,
+    required this.blobEntries,
+    required this.retainedShared,
   });
 
   final Map<String, int> counts;
   final int moments;
-  final List<String> blobPaths;
+  final List<DepartureBlobEntry> blobEntries;
+  final List<RetainedSharedAttachment> retainedShared;
 }
 
 /// 一条"按账号列删除"的任务。
@@ -148,13 +257,32 @@ class SqliteDepartureStore implements DepartureStore {
 
   static const String _tombstoneName = '已离开的账号';
 
+  /// 底层数据库（供 [SqliteDepartureJobStore] 复用同一连接；不暴露给模块外）。
+  Database get database => _database;
+
   @override
-  Future<DepartureSurvey> survey(String accountId) async {
+  Future<DepartureSurvey> survey(String accountId) =>
+      _planOnly(accountId, AiDisposition.delete);
+
+  /// 只验证"该账号按给定 AI 处置能否安全离开"，不改变任何数据。
+  ///
+  /// 与 [survey] 走同一删除计划但在提交前回滚：把显式拒绝（管理员带 AI、
+  /// 没有可接管运营者、不可变数据阻塞、缺少必要存储）提前到冻结/撤销之前，
+  /// 使被拒绝的离开不会留下已停用/已吊销的账号（fail-closed，无部分副作用）。
+  Future<DepartureSurvey> preflight(
+    String accountId, {
+    required AiDisposition aiDisposition,
+  }) => _planOnly(accountId, aiDisposition);
+
+  Future<DepartureSurvey> _planOnly(
+    String accountId,
+    AiDisposition aiDisposition,
+  ) async {
     // 与 purge 走同一条删除计划，但在提交前中断并回滚：只读清点，零副作用。
     DepartureSurvey? result;
     try {
       await _database.transaction((tx) async {
-        final outcome = await _execute(tx, accountId, AiDisposition.delete);
+        final outcome = await _execute(tx, accountId, aiDisposition);
         result = DepartureSurvey(
           objectCounts: Map<String, int>.unmodifiable(outcome.counts),
           momentsToAnonymize: outcome.moments,
@@ -172,14 +300,412 @@ class SqliteDepartureStore implements DepartureStore {
     String accountId, {
     required AiDisposition aiDisposition,
   }) async {
-    final outcome = await _database.transaction(
-      (tx) => _execute(tx, accountId, aiDisposition),
+    final outcome = await _purgeDetailed(
+      accountId,
+      aiDisposition: aiDisposition,
     );
-    await _deleteBlobs(outcome.blobPaths);
     return DepartureSurvey(
       objectCounts: Map<String, int>.unmodifiable(outcome.counts),
-      momentsToAnonymize: outcome.moments,
+      momentsToAnonymize: outcome.momentsAnonymized,
     );
+  }
+
+  /// 真实清理 + 逐 blob 结果 + 保留共享附件（供 [DepartureJob] 使用）。
+  ///
+  /// [persistJob] 为 true 时，清理计数/保留清单/blob 列表在 **同一个 purge
+  /// 事务内**写入 `departure_jobs.cleaned_json`（清理与进度原子提交，崩溃后
+  /// 重入不会重复清理或丢失计数）。
+  Future<DepartureCleanupOutcome> purgeWithDetails(
+    String accountId, {
+    required AiDisposition aiDisposition,
+    bool persistJob = false,
+    DateTime? now,
+  }) async {
+    final outcome = await _purgeDetailed(
+      accountId,
+      aiDisposition: aiDisposition,
+      persistJob: persistJob,
+      now: now,
+    );
+    return outcome;
+  }
+
+  Future<DepartureCleanupOutcome> _purgeDetailed(
+    String accountId, {
+    required AiDisposition aiDisposition,
+    bool persistJob = false,
+    DateTime? now,
+  }) async {
+    final at = (now ?? DateTime.now()).toUtc();
+    final atIso = at.toIso8601String();
+    final outcome = await _database.transaction((tx) async {
+      final result = await _execute(
+        tx,
+        accountId,
+        aiDisposition,
+        now: at,
+      );
+      if (persistJob) {
+        await SqliteDepartureJobStore.markPurgedInTx(
+          tx,
+          accountId: accountId,
+          purgeFields: <String, Object?>{
+            'purgedAt': atIso,
+            'counts': result.counts,
+            'momentsAnonymized': result.moments,
+            'retainedShared': [
+              for (final item in result.retainedShared) item.toJson(),
+            ],
+            'blobEntries': [
+              for (final entry in result.blobEntries) entry.toJson(),
+            ],
+          },
+          updatedAt: atIso,
+        );
+      }
+      return result;
+    });
+    // 文件系统不在事务内：提交后逐 blob 删除并报告结果（失败不改变已提交的
+    // 数据库删除；回执 failed/pending 记录原因，resume 可重试）。
+    // 持久化作业模式由 [DepartureJob] 的 blobs 步骤执行删除并逐项落盘计数
+    // （避免在 purge 步骤重复删除而把 deleted 误记成 alreadyAbsent）。
+    final blobResults = persistJob
+        ? const <DepartureBlobResult>[]
+        : await deleteBlobsDetailed(outcome.blobEntries);
+    return DepartureCleanupOutcome(
+      counts: Map<String, int>.unmodifiable(outcome.counts),
+      momentsAnonymized: outcome.moments,
+      retainedShared: List<RetainedSharedAttachment>.unmodifiable(
+        outcome.retainedShared,
+      ),
+      blobResults: List<DepartureBlobResult>.unmodifiable(blobResults),
+    );
+  }
+
+  /// 逐 blob 删除独占附件；返回逐项结果（不吞掉失败）。
+  Future<List<DepartureBlobResult>> deleteBlobsDetailed(
+    List<DepartureBlobEntry> entries,
+  ) async {
+    final results = <DepartureBlobResult>[];
+    final root = mediaDir;
+    final canonicalRoot = root == null ? null : Directory(root).absolute.path;
+    for (final entry in entries) {
+      final relPath = entry.relPath;
+      if (relPath.isEmpty) {
+        results.add(
+          DepartureBlobResult(
+            attachmentId: entry.attachmentId,
+            relPath: relPath,
+            status: DepartureBlobResult.failed,
+            reason: 'emptyBlobPath',
+          ),
+        );
+        continue;
+      }
+      if (canonicalRoot == null) {
+        // 未装配 mediaDir：只删索引，不删 blob；诚实标记未尝试。
+        results.add(
+          DepartureBlobResult(
+            attachmentId: entry.attachmentId,
+            relPath: relPath,
+            status: DepartureBlobResult.notAttempted,
+            reason: 'mediaDirectoryUnconfigured',
+          ),
+        );
+        continue;
+      }
+      final candidate = File(
+        '$canonicalRoot${Platform.pathSeparator}$relPath',
+      ).absolute.path;
+      // 只允许删除 media 根目录内的文件，拒绝路径穿越。
+      if (!candidate.startsWith('$canonicalRoot${Platform.pathSeparator}')) {
+        results.add(
+          DepartureBlobResult(
+            attachmentId: entry.attachmentId,
+            relPath: relPath,
+            status: DepartureBlobResult.failed,
+            reason: 'pathOutsideMediaRoot',
+          ),
+        );
+        continue;
+      }
+      try {
+        final type = await FileSystemEntity.type(candidate, followLinks: false);
+        if (type == FileSystemEntityType.notFound) {
+          results.add(
+            DepartureBlobResult(
+              attachmentId: entry.attachmentId,
+              relPath: relPath,
+              status: DepartureBlobResult.alreadyAbsent,
+            ),
+          );
+          continue;
+        }
+        if (type != FileSystemEntityType.file) {
+          results.add(
+            DepartureBlobResult(
+              attachmentId: entry.attachmentId,
+              relPath: relPath,
+              status: DepartureBlobResult.failed,
+              reason: 'notARegularFile',
+            ),
+          );
+          continue;
+        }
+        await File(candidate).delete();
+        results.add(
+          DepartureBlobResult(
+            attachmentId: entry.attachmentId,
+            relPath: relPath,
+            status: DepartureBlobResult.deleted,
+          ),
+        );
+      } on FileSystemException catch (error) {
+        // 竞态：检查后被其它路径删除，视为已清理（幂等）；其它 I/O 失败如实报告。
+        var stillThere = true;
+        try {
+          stillThere = await File(candidate).exists();
+        } catch (_) {
+          stillThere = true;
+        }
+        if (!stillThere) {
+          results.add(
+            DepartureBlobResult(
+              attachmentId: entry.attachmentId,
+              relPath: relPath,
+              status: DepartureBlobResult.alreadyAbsent,
+            ),
+          );
+        } else {
+          results.add(
+            DepartureBlobResult(
+              attachmentId: entry.attachmentId,
+              relPath: relPath,
+              status: DepartureBlobResult.failed,
+              reason: 'fileDeleteFailed(${error.osError?.errorCode ?? 'io'})',
+            ),
+          );
+        }
+      } catch (error) {
+        results.add(
+          DepartureBlobResult(
+            attachmentId: entry.attachmentId,
+            relPath: relPath,
+            status: DepartureBlobResult.failed,
+            reason: 'fileDeleteFailed(${error.runtimeType})',
+          ),
+        );
+      }
+    }
+    return results;
+  }
+
+  // --- 离开前冻结/撤销（R3/E2 FR-64 第 1、2 步） -----------------------------
+
+  /// 冻结新任务认领与在途执行资格（短事务，幂等）。
+  ///
+  /// * `proactive_slots`：`scheduled`/`claimed` → `terminal`，`lease_generation+1`，
+  ///   `executor=NULL`、`lease_until=NULL`（旧租约的提交/续租条件更新会失败）；
+  ///   对应未完成的 `proactive_attempts` 标记 `revoked`。
+  /// * `agent_schedules`：`enabled=0` 且 `generation+1`（旧代次触发失效）。
+  /// * `agent_runs`：`queued`/`running`/`awaiting_approval` → `cancelled`。
+  /// * `agent_approvals`：上述运行下 `pending` 审批 → `expired`。
+  ///
+  /// 不删除任何账号数据（真实删除仍由 purge 事务完成，回执计数不丢失）。
+  /// 返回实际处理数量（缺失的表视为无该域，计 0）。
+  /// [persistJob] 为 true 时，实际计数与 `state='frozen'` 在同一事务内写入
+  /// `departure_jobs.cleaned_json`（冻结与计数原子提交，重入不丢计数）。
+  Future<Map<String, int>> freezeTaskClaims(
+    String accountId, {
+    required DateTime now,
+    bool persistJob = false,
+  }) async {
+    final at = now.toUtc();
+    final atMs = at.millisecondsSinceEpoch;
+    final atIso = at.toIso8601String();
+    return _database.transaction((tx) async {
+      final counts = <String, int>{
+        'taskClaimsFrozen': 0,
+        'inFlightAttemptsRevoked': 0,
+        'schedulesDisabled': 0,
+        'runsCancelled': 0,
+        'approvalsExpired': 0,
+        'durableTasksCancelled': 0,
+      };
+      if (await _tableExists(tx, 'proactive_slots')) {
+        counts['taskClaimsFrozen'] = await tx.execute(
+          'UPDATE proactive_slots SET state = ?, executor = NULL, '
+          'lease_until = NULL, lease_generation = lease_generation + 1, '
+          'updated_at = ? WHERE owner_id = ? '
+          "AND state IN ('scheduled','claimed')",
+          ['terminal', atMs, accountId],
+        );
+        if (await _tableExists(tx, 'proactive_attempts')) {
+          counts['inFlightAttemptsRevoked'] = await tx.execute(
+            "UPDATE proactive_attempts SET outcome = 'revoked', finished_at = ? "
+            "WHERE outcome = 'pending' AND slot_id IN "
+            '(SELECT slot_id FROM proactive_slots WHERE owner_id = ?)',
+            [atMs, accountId],
+          );
+        }
+      }
+      if (await _tableExists(tx, 'agent_schedules')) {
+        final columns = await _columnNames(tx, 'agent_schedules');
+        final generationBump = columns.contains('generation')
+            ? ', generation = generation + 1'
+            : '';
+        counts['schedulesDisabled'] = await tx.execute(
+          'UPDATE agent_schedules SET enabled = 0$generationBump, '
+          'updated_at = ? WHERE owner_id = ? AND enabled = 1',
+          [atIso, accountId],
+        );
+      }
+      if (await _tableExists(tx, 'agent_runs')) {
+        counts['runsCancelled'] = await tx.execute(
+          'UPDATE agent_runs SET status = ?, updated_at = ?, completed_at = ?, '
+          "error_code = COALESCE(error_code, 'owner_departed') "
+          "WHERE owner_id = ? AND status IN ('queued','running','awaiting_approval')",
+          ['cancelled', atIso, atIso, accountId],
+        );
+        if (await _tableExists(tx, 'agent_approvals')) {
+          counts['approvalsExpired'] = await tx.execute(
+            "UPDATE agent_approvals SET status = 'expired', resolved_at = ? "
+            "WHERE status = 'pending' AND run_id IN "
+            '(SELECT id FROM agent_runs WHERE owner_id = ?)',
+            [atIso, accountId],
+          );
+        }
+      }
+      // B1 持久长任务：在途/待执行任务取消（终态任务不改写），并记事件；
+      // 迟到的进度/交付写入会因任务终态与撤销的 execution grant 被拒绝。
+      if (await _tableExists(tx, 'durable_tasks')) {
+        final tasks = await tx.query(
+          'SELECT business_id FROM durable_tasks WHERE owner_account_id = ? '
+          "AND status IN ('pending','running','awaiting_review') "
+          'ORDER BY business_id',
+          [accountId],
+        );
+        if (tasks.isNotEmpty) {
+          await tx.execute(
+            "UPDATE durable_tasks SET status = 'cancelled', updated_at = ?, "
+            'completed_at = ? WHERE owner_account_id = ? '
+            "AND status IN ('pending','running','awaiting_review')",
+            [atIso, atIso, accountId],
+          );
+          counts['durableTasksCancelled'] = tasks.length;
+          if (await _tableExists(tx, 'durable_task_events')) {
+            for (final row in tasks) {
+              await tx.execute(
+                'INSERT INTO durable_task_events (business_id, '
+                'owner_account_id, event, actor_id, detail_json, at) '
+                'VALUES (?, ?, ?, ?, ?, ?)',
+                [
+                  row['business_id']! as String,
+                  accountId,
+                  'cancelled',
+                  accountId,
+                  '{"reason":"account_departure"}',
+                  atIso,
+                ],
+              );
+            }
+          }
+        }
+      }
+      if (persistJob) {
+        await SqliteDepartureJobStore.updateCleanedInTx(
+          tx,
+          accountId: accountId,
+          fields: <String, Object?>{'frozen': counts},
+          state: DepartureJobStates.frozen,
+          updatedAt: atIso,
+          clearFailure: true,
+        );
+      }
+      return counts;
+    });
+  }
+
+  /// 撤销授权与在途执行资格（短事务，幂等；先于 purge）。
+  ///
+  /// * `account.disabled=1`（人工账号；无法再登录/鉴权；`account_disabled`
+  ///   证据触发器在此事务内记录）；
+  /// * 删除全部 `refresh_token`（刷新令牌立即失效）；
+  /// * 设备 access token 立即失效：`access_expires=0` 且 `access_hash` 改为
+  ///   不可匹配的随机摘要；**device 行保留到 purge**，使回执能如实统计并删除
+  ///   设备行（同时触发 `device_revoked` 证据）。
+  ///
+  /// 返回实际处理数量。[persistJob] 为 true 时计数与 `cleaned_json.revoked`
+  /// 在同一事务内落盘（撤销与计数原子提交）。
+  Future<Map<String, int>> revokeAuthorization(
+    String accountId, {
+    required DateTime now,
+    bool persistJob = false,
+  }) async {
+    final at = now.toUtc();
+    final atMs = at.millisecondsSinceEpoch;
+    final atIso = at.toIso8601String();
+    return _database.transaction((tx) async {
+      final counts = <String, int>{
+        'accountDisabled': 0,
+        'devicesRevoked': 0,
+        'refreshTokensRevoked': 0,
+        'executionGrantsRevoked': 0,
+      };
+      if (await _tableExists(tx, 'account')) {
+        counts['accountDisabled'] = await tx.execute(
+          "UPDATE account SET disabled = 1 WHERE id = ? AND kind = 'human'",
+          [accountId],
+        );
+      }
+      // B1：撤销该账号的全部执行授权（在途执行资格立即失效，迟到结果被拒绝）。
+      if (await _tableExists(tx, 'execution_grants')) {
+        counts['executionGrantsRevoked'] = await tx.execute(
+          'UPDATE execution_grants SET revoked_at = ?, updated_at = ? '
+          'WHERE owner_account_id = ? AND revoked_at IS NULL',
+          [atIso, atIso, accountId],
+        );
+      }
+      if (await _tableExists(tx, 'refresh_token') &&
+          await _tableExists(tx, 'device')) {
+        counts['refreshTokensRevoked'] = await tx.execute(
+          'DELETE FROM refresh_token WHERE device_id IN '
+          '(SELECT id FROM device WHERE account_id = ?)',
+          [accountId],
+        );
+      }
+      if (await _tableExists(tx, 'device')) {
+        final devices = await tx.query(
+          'SELECT id FROM device WHERE account_id = ? ORDER BY id',
+          [accountId],
+        );
+        final random = Random.secure();
+        const hex = '0123456789abcdef';
+        for (final row in devices) {
+          final deviceId = row['id']! as String;
+          final unusableHash = [
+            for (var i = 0; i < 64; i++) hex[random.nextInt(hex.length)],
+          ].join();
+          await tx.execute(
+            'UPDATE device SET access_hash = ?, access_expires = 0, '
+            'last_used_at = ? WHERE id = ?',
+            [unusableHash, atMs, deviceId],
+          );
+          counts['devicesRevoked'] = counts['devicesRevoked']! + 1;
+        }
+      }
+      if (persistJob) {
+        await SqliteDepartureJobStore.updateCleanedInTx(
+          tx,
+          accountId: accountId,
+          fields: <String, Object?>{'revoked': counts},
+          state: DepartureJobStates.frozen,
+          updatedAt: atIso,
+          clearFailure: true,
+        );
+      }
+      return counts;
+    });
   }
 
   @override
@@ -190,9 +716,13 @@ class SqliteDepartureStore implements DepartureStore {
   Future<_PurgeOutcome> _execute(
     Tx tx,
     String accountId,
-    AiDisposition disposition,
-  ) async {
+    AiDisposition disposition, {
+    DateTime? now,
+  }) async {
     await _verifySchema(tx);
+    final at = (now ?? DateTime.now()).toUtc();
+    final departureNowMillis = at.millisecondsSinceEpoch;
+    final nowIso = at.toIso8601String();
     final account = await tx.query(
       'SELECT kind, is_admin FROM account WHERE id = ?',
       [accountId],
@@ -201,7 +731,8 @@ class SqliteDepartureStore implements DepartureStore {
       return const _PurgeOutcome(
         counts: <String, int>{},
         moments: 0,
-        blobPaths: <String>[],
+        blobEntries: <DepartureBlobEntry>[],
+        retainedShared: <RetainedSharedAttachment>[],
       );
     }
     if (account.single['kind'] != 'human') {
@@ -264,26 +795,56 @@ class SqliteDepartureStore implements DepartureStore {
     // 共享对象保留（不绕过 A1 引用判断删除他人仍可用的字节）；其余对象的引用
     // 在同一事务标记 deleted，再删除附件行，blob 仍按提交后删除。
     final hasRefs = await _tableExists(tx, 'content_refs');
-    final retainedAttachments = <String>{
-      if (hasRefs)
-        for (final row in await tx.query(
-          "SELECT DISTINCT r.attachment_id AS id FROM content_refs r "
-          'JOIN attachments a ON a.id = r.attachment_id '
-          "WHERE a.owner_account_id = ? AND r.state = 'active' "
-          "AND r.source_kind IN ('group_file','group_album','moment')",
-          [accountId],
-        ))
-          row['id']! as String,
-    };
-
-    final blobPaths = <String>[
-      for (final row in await tx.query(
-        'SELECT id, rel_path FROM attachments WHERE owner_account_id = ?',
+    final retainedRefCounts = <String, int>{};
+    if (hasRefs) {
+      final retainedRows = await tx.query(
+        "SELECT r.attachment_id AS id, COUNT(*) AS refs "
+        'FROM content_refs r '
+        'JOIN attachments a ON a.id = r.attachment_id '
+        "WHERE a.owner_account_id = ? AND r.state = 'active' "
+        "AND r.source_kind IN ('group_file','group_album','moment') "
+        'GROUP BY r.attachment_id ORDER BY r.attachment_id',
         [accountId],
-      ))
-        if (!retainedAttachments.contains(row['id']! as String))
-          row['rel_path']! as String,
-    ];
+      );
+      for (final row in retainedRows) {
+        retainedRefCounts[row['id']! as String] = (row['refs']! as num).toInt();
+      }
+    }
+    final retainedAttachments = retainedRefCounts.keys.toSet();
+
+    final ownedAttachments = await tx.query(
+      'SELECT id, rel_path FROM attachments WHERE owner_account_id = ? '
+      'ORDER BY id',
+      [accountId],
+    );
+    final retainedShared = <RetainedSharedAttachment>[];
+    final blobEntries = <DepartureBlobEntry>[];
+    for (final row in ownedAttachments) {
+      final id = row['id']! as String;
+      final relPath = row['rel_path']! as String;
+      if (retainedAttachments.contains(id)) {
+        retainedShared.add(
+          RetainedSharedAttachment(
+            attachmentId: id,
+            relPath: relPath,
+            activeRefs: retainedRefCounts[id] ?? 0,
+          ),
+        );
+      } else {
+        blobEntries.add(DepartureBlobEntry(attachmentId: id, relPath: relPath));
+      }
+    }
+    // 回执 cleaned 的 `attachments` 只统计**真实删除**的独占附件索引行；
+    // 按有效引用保留的共享附件不虚报为已删除，改列 pending（带原因）。
+    if (retainedShared.isNotEmpty) {
+      final total = counts['attachments'] ?? 0;
+      final exclusive = total - retainedShared.length;
+      if (exclusive > 0) {
+        counts['attachments'] = exclusive;
+      } else {
+        counts.remove('attachments');
+      }
+    }
 
     // --- 2) 会话与消息 -------------------------------------------------------
     final directIds = <String>[
@@ -415,8 +976,6 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
     // 636: record independent watermarks/tombstones **before** deleting the
     // rows and inside this same transaction. A rollback rolls the watermarks
     // back with the deletion; a restore must replay them before publishing.
-    final departureNowMillis =
-        DateTime.now().toUtc().millisecondsSinceEpoch;
     final departingMessages = await tx.query(
       'SELECT message_id, conversation_id, seq FROM messages '
       'WHERE sender_id = ?'
@@ -516,7 +1075,6 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
       [accountId],
     );
     if (hasRefs) {
-      final nowIso = DateTime.now().toUtc().toIso8601String();
       for (final id in [
         for (final row in await tx.query(
           'SELECT id FROM attachments WHERE owner_account_id = ?',
@@ -683,6 +1241,7 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
       accountId: accountId,
       aiProfileIds: aiProfileIds,
       skipTables: const <String>{'persona_cards', 'persona_history'},
+      protectedAttachmentIds: retainedAttachments,
     );
     if (humanSweep.deleted > 0) {
       counts['otherRecords'] = (counts['otherRecords'] ?? 0) + humanSweep.deleted;
@@ -790,7 +1349,8 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
           if (entry.value > 0) entry.key: entry.value,
       },
       moments: moments,
-      blobPaths: blobPaths,
+      blobEntries: blobEntries,
+      retainedShared: retainedShared,
     );
   }
 
@@ -1063,11 +1623,16 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
   /// 审计表 `audit_log` 有意排除：FR-49 只要求删除来源用户的记忆条目及关联
   /// 审计，而全量删除 actor 审计会破坏 REQ-046 的管理员审计留存；该表无外键，
   /// 不阻塞账号删除。保留行为由单元测试固定。
+  ///
+  /// [protectedAttachmentIds]：仍被有效引用保留的共享附件对象 id。它们的
+  /// `attachments` 行与 A4 `attachment_lifecycle` 生命周期/持有状态**不得**被
+  /// 账号列兜底删除（否则保留的字节失去索引与持有保护，共享对象对他人失效）。
   Future<({Set<String> blockers, int deleted})> _sweep(
     Tx tx, {
     required String accountId,
     required List<String> aiProfileIds,
     Set<String> skipTables = const <String>{},
+    Set<String> protectedAttachmentIds = const <String>{},
   }) async {
     final tables = <String>[
       for (final row in await tx.query(
@@ -1087,6 +1652,11 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
       // resurrect the very rows that were just deleted.
       'owner_delete_watermarks',
       'owner_delete_tombstones',
+      // R3/E2: 离开台账/删除回执/离开作业是本次离开的**结果与证据**，且带有
+      // account_id 列；表驱动兜底不得把它们当成"该账号的残留数据"删掉。
+      departureLedgerTable,
+      deletionReceiptsTable,
+      departureJobsTable,
       ...skipTables,
     };
     for (final table in tables) {
@@ -1121,11 +1691,8 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
       final next = <_SweepTask>[];
       for (final task in pending) {
         try {
-          deleted += await tx.execute(
-            'DELETE FROM "${task.table}" WHERE "${task.column}" IN '
-            '(${_placeholders(task.values.length)})',
-            task.values,
-          );
+          final statement = _sweepDelete(task, protectedAttachmentIds);
+          deleted += await tx.execute(statement.sql, statement.args);
         } catch (_) {
           next.add(task);
         }
@@ -1136,6 +1703,32 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
       blockers.add(task.table);
     }
     return (blockers: blockers, deleted: deleted);
+  }
+
+  /// 兜底删除语句；受保护的共享附件对象行（`attachments` / A4
+  /// `attachment_lifecycle`）除外。
+  static ({String sql, List<Object?> args}) _sweepDelete(
+    _SweepTask task,
+    Set<String> protectedAttachmentIds,
+  ) {
+    final idColumn = switch (task.table) {
+      'attachments' => 'id',
+      'attachment_lifecycle' => 'attachment_id',
+      _ => null,
+    };
+    final buffer = StringBuffer(
+      'DELETE FROM "${task.table}" WHERE "${task.column}" IN '
+      '(${_placeholders(task.values.length)})',
+    );
+    final args = <Object?>[...task.values];
+    if (idColumn != null && protectedAttachmentIds.isNotEmpty) {
+      buffer.write(
+        ' AND "$idColumn" NOT IN '
+        '(${_placeholders(protectedAttachmentIds.length)})',
+      );
+      args.addAll(protectedAttachmentIds);
+    }
+    return (sql: buffer.toString(), args: args);
   }
 
   Future<void> _verifySchema(Tx tx) async {
@@ -1163,27 +1756,9 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
     return rows.isNotEmpty;
   }
 
-  /// 提交后删除独占附件 blob（文件系统不在事务内，尽力而为；索引已删）。
-  Future<void> _deleteBlobs(List<String> relPaths) async {
-    final root = mediaDir;
-    if (root == null || relPaths.isEmpty) return;
-    final canonicalRoot = Directory(root).absolute.path;
-    for (final relPath in relPaths) {
-      if (relPath.isEmpty) continue;
-      final candidate = File('$canonicalRoot${Platform.pathSeparator}$relPath')
-          .absolute
-          .path;
-      // 只允许删除 media 根目录内的文件，拒绝路径穿越。
-      if (!candidate.startsWith('$canonicalRoot${Platform.pathSeparator}')) {
-        continue;
-      }
-      try {
-        final file = File(candidate);
-        if (await file.exists()) await file.delete();
-      } catch (_) {
-        // 删除失败不改变已提交的数据库删除；由后续清理/人工处理。
-      }
-    }
+  Future<Set<String>> _columnNames(Tx tx, String table) async {
+    final rows = await tx.query('PRAGMA table_info("$table")');
+    return <String>{for (final row in rows) row['name']! as String};
   }
 
   // --- SQL 片段 --------------------------------------------------------------

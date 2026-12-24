@@ -910,6 +910,32 @@ abstract final class Routes {
   static const String lifecycleImportPackageCommit =
       '$prefix/lifecycle/import/packages/{batchId}/commit';
 
+  /// R3/E2：运维（admin）执行一次每日一致性快照；幂等，同 UTC 日已 verified 时 no-op。
+  static const String lifecycleBackupSnapshots =
+      '$prefix/lifecycle/backup/snapshots';
+
+  /// R3/E2：运维（admin）读取备份台账（仅安全元数据，不含路径/正文）。
+  static const String lifecycleBackupStatus = '$prefix/lifecycle/backup/status';
+
+  /// R3/E2：运维（admin）执行轮转（先核验最新快照，再清理超期与到期离开副本）。
+  static const String lifecycleBackupRotate = '$prefix/lifecycle/backup/rotate';
+
+  /// R3/E2：运维（admin）对最新已核验快照执行隔离恢复演练并登记结果。
+  static const String lifecycleBackupDrill = '$prefix/lifecycle/backup/drill';
+
+  /// R3/E2：当前账号读取自己的离开作业状态/回执（幂等续跑与核对）。
+  static const String lifecycleDepartureJob = '$prefix/lifecycle/departure/job';
+
+  /// R3/E2：运维（admin）查看指定账号的离开作业；账号离开后 token 已撤销，
+  /// 恢复/核对必须由管理员完成。
+  static const String lifecycleAdminDepartureJob =
+      '$prefix/lifecycle/admin/departure/{accountId}/job';
+
+  /// R3/E2：恢复目录只读守卫状态（公开、无用户内容）。仅在宿主以未验证恢复
+  /// 目录只读启动时可用；返回 pending_verification 原因，不提供任何写路由。
+  static const String lifecycleRestoreStatus =
+      '$prefix/lifecycle/restore/status';
+
   /// Owner-only read/replace consent for report scopes and radio generation.
   static const String creativeOwnerConsent =
       '$prefix/creative/authorizations/{aiId}';

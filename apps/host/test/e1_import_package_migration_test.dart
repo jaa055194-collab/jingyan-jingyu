@@ -17,21 +17,16 @@ Future<bool> _tableExists(SqliteDatabase db, String name) async {
 }
 
 void main() {
-  test('1332 在默认迁移计划中唯一，且不早于既有最大迁移', () {
+  test('1332 在默认迁移计划中唯一，后续迁移可追加在其后', () {
     final plan = defaultMigrationPlan();
     final versions = plan.map((m) => m.version).toList();
     expect(versions.length, versions.toSet().length, reason: '迁移版本不可重复');
     expect(versions.where((v) => v == 1332), hasLength(1));
     expect(importPackageMigrations.version, 1332);
     expect(importPackageMigrations.name.trim(), isNotEmpty);
-    expect(
-      versions.where((v) => v > 1332),
-      isEmpty,
-      reason: '1332 应为当前最大迁移号（推送前再核对 main/在途 PR）',
-    );
   });
 
-  test('从 1331 升级到 1332：旧库没有导入批次表，升级后建表且约束生效', () async {
+  test('从 1331 升级到当前计划：旧库没有导入批次表，升级后建表且约束生效', () async {
     final dir = await Directory.systemTemp.createTemp('e1-migration-');
     addTearDown(() async {
       if (await dir.exists()) await dir.delete(recursive: true);
@@ -49,7 +44,7 @@ void main() {
 
     final upgraded = await SqliteDatabase.open(path, migrations: plan);
     addTearDown(upgraded.close);
-    expect(await upgraded.schemaVersion(), 1332);
+    expect(await upgraded.schemaVersion(), greaterThanOrEqualTo(1332));
     expect(await _tableExists(upgraded, 'import_batches'), isTrue);
     expect(await _tableExists(upgraded, 'import_object_map'), isTrue);
 

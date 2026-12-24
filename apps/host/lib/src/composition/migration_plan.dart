@@ -50,6 +50,7 @@ import '../creative/voicemail/voicemail_migrations.dart';
 import '../documents/document_migrations.dart';
 import '../documents/document_delivery_migrations.dart';
 import '../lifecycle/lifecycle_migrations.dart';
+import '../lifecycle/backup_migrations.dart';
 import '../lifecycle/import_package_migrations.dart';
 import '../lifecycle/quota_migrations.dart';
 import '../lifecycle/reclaim_migrations.dart';
@@ -179,4 +180,5 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   companionCommitmentRescheduleMigration,
   organismMigration,
   importPackageMigrations,
+  ...backupMigrations,
 ];
