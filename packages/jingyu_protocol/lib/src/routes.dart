@@ -101,8 +101,7 @@ abstract final class Routes {
   /// Read-only: list the owner's cards for one AI, or one card plus every
   /// immutable version. Creation goes through the `create_document` tool;
   /// bytes are downloaded through the A2 content-reference routes.
-  static const String ownerDocuments =
-      '$prefix/ai-profiles/{aiId}/documents';
+  static const String ownerDocuments = '$prefix/ai-profiles/{aiId}/documents';
   static const String ownerDocument =
       '$prefix/ai-profiles/{aiId}/documents/{artifactId}';
 
@@ -366,8 +365,7 @@ abstract final class Routes {
       '$prefix/ai-profiles/{aiId}/owner-summaries/consolidate';
 
   /// P6 可见性与健康：只挂 GET，只读展示生效授权、门槛与字节口径用量。
-  static const String aiVisibility =
-      '$prefix/ai-profiles/{aiId}/visibility';
+  static const String aiVisibility = '$prefix/ai-profiles/{aiId}/visibility';
   static const String aiVisibilityHealth =
       '$prefix/ai-profiles/{aiId}/visibility/health';
 
@@ -377,8 +375,7 @@ abstract final class Routes {
       '$prefix/ai-profiles/{aiId}/owner-diary-material';
 
   /// 未回复计数与按条暂停：GET 只读；三个 POST 为显式记录与恢复入口。
-  static const String aiOwnerNoReply =
-      '$prefix/ai-profiles/{aiId}/noreply';
+  static const String aiOwnerNoReply = '$prefix/ai-profiles/{aiId}/noreply';
   static const String aiOwnerNoReplyDelivery =
       '$prefix/ai-profiles/{aiId}/noreply/delivery';
   static const String aiOwnerNoReplyResponse =
@@ -888,6 +885,30 @@ abstract final class Routes {
   /// 清理策略只读预览（当前账号；将提醒/将过期对象计数，不执行删除）。
   static const String lifecycleCleanupPreview =
       '$prefix/lifecycle/cleanup/preview';
+
+  /// R3/E1 PR2: 登记 v2 导入包（manifest + SHA256SUMS），返回批次与逐文件分块清单。
+  static const String lifecycleImportPackages =
+      '$prefix/lifecycle/import/packages';
+
+  /// R3/E1 PR2: 查询导入批次状态/进度/失败原因/最近回执。
+  static const String lifecycleImportPackage =
+      '$prefix/lifecycle/import/packages/{batchId}';
+
+  /// R3/E1 PR2: 上传一个文件分块（JSON base64；同位置同内容幂等，冲突 409）。
+  static const String lifecycleImportPackageChunks =
+      '$prefix/lifecycle/import/packages/{batchId}/chunks';
+
+  /// R3/E1 PR2: 全部文件就位后的只读校验与映射预检。
+  static const String lifecycleImportPackagePreflight =
+      '$prefix/lifecycle/import/packages/{batchId}/preflight';
+
+  /// R3/E1 PR2: 冻结 AI 映射并分配 mappingVersion（create:true 预分配目标身份）。
+  static const String lifecycleImportPackageMapping =
+      '$prefix/lifecycle/import/packages/{batchId}/mapping';
+
+  /// R3/E1 PR2: 发布导入批次；已发布重试直接返回原回执。
+  static const String lifecycleImportPackageCommit =
+      '$prefix/lifecycle/import/packages/{batchId}/commit';
 
   /// Owner-only read/replace consent for report scopes and radio generation.
   static const String creativeOwnerConsent =

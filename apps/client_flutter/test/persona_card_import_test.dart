@@ -369,7 +369,7 @@ class _FakePlatform extends NativePlatform {
   final List<String> kinds = [];
 
   @override
-  Future<PickedAttachment?> pickAttachment(String kind) async {
+  Future<PickedAttachment?> pickAttachment(String kind, {String? mime}) async {
     kinds.add(kind);
     if (fail) throw PlatformException(code: 'unavailable');
     return next;

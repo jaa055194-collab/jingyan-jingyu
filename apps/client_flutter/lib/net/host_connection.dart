@@ -507,6 +507,13 @@ class HostConnection {
           'objectRevision': errorBody!['objectRevision'] as int,
         if (errorBody?['layoutVersion'] is int)
           'layoutVersion': errorBody!['layoutVersion'] as int,
+        // R3/E1 PR2 Q5: an import mapping version above the host's max needs an
+        // explicit copy confirmation. Only these two bounded scalars are
+        // surfaced (bool / int), never any other body field.
+        if (errorBody?['willCreateCopy'] is bool)
+          'willCreateCopy': errorBody!['willCreateCopy'] as bool,
+        if (errorBody?['mappingVersion'] is int)
+          'mappingVersion': errorBody!['mappingVersion'] as int,
       };
       throw HostRequestException(
         Failure(

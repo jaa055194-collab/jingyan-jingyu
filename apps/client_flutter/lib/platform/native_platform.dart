@@ -146,7 +146,9 @@ class NativePlatform implements NativeLockAuth {
   static const int maxStagedFileBytes = 128 * 1024 * 1024;
 
   /// 暂存文件名：`v<version>-<64 位小写 sha256>`，由 `ContentDownloader` 生成。
-  static final RegExp _stagedNamePattern = RegExp(r'^v[1-9][0-9]*-[0-9a-f]{64}$');
+  static final RegExp _stagedNamePattern = RegExp(
+    r'^v[1-9][0-9]*-[0-9a-f]{64}$',
+  );
   static final RegExp _mimePattern = RegExp(
     r'^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}/[a-z0-9][a-z0-9!#$&^_.+-]{0,63}$',
   );
@@ -396,11 +398,29 @@ class NativePlatform implements NativeLockAuth {
 
   /// Opens the platform picker. Returns a local readable path or null when the
   /// user cancels; the caller owns validation and lifetime of the selected file.
-  Future<PickedAttachment?> pickAttachment(String kind) async {
+  ///
+  /// [mime] optionally narrows the system document picker's destination type
+  /// (R3/E1 recovery uses `application/zip` for the v2 account package). The
+  /// value is validated like every other wire mime; existing callers keep the
+  /// historical `*/*` / `image/*` behavior unchanged.
+  Future<PickedAttachment?> pickAttachment(String kind, {String? mime}) async {
     if (kind != 'image' && kind != 'file') {
       throw const FormatException('不支持的附件类型');
     }
-    final raw = await invoke<Object?>('pickAttachment', {'kind': kind});
+    String? validated;
+    if (mime != null) {
+      final normalized = mime.trim().toLowerCase();
+      if (normalized.isEmpty ||
+          normalized.length > 129 ||
+          normalized.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f)) {
+        throw const FormatException('不支持的附件类型');
+      }
+      validated = normalized;
+    }
+    final raw = await invoke<Object?>('pickAttachment', {
+      'kind': kind,
+      'mime': ?validated,
+    });
     if (raw == null) return null;
     if (raw is! Map) throw const FormatException('所选文件不可用');
     final path = raw['path'];
@@ -411,11 +431,11 @@ class NativePlatform implements NativeLockAuth {
         name.trim().isEmpty) {
       throw const FormatException('所选文件不可用');
     }
-    final mime = raw['mime'];
+    final pickedMime = raw['mime'];
     return PickedAttachment(
       path: path,
       name: name,
-      mime: mime is String ? mime : null,
+      mime: pickedMime is String ? pickedMime : null,
       temporary: raw['temporary'] == true,
     );
   }

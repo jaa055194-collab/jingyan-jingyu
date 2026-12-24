@@ -13,6 +13,7 @@ import '../lifecycle/departure.dart';
 import '../lifecycle/export.dart';
 import '../lifecycle/export_package.dart';
 import '../lifecycle/import.dart';
+import '../lifecycle/import_package.dart';
 import '../lifecycle/lifecycle_module.dart';
 import '../lifecycle/owner_ai_config_export_source.dart';
 import '../lifecycle/owner_data_export_source.dart';
@@ -20,6 +21,7 @@ import '../lifecycle/quota_ledger.dart';
 import '../lifecycle/quota_service.dart';
 import '../lifecycle/sqlite_cleanup_store.dart';
 import '../lifecycle/sqlite_departure_store.dart';
+import '../lifecycle/sqlite_import_package_publisher.dart';
 import '../lifecycle/sqlite_import_sink.dart';
 import '../lifecycle/sqlite_quota_store.dart';
 import '../lifecycle/volume_disk_probe.dart';
@@ -52,6 +54,13 @@ LifecycleModule composeLifecycle(LifecycleInputs inputs) {
   final storage = inputs.storage;
   final clock = inputs.clock;
   final mediaDir = '${inputs.dataDir}/media';
+  // R3/E1：v1/v2 导入共用同一 SQLite 落点；v2 发布在同一落点的事务内完成。
+  final sqliteImportSink = SqliteImportSink(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    mediaDir: mediaDir,
+  );
   // R3/A4: one SQLite quota ledger shared by real attachment uploads and the
   // legacy lifecycle upload preview/commit routes. The disk probe reads the
   // real volume hosting mediaDir so the <10% stop-upload gate is not simulated.
@@ -128,11 +137,20 @@ LifecycleModule composeLifecycle(LifecycleInputs inputs) {
       reclaim: reclaim,
     ),
     importService: ImportService(newId: _randomImportId),
-    importSink: SqliteImportSink(
+    importSink: sqliteImportSink,
+    // R3/E1 PR2：v2 导入包闭环（批次表 + 暂存目录 + 同事务发布）。
+    importPackageService: ImportPackageService(
       database: storage.database,
-      cipher: storage.cipher,
+      stagingRoot: Directory('${inputs.dataDir}/import_batches'),
       clock: clock,
-      mediaDir: '${inputs.dataDir}/media',
+      publisher: SqliteImportPackagePublisher(
+        database: storage.database,
+        cipher: storage.cipher,
+        clock: clock,
+        sink: sqliteImportSink,
+        // VRM 恢复经 W7 服务层（与上传共用配额/串行裁决），composition 适配。
+        models: VrmImportModelAssetSink(inputs.vrm),
+      ),
     ),
     departure: DepartureService(
       store: SqliteDepartureStore(
@@ -193,5 +211,102 @@ final class VrmExportModelAssetSource implements ExportModelAssetSource {
     );
     final bytes = result.valueOrNull;
     return bytes == null ? null : Uint8List.fromList(bytes);
+  }
+}
+
+/// R3/E1 PR2：把 W7 的 `VrmAssetService` 适配为导入侧模型资产恢复端口。
+///
+/// 与导出侧端口一样放在 composition，避免 lifecycle → world 跨模块依赖；
+/// 全部操作经服务层（create/uploadChunk/complete/delete 共用配额与同 owner
+/// 串行裁决），不直接读写存储层。
+final class VrmImportModelAssetSink implements ImportModelAssetSink {
+  VrmImportModelAssetSink(this.service);
+
+  final VrmAssetService service;
+
+  @override
+  Future<ImportModelAssetRef?> find(
+    String ownerAccountId,
+    String assetId,
+  ) async {
+    final listed = await service.list(ownerAccountId);
+    if (listed.isErr) throw const ImportModelFailure('modelUnavailable');
+    for (final meta in listed.value) {
+      if (meta.assetId != assetId) continue;
+      return ImportModelAssetRef(
+        assetId: meta.assetId,
+        sha256: meta.sha256,
+        sizeBytes: meta.sizeBytes,
+        isDraft: meta.isDraft,
+      );
+    }
+    return null;
+  }
+
+  @override
+  Future<void> create(
+    String ownerAccountId,
+    String assetId, {
+    String? displayName,
+  }) async {
+    final created = await service.create(
+      ownerId: ownerAccountId,
+      assetId: assetId,
+      displayName: displayName,
+    );
+    if (created.isErr) throw ImportModelFailure('modelCreate');
+  }
+
+  @override
+  Future<void> write(
+    String ownerAccountId,
+    String assetId,
+    List<int> bytes,
+  ) async {
+    if (bytes.isEmpty) throw const ImportModelFailure('modelBytes');
+    for (
+      var offset = 0;
+      offset < bytes.length;
+      offset += VrmAssetLimits.chunkBytes
+    ) {
+      final end = offset + VrmAssetLimits.chunkBytes > bytes.length
+          ? bytes.length
+          : offset + VrmAssetLimits.chunkBytes;
+      final chunk = await service.uploadChunk(
+        ownerId: ownerAccountId,
+        assetId: assetId,
+        index: offset ~/ VrmAssetLimits.chunkBytes,
+        bytes: bytes.sublist(offset, end),
+      );
+      if (chunk.isErr) throw ImportModelFailure('modelWrite');
+    }
+  }
+
+  @override
+  Future<void> complete(
+    String ownerAccountId,
+    String assetId,
+    String sha256,
+    int sizeBytes,
+  ) async {
+    final completed = await service.complete(
+      ownerId: ownerAccountId,
+      assetId: assetId,
+      sha256: sha256,
+      sizeBytes: sizeBytes,
+    );
+    if (completed.isErr) throw ImportModelFailure('modelComplete');
+    // R3/E1 PR2：普通上传默认「好友可见」，导入恢复的模型默认私有（用户可再改）。
+    final visibility = await service.setVisibility(
+      ownerAccountId,
+      assetId,
+      VrmVisibility.private,
+    );
+    if (visibility.isErr) throw const ImportModelFailure('modelVisibility');
+  }
+
+  @override
+  Future<void> delete(String ownerAccountId, String assetId) async {
+    await service.delete(ownerAccountId, assetId);
   }
 }

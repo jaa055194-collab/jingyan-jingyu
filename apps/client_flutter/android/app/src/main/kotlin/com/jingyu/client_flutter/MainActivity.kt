@@ -416,9 +416,25 @@ private const val REQUEST_RECORD_AUDIO = 1203
                                 result.error("invalid_arguments", "Unsupported attachment kind", null)
                             } else {
                                 pendingFileResult = result
+                                // Optional destination-type narrowing (R3/E1 PR2 recovery
+                                // opens a v2 account package zip). Existing callers send no
+                                // mime and keep the historical image/* and */* behavior.
+                                val requestedMime = call.argument<String>("mime")
+                                val mime = requestedMime?.takeIf {
+                                    it.length <= 129 &&
+                                        it.isNotEmpty() &&
+                                        it.none { ch -> ch.isISOControl() }
+                                }
                                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                                     addCategory(Intent.CATEGORY_OPENABLE)
-                                    type = if (kind == "image") "image/*" else "*/*"
+                                    type = when {
+                                        mime != null -> mime
+                                        kind == "image" -> "image/*"
+                                        else -> "*/*"
+                                    }
+                                    if (mime != null) {
+                                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(mime))
+                                    }
                                 }
                                 try {
                                     startActivityForResult(intent, REQUEST_PICK_ATTACHMENT)

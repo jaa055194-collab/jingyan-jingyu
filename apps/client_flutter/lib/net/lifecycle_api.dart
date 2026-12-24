@@ -37,8 +37,7 @@ class LifecycleQuotaAlert {
       'quotaBytes',
       'createdAt',
     };
-    if (!json.keys.every(keys.contains) ||
-        json.length != keys.length) {
+    if (!json.keys.every(keys.contains) || json.length != keys.length) {
       throw const FormatException('Lifecycle quota alert invalid');
     }
     final id = json['id'];
@@ -107,12 +106,7 @@ class LifecycleQuotaStatus {
       free < total ~/ 10 || (total % 10 != 0 && free == total ~/ 10);
 
   factory LifecycleQuotaStatus.fromJson(Map<String, Object?> json) {
-    const base = {
-      'usedBytes',
-      'quotaBytes',
-      'diskFreeBytes',
-      'diskTotalBytes',
-    };
+    const base = {'usedBytes', 'quotaBytes', 'diskFreeBytes', 'diskTotalBytes'};
     const extended = {
       'usedBytes',
       'quotaBytes',
@@ -123,10 +117,9 @@ class LifecycleQuotaStatus {
       'diskWarning',
       'alerts',
     };
-    final legacy = json.length == base.length &&
-        json.keys.every(base.contains);
-    final full = json.length == extended.length &&
-        json.keys.every(extended.contains);
+    final legacy = json.length == base.length && json.keys.every(base.contains);
+    final full =
+        json.length == extended.length && json.keys.every(extended.contains);
     final used = json['usedBytes'];
     final quota = json['quotaBytes'];
     final free = json['diskFreeBytes'];
@@ -302,17 +295,10 @@ class LifecycleCleanupPreview {
 
   factory LifecycleCleanupPreview.fromJson(Map<String, Object?> json) {
     const base = {'dayKey', 'remindSoon', 'expiring', 'totalHeld'};
-    const extended = {
-      'dayKey',
-      'remindSoon',
-      'expiring',
-      'totalHeld',
-      'items',
-    };
-    final legacy = json.length == base.length &&
-        json.keys.every(base.contains);
-    final full = json.length == extended.length &&
-        json.keys.every(extended.contains);
+    const extended = {'dayKey', 'remindSoon', 'expiring', 'totalHeld', 'items'};
+    final legacy = json.length == base.length && json.keys.every(base.contains);
+    final full =
+        json.length == extended.length && json.keys.every(extended.contains);
     final dayKey = json['dayKey'];
     try {
       if ((!legacy && !full) ||
@@ -601,7 +587,12 @@ class LifecycleExportDomain {
         (boundary != null && boundary is! String) ||
         (reason != null && reason is! String) ||
         state is! String ||
-        !const {'included', 'empty', 'excluded', 'unsupported'}.contains(state)) {
+        !const {
+          'included',
+          'empty',
+          'excluded',
+          'unsupported',
+        }.contains(state)) {
       throw const FormatException('Lifecycle export domain invalid');
     }
     final rawCounts = json['counts'];
@@ -666,7 +657,9 @@ class LifecycleExportUnsupportedDomain {
 
   factory LifecycleExportUnsupportedDomain.fromJson(Object? raw) {
     if (raw is! Map) {
-      throw const FormatException('Lifecycle export unsupported domain invalid');
+      throw const FormatException(
+        'Lifecycle export unsupported domain invalid',
+      );
     }
     final json = raw.cast<String, Object?>();
     final id = json['id'];
@@ -676,7 +669,9 @@ class LifecycleExportUnsupportedDomain {
         id.length > 128 ||
         reason is! String ||
         reason.length > 2048) {
-      throw const FormatException('Lifecycle export unsupported domain invalid');
+      throw const FormatException(
+        'Lifecycle export unsupported domain invalid',
+      );
     }
     return LifecycleExportUnsupportedDomain._(id: id, reason: reason);
   }
@@ -772,15 +767,9 @@ class LifecycleExportPreflightV2 {
       byId[domain.id] = domain;
       domains.add(domain);
     }
-    final included = _exportStringList(
-      json['includedDomains'],
-      maxLength: 64,
-    );
+    final included = _exportStringList(json['includedDomains'], maxLength: 64);
     final empty = _exportStringList(json['emptyDomains'], maxLength: 64);
-    final excluded = _exportStringList(
-      json['excludedDomains'],
-      maxLength: 64,
-    );
+    final excluded = _exportStringList(json['excludedDomains'], maxLength: 64);
     final unsupported = <LifecycleExportUnsupportedDomain>[];
     for (final raw in rawUnsupported) {
       unsupported.add(LifecycleExportUnsupportedDomain.fromJson(raw));
@@ -1236,13 +1225,1036 @@ class LifecycleImportReport {
   }
 }
 
+// ---------------------------------------------------------------------------
+// R3/E1 PR2: v2 account package import (recovery) wire models + transport.
+//
+// Routes come from [Routes.lifecycleImportPackages] /
+// [Routes.lifecycleImportPackage*] (appended by the host slice). Shapes follow
+// e1-pr2-contract.md exactly; the UI never renders file content, native paths,
+// secrets or upstream error text — only fixed labels and validated summary
+// fields.
+// ---------------------------------------------------------------------------
+
+/// Substitutes the `{batchId}` segment of an import batch route template.
+String _importBatchRoute(String template, String batchId) =>
+    template.replaceAll('{batchId}', Uri.encodeComponent(batchId));
+
+/// Contract chunk size: 256 KiB raw bytes (~341 KiB base64), well inside the
+/// host's 1 MiB JSON request limit.
+const int importChunkBytes = 256 * 1024;
+
+/// Maximum base64 text length accepted by [ImportPackageTransport.uploadChunk].
+const int importMaxChunkRequestChars = 349528;
+
+const String _importLegacyHostNotice = '当前宿主仅支持旧版账号包，请升级后导入';
+
+/// True when the host lacks the v2 import capability: route missing (404) or
+/// method not allowed (405). Callers show [importLegacyHostNotice].
+bool isLegacyImportHostError(Object error) {
+  if (error is! HostRequestException) return false;
+  if (error.failure.code == FailureCode.notFound) return true;
+  return RegExp(r'\(405\)$').hasMatch(error.failure.message);
+}
+
+/// The exact notice for a host that only supports the v1 (JSON) import route.
+const String importLegacyHostNotice = _importLegacyHostNotice;
+
+/// Import failure that is safe to show: the message never contains file
+/// content, a native path, a secret or upstream error text.
+enum ImportPackageFailure {
+  /// Host lacks the v2 import capability (404/405) — show the exact notice.
+  legacyHost,
+
+  /// Request rejected (400) / mapping or target conflict (409).
+  conflict,
+
+  /// Unknown batch or invalid state transition.
+  state,
+
+  /// Package or response failed validation (integrity, manifest, checksum).
+  format,
+
+  /// Transport/outage; the caller may retry the same step/batch.
+  unavailable,
+
+  /// Host rejected the request body (e.g. chunk/request bound exceeded).
+  rejected,
+
+  /// Local manifest/SHA256SUMS/file digest mismatch; nothing is uploaded.
+  integrity,
+
+  /// Local package exceeds the configured import budget; never truncated.
+  budgetReached,
+
+  /// Host Q5: the requested mapping version is already frozen/published, so a
+  /// new copy needs an explicit `confirmCreateCopy`. No batch was created.
+  copyRequired,
+}
+
+/// Host Q5 reason code on the 409 that asks for an explicit copy confirmation.
+const String importCopyConfirmRequiredReason = 'confirmCreateCopyRequired';
+
+/// True when the host refused because a new copy must be confirmed first
+/// (`reason: 'confirmCreateCopyRequired'`). No batch exists for the request.
+bool isCopyConfirmationRequired(Object error) {
+  if (error is! HostRequestException) return false;
+  if (error.failure.code != FailureCode.conflict) return false;
+  return error.failure.details['reason'] == importCopyConfirmRequiredReason;
+}
+
+/// The host-suggested mapping version from the copy-required 409, when the
+/// transport surfaced it. Callers fall back to max(known version) + 1.
+int? suggestedCopyMappingVersion(Object error) {
+  if (error is! HostRequestException) return null;
+  final value = error.failure.details['mappingVersion'];
+  return value is int && value >= 1 ? value : null;
+}
+
+class ImportPackageException implements Exception {
+  const ImportPackageException(
+    this.kind,
+    this.message, {
+    this.suggestedMappingVersion,
+  });
+  final ImportPackageFailure kind;
+  final String message;
+
+  /// Host Q5: the mapping version the host suggested for an explicitly
+  /// confirmed new copy (when the 409 carried one).
+  final int? suggestedMappingVersion;
+
+  @override
+  String toString() => message;
+}
+
+class ImportBatchFile {
+  const ImportBatchFile._({
+    required this.path,
+    required this.size,
+    required this.sha256,
+    required this.kind,
+    required this.domain,
+    required this.chunkCount,
+    required this.uploadedBytes,
+    required this.verified,
+  });
+
+  final String path;
+  final int size;
+  final String sha256;
+  final String kind;
+  final String domain;
+  final int chunkCount;
+  final int uploadedBytes;
+  final bool verified;
+
+  factory ImportBatchFile.fromJson(Object? raw) {
+    const invalid = FormatException('Import batch file invalid');
+    if (raw is! Map) throw invalid;
+    final json = raw.cast<String, Object?>();
+    final path = json['path'];
+    final size = json['size'];
+    final sha256 = json['sha256'];
+    final kind = json['kind'];
+    final domain = json['domain'];
+    final chunkCount = json['chunkCount'];
+    final uploadedBytes = json['uploadedBytes'];
+    final verified = json['verified'];
+    if (path is! String ||
+        !_isSafeExportPackagePath(path) ||
+        (path == 'manifest.json' || path == 'SHA256SUMS') ||
+        size is! int ||
+        size < 0 ||
+        sha256 is! String ||
+        !_exportSha256Pattern.hasMatch(sha256) ||
+        (kind != 'text' && kind != 'binary') ||
+        domain is! String ||
+        domain.isEmpty ||
+        domain.length > 128 ||
+        chunkCount is! int ||
+        chunkCount < 0 ||
+        uploadedBytes is! int ||
+        uploadedBytes < 0 ||
+        uploadedBytes > size ||
+        verified is! bool ||
+        (size == 0 && chunkCount != 0) ||
+        (size > 0 && chunkCount < 1)) {
+      throw invalid;
+    }
+    return ImportBatchFile._(
+      path: path,
+      size: size,
+      sha256: sha256,
+      kind: kind as String,
+      domain: domain,
+      chunkCount: chunkCount,
+      uploadedBytes: uploadedBytes,
+      verified: verified,
+    );
+  }
+}
+
+String _importState(Object? raw) {
+  if (raw is! String) throw const FormatException('Import state invalid');
+  switch (raw) {
+    case 'staged':
+    case 'mapped':
+    case 'publishing':
+    case 'published':
+    case 'failed':
+      return raw;
+  }
+  throw const FormatException('Import state invalid');
+}
+
+List<ImportBatchFile> _importFileList(Object? raw) {
+  if (raw is! List || raw.length > 100000) {
+    throw const FormatException('Import file list invalid');
+  }
+  final files = <ImportBatchFile>[];
+  final paths = <String>{};
+  var sum = 0;
+  for (final item in raw) {
+    final file = ImportBatchFile.fromJson(item);
+    if (!paths.add(file.path)) {
+      throw const FormatException('Import file list invalid');
+    }
+    sum += file.size;
+    files.add(file);
+  }
+  if (sum > 768 * 1024 * 1024) {
+    throw const FormatException('Import file list invalid');
+  }
+  return List.unmodifiable(files);
+}
+
+/// Register response for `POST /api/v1/lifecycle/import/packages`.
+class ImportBatch {
+  const ImportBatch._({
+    required this.batchId,
+    required this.state,
+    required this.packageDigest,
+    required this.mappingVersion,
+    required this.files,
+    required this.totalBytes,
+    required this.newCopy,
+    required this.copyOf,
+  });
+
+  final String batchId;
+  final String state;
+  final String packageDigest;
+
+  /// 0 for a default registration; the reserved version (>= 1) for a batch
+  /// created by an explicitly confirmed new copy.
+  final int mappingVersion;
+  final List<ImportBatchFile> files;
+  final int totalBytes;
+
+  /// Host-added optional `newCopy:true` for an explicitly confirmed copy.
+  final bool newCopy;
+
+  /// Batch id this copy was created from, when the host reports it.
+  final String? copyOf;
+
+  factory ImportBatch.fromJson(Map<String, Object?> json) {
+    const keys = {
+      'batchId',
+      'state',
+      'packageDigest',
+      'mappingVersion',
+      'files',
+      'totalBytes',
+    };
+    const optionalKeys = {'newCopy', 'copyOf'};
+    final batchId = json['batchId'];
+    final state = json['state'];
+    final digest = json['packageDigest'];
+    final mappingVersion = json['mappingVersion'];
+    final totalBytes = json['totalBytes'];
+    final newCopy = json['newCopy'];
+    final copyOf = json['copyOf'];
+    if (json.keys.any(
+          (key) => !keys.contains(key) && !optionalKeys.contains(key),
+        ) ||
+        !keys.every(json.containsKey) ||
+        batchId is! String ||
+        batchId.isEmpty ||
+        batchId.length > 256 ||
+        state != 'staged' ||
+        digest is! String ||
+        digest.isEmpty ||
+        digest.length > 256 ||
+        mappingVersion is! int ||
+        mappingVersion < 0 ||
+        totalBytes is! int ||
+        totalBytes < 0 ||
+        (newCopy != null && newCopy is! bool) ||
+        (copyOf != null &&
+            (copyOf is! String || copyOf.isEmpty || copyOf.length > 256))) {
+      throw const FormatException('Import batch response invalid');
+    }
+    final files = _importFileList(json['files']);
+    if (files.fold<int>(0, (sum, file) => sum + file.size) != totalBytes) {
+      throw const FormatException('Import batch response invalid');
+    }
+    return ImportBatch._(
+      batchId: batchId,
+      state: state as String,
+      packageDigest: digest,
+      mappingVersion: mappingVersion,
+      files: files,
+      totalBytes: totalBytes,
+      newCopy: newCopy == true,
+      copyOf: copyOf as String?,
+    );
+  }
+}
+
+/// GET batch status: `staged|mapped|publishing|published|failed`, failure
+/// reason and the most recent receipt when available.
+class ImportBatchStatus {
+  const ImportBatchStatus._({
+    required this.batchId,
+    required this.state,
+    required this.mappingVersion,
+    required this.failureReason,
+    required this.hasReceipt,
+  });
+
+  final String batchId;
+  final String state;
+  final int mappingVersion;
+  final String? failureReason;
+
+  /// Whether the host kept a receipt. Content is never rendered.
+  final bool hasReceipt;
+
+  factory ImportBatchStatus.fromJson(Map<String, Object?> json) {
+    final batchId = json['batchId'];
+    final state = _importState(json['state']);
+    final mappingVersion = json['mappingVersion'];
+    final failure = json['failureReason'] ?? json['reason'];
+    final receipt = json['receipt'];
+    if (batchId is! String ||
+        batchId.isEmpty ||
+        batchId.length > 256 ||
+        (mappingVersion != null &&
+            (mappingVersion is! int || mappingVersion < 0)) ||
+        (failure != null &&
+            (failure is! String ||
+                failure.length > 512 ||
+                failure.codeUnits.any((unit) => unit < 0x20))) ||
+        (receipt != null && receipt is! Map)) {
+      throw const FormatException('Import batch status invalid');
+    }
+    return ImportBatchStatus._(
+      batchId: batchId,
+      state: state,
+      mappingVersion: mappingVersion as int? ?? 0,
+      failureReason: failure as String?,
+      hasReceipt: receipt is Map,
+    );
+  }
+}
+
+/// Response for one uploaded chunk.
+class ImportChunkReceipt {
+  const ImportChunkReceipt._({
+    required this.batchId,
+    required this.path,
+    required this.uploadedBytes,
+    required this.size,
+    required this.verified,
+  });
+
+  final String batchId;
+  final String path;
+  final int uploadedBytes;
+  final int size;
+  final bool verified;
+
+  factory ImportChunkReceipt.fromJson(Map<String, Object?> json) {
+    const keys = {'batchId', 'path', 'uploadedBytes', 'size', 'verified'};
+    final batchId = json['batchId'];
+    final path = json['path'];
+    final uploadedBytes = json['uploadedBytes'];
+    final size = json['size'];
+    final verified = json['verified'];
+    if (json.length != keys.length ||
+        json.keys.any((key) => !keys.contains(key)) ||
+        batchId is! String ||
+        batchId.isEmpty ||
+        batchId.length > 256 ||
+        path is! String ||
+        !_isSafeExportPackagePath(path) ||
+        uploadedBytes is! int ||
+        uploadedBytes < 0 ||
+        size is! int ||
+        size < 0 ||
+        uploadedBytes > size ||
+        verified is! bool) {
+      throw const FormatException('Import chunk response invalid');
+    }
+    return ImportChunkReceipt._(
+      batchId: batchId,
+      path: path,
+      uploadedBytes: uploadedBytes,
+      size: size,
+      verified: verified,
+    );
+  }
+}
+
+class ImportSourceAiProfile {
+  const ImportSourceAiProfile._({
+    required this.sourceAiProfileId,
+    required this.sourceAiAccountId,
+    required this.displayName,
+  });
+
+  final String sourceAiProfileId;
+  final String sourceAiAccountId;
+  final String? displayName;
+
+  /// A display label that is never a path, secret or raw payload.
+  String get label {
+    final name = displayName?.trim() ?? '';
+    return name.isEmpty ? sourceAiProfileId : name;
+  }
+
+  factory ImportSourceAiProfile.fromJson(Object? raw) {
+    const invalid = FormatException('Import source AI profile invalid');
+    if (raw is! Map) throw invalid;
+    final json = raw.cast<String, Object?>();
+    final id = json['sourceAiProfileId'];
+    final account = json['sourceAiAccountId'];
+    final name = json['displayName'];
+    if (id is! String ||
+        id.isEmpty ||
+        id.length > 256 ||
+        account is! String ||
+        account.isEmpty ||
+        account.length > 256 ||
+        (name != null &&
+            (name is! String ||
+                name.length > 100 ||
+                name.codeUnits.any((unit) => unit < 0x20))) ||
+        json.keys.any(
+          (key) =>
+              key != 'sourceAiProfileId' &&
+              key != 'sourceAiAccountId' &&
+              key != 'displayName',
+        )) {
+      throw invalid;
+    }
+    return ImportSourceAiProfile._(
+      sourceAiProfileId: id,
+      sourceAiAccountId: account,
+      displayName: name as String?,
+    );
+  }
+}
+
+class ImportDeclaredMissing {
+  const ImportDeclaredMissing._({required this.assetId, required this.reason});
+  final String assetId;
+  final String? reason;
+
+  /// A label that is never file content or a path.
+  String get label {
+    final value = reason?.trim() ?? '';
+    return value.isEmpty ? assetId : '$assetId（$value）';
+  }
+
+  factory ImportDeclaredMissing.fromJson(Object? raw) {
+    const invalid = FormatException('Import declared missing invalid');
+    if (raw is! Map) throw invalid;
+    final json = raw.cast<String, Object?>();
+    final assetId = json['assetId'];
+    final reason = json['reason'];
+    if (assetId is! String ||
+        assetId.isEmpty ||
+        assetId.length > 256 ||
+        (reason != null &&
+            (reason is! String ||
+                reason.length > 256 ||
+                reason.codeUnits.any((unit) => unit < 0x20))) ||
+        json.keys.any((key) => key != 'assetId' && key != 'reason')) {
+      throw invalid;
+    }
+    return ImportDeclaredMissing._(assetId: assetId, reason: reason as String?);
+  }
+}
+
+class ImportBlocker {
+  const ImportBlocker._({required this.domain, required this.code});
+  final String domain;
+  final String code;
+
+  factory ImportBlocker.fromJson(Object? raw) {
+    const invalid = FormatException('Import blocker invalid');
+    if (raw is! Map || raw.length > 16) throw invalid;
+    final json = raw.cast<String, Object?>();
+    final domain = json['domain'];
+    final code = json['code'];
+    if (domain is! String ||
+        domain.isEmpty ||
+        domain.length > 128 ||
+        code is! String ||
+        code.isEmpty ||
+        code.length > 128) {
+      throw invalid;
+    }
+    for (final key in json.keys) {
+      if (key == 'domain' || key == 'code') continue;
+      final value = json[key];
+      if (value is String && value.length > 256) throw invalid;
+      if (value is List && value.length > 1000) throw invalid;
+      if (value is Map && value.length > 64) throw invalid;
+    }
+    return ImportBlocker._(domain: domain, code: code);
+  }
+}
+
+class ImportProblem {
+  const ImportProblem._({required this.code, required this.path});
+  final String code;
+  final String? path;
+
+  factory ImportProblem.fromJson(Object? raw) {
+    const invalid = FormatException('Import problem invalid');
+    if (raw is! Map) throw invalid;
+    final json = raw.cast<String, Object?>();
+    final code = json['code'];
+    final path = json['path'];
+    if (code is! String ||
+        code.isEmpty ||
+        code.length > 128 ||
+        (path != null &&
+            (path is! String ||
+                path.length > 1024 ||
+                path.codeUnits.any((unit) => unit < 0x20))) ||
+        json.keys.any((key) => key != 'code' && key != 'path')) {
+      throw invalid;
+    }
+    return ImportProblem._(code: code, path: path as String?);
+  }
+}
+
+class ImportProfileCounts {
+  const ImportProfileCounts._(this.values);
+  final Map<String, int> values;
+
+  int operator [](String key) => values[key] ?? 0;
+
+  factory ImportProfileCounts.fromJson(Object? raw) {
+    const keys = {
+      'conversations',
+      'messages',
+      'memories',
+      'attachments',
+      'persona',
+      'providers',
+      'bindings',
+      'models',
+    };
+    if (raw is! Map ||
+        raw.length != keys.length ||
+        raw.keys.any((key) => !keys.contains(key))) {
+      throw const FormatException('Import counts invalid');
+    }
+    final values = <String, int>{};
+    for (final key in keys) {
+      final value = raw[key];
+      if (value is! int || value < 0) {
+        throw const FormatException('Import counts invalid');
+      }
+      values[key] = value;
+    }
+    return ImportProfileCounts._(Map.unmodifiable(values));
+  }
+}
+
+/// Response for `POST /api/v1/lifecycle/import/packages/{batchId}/preflight`.
+class ImportPreflightResponse {
+  const ImportPreflightResponse._({
+    required this.batchId,
+    required this.state,
+    required this.ready,
+    required this.packageDigest,
+    required this.mappingVersion,
+    required this.files,
+    required this.sourceAiProfiles,
+    required this.declaredMissing,
+    required this.blockers,
+    required this.problems,
+    required this.counts,
+  });
+
+  final String batchId;
+  final String state;
+  final bool ready;
+  final String packageDigest;
+  final int mappingVersion;
+  final List<ImportBatchFile> files;
+  final List<ImportSourceAiProfile> sourceAiProfiles;
+  final List<ImportDeclaredMissing> declaredMissing;
+  final List<ImportBlocker> blockers;
+  final List<ImportProblem> problems;
+  final ImportProfileCounts counts;
+
+  factory ImportPreflightResponse.fromJson(Map<String, Object?> json) {
+    const keys = {
+      'batchId',
+      'state',
+      'ready',
+      'packageDigest',
+      'mappingVersion',
+      'files',
+      'sourceAiProfiles',
+      'declaredMissing',
+      'blockers',
+      'problems',
+      'counts',
+    };
+    final batchId = json['batchId'];
+    final state = _importState(json['state']);
+    final ready = json['ready'];
+    final digest = json['packageDigest'];
+    final mappingVersion = json['mappingVersion'];
+    final rawProfiles = json['sourceAiProfiles'];
+    final rawMissing = json['declaredMissing'];
+    final rawBlockers = json['blockers'];
+    final rawProblems = json['problems'];
+    if (json.length != keys.length ||
+        json.keys.any((key) => !keys.contains(key)) ||
+        batchId is! String ||
+        batchId.isEmpty ||
+        batchId.length > 256 ||
+        ready is! bool ||
+        digest is! String ||
+        digest.isEmpty ||
+        digest.length > 256 ||
+        mappingVersion is! int ||
+        mappingVersion < 0 ||
+        rawProfiles is! List ||
+        rawProfiles.length > 1000 ||
+        rawMissing is! List ||
+        rawMissing.length > 1000 ||
+        rawBlockers is! List ||
+        rawBlockers.length > 256 ||
+        rawProblems is! List ||
+        rawProblems.length > 256) {
+      throw const FormatException('Import preflight response invalid');
+    }
+    final files = _importFileList(json['files']);
+    final profiles = <ImportSourceAiProfile>[];
+    final seenProfiles = <String>{};
+    for (final raw in rawProfiles) {
+      final profile = ImportSourceAiProfile.fromJson(raw);
+      if (!seenProfiles.add(profile.sourceAiProfileId)) {
+        throw const FormatException('Import preflight response invalid');
+      }
+      profiles.add(profile);
+    }
+    final missing = <ImportDeclaredMissing>[];
+    for (final raw in rawMissing) {
+      missing.add(ImportDeclaredMissing.fromJson(raw));
+    }
+    final blockers = <ImportBlocker>[];
+    for (final raw in rawBlockers) {
+      blockers.add(ImportBlocker.fromJson(raw));
+    }
+    final problems = <ImportProblem>[];
+    for (final raw in rawProblems) {
+      problems.add(ImportProblem.fromJson(raw));
+    }
+    return ImportPreflightResponse._(
+      batchId: batchId,
+      state: state,
+      ready: ready,
+      packageDigest: digest,
+      mappingVersion: mappingVersion,
+      files: files,
+      sourceAiProfiles: List.unmodifiable(profiles),
+      declaredMissing: List.unmodifiable(missing),
+      blockers: List.unmodifiable(blockers),
+      problems: List.unmodifiable(problems),
+      counts: ImportProfileCounts.fromJson(json['counts']),
+    );
+  }
+}
+
+class ImportCreatedProfile {
+  const ImportCreatedProfile._({
+    required this.sourceAiProfileId,
+    required this.targetAiProfileId,
+    required this.targetAiAccountId,
+  });
+
+  final String sourceAiProfileId;
+  final String targetAiProfileId;
+  final String targetAiAccountId;
+
+  factory ImportCreatedProfile.fromJson(Object? raw) {
+    const invalid = FormatException('Import created profile invalid');
+    if (raw is! Map || raw.length != 3) throw invalid;
+    final json = raw.cast<String, Object?>();
+    final source = json['sourceAiProfileId'];
+    final target = json['targetAiProfileId'];
+    final account = json['targetAiAccountId'];
+    if (source is! String ||
+        source.isEmpty ||
+        source.length > 256 ||
+        target is! String ||
+        target.isEmpty ||
+        target.length > 256 ||
+        account is! String ||
+        account.isEmpty ||
+        account.length > 256) {
+      throw invalid;
+    }
+    return ImportCreatedProfile._(
+      sourceAiProfileId: source,
+      targetAiProfileId: target,
+      targetAiAccountId: account,
+    );
+  }
+}
+
+/// Response for `POST .../{batchId}/mapping` (frozen mapping).
+class ImportMappingResponse {
+  const ImportMappingResponse._({
+    required this.batchId,
+    required this.state,
+    required this.mappingVersion,
+    required this.mappingDigest,
+    required this.targetProfiles,
+    required this.createdProfiles,
+  });
+
+  final String batchId;
+  final String state;
+  final int mappingVersion;
+  final String mappingDigest;
+  final Map<String, String> targetProfiles;
+  final List<ImportCreatedProfile> createdProfiles;
+
+  factory ImportMappingResponse.fromJson(Map<String, Object?> json) {
+    const keys = {
+      'batchId',
+      'state',
+      'mappingVersion',
+      'mappingDigest',
+      'targetProfiles',
+      'createdProfiles',
+    };
+    final batchId = json['batchId'];
+    final state = _importState(json['state']);
+    final mappingVersion = json['mappingVersion'];
+    final mappingDigest = json['mappingDigest'];
+    final rawTargets = json['targetProfiles'];
+    final rawCreated = json['createdProfiles'];
+    if (json.length != keys.length ||
+        json.keys.any((key) => !keys.contains(key)) ||
+        batchId is! String ||
+        batchId.isEmpty ||
+        batchId.length > 256 ||
+        state != 'mapped' ||
+        mappingVersion is! int ||
+        mappingVersion < 1 ||
+        mappingDigest is! String ||
+        mappingDigest.isEmpty ||
+        mappingDigest.length > 256 ||
+        rawTargets is! Map ||
+        rawTargets.length > 1000 ||
+        rawCreated is! List ||
+        rawCreated.length > 1000) {
+      throw const FormatException('Import mapping response invalid');
+    }
+    final targets = <String, String>{};
+    for (final entry in rawTargets.entries) {
+      final key = entry.key;
+      final value = entry.value;
+      if (key is! String ||
+          key.isEmpty ||
+          key.length > 256 ||
+          value is! String ||
+          value.isEmpty ||
+          value.length > 256) {
+        throw const FormatException('Import mapping response invalid');
+      }
+      targets[key] = value;
+    }
+    final created = <ImportCreatedProfile>[];
+    for (final raw in rawCreated) {
+      created.add(ImportCreatedProfile.fromJson(raw));
+    }
+    return ImportMappingResponse._(
+      batchId: batchId,
+      state: state,
+      mappingVersion: mappingVersion,
+      mappingDigest: mappingDigest,
+      targetProfiles: Map.unmodifiable(targets),
+      createdProfiles: List.unmodifiable(created),
+    );
+  }
+}
+
+class ImportProfileSummary {
+  const ImportProfileSummary._(this.values);
+  final Map<String, int> values;
+
+  int operator [](String key) => values[key] ?? 0;
+
+  factory ImportProfileSummary.fromJson(Object? raw) {
+    const keys = {
+      'persona',
+      'conversations',
+      'messages',
+      'memories',
+      'attachments',
+      'providers',
+      'bindings',
+      'models',
+    };
+    if (raw is! Map ||
+        raw.length != keys.length ||
+        raw.keys.any((key) => !keys.contains(key))) {
+      throw const FormatException('Import summary invalid');
+    }
+    final values = <String, int>{};
+    for (final key in keys) {
+      final value = raw[key];
+      if (value is! int || value < 0) {
+        throw const FormatException('Import summary invalid');
+      }
+      values[key] = value;
+    }
+    return ImportProfileSummary._(Map.unmodifiable(values));
+  }
+}
+
+/// One reported conflict. The contract leaves the entry detail open; only
+/// bounded string fields are extracted and unknown shapes are rejected.
+class ImportResultConflict {
+  const ImportResultConflict._({required this.kind, this.oldId, this.newId});
+  final String kind;
+  final String? oldId;
+  final String? newId;
+
+  factory ImportResultConflict.fromJson(Object? raw) {
+    const invalid = FormatException('Import conflict invalid');
+    if (raw is! Map) throw invalid;
+    final json = raw.cast<String, Object?>();
+    String? text(Object? value) {
+      if (value == null) return null;
+      if (value is! String || value.length > 256) throw invalid;
+      return value;
+    }
+
+    final kind = json['kind'] ?? json['domain'] ?? json['code'];
+    if (kind is! String || kind.isEmpty || kind.length > 128) throw invalid;
+    return ImportResultConflict._(
+      kind: kind,
+      oldId: text(json['oldId'] ?? json['sourceId']),
+      newId: text(json['newId'] ?? json['targetId']),
+    );
+  }
+}
+
+/// One per-domain result row. Tolerant of extra host fields, but only the
+/// domain id, a fixed state token and an optional count are surfaced.
+class ImportDomainResult {
+  const ImportDomainResult._({
+    required this.domain,
+    required this.state,
+    required this.count,
+  });
+  final String domain;
+  final String state;
+  final int? count;
+
+  factory ImportDomainResult.fromJson(Object? raw) {
+    const invalid = FormatException('Import domain result invalid');
+    if (raw is! Map) throw invalid;
+    final json = raw.cast<String, Object?>();
+    final domain = json['domain'] ?? json['id'];
+    final rawState = json['state'] ?? json['status'] ?? '';
+    if (domain is! String ||
+        domain.isEmpty ||
+        domain.length > 128 ||
+        rawState is! String ||
+        rawState.length > 32 ||
+        rawState.codeUnits.any((unit) => unit < 0x20)) {
+      throw invalid;
+    }
+    int? count;
+    for (final key in const ['count', 'imported', 'written']) {
+      final value = json[key];
+      if (value is int && value >= 0) {
+        count = value;
+        break;
+      }
+    }
+    return ImportDomainResult._(domain: domain, state: rawState, count: count);
+  }
+}
+
+/// Response for `POST .../{batchId}/commit`.
+class ImportCommitResponse {
+  const ImportCommitResponse._({
+    required this.batchId,
+    required this.receiptSaved,
+    required this.imported,
+    required this.conflicts,
+    required this.memorySourceMissing,
+    required this.memoryWatermarkHits,
+    required this.createdProfiles,
+    required this.domains,
+  });
+
+  final String batchId;
+
+  /// Whether the host returned a non-empty receipt object. Its content is
+  /// opaque and never rendered.
+  final bool receiptSaved;
+  final ImportProfileSummary imported;
+  final List<ImportResultConflict> conflicts;
+  final int memorySourceMissing;
+  final int memoryWatermarkHits;
+  final List<ImportCreatedProfile> createdProfiles;
+  final List<ImportDomainResult> domains;
+
+  factory ImportCommitResponse.fromJson(Map<String, Object?> json) {
+    const keys = {
+      'batchId',
+      'state',
+      'receipt',
+      'imported',
+      'conflicts',
+      'memorySourceMissing',
+      'memoryWatermarkHits',
+      'createdProfiles',
+      'domains',
+    };
+    final batchId = json['batchId'];
+    final receipt = json['receipt'];
+    final rawConflicts = json['conflicts'];
+    final rawCreated = json['createdProfiles'];
+    final rawDomains = json['domains'];
+    final sourceMissing = json['memorySourceMissing'];
+    final watermarkHits = json['memoryWatermarkHits'];
+    if (json.length != keys.length ||
+        json.keys.any((key) => !keys.contains(key)) ||
+        batchId is! String ||
+        batchId.isEmpty ||
+        batchId.length > 256 ||
+        json['state'] != 'published' ||
+        receipt is! Map ||
+        rawConflicts is! List ||
+        rawConflicts.length > 1000 ||
+        sourceMissing is! int ||
+        sourceMissing < 0 ||
+        watermarkHits is! int ||
+        watermarkHits < 0 ||
+        rawCreated is! List ||
+        rawCreated.length > 1000 ||
+        rawDomains is! List ||
+        rawDomains.length > 64) {
+      throw const FormatException('Import commit response invalid');
+    }
+    final conflicts = <ImportResultConflict>[];
+    for (final raw in rawConflicts) {
+      conflicts.add(ImportResultConflict.fromJson(raw));
+    }
+    final created = <ImportCreatedProfile>[];
+    for (final raw in rawCreated) {
+      created.add(ImportCreatedProfile.fromJson(raw));
+    }
+    final domains = <ImportDomainResult>[];
+    for (final raw in rawDomains) {
+      domains.add(ImportDomainResult.fromJson(raw));
+    }
+    return ImportCommitResponse._(
+      batchId: batchId,
+      receiptSaved: receipt.isNotEmpty,
+      imported: ImportProfileSummary.fromJson(json['imported']),
+      conflicts: List.unmodifiable(conflicts),
+      memorySourceMissing: sourceMissing,
+      memoryWatermarkHits: watermarkHits,
+      createdProfiles: List.unmodifiable(created),
+      domains: List.unmodifiable(domains),
+    );
+  }
+}
+
+/// Transport boundary for the v2 account package recovery flow. [LifecycleApi]
+/// is the wire implementation; tests inject a fake without a host.
+abstract interface class ImportPackageTransport {
+  /// Registers a parsed local package with the host.
+  ///
+  /// [manifestText] is the raw `manifest.json` text (when available); the host
+  /// uses it to compute packageDigest over the exact original bytes.
+  ///
+  /// [mappingVersion] (>= 1) + [confirmCreateCopy] are the host Q5 optional
+  /// fields for an explicitly confirmed new copy. The default registration
+  /// sends neither; a version above the host's max without confirmation
+  /// answers 409 `confirmCreateCopyRequired` and creates no batch.
+  Future<ImportBatch> registerPackage({
+    required Map<String, Object?> manifest,
+    String? manifestText,
+    required String sha256sums,
+    int? mappingVersion,
+    bool confirmCreateCopy = false,
+    bool retryAuthentication = true,
+  });
+
+  /// Uploads one bounded chunk as base64 JSON at [offset].
+  Future<ImportChunkReceipt> uploadChunk({
+    required String batchId,
+    required String path,
+    required int offset,
+    required String dataBase64,
+    required String sha256,
+    bool retryAuthentication = true,
+  });
+
+  /// Read-only verification + mapping preflight once every file is in place.
+  Future<ImportPreflightResponse> preflightPackage(
+    String batchId, {
+    bool retryAuthentication = true,
+  });
+
+  /// Freezes the per-source-AI mapping for [batchId].
+  Future<ImportMappingResponse> freezeMapping(
+    String batchId, {
+    required Map<String, Map<String, Object?>> aiMapping,
+    bool retryAuthentication = true,
+  });
+
+  /// Publishes the batch. Repeating after a successful publish returns the
+  /// original receipt.
+  Future<ImportCommitResponse> commitPackage(
+    String batchId, {
+    bool retryAuthentication = true,
+  });
+
+  /// Reads batch state/failure/receipt availability for resume.
+  Future<ImportBatchStatus> getImportBatch(
+    String batchId, {
+    bool retryAuthentication = true,
+  });
+}
+
 /// Typed GET-only adapter for the merged host lifecycle read routes.
 ///
 /// Only [Routes.lifecycleQuota] and [Routes.lifecycleDepartureSurvey] are
 /// read-only today; upload/export/import/departure mutations are intentionally
 /// not exposed. Existing [HostConnection] bounded 401 renewal is retained. No
 /// UI, secret, discovery, other module or write behavior is added.
-class LifecycleApi implements ExportPackageTransport {
+class LifecycleApi implements ExportPackageTransport, ImportPackageTransport {
   LifecycleApi(this.connection);
   final HostConnection connection;
 
@@ -1443,6 +2455,154 @@ class LifecycleApi implements ExportPackageTransport {
     retryAuthentication,
     LifecycleImportReport.fromJson,
   );
+
+  // --- R3/E1 PR2: v2 account package import (recovery) --------------------
+
+  /// `POST {lifecycle/import}/packages` — registers one parsed local package.
+  ///
+  /// Q5: [mappingVersion] and [confirmCreateCopy] are optional. The default
+  /// registration sends neither (body unchanged); an explicitly confirmed
+  /// copy sends both.
+  @override
+  Future<ImportBatch> registerPackage({
+    required Map<String, Object?> manifest,
+    String? manifestText,
+    required String sha256sums,
+    int? mappingVersion,
+    bool confirmCreateCopy = false,
+    bool retryAuthentication = true,
+  }) {
+    if (mappingVersion != null && mappingVersion < 1) {
+      throw ArgumentError('导入映射版本参数无效');
+    }
+    if (confirmCreateCopy && mappingVersion == null) {
+      throw ArgumentError('导入映射版本参数无效');
+    }
+    return _post(
+      Routes.lifecycleImportPackages,
+      {
+        'manifest': manifest,
+        'manifestText': ?manifestText,
+        'sha256sums': sha256sums,
+        'mappingVersion': ?mappingVersion,
+        if (confirmCreateCopy) 'confirmCreateCopy': true,
+      },
+      retryAuthentication,
+      ImportBatch.fromJson,
+    );
+  }
+
+  /// `POST .../{batchId}/chunks` — one bounded base64 JSON chunk.
+  ///
+  /// The caller chunks at [importChunkBytes]; this only proves the request
+  /// stays inside the host's 1 MiB JSON body limit.
+  @override
+  Future<ImportChunkReceipt> uploadChunk({
+    required String batchId,
+    required String path,
+    required int offset,
+    required String dataBase64,
+    required String sha256,
+    bool retryAuthentication = true,
+  }) {
+    if (batchId.isEmpty ||
+        !_isSafeExportPackagePath(path) ||
+        offset < 0 ||
+        dataBase64.isEmpty ||
+        !_exportSha256Pattern.hasMatch(sha256) ||
+        dataBase64.length > importMaxChunkRequestChars) {
+      throw ArgumentError('导入分块参数无效');
+    }
+    return _post(
+      _importBatchRoute(Routes.lifecycleImportPackageChunks, batchId),
+      {
+        'path': path,
+        'offset': offset,
+        'dataBase64': dataBase64,
+        'sha256': sha256,
+      },
+      retryAuthentication,
+      ImportChunkReceipt.fromJson,
+    );
+  }
+
+  /// `POST .../{batchId}/preflight` — read-only verification + mapping preview.
+  @override
+  Future<ImportPreflightResponse> preflightPackage(
+    String batchId, {
+    bool retryAuthentication = true,
+  }) {
+    if (batchId.isEmpty) throw ArgumentError('导入批次参数无效');
+    return _post(
+      _importBatchRoute(Routes.lifecycleImportPackagePreflight, batchId),
+      null,
+      retryAuthentication,
+      ImportPreflightResponse.fromJson,
+    );
+  }
+
+  /// `POST .../{batchId}/mapping` — freezes the explicit per-AI mapping.
+  @override
+  Future<ImportMappingResponse> freezeMapping(
+    String batchId, {
+    required Map<String, Map<String, Object?>> aiMapping,
+    bool retryAuthentication = true,
+  }) {
+    if (batchId.isEmpty || aiMapping.isEmpty || aiMapping.length > 1000) {
+      throw ArgumentError('导入映射参数无效');
+    }
+    for (final entry in aiMapping.entries) {
+      final source = entry.key;
+      final choice = entry.value;
+      final target = choice['targetAiProfileId'];
+      final create = choice['create'];
+      final hasTarget = target is String && target.isNotEmpty;
+      final hasCreate = create == true;
+      if (source.isEmpty ||
+          source.length > 256 ||
+          choice.length != 1 ||
+          hasTarget == hasCreate ||
+          (target != null && target is! String)) {
+        throw ArgumentError('导入映射参数无效');
+      }
+    }
+    return _post(
+      _importBatchRoute(Routes.lifecycleImportPackageMapping, batchId),
+      {'aiMapping': aiMapping},
+      retryAuthentication,
+      ImportMappingResponse.fromJson,
+    );
+  }
+
+  /// `POST .../{batchId}/commit` — publishes the batch. Repeating a published
+  /// batch returns the original receipt.
+  @override
+  Future<ImportCommitResponse> commitPackage(
+    String batchId, {
+    bool retryAuthentication = true,
+  }) {
+    if (batchId.isEmpty) throw ArgumentError('导入批次参数无效');
+    return _post(
+      _importBatchRoute(Routes.lifecycleImportPackageCommit, batchId),
+      null,
+      retryAuthentication,
+      ImportCommitResponse.fromJson,
+    );
+  }
+
+  /// `GET .../{batchId}` — batch state, failure reason and receipt presence.
+  @override
+  Future<ImportBatchStatus> getImportBatch(
+    String batchId, {
+    bool retryAuthentication = true,
+  }) {
+    if (batchId.isEmpty) throw ArgumentError('导入批次参数无效');
+    return _read(
+      _importBatchRoute(Routes.lifecycleImportPackage, batchId),
+      retryAuthentication,
+      ImportBatchStatus.fromJson,
+    );
+  }
 
   Future<T> _post<T>(
     String path,

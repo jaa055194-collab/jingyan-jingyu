@@ -52,6 +52,8 @@ class ImportReport {
     required this.importedMemories,
     required this.importedAttachments,
     required this.conflicts,
+    this.memorySourceMissing = 0,
+    this.memoryWatermarkHits = 0,
   });
 
   final ImportMode mode;
@@ -63,7 +65,18 @@ class ImportReport {
   final int importedAttachments;
   final List<ImportConflict> conflicts;
 
-  Map<String, Object?> toJson() => {
+  /// Memory source links removed because the source message was absent from
+  /// the package and was not tombstoned by this import.
+  final int memorySourceMissing;
+
+  /// Memory source links removed because the original source message id was
+  /// tombstoned in the target before any id remapping.
+  final int memoryWatermarkHits;
+
+  /// v1 路由 wire 形状（客户端 `LifecycleImportReport.fromJson` 严格按
+  /// `{mode,checksumVerified,imported,conflicts}` 解析）：不得追加字段。
+  /// 记忆来源统计只通过 [toV2Json] 进入 v2 批次回执。
+  Map<String, Object?> toJson() => <String, Object?>{
     'mode': mode.name,
     'checksumVerified': checksumVerified,
     'imported': {
@@ -74,6 +87,13 @@ class ImportReport {
       'attachments': importedAttachments,
     },
     'conflicts': [for (final c in conflicts) c.toJson()],
+  };
+
+  /// v2 批次回执使用的完整形状（含记忆来源统计）。
+  Map<String, Object?> toV2Json() => <String, Object?>{
+    ...toJson(),
+    'memorySourceMissing': memorySourceMissing,
+    'memoryWatermarkHits': memoryWatermarkHits,
   };
 }
 
@@ -117,25 +137,49 @@ abstract class ImportSink {
 
   Future<bool> hasConversation(String ownerAccountId, String conversationId);
 
-  /// 写入一个会话，并返回**实际写入/跳过**的消息数：落点可能按删除水位
-  /// 丢弃已删除消息，回执必须反映真实结果而不是请求条数。
+  /// 写入一个会话，并返回**实际写入/跳过**的消息数：落点必须先按
+  /// **原始消息 ID** 复验删除水位、过滤墓碑，再调用 [messageIdFor] 为保留
+  /// 消息分配目标 ID。`messageIdFor` 仅对实际写入的消息调用；回调可以返回
+  /// 原 ID。回执中的映射只包含实际成功写入的消息。
   Future<ImportConversationResult> putConversation(
     String ownerAccountId,
     String conversationId,
-    List<ExportMessage> messages,
-  );
+    List<ExportMessage> messages, {
+    String Function(String sourceMessageId)? messageIdFor,
+  });
 
   /// 写入记忆，并返回**实际写入**的条数（已存在的同 owner 条目可跳过，
   /// 回执必须反映真实结果而不是请求条数）。
+  ///
+  /// R3/E1：提供 [linkContext] 时，来源消息引用只能从本批次实际写入的
+  /// 映射重建，禁止按目标库存在同 ID 消息自动建立关联。
   Future<int> putMemories(
     String ownerAccountId,
-    List<Map<String, Object?>> memories,
-  );
+    List<Map<String, Object?>> memories, {
+    ImportMemoryLinkContext? linkContext,
+  });
 
   Future<void> putAttachments(
     String ownerAccountId,
     List<Map<String, Object?>> attachments,
   );
+}
+
+/// 本批次消息映射及记忆来源过滤统计。
+///
+/// 映射在会话写入期间填充；`tombstonedSourceIds` 单独保留命中删除水位的
+/// 原始 ID，供记忆来源重建区分「删除水位命中」和「来源缺失」。
+class ImportMemoryLinkContext {
+  ImportMemoryLinkContext({
+    Map<String, String>? messageIdMap,
+    Set<String>? tombstonedSourceIds,
+  }) : messageIdMap = messageIdMap ?? <String, String>{},
+       tombstonedSourceIds = tombstonedSourceIds ?? <String>{};
+
+  final Map<String, String> messageIdMap;
+  final Set<String> tombstonedSourceIds;
+  int sourceMissing = 0;
+  int watermarkHits = 0;
 }
 
 /// 可选落点能力探测：供导入预检判断目标宿主是否具备落库前提。
@@ -155,6 +199,8 @@ class ImportConversationResult {
   const ImportConversationResult({
     required this.written,
     required this.skipped,
+    this.messageIdMap = const <String, String>{},
+    this.tombstonedSourceIds = const <String>{},
   });
 
   /// 实际写入的消息数。
@@ -162,6 +208,12 @@ class ImportConversationResult {
 
   /// 因删除水位等原因跳过的消息数。
   final int skipped;
+
+  /// 本批次实际写入的消息：原始 ID → 目标 ID（含未改变的原 ID）。
+  final Map<String, String> messageIdMap;
+
+  /// 在 ID 重分配之前命中删除水位的原始消息 ID。
+  final Set<String> tombstonedSourceIds;
 }
 
 /// 内存落点：测试与框架示例使用，附只读查询便于断言。
@@ -191,7 +243,9 @@ class InMemoryImportSink implements ImportSink {
     };
     _memorySnapshot = {
       for (final entry in _memories.entries)
-        entry.key: [for (final memory in entry.value) Map<String, Object?>.of(memory)],
+        entry.key: [
+          for (final memory in entry.value) Map<String, Object?>.of(memory),
+        ],
     };
     _attachmentSnapshot = {
       for (final entry in _attachments.entries)
@@ -212,10 +266,7 @@ class InMemoryImportSink implements ImportSink {
 
   @override
   Future<void> rollback() async {
-    void restore<T>(
-      Map<String, T> target,
-      Map<String, T>? snapshot,
-    ) {
+    void restore<T>(Map<String, T> target, Map<String, T>? snapshot) {
       target
         ..clear()
         ..addAll(snapshot ?? const {});
@@ -254,26 +305,73 @@ class InMemoryImportSink implements ImportSink {
   Future<ImportConversationResult> putConversation(
     String ownerAccountId,
     String conversationId,
-    List<ExportMessage> messages,
-  ) async {
+    List<ExportMessage> messages, {
+    String Function(String sourceMessageId)? messageIdFor,
+  }) async {
+    final stored = <ExportMessage>[];
+    final map = <String, String>{};
+    for (final message in messages) {
+      final targetId =
+          messageIdFor?.call(message.messageId) ?? message.messageId;
+      map[message.messageId] = targetId;
+      stored.add(
+        message.messageId == targetId &&
+                message.conversationId == conversationId
+            ? message
+            : message.copyWith(
+                messageId: targetId,
+                conversationId: conversationId,
+              ),
+      );
+    }
     (_conversations.putIfAbsent(
       ownerAccountId,
       () => <String, List<ExportMessage>>{},
-    ))[conversationId] = List<ExportMessage>.of(
-      messages,
+    ))[conversationId] = stored;
+    return ImportConversationResult(
+      written: stored.length,
+      skipped: 0,
+      messageIdMap: map,
     );
-    return ImportConversationResult(written: messages.length, skipped: 0);
   }
 
   @override
   Future<int> putMemories(
     String ownerAccountId,
-    List<Map<String, Object?>> memories,
-  ) async {
+    List<Map<String, Object?>> memories, {
+    ImportMemoryLinkContext? linkContext,
+  }) async {
+    final rebuilt = <Map<String, Object?>>[];
+    for (final memory in memories) {
+      var stored = memory;
+      final context = linkContext;
+      if (context != null) {
+        final rawLinks = memory['sourceMessageIds'];
+        if (rawLinks is List) {
+          final targets = <String>{};
+          for (final raw in rawLinks) {
+            if (raw is! String) continue;
+            final target = context.messageIdMap[raw];
+            if (target != null) {
+              targets.add(target);
+            } else if (context.tombstonedSourceIds.contains(raw)) {
+              context.watermarkHits++;
+            } else {
+              context.sourceMissing++;
+            }
+          }
+          stored = <String, Object?>{
+            ...memory,
+            'sourceMessageIds': targets.toList()..sort(),
+          };
+        }
+      }
+      rebuilt.add(stored);
+    }
     _memories
         .putIfAbsent(ownerAccountId, () => <Map<String, Object?>>[])
-        .addAll(memories);
-    return memories.length;
+        .addAll(rebuilt);
+    return rebuilt.length;
   }
 
   @override
@@ -405,9 +503,7 @@ class ImportService {
   }
 
   /// 附件索引中缺少可校验 blob 字节的条目数（旧索引-only 包或超预算条目）。
-  int _countMissingAttachmentBytes(
-    List<Map<String, Object?>> attachments,
-  ) {
+  int _countMissingAttachmentBytes(List<Map<String, Object?>> attachments) {
     var missing = 0;
     for (final entry in attachments) {
       final inline = entry['blobBase64'];
@@ -773,11 +869,15 @@ class ImportService {
     // 解析全部通过，开启导入事务后写入；任何失败整体回滚，绝不返回成功计数。
     final conflicts = <ImportConflict>[];
     final conversationIdMap = <String, String>{};
+    final messageIdMap = <String, String>{};
+    final tombstonedSourceIds = <String>{};
     var importedPersona = 0;
     var importedConversations = 0;
     var importedMessages = 0;
     var importedMemories = 0;
     var importedAttachments = 0;
+    var memorySourceMissing = 0;
+    var memoryWatermarkHits = 0;
 
     try {
       await sink.begin();
@@ -817,43 +917,44 @@ class ImportService {
               ),
             );
           }
-          final stored = <ExportMessage>[];
-          for (final message in conversation.messages) {
-            if (conflicting) {
-              final newMessageId = _newId('message');
-              conflicts.add(
-                ImportConflict(
-                  kind: 'message',
-                  oldId: message.messageId,
-                  newId: newMessageId,
-                ),
-              );
-              stored.add(
-                message.copyWith(
-                  messageId: newMessageId,
-                  conversationId: targetConversationId,
-                ),
-              );
-            } else {
-              stored.add(
-                message.conversationId == targetConversationId
-                    ? message
-                    : message.copyWith(conversationId: targetConversationId),
-              );
-            }
-          }
+          // 固定顺序：落点先按原始 ID 复验水位并过滤，再为保留消息
+          // 分配目标 ID；不能在进入落点前换号，否则墓碑会被绕过。
           final written = await sink.putConversation(
             ownerAccountId,
             targetConversationId,
-            stored,
+            conversation.messages,
+            messageIdFor: conflicting ? (_) => _newId('message') : null,
           );
+          messageIdMap.addAll(written.messageIdMap);
+          tombstonedSourceIds.addAll(written.tombstonedSourceIds);
+          for (final entry in written.messageIdMap.entries) {
+            if (entry.key != entry.value) {
+              conflicts.add(
+                ImportConflict(
+                  kind: 'message',
+                  oldId: entry.key,
+                  newId: entry.value,
+                ),
+              );
+            }
+          }
           importedConversations++;
           // 回执按落点真实写入数计；被删除水位丢弃的消息不算"已导入"。
           importedMessages += written.written;
         }
 
         // 回执按落点真实写入数计（已存在而跳过的条目不计数）。
-        importedMemories = await sink.putMemories(ownerAccountId, memories);
+        final linkContext = ImportMemoryLinkContext(
+          messageIdMap: messageIdMap,
+          tombstonedSourceIds: tombstonedSourceIds,
+        );
+        importedMemories = await sink.putMemories(
+          ownerAccountId,
+          memories,
+          linkContext: linkContext,
+        );
+        memorySourceMissing = linkContext.sourceMissing;
+        memoryWatermarkHits = linkContext.watermarkHits;
 
         if (attachments != null) {
           // 会话冲突改名时，附件索引里的 conversationId 引用随之重建，
@@ -897,6 +998,8 @@ class ImportService {
         importedMemories: importedMemories,
         importedAttachments: importedAttachments,
         conflicts: conflicts,
+        memorySourceMissing: memorySourceMissing,
+        memoryWatermarkHits: memoryWatermarkHits,
       ),
     );
   }
