@@ -1,5 +1,6 @@
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../ai/context/short_term_p2.dart';
 import '../models/budget_gate.dart';
 import '../models/image_generation.dart';
 import '../models/image_generation_friend_grants.dart';
@@ -26,6 +27,7 @@ typedef ModelsInputs = ({
   UrlGuard urlGuard,
   ImageAttachmentStore? imageAttachments,
   ContentReferenceService? references,
+  ShortTermP2Slot? shortTermP2,
 });
 
 typedef ModelsComposition = ({
@@ -95,6 +97,7 @@ ModelsComposition composeModels(
             cipher: inputs.cipher,
             clock: inputs.clock,
             runtime: runtime,
+            shortTermP2: inputs.shortTermP2,
           ),
     providerDiscoveryRequest: providerDiscoveryRequest,
     budgetGate: BudgetGate(database: inputs.database, clock: inputs.clock),

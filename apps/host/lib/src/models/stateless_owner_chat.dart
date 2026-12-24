@@ -4,6 +4,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 
 import '../ai/context/request_context_assembler.dart';
 import '../ai/context/request_time_snapshot.dart';
+import '../ai/context/short_term_p2.dart';
 import '../ai/memory/owner_reply_preferences.dart';
 import '../ai/persona/persona_service.dart';
 import '../storage/cipher.dart';
@@ -62,6 +63,7 @@ final class StatelessOwnerChat {
     required Clock clock,
     required StatelessChatPort chat,
     StatelessStreamChatPort? streamChat,
+    ShortTermP2Slot? shortTermP2,
     this.maxInputBytes = 4096,
     this.maxOutputBytes = 8192,
     this.maxEncodedRequestBytes = 8192,
@@ -70,13 +72,15 @@ final class StatelessOwnerChat {
        _cipher = cipher,
        _clock = clock,
        _chat = chat,
-       _streamChatPort = streamChat;
+       _streamChatPort = streamChat,
+       _shortTermP2 = shortTermP2;
 
   factory StatelessOwnerChat.fromRuntime({
     required Database db,
     required ColumnCipher cipher,
     required Clock clock,
     required ModelRuntime runtime,
+    ShortTermP2Slot? shortTermP2,
     int maxInputBytes = 4096,
     int maxOutputBytes = 8192,
     int maxEncodedRequestBytes = 8192,
@@ -87,6 +91,7 @@ final class StatelessOwnerChat {
     clock: clock,
     chat: runtime.chat,
     streamChat: runtime.streamChat,
+    shortTermP2: shortTermP2,
     maxInputBytes: maxInputBytes,
     maxOutputBytes: maxOutputBytes,
     maxEncodedRequestBytes: maxEncodedRequestBytes,
@@ -98,6 +103,9 @@ final class StatelessOwnerChat {
   final Clock _clock;
   final StatelessChatPort _chat;
   final StatelessStreamChatPort? _streamChatPort;
+
+  /// PR-2B：短期 P2 投影读取端口；null 时动态键仅被滤除（不注入投影）。
+  final ShortTermP2Slot? _shortTermP2;
   final RequestContextAssembler _contextAssembler = RequestContextAssembler();
   int _portCalls = 0;
 
@@ -412,8 +420,25 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
         return err(FailureCode.internal, 'Invalid stored persona text');
       }
     }
+    // PR-2B：旧卡动态 P2 键（当前心情/能量/近期关注话题/当前所在）永远不进提示；
+    // 唯一的动态状态来源是 organism 账本重放的短期投影。未知键省略，其它偏好保留。
+    var p2ForPrompt = filterStoredDynamicP2(layers.p2);
+    final shortTermPort = _shortTermP2;
+    if (includeStoredPersona && shortTermPort != null) {
+      final shortTerm = await shortTermPort.read(
+        ownerId: ownerId,
+        aiProfileId: ai.value,
+      );
+      p2ForPrompt = applyShortTermP2(layers.p2, shortTerm);
+    }
+    final personaJson = <String, Object?>{
+      'p0': layers.p0,
+      'p1': layers.p1,
+      'p2': p2ForPrompt,
+      if (layers.v2 != null) 'v2': layers.v2!.toJson(),
+    };
     final combined = includeStoredPersona
-        ? '$system\n\nSaved persona (JSON):\n${jsonEncode(layers.toJson())}'
+        ? '$system\n\nSaved persona (JSON):\n${jsonEncode(personaJson)}'
         : system;
     // Shape and role are fixed by the trusted host, never by the HTTP caller.
     // Keep the current owner message separate and last; do not label the style

@@ -677,7 +677,8 @@ WHERE owner_id=? AND ai_profile_id=? AND version=?''',
       );
     }
     // 同一入口封堵整块替换旁路：AI 不得用 replaceV2 间接改写身份载体。
-    // 已核实生产 P2 同步（LifePersonaSync）只走 diff.p2，不依赖 replaceV2；
+    // PR-2B 起 LifePersonaSync 已只读（账本重放投影，不再调用 selfIterate）；
+    // 此处仍保留防线：任何 AI 自迭代都不得依赖 replaceV2；
     // owner 的 edit/editV2 替换/移除 v2 不受影响。
     if (self && diff.replaceV2) {
       return err(
