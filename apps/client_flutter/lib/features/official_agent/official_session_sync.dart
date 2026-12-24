@@ -182,7 +182,9 @@ final class OfficialSessionCoordinator extends ChangeNotifier {
     if (_disposed || !_storeLoaded) return null;
     try {
       final account = input.accountId;
-      if (account.isEmpty || input.model.connectedAccountId != account) {
+      // R3/G7: the target is fenced by the effective owner (signed-in account
+      // in host-bound mode, synthetic local owner in local-only mode).
+      if (account.isEmpty || input.model.officialOwnerAccountId != account) {
         return null;
       }
       final snapshot = localAgent.captureRequest(
@@ -385,7 +387,8 @@ final class OfficialSessionCoordinator extends ChangeNotifier {
   ) async {
     if (_disposed) return null;
     final account = input.accountId;
-    if (account.isEmpty || input.model.connectedAccountId != account) {
+    // R3/G7: same effective-owner fence as the synchronous target lookup.
+    if (account.isEmpty || input.model.officialOwnerAccountId != account) {
       return null;
     }
     final status = input.runtimeStatus;

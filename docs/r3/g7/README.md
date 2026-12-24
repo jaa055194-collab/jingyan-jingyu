@@ -1,0 +1,51 @@
+# R3/G7 PR1：独立运行、隔离与换机恢复（客户端）
+
+- 基线：`main@8227f63d`（E2 #496 合入后；与 E1/G7 初问时 main 不同，已按 GPT 建议从最新 main 开分支）。
+- 分支：`agent/r3-g7/continue-r3-9fbd3809b5ad`。
+- GPT大人 00:32 重新批准 G7 按 PR1（客户端独立运行/隔离/换机恢复）→ PR2（宿主+客户端执行权租约与原子交接）两个独立 PR；PR1 补充验收：localOnly 无账号新机启动、零历史注入/零写回、运行时校验侧栏/最近/搜索/导出/分叉/子任务；JSONL/分代日志/派生索引/工作区按账号+AI隔离；迁移包保留映射/任务进度/稳定操作标识/模型索引、排除设备绑定/凭据/待审批/旧租约、恢复后重新鉴权/缺模型提示/未决操作先核对；G5 续跑等新运行代次 RUNNING 并复验账号/授权/槽位/revision；遥测关闭积压日志禁重传。
+- 本 PR 不新增/修改 UI 画面（无 Before/After 截图要求）；无新迁移号（PR2 预留 1334）。
+
+## 交付内容
+
+### 1. 运行时模式与 effective owner
+- `official_runtime_mode.dart`：`OfficialRuntimeMode {hostBound, localOnly}`、原因（`no_account`/`no_host_config`/`user_local_only`）、`OfficialRuntimeModeStore`（`ClientPersistence` 持久化 + 内存测试实现）、稳定合成 owner `local_<hex>`；`resolve()` 依据登录账号/host 配置解析，`chooseLocalOnly`/`enterLocalOnly`/`bindHost` 显式切换；`clearHostBinding` 供登出/撤权/删除失效；默认空 store 仍为 hostBound，旧行为不变。
+- `shell_view_model.dart` 默认 getter 保持所有测试替身 hostBound；`runtime.dart` 在启动/登录/登出/会话拒绝后解析并暴露 `officialRuntimeMode`、`officialLocalOnly`、`officialOwnerAccountId`；`officialOwnerAccountId` 在 hostBound 为已登录账号，localOnly 为合成本地 owner（**不修改 `connectedAccountId`**，普通聊天/生活/主动消息不受影响）。
+- `official_web_entry.dart`、`official_local_provider.dart`、`official_session_sync.dart` 改用 effective owner；localOnly 下不访问宿主历史/写回/同步，使用本地档案。
+
+### 2. localOnly 零历史注入、零自动写回与缺失模型提示
+- `official_history_source.dart`：`RuntimeOfficialHistorySource(isLocalOnly: ...)` 在 localOnly 返回空快照（0 turns/cutoff 0/revision 0），不触碰宿主 runtime；hostBound 路径不变。
+- `official_session_preparer.dart`：localOnly 忽略宿主 seed，构建空历史/空系统头 seed，`prepareSession` 只接受 0/0 边界；`commitTurn` 返回空回执且不调用写回。
+- `official_turn_writeback_coordinator.dart` / `official_turn_writeback_store.dart`：localOnly 下 `commitTurn` 空回执、`retryPending` 0、共享/审批写回抛 `R3Error('local_only')`；store 所有变更抛 `OfficialTurnWritebackLocalOnlyException` 且不落盘；hostBound 行为与 operationKey 不变。
+- `official_model_router.dart`：新增 `configStatus({ownerAccountId, aiAccountId, requestedModelId})` → `OfficialModelConfigStatus {ready, reason, action, modelId, providerId, backend, requiresConfig}`，缺模型/未授权/撤销分别给出 `configureModel`/`selectModel`/`reauthorize` 配置入口动作；既有 `complete()` 错误码保留。
+
+### 3. 设置白名单与运行时身份权限门
+- `official_settings_policy.dart`：`OfficialSettingsPolicy.standard` 允许 5 类（外观、编辑/输入、会话导航、已批准工作区、授权模型选择）；其余（账号/登录/设备凭据、人格/记忆范围、模型凭据/预算/用量/配额/权限授予/插件/MCP/云连接）为 hidden/disabled 并带 `jingyu://settings/...` deep link；`evaluateRoute`/`canNavigate`/`evaluateModelSelection` 拒绝受管或未知路由与未授权模型。
+- `official_identity_gate.dart`：每次调用重读 active identity、mapping store、generation；`sidebar/recent/search/exportSession/forkSession/subtask/workspace` 校验账号+AI+活跃映射+代次/授权；stale/revoked/retired/跨账号/跨 AI 拒绝；fork 生成高于源与所有 tombstone 的新 generation（调用方落库）；子任务不得提升审批层级；工作区词法包含于已批准根（POSIX/Windows/UNC 大小写与 traversal 规则）；拒绝时给恢复提示。
+
+### 4. 迁移包与换机恢复
+- `official_migration_bundle.dart`：`OfficialMigrationBundleCodec.encode/decode`，manifest + SHA256SUMS + 文件大小/摘要/重复/缺失/多余/超限/版本（仅 v1，旧版拒绝）/路径校验；允许域 `mappings/taskCheckpoints/unresolvedOperations/approvedMemories/fileIndex/modelIndex/sessionArchives`；禁止域（设备凭据/设备绑定/执行租约/待审批/出站队列/凭据/token/KEK 等）出现即拒绝；manifest 必须声明排除设备凭据/执行租约/待审批/出站队列；`unresolvedOperations` 始终 read-only；`modelIndex` 可标 missing。
+- `official_migration_restore.dart`：`OfficialMigrationRestoreService.restore` 校验→staging→绑定重建（`bindingRebuilder` 由 E1 mapping/本地档案提供）→映射重写（新 session、generation 递增、新 auth/persona 戳；retired/revoked 保留 tombstone 不复活；旧 session/generation fenced）→会话归档导入（null importer/旧 session id → `needs_rebuild`，不激活）→任务检查点 PENDING/execution_unknown（过期保持过期）→未决操作持久化只读、可按 operationKey 阻断/显式独立本地任务→单次发布（映射/索引/批次/回执同事务语义），重复导入返回原回执；确定性 batchId；严格绑定缺失 fail-closed。
+- `official_session_mapping.dart`：新增迁移导出/导入计划与执行、logout/revoke/delete 失效（tombstone 保留、late writer 仍被 fence）、缓存清理 key 列表；迁移导入源 map 的 sources 现从导出源正确带入（修复初始实现丢 sources 的问题）。
+- `official_task_recovery.dart`/`_bridge.dart`：任务检查点模型/导出/导入/清理端口（`OfficialTaskCheckpointPort`，native 方法待补）；导入仅非终态未过期项转 PENDING + execution_unknown + 需确认，过期保持过期；`OfficialHandoverGate` 仅在新运行代次 RUNNING、账号一致、授权有效、槽位/revision/session 匹配且未过期时允许续跑；`invalidateIdentity` 撤销许可/回收 offer/撤下任务行。
+
+### 5. 私有 DSH 隔离契约（Kotlin）
+- `OfficialDataIsolationContract.kt`：`<dataDir>/official/<accountId>/<aiId>/{sessions,logs,indexes,workspace}` 路径布局/安全段校验/`inspectIsolation`/`purgeIdentity`/`exportSessionArchive`/`importSessionArchive`/`TelemetryState` 与 `validateTelemetryOff`（关闭遥测时积压日志不得上传）。
+- `OfficialMigrationBundle.kt`：Dart 侧允许/禁止域与归档路径策略镜像。
+- 未改 `AgentLocalSlots.kt`/`OfficialRuntimeCoordinator.kt`/`MainActivity.kt`/`PrivateAiVault.kt`；native `exportCheckpoints/importCheckpoints/purgeCheckpoints` 与真实 DSH JSONL/分代日志/工作区/遥测积压网络行为未在真机/私有构建验证。
+
+### 6. 接线
+- `runtime.dart`：启动/会话恢复/登出/切换/会话拒绝时解析模式；登出/owner 切换时撤销旧 owner 的 official runtime（`revokeAccount` 等）；`confirmAgentResume`/任务恢复使用 effective owner；localOnly 下 `_agentAuthorizationValid` 允许合成 owner（仍要求控制器就绪、未锁定、未被拒）。
+- `shell_app.dart`：`RuntimeOfficialHistorySource`、`OfficialTurnWritebackCoordinator`、`OfficialSessionPreparer` 注入 `isLocalOnly`；mapping/writeback store 与 identity gate 可用。
+- 未新增独立 UI 入口（无视觉变更）；`OfficialSettingsPolicy`/`OfficialIdentityGate` 的页面 DOM/导航拦截与私有 DSH 遥测积压执行需在后续接线/V1 核验（见限制）。
+
+## 验证（实际执行）
+
+见 `docs/r3/g7/verification.md` 与 PR 描述最新记录；本地执行新增 8 个测试文件与受影响 official 既有套件，analyze 全量 clean。
+
+## 未验证与限制
+
+1. 真实设备、真实换机、私有 DSH 构建、真实遥测/积压日志网络行为未验证；本 PR 以注入端口/替身与真实映射/任务存储验证。
+2. 无新增独立 UI 入口/截图；localOnly 模式解析与 official effective-owner/zero-injection/zero-writeback 接线已实现，但设置白名单的页面 DOM/导航拦截、身份门在官方 Web 控制器各操作上的强制调用、模型缺省配置入口的实际 UI 呈现尚未接线（纯策略/门/模型状态 API 已测试）。如需完整独立模式用户入口，应补 UI 并附 Before/After 证据。
+3. 迁移包会话归档导入/任务检查点 native 导入导出/删除清理依赖私有 runtime 通道，当前未在 native 实现（Dart 侧缺端口时如实 `needs_rebuild`/`skipped`，不伪造）。
+4. 迁移导入的 `bindingRebuilder` 需要宿主 E1 映射/本地档案适配（Lead 接线层），本 PR 测试使用注入重建器；生产装配尚未接入导出/恢复界面。
+5. 运行时模式持久化使用设备设置存储；真实账号切换/登出/删除钩子已加，但删除/撤权全链路与真实设备行为未验证。

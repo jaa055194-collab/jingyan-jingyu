@@ -755,6 +755,650 @@ final class OfficialSessionMappingStore {
     return count;
   }
 
+  // -------------------------------------------------------------------------
+  // R3/G7 PR1: lifecycle invalidation (logout / revoke / delete).
+  // -------------------------------------------------------------------------
+
+  /// Logout / account switch on a shared device: fence every live mapping of
+  /// [ownerAccountId] as `revoked` with tombstones kept. A late writer can
+  /// never reactivate an old generation. Progress itself is not deleted here
+  /// (a normal close never calls this) — the caller clears the caches listed
+  /// in [OfficialMappingInvalidation.cacheKeys].
+  Future<OfficialMappingInvalidation> invalidateForLogout(
+    String ownerAccountId, {
+    int? nowMs,
+  }) => _invalidateIdentity(
+    ownerAccountId: ownerAccountId,
+    state: OfficialSessionMappingState.revoked,
+    reason: 'logout',
+    dropSourceMaps: false,
+    cacheKeys: OfficialMappingCacheKeys.logoutCaches,
+    nowMs: nowMs,
+  );
+
+  /// Revoke one AI (grant/permission revocation): fence only that AI's live
+  /// mappings; other AIs of the same owner are untouched.
+  Future<OfficialMappingInvalidation> invalidateForRevoke({
+    required String ownerAccountId,
+    required String aiProfileId,
+    String reason = 'revoked',
+    int? nowMs,
+  }) => _invalidateIdentity(
+    ownerAccountId: ownerAccountId,
+    aiProfileId: aiProfileId,
+    state: OfficialSessionMappingState.revoked,
+    reason: reason,
+    dropSourceMaps: false,
+    cacheKeys: OfficialMappingCacheKeys.revokeCaches,
+    nowMs: nowMs,
+  );
+
+  /// Account / local-profile deletion: fence every live mapping as `revoked`,
+  /// keep all tombstones (the only durable evidence that a session is dead) and
+  /// drop this owner's source maps from the archive. Cache keys include
+  /// `sourceMaps`.
+  Future<OfficialMappingInvalidation> invalidateForDelete(
+    String ownerAccountId, {
+    int? nowMs,
+  }) => _invalidateIdentity(
+    ownerAccountId: ownerAccountId,
+    state: OfficialSessionMappingState.revoked,
+    reason: 'account_deleted',
+    dropSourceMaps: true,
+    cacheKeys: OfficialMappingCacheKeys.deleteCaches,
+    nowMs: nowMs,
+  );
+
+  Future<OfficialMappingInvalidation> _invalidateIdentity({
+    required String ownerAccountId,
+    required OfficialSessionMappingState state,
+    required String reason,
+    required bool dropSourceMaps,
+    required List<String> cacheKeys,
+    String? aiProfileId,
+    int? nowMs,
+  }) async {
+    if (ownerAccountId.trim().isEmpty) {
+      throw const FormatException('invalid_field: ownerAccountId');
+    }
+    if (state == OfficialSessionMappingState.active) {
+      throw const FormatException('invalid_field: fenceState');
+    }
+    final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    var invalidated = 0;
+    final nextMappings = <String, OfficialSessionMapping>{..._mappings};
+    final nextSourceMaps = <String, OfficialSessionSourceMap>{..._sourceMaps};
+    final nextRetired = <String, List<OfficialSessionRetiredRecord>>{
+      ..._retired,
+    };
+    for (final mapping in _mappings.values.toList()) {
+      if (mapping.ownerAccountId != ownerAccountId) continue;
+      if (aiProfileId != null && mapping.aiProfileId != aiProfileId) continue;
+      if (mapping.state == OfficialSessionMappingState.retired ||
+          mapping.state == OfficialSessionMappingState.revoked) {
+        if (dropSourceMaps) nextSourceMaps.remove(mapping.logicalKey);
+        continue;
+      }
+      final key = mapping.logicalKey;
+      final records = List<OfficialSessionRetiredRecord>.of(
+        nextRetired[key] ?? const <OfficialSessionRetiredRecord>[],
+      );
+      final already = records.any(
+        (record) =>
+            record.sessionId == mapping.sessionId &&
+            record.sessionGeneration == mapping.sessionGeneration,
+      );
+      if (!already) {
+        records.add(
+          OfficialSessionRetiredRecord(
+            sessionId: mapping.sessionId,
+            sessionGeneration: mapping.sessionGeneration,
+            authGeneration: mapping.authGeneration,
+            reason: reason,
+            retiredAtMs: now,
+          ),
+        );
+      }
+      nextRetired[key] = List<OfficialSessionRetiredRecord>.unmodifiable(
+        records,
+      );
+      nextMappings[key] = mapping.copyWith(
+        state: state,
+        retiredReason: reason,
+        updatedAtMs: now,
+      );
+      invalidated++;
+      if (dropSourceMaps) nextSourceMaps.remove(key);
+    }
+    if (invalidated > 0 || dropSourceMaps) {
+      await _persist(nextMappings, nextSourceMaps, nextRetired);
+      _mappings
+        ..clear()
+        ..addAll(nextMappings);
+      _sourceMaps
+        ..clear()
+        ..addAll(nextSourceMaps);
+      _retired
+        ..clear()
+        ..addAll(nextRetired);
+    }
+    var tombstones = 0;
+    for (final list in _retired.values) {
+      tombstones += list.length;
+    }
+    return OfficialMappingInvalidation(
+      invalidatedMappings: invalidated,
+      tombstonesKept: tombstones,
+      cacheKeys: List<String>.unmodifiable(cacheKeys),
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // R3/G7 PR1: device-migration export / plan / apply.
+  //
+  // Only logical mappings, source maps (message ids/digests, never text) and
+  // tombstones are exported. Device credentials, execution leases, pending
+  // approvals and outbound queues live in other stores and never appear here.
+  // -------------------------------------------------------------------------
+
+  /// Exports the logical mappings of [ownerAccountId] for a migration bundle.
+  /// Retired/revoked rows and their tombstones are carried as evidence; no
+  /// active row is ever exported as reusable without a new archive binding.
+  Future<OfficialMappingMigrationExport> exportMigration({
+    required String ownerAccountId,
+    int? nowMs,
+  }) async {
+    if (ownerAccountId.trim().isEmpty) {
+      throw const FormatException('invalid_field: ownerAccountId');
+    }
+    final mappings = <OfficialSessionMapping>[];
+    final keys = <String>{};
+    for (final mapping in _mappings.values) {
+      if (mapping.ownerAccountId != ownerAccountId) continue;
+      mappings.add(mapping);
+      keys.add(mapping.logicalKey);
+    }
+    final sourceMaps = <OfficialSessionSourceMap>[
+      for (final key in keys)
+        if (_sourceMaps[key] != null) _sourceMaps[key]!,
+    ];
+    final retired = <String, List<OfficialSessionRetiredRecord>>{
+      for (final key in keys)
+        if ((_retired[key] ?? const []).isNotEmpty)
+          key: List<OfficialSessionRetiredRecord>.unmodifiable(_retired[key]!),
+    };
+    return OfficialMappingMigrationExport(
+      ownerAccountId: ownerAccountId,
+      exportedAtMs: nowMs ?? DateTime.now().millisecondsSinceEpoch,
+      mappings: List<OfficialSessionMapping>.unmodifiable(mappings),
+      sourceMaps: List<OfficialSessionSourceMap>.unmodifiable(sourceMaps),
+      retired: Map<String, List<OfficialSessionRetiredRecord>>.unmodifiable(
+        retired,
+      ),
+    );
+  }
+
+  /// Pure planning step (no persistence, no I/O). Every row is classified:
+  ///  * [OfficialMappingMigrationDisposition.activeReady] — active source row
+  ///    with a target AI binding; needs an archive binding at apply time;
+  ///  * [OfficialMappingMigrationDisposition.needsRebuildImported] — already
+  ///    imported by this batch as `needs_rebuild` (idempotent re-run);
+  ///  * [OfficialMappingMigrationDisposition.unbindable] — no target binding
+  ///    for the source AI (reported, never written);
+  ///  * retired/revoked rows become [OfficialMappingMigrationDisposition.retired]
+  ///    / `revoked` tombstones (never reactivated);
+  ///  * already imported / already tombstoned rows are skipped idempotently.
+  OfficialMappingMigrationPlan planMigrationImport({
+    required OfficialMappingMigrationExport export,
+    required String batchId,
+    required String targetOwnerAccountId,
+    required Map<String, OfficialMappingTargetBinding> targetBindings,
+    int? nowMs,
+  }) {
+    if (batchId.trim().isEmpty) {
+      throw const FormatException('invalid_field: batchId');
+    }
+    if (targetOwnerAccountId.trim().isEmpty) {
+      throw const FormatException('invalid_field: targetOwnerAccountId');
+    }
+    final rows = <OfficialMappingMigrationPlanRow>[];
+    for (final source in export.mappings) {
+      final binding = targetBindings[source.aiProfileId];
+      if (binding == null ||
+          binding.sourceAiProfileId != source.aiProfileId ||
+          binding.targetOwnerAccountId != targetOwnerAccountId) {
+        rows.add(
+          OfficialMappingMigrationPlanRow(
+            source: source,
+            targetKey: null,
+            disposition: OfficialMappingMigrationDisposition.unbindable,
+            targetGeneration: source.sessionGeneration + 1,
+          ),
+        );
+        continue;
+      }
+      final targetKey = officialSessionLogicalKey(
+        targetOwnerAccountId,
+        binding.targetAiProfileId,
+        source.conversationId,
+      );
+      final existing = _mappings[targetKey];
+      final targetGeneration = _migrationGeneration(
+        sourceGeneration: source.sessionGeneration,
+        targetKey: targetKey,
+      );
+      if (source.isActive) {
+        if (existing != null && existing.importBatchId == batchId) {
+          final importedActive = existing.isActive;
+          final importedNeedsRebuild =
+              existing.state == OfficialSessionMappingState.needsRebuild;
+          rows.add(
+            OfficialMappingMigrationPlanRow(
+              source: source,
+              targetKey: targetKey,
+              disposition: importedActive
+                  ? OfficialMappingMigrationDisposition.activeImported
+                  : importedNeedsRebuild
+                  ? OfficialMappingMigrationDisposition.needsRebuildImported
+                  : OfficialMappingMigrationDisposition.alreadyTombstoned,
+              targetGeneration: existing.sessionGeneration,
+              targetBinding: binding,
+            ),
+          );
+          continue;
+        }
+        rows.add(
+          OfficialMappingMigrationPlanRow(
+            source: source,
+            targetKey: targetKey,
+            disposition: OfficialMappingMigrationDisposition.activeReady,
+            targetGeneration: targetGeneration,
+            targetBinding: binding,
+          ),
+        );
+      } else {
+        final alreadyTombstoned =
+            (existing != null &&
+                existing.importBatchId == batchId &&
+                existing.sessionId == source.sessionId &&
+                existing.state == source.state) ||
+            _hasTombstone(
+              targetKey,
+              sessionId: source.sessionId,
+              sessionGeneration: source.sessionGeneration,
+            );
+        rows.add(
+          OfficialMappingMigrationPlanRow(
+            source: source,
+            targetKey: targetKey,
+            disposition: alreadyTombstoned
+                ? OfficialMappingMigrationDisposition.alreadyTombstoned
+                : source.state == OfficialSessionMappingState.revoked
+                ? OfficialMappingMigrationDisposition.revoked
+                : OfficialMappingMigrationDisposition.retired,
+            targetGeneration: targetGeneration,
+            targetBinding: binding,
+          ),
+        );
+      }
+    }
+    return OfficialMappingMigrationPlan(
+      export: export,
+      batchId: batchId,
+      targetOwnerAccountId: targetOwnerAccountId,
+      nowMs: nowMs ?? DateTime.now().millisecondsSinceEpoch,
+      rows: List<OfficialMappingMigrationPlanRow>.unmodifiable(rows),
+    );
+  }
+
+  int _migrationGeneration({
+    required int sourceGeneration,
+    required String targetKey,
+  }) {
+    final latestTarget = latestGenerationFor(targetKey);
+    final candidate = sourceGeneration + 1;
+    return candidate > latestTarget + 1 ? candidate : latestTarget + 1;
+  }
+
+  bool _hasTombstone(
+    String targetKey, {
+    required String sessionId,
+    required int sessionGeneration,
+  }) {
+    for (final record in retiredFor(targetKey)) {
+      if (record.sessionId == sessionId &&
+          record.sessionGeneration == sessionGeneration) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Applies a migration plan in ONE section write (no live data is touched
+  /// before the single publish). [bindArchive] is called only for active rows
+  /// that still need a new DSH session (archive import); returning null (or an
+  /// archive importer that is unavailable) keeps the mapping in
+  /// `needs_rebuild` with the old session/generation tombstoned — it is never
+  /// activated with an old session id. Retired/revoked rows are carried as
+  /// tombstones and never reactivated. Re-running the same plan/batch is
+  /// idempotent: nothing is written twice and `bindArchive` is not called for
+  /// already imported rows.
+  Future<OfficialMappingMigrationResult> applyMigrationImport(
+    OfficialMappingMigrationPlan plan, {
+    required Future<OfficialMigrationArchiveBinding?> Function(
+      OfficialSessionMapping source,
+      String batchId,
+    )
+    bindArchive,
+    int? nowMs,
+  }) async {
+    final now = nowMs ?? plan.nowMs;
+    var activeImported = 0;
+    var needsRebuild = 0;
+    var tombstoned = 0;
+    var skippedExisting = 0;
+    final pendingRebuild = <OfficialMappingMigrationPending>[];
+    var changed = false;
+    final nextMappings = <String, OfficialSessionMapping>{..._mappings};
+    final nextSourceMaps = <String, OfficialSessionSourceMap>{..._sourceMaps};
+    final nextRetired = <String, List<OfficialSessionRetiredRecord>>{
+      ..._retired,
+    };
+
+    void addTombstone(
+      String key,
+      String sessionId,
+      int sessionGeneration,
+      int authGeneration,
+      String reason,
+    ) {
+      final records = List<OfficialSessionRetiredRecord>.of(
+        nextRetired[key] ?? const <OfficialSessionRetiredRecord>[],
+      );
+      final already = records.any(
+        (record) =>
+            record.sessionId == sessionId &&
+            record.sessionGeneration == sessionGeneration,
+      );
+      if (already) return;
+      records.add(
+        OfficialSessionRetiredRecord(
+          sessionId: sessionId,
+          sessionGeneration: sessionGeneration,
+          authGeneration: authGeneration,
+          reason: reason,
+          retiredAtMs: now,
+        ),
+      );
+      nextRetired[key] = List<OfficialSessionRetiredRecord>.unmodifiable(
+        records,
+      );
+    }
+
+    OfficialSessionSourceMap rewriteSourceMap(
+      OfficialSessionSourceMap sourceMap,
+      String targetKey,
+      OfficialMappingTargetBinding binding,
+      OfficialSessionMapping source,
+    ) => OfficialSessionSourceMap(
+      ownerAccountId: plan.targetOwnerAccountId,
+      aiProfileId: binding.targetAiProfileId,
+      conversationId: source.conversationId,
+      sources: sourceMap.sources,
+      updatedAtMs: now,
+    );
+
+    OfficialSessionSourceMap? exportedSourceMapFor(
+      OfficialSessionMapping source,
+    ) {
+      for (final sourceMap in plan.export.sourceMaps) {
+        if (sourceMap.ownerAccountId == source.ownerAccountId &&
+            sourceMap.aiProfileId == source.aiProfileId &&
+            sourceMap.conversationId == source.conversationId) {
+          return sourceMap;
+        }
+      }
+      return null;
+    }
+
+    for (final row in plan.rows) {
+      final source = row.source;
+      final binding = row.targetBinding;
+      switch (row.disposition) {
+        case OfficialMappingMigrationDisposition.unbindable:
+          pendingRebuild.add(
+            OfficialMappingMigrationPending(
+              logicalKey: source.logicalKey,
+              sourceAiProfileId: source.aiProfileId,
+              reason: 'missing_ai_binding',
+            ),
+          );
+          continue;
+        case OfficialMappingMigrationDisposition.activeImported:
+          activeImported++;
+          skippedExisting++;
+          continue;
+        case OfficialMappingMigrationDisposition.needsRebuildImported:
+          needsRebuild++;
+          skippedExisting++;
+          pendingRebuild.add(
+            OfficialMappingMigrationPending(
+              logicalKey: row.targetKey!,
+              sourceAiProfileId: source.aiProfileId,
+              reason: 'archive_unavailable',
+            ),
+          );
+          continue;
+        case OfficialMappingMigrationDisposition.alreadyTombstoned:
+          skippedExisting++;
+          continue;
+        case OfficialMappingMigrationDisposition.retired:
+        case OfficialMappingMigrationDisposition.revoked:
+          final targetKey = row.targetKey!;
+          final existing = nextMappings[targetKey];
+          final mergedSource = _mergeMigrationTombstones(
+            nextRetired,
+            targetKey,
+            <OfficialSessionRetiredRecord>[
+              OfficialSessionRetiredRecord(
+                sessionId: source.sessionId,
+                sessionGeneration: source.sessionGeneration,
+                authGeneration: source.authGeneration,
+                reason: source.retiredReason ?? source.state.wire,
+                retiredAtMs: now,
+              ),
+            ],
+          );
+          if (mergedSource) changed = true;
+          if (existing == null) {
+            nextMappings[targetKey] = OfficialSessionMapping(
+              ownerAccountId: plan.targetOwnerAccountId,
+              aiProfileId: binding!.targetAiProfileId,
+              aiAccountId: binding.targetAiAccountId,
+              aiDisplayName: binding.targetAiDisplayName,
+              conversationId: source.conversationId,
+              workspaceId: source.workspaceId ?? binding.workspaceId,
+              sessionId: source.sessionId,
+              sessionGeneration: row.targetGeneration,
+              authGeneration: source.authGeneration,
+              personaVersion: source.personaVersion,
+              bindingDigest: source.bindingDigest,
+              expectedBoundary: source.expectedBoundary,
+              sourceCutoffSeq: source.sourceCutoffSeq,
+              sourceRevision: source.sourceRevision,
+              firstVisibleSeq: source.firstVisibleSeq,
+              seedDigest: source.seedDigest,
+              importBatchId: plan.batchId,
+              state: source.state,
+              retiredReason: source.retiredReason ?? source.state.wire,
+              createdAtMs: now,
+              updatedAtMs: now,
+            );
+            changed = true;
+          }
+          tombstoned++;
+          continue;
+        case OfficialMappingMigrationDisposition.activeReady:
+          final targetKey = row.targetKey!;
+          final existing = nextMappings[targetKey];
+          final sourceMap =
+              exportedSourceMapFor(source) ?? _sourceMaps[source.logicalKey];
+          addTombstone(
+            targetKey,
+            source.sessionId,
+            source.sessionGeneration,
+            source.authGeneration,
+            'migration_import',
+          );
+          if (existing != null) {
+            addTombstone(
+              targetKey,
+              existing.sessionId,
+              existing.sessionGeneration,
+              existing.authGeneration,
+              'migration_replaced',
+            );
+          }
+          changed = true;
+          OfficialMigrationArchiveBinding? archive;
+          try {
+            archive = await bindArchive(source, plan.batchId);
+          } catch (_) {
+            archive = null;
+          }
+          if (archive != null) {
+            // Fail closed: an archive import may never hand back a session id
+            // that is tombstoned for this key or already owned by another
+            // mapping. Such a result is treated as "not importable" so the row
+            // stays needs_rebuild instead of reviving a fenced session.
+            final archiveSessionId = archive.sessionId;
+            final fenced = (nextRetired[targetKey] ?? const [])
+                .any((record) => record.sessionId == archiveSessionId);
+            final collision = nextMappings.values.any(
+              (mapping) =>
+                  mapping.logicalKey != targetKey &&
+                  mapping.sessionId == archiveSessionId,
+            );
+            if (fenced || collision) archive = null;
+          }
+          if (archive == null || archive.sessionId.trim().isEmpty) {
+            nextMappings[targetKey] = OfficialSessionMapping(
+              ownerAccountId: plan.targetOwnerAccountId,
+              aiProfileId: binding!.targetAiProfileId,
+              aiAccountId: binding.targetAiAccountId,
+              aiDisplayName: binding.targetAiDisplayName,
+              conversationId: source.conversationId,
+              workspaceId: source.workspaceId ?? binding.workspaceId,
+              sessionId: source.sessionId,
+              sessionGeneration: row.targetGeneration,
+              authGeneration: binding.authGeneration,
+              personaVersion: binding.personaVersion,
+              bindingDigest: binding.bindingDigest,
+              expectedBoundary: source.expectedBoundary,
+              sourceCutoffSeq: source.sourceCutoffSeq,
+              sourceRevision: source.sourceRevision,
+              firstVisibleSeq: source.firstVisibleSeq,
+              seedDigest: source.seedDigest,
+              importBatchId: plan.batchId,
+              state: OfficialSessionMappingState.needsRebuild,
+              retiredReason: 'archive_unavailable',
+              createdAtMs: now,
+              updatedAtMs: now,
+            );
+            if (sourceMap != null) {
+              nextSourceMaps[targetKey] = rewriteSourceMap(
+                sourceMap,
+                targetKey,
+                binding,
+                source,
+              );
+            }
+            needsRebuild++;
+            pendingRebuild.add(
+              OfficialMappingMigrationPending(
+                logicalKey: targetKey,
+                sourceAiProfileId: source.aiProfileId,
+                reason: 'archive_unavailable',
+              ),
+            );
+            continue;
+          }
+          final sourceMapForRow =
+              sourceMap ??
+              OfficialSessionSourceMap(
+                ownerAccountId: source.ownerAccountId,
+                aiProfileId: source.aiProfileId,
+                conversationId: source.conversationId,
+                sources: const <OfficialSessionSourceRecord>[],
+                updatedAtMs: now,
+              );
+          nextMappings[targetKey] = OfficialSessionMapping(
+            ownerAccountId: plan.targetOwnerAccountId,
+            aiProfileId: binding!.targetAiProfileId,
+            aiAccountId: binding.targetAiAccountId,
+            aiDisplayName: binding.targetAiDisplayName,
+            conversationId: source.conversationId,
+            workspaceId:
+                archive.workspaceId ?? binding.workspaceId ?? source.workspaceId,
+            sessionId: archive.sessionId,
+            sessionGeneration: row.targetGeneration,
+            authGeneration: binding.authGeneration,
+            personaVersion: binding.personaVersion,
+            bindingDigest: binding.bindingDigest,
+            expectedBoundary:
+                archive.expectedBoundary ?? source.expectedBoundary,
+            sourceCutoffSeq: source.sourceCutoffSeq,
+            sourceRevision: source.sourceRevision,
+            firstVisibleSeq: source.firstVisibleSeq,
+            seedDigest: archive.seedDigest ?? source.seedDigest,
+            importBatchId: plan.batchId,
+            state: OfficialSessionMappingState.active,
+            createdAtMs: now,
+            updatedAtMs: now,
+          );
+          nextSourceMaps[targetKey] = OfficialSessionSourceMap(
+            ownerAccountId: plan.targetOwnerAccountId,
+            aiProfileId: binding.targetAiProfileId,
+            conversationId: source.conversationId,
+            sources: archive.sources ?? sourceMapForRow.sources,
+            updatedAtMs: now,
+          );
+          activeImported++;
+          continue;
+      }
+    }
+
+    var writes = 0;
+    if (changed) {
+      await _persist(nextMappings, nextSourceMaps, nextRetired);
+      writes = 1;
+      _mappings
+        ..clear()
+        ..addAll(nextMappings);
+      _sourceMaps
+        ..clear()
+        ..addAll(nextSourceMaps);
+      _retired
+        ..clear()
+        ..addAll(nextRetired);
+    }
+    var tombstones = 0;
+    for (final list in _retired.values) {
+      tombstones += list.length;
+    }
+    return OfficialMappingMigrationResult(
+      activeImported: activeImported,
+      needsRebuild: needsRebuild,
+      tombstoned: tombstoned,
+      skippedExisting: skippedExisting,
+      pendingRebuild: List<OfficialMappingMigrationPending>.unmodifiable(
+        pendingRebuild,
+      ),
+      tombstonesKept: tombstones,
+      writes: writes,
+    );
+  }
+
   Future<void> _persist(
     Map<String, OfficialSessionMapping> mappings,
     Map<String, OfficialSessionSourceMap> sourceMaps,
@@ -778,6 +1422,359 @@ final class OfficialSessionMappingStore {
     };
     await _persistence.write(doc);
   }
+}
+
+// ---------------------------------------------------------------------------
+// R3/G7 PR1: cache keys, invalidation result and migration models.
+// ---------------------------------------------------------------------------
+
+/// Controlled caches the caller must clear on logout / revoke / delete.
+/// Stable identifiers (never paths or content).
+abstract final class OfficialMappingCacheKeys {
+  static const recentViews = 'official.recentViews';
+  static const searchIndex = 'official.searchIndex';
+  static const materialSync = 'official.materialSync';
+  static const webCache = 'official.webCache';
+  static const sessionHandles = 'official.sessionHandles';
+  static const sourceMaps = 'official.sourceMaps';
+
+  static const logoutCaches = <String>[
+    recentViews,
+    searchIndex,
+    materialSync,
+    webCache,
+    sessionHandles,
+  ];
+  static const revokeCaches = <String>[
+    recentViews,
+    searchIndex,
+    materialSync,
+    webCache,
+    sessionHandles,
+  ];
+  static const deleteCaches = <String>[
+    recentViews,
+    searchIndex,
+    materialSync,
+    webCache,
+    sessionHandles,
+    sourceMaps,
+  ];
+  static const all = <String>[
+    recentViews,
+    searchIndex,
+    materialSync,
+    webCache,
+    sessionHandles,
+    sourceMaps,
+  ];
+}
+
+/// Result of one identity invalidation. Counts only; no content.
+final class OfficialMappingInvalidation {
+  const OfficialMappingInvalidation({
+    required this.invalidatedMappings,
+    required this.tombstonesKept,
+    required this.cacheKeys,
+  });
+
+  final int invalidatedMappings;
+
+  /// Total retired tombstones kept in the store after the invalidation.
+  final int tombstonesKept;
+
+  /// Controlled caches the caller must clear now.
+  final List<String> cacheKeys;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'invalidatedMappings': invalidatedMappings,
+    'tombstonesKept': tombstonesKept,
+    'cacheKeys': <Object?>[...cacheKeys],
+  };
+}
+
+/// Current migration export schema version (mappings domain only).
+const int officialMappingMigrationExportVersion = 1;
+
+/// Logical mappings + source maps + tombstones of one owner, ready to be
+/// carried in a G7 migration bundle (`mappings/mappings.json`). Contains no
+/// message text, no DSH session archive bytes and no credentials/leases.
+final class OfficialMappingMigrationExport {
+  const OfficialMappingMigrationExport({
+    required this.ownerAccountId,
+    required this.exportedAtMs,
+    required this.mappings,
+    required this.sourceMaps,
+    required this.retired,
+  });
+
+  final String ownerAccountId;
+  final int exportedAtMs;
+  final List<OfficialSessionMapping> mappings;
+  final List<OfficialSessionSourceMap> sourceMaps;
+  final Map<String, List<OfficialSessionRetiredRecord>> retired;
+
+  int get activeCount => mappings.where((mapping) => mapping.isActive).length;
+  int get tombstoneCount {
+    var count = 0;
+    for (final list in retired.values) {
+      count += list.length;
+    }
+    return count;
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'exportVersion': officialMappingMigrationExportVersion,
+    'ownerAccountId': ownerAccountId,
+    'exportedAtMs': exportedAtMs,
+    'mappings': <Object?>[for (final mapping in mappings) mapping.toJson()],
+    'sourceMaps': <Object?>[
+      for (final sourceMap in sourceMaps) sourceMap.toJson(),
+    ],
+    'retired': <String, Object?>{
+      for (final entry in retired.entries)
+        entry.key: <Object?>[
+          for (final record in entry.value) record.toJson(),
+        ],
+    },
+  };
+
+  factory OfficialMappingMigrationExport.fromJson(Object? raw) {
+    final json = _map(raw, 'mappingMigration');
+    final version = json['exportVersion'];
+    if (version is! int || version != officialMappingMigrationExportVersion) {
+      throw const FormatException('unsupported_mapping_migration_version');
+    }
+    final owner = _text(
+      json['ownerAccountId'],
+      'mappingMigration.ownerAccountId',
+    );
+    final exportedAt = _int(json['exportedAtMs'], 'mappingMigration.exportedAtMs');
+    final rawMappings = json['mappings'];
+    if (rawMappings is! List) {
+      throw const FormatException('invalid_field: mappingMigration.mappings');
+    }
+    final mappings = <OfficialSessionMapping>[];
+    final keys = <String>{};
+    for (final item in rawMappings) {
+      final mapping = OfficialSessionMapping.fromJson(item);
+      if (mapping.ownerAccountId != owner) {
+        throw const FormatException('invalid_field: mappingMigration.owner');
+      }
+      if (!keys.add(mapping.logicalKey)) {
+        throw const FormatException(
+          'invalid_field: mappingMigration.duplicateKey',
+        );
+      }
+      mappings.add(mapping);
+    }
+    final rawSourceMaps = json['sourceMaps'];
+    if (rawSourceMaps is! List) {
+      throw const FormatException('invalid_field: mappingMigration.sourceMaps');
+    }
+    final sourceMaps = <OfficialSessionSourceMap>[];
+    final sourceKeys = <String>{};
+    for (final item in rawSourceMaps) {
+      final sourceMap = OfficialSessionSourceMap.fromJson(item);
+      if (sourceMap.ownerAccountId != owner) {
+        throw const FormatException('invalid_field: mappingMigration.owner');
+      }
+      if (!keys.contains(sourceMap.logicalKey) ||
+          !sourceKeys.add(sourceMap.logicalKey)) {
+        throw const FormatException(
+          'invalid_field: mappingMigration.orphanSource',
+        );
+      }
+      sourceMaps.add(sourceMap);
+    }
+    for (final mapping in mappings) {
+      if (mapping.isActive && !sourceKeys.contains(mapping.logicalKey)) {
+        throw const FormatException(
+          'invalid_field: mappingMigration.activeWithoutSources',
+        );
+      }
+    }
+    final rawRetired = json['retired'];
+    if (rawRetired is! Map) {
+      throw const FormatException('invalid_field: mappingMigration.retired');
+    }
+    final retired = <String, List<OfficialSessionRetiredRecord>>{};
+    for (final entry in rawRetired.entries) {
+      final key = entry.key;
+      final list = entry.value;
+      if (key is! String || !keys.contains(key) || list is! List) {
+        throw const FormatException('invalid_field: mappingMigration.retired');
+      }
+      retired[key] = List<OfficialSessionRetiredRecord>.unmodifiable(
+        <OfficialSessionRetiredRecord>[
+          for (final item in list) OfficialSessionRetiredRecord.fromJson(item),
+        ],
+      );
+    }
+    return OfficialMappingMigrationExport(
+      ownerAccountId: owner,
+      exportedAtMs: exportedAt,
+      mappings: List<OfficialSessionMapping>.unmodifiable(mappings),
+      sourceMaps: List<OfficialSessionSourceMap>.unmodifiable(sourceMaps),
+      retired: Map<String, List<OfficialSessionRetiredRecord>>.unmodifiable(
+        retired,
+      ),
+    );
+  }
+}
+
+/// Target identity for one source AI profile on the restoring device.
+/// Supplied by the restore's binding rebuilder (E1 mappings / local profile).
+final class OfficialMappingTargetBinding {
+  const OfficialMappingTargetBinding({
+    required this.sourceAiProfileId,
+    required this.targetOwnerAccountId,
+    required this.targetAiProfileId,
+    required this.targetAiAccountId,
+    required this.targetAiDisplayName,
+    required this.personaVersion,
+    required this.authGeneration,
+    required this.bindingDigest,
+    this.workspaceId,
+  });
+
+  final String sourceAiProfileId;
+  final String targetOwnerAccountId;
+  final String targetAiProfileId;
+  final String targetAiAccountId;
+  final String targetAiDisplayName;
+  final int personaVersion;
+  final int authGeneration;
+  final String bindingDigest;
+  final String? workspaceId;
+}
+
+/// Result of importing one session archive into a new DSH session on the
+/// target device. [sessionId] is always a NEW session id; [sources] may be
+/// supplied when the importer re-derived event offsets from the new log.
+final class OfficialMigrationArchiveBinding {
+  const OfficialMigrationArchiveBinding({
+    required this.sessionId,
+    this.workspaceId,
+    this.expectedBoundary,
+    this.seedDigest,
+    this.sources,
+  });
+
+  final String sessionId;
+  final String? workspaceId;
+  final int? expectedBoundary;
+  final String? seedDigest;
+  final List<OfficialSessionSourceRecord>? sources;
+}
+
+enum OfficialMappingMigrationDisposition {
+  activeReady,
+  activeImported,
+  needsRebuildImported,
+  unbindable,
+  retired,
+  revoked,
+  alreadyTombstoned,
+}
+
+final class OfficialMappingMigrationPlanRow {
+  const OfficialMappingMigrationPlanRow({
+    required this.source,
+    required this.targetKey,
+    required this.disposition,
+    required this.targetGeneration,
+    this.targetBinding,
+  });
+
+  final OfficialSessionMapping source;
+  final String? targetKey;
+  final OfficialMappingMigrationDisposition disposition;
+  final int targetGeneration;
+  final OfficialMappingTargetBinding? targetBinding;
+}
+
+final class OfficialMappingMigrationPlan {
+  const OfficialMappingMigrationPlan({
+    required this.export,
+    required this.batchId,
+    required this.targetOwnerAccountId,
+    required this.nowMs,
+    required this.rows,
+  });
+
+  final OfficialMappingMigrationExport export;
+  final String batchId;
+  final String targetOwnerAccountId;
+  final int nowMs;
+  final List<OfficialMappingMigrationPlanRow> rows;
+
+  int count(OfficialMappingMigrationDisposition disposition) =>
+      rows.where((row) => row.disposition == disposition).length;
+}
+
+final class OfficialMappingMigrationPending {
+  const OfficialMappingMigrationPending({
+    required this.logicalKey,
+    required this.reason,
+    this.sourceAiProfileId,
+  });
+
+  final String logicalKey;
+  final String reason;
+  final String? sourceAiProfileId;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'logicalKey': logicalKey,
+    if (sourceAiProfileId != null) 'sourceAiProfileId': sourceAiProfileId,
+    'reason': reason,
+  };
+}
+
+final class OfficialMappingMigrationResult {
+  const OfficialMappingMigrationResult({
+    required this.activeImported,
+    required this.needsRebuild,
+    required this.tombstoned,
+    required this.skippedExisting,
+    required this.pendingRebuild,
+    required this.tombstonesKept,
+    required this.writes,
+  });
+
+  final int activeImported;
+  final int needsRebuild;
+  final int tombstoned;
+  final int skippedExisting;
+  final List<OfficialMappingMigrationPending> pendingRebuild;
+  final int tombstonesKept;
+  final int writes;
+}
+
+bool _mergeMigrationTombstones(
+  Map<String, List<OfficialSessionRetiredRecord>> retired,
+  String key,
+  List<OfficialSessionRetiredRecord> additions,
+) {
+  final records = List<OfficialSessionRetiredRecord>.of(
+    retired[key] ?? const <OfficialSessionRetiredRecord>[],
+  );
+  var added = false;
+  for (final addition in additions) {
+    final exists = records.any(
+      (record) =>
+          record.sessionId == addition.sessionId &&
+          record.sessionGeneration == addition.sessionGeneration,
+    );
+    if (!exists) {
+      records.add(addition);
+      added = true;
+    }
+  }
+  if (added) {
+    retired[key] = List<OfficialSessionRetiredRecord>.unmodifiable(records);
+  }
+  return added;
 }
 
 const Object _unset = Object();

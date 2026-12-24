@@ -30,6 +30,7 @@ import '../features/agent/agent_run_controller.dart';
 import '../features/chat/peer_identity.dart';
 import '../features/moments/moments_offline.dart';
 import '../features/official_agent/official_runtime_client.dart';
+import '../features/official_agent/official_runtime_mode.dart';
 import '../features/official_agent/official_runtime_models.dart';
 import '../features/official_agent/official_task_recovery.dart';
 import '../features/official_agent/official_task_recovery_bridge.dart';
@@ -432,6 +433,107 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   StreamSubscription<OfficialRuntimeStatus>? _agentTaskStatusSubscription;
   OfficialResumePermit? _resumePermit;
 
+  // R3/G7: device-scoped official runtime mode (host-bound vs local-only) and
+  // the stable synthetic local owner. Resolved after the session restore
+  // decision, on logout and on (re)connect; the legacy host-bound default
+  // applies until the store has been resolved.
+  OfficialRuntimeModeStore? _officialModeStore;
+  bool _officialModeUnavailable = false;
+  Future<void>? _officialModeLoad;
+
+  /// R3/G7: loaded runtime-mode store (null before load / when unavailable).
+  OfficialRuntimeModeStore? get officialRuntimeModeStore => _officialModeStore;
+
+  @override
+  OfficialRuntimeMode get officialRuntimeMode =>
+      _officialModeStore?.mode ?? OfficialRuntimeMode.hostBound;
+
+  @override
+  bool get officialLocalOnly =>
+      _officialModeUnavailable ||
+      (_officialModeStore?.isLocalOnly ?? false);
+
+  @override
+  String? get officialOwnerAccountId {
+    // Local-only always uses the synthetic local owner (even when a host
+    // account is still signed in but the user chose local-only); host-bound
+    // uses the signed-in account and never a synthetic id.
+    final local = _officialModeStore?.localOwnerAccountId;
+    if (officialLocalOnly && local != null) return local;
+    return connectedAccountId;
+  }
+
+  /// Loads the persisted runtime mode once (fail-closed: an unreadable or
+  /// malformed archive never falls back to host-bound; it resolves local-only
+  /// from a volatile store) and resolves it against the current session.
+  /// Never throws: boot/logout must not fail because of the mode store.
+  Future<void> _loadOfficialRuntimeMode() async {
+    if (_officialModeStore != null || _officialModeUnavailable) return;
+    final pending = _officialModeLoad ??= _doLoadOfficialRuntimeMode();
+    try {
+      await pending;
+    } catch (_) {
+      // _doLoadOfficialRuntimeMode already handles failures; keep boot alive.
+    } finally {
+      if (identical(_officialModeLoad, pending)) _officialModeLoad = null;
+    }
+  }
+
+  Future<void> _doLoadOfficialRuntimeMode() async {
+    OfficialRuntimeModeStore store;
+    var failed = false;
+    try {
+      store = await OfficialRuntimeModeStore.load(
+        ClientPersistenceOfficialRuntimeModePersistence(_settingsStorage),
+      );
+    } catch (_) {
+      failed = true;
+      // Fail closed: unreadable mode archive => local-only, never host-bound.
+      store = await OfficialRuntimeModeStore.load(
+        InMemoryOfficialRuntimeModePersistence(),
+      );
+    }
+    _officialModeStore = store;
+    _officialModeUnavailable = failed;
+    await _resolveOfficialRuntimeMode();
+  }
+
+  /// Recomputes the effective mode for the current session/credentials.
+  Future<void> _resolveOfficialRuntimeMode() async {
+    try {
+      await _loadOfficialRuntimeMode();
+      final store = _officialModeStore;
+      if (store == null) return;
+      await store.resolve(
+        signedInAccountId: connectedAccountId,
+        hostConfigured: _credentials != null,
+        hostId: _credentials?.host.toString(),
+      );
+    } catch (_) {
+      _officialModeUnavailable = true;
+    }
+  }
+
+  /// R3/G7: on logout / account switch the old owner's official runtime is
+  /// stopped (cancel tasks) and its on-device checkpoints are purged when the
+  /// G5 bridge is available. Best effort: never blocks or fails logout.
+  Future<void> _revokeOfficialRuntimeOwner(String? owner) async {
+    if (owner == null || owner.isEmpty) return;
+    try {
+      final client = _officialRuntime ??= OfficialRuntimeClient();
+      await client.revokeAccount(owner).timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Native runtime unavailable (tests/older build): nothing to stop.
+    }
+    try {
+      await MethodChannelOfficialTaskRecoveryBridge()
+          .purgeTaskCheckpoints(ownerAccountId: owner)
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // No native recovery bridge (tests/older build) or nothing to purge.
+    }
+  }
+
   /// R3/G5: single-use permit issued after the user's explicit resume
   /// confirmation. The DSH session layer consumes it to resume the original
   /// session; nothing in this client starts DSH from it.
@@ -465,7 +567,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (offer == null) return false;
     gate.present();
     final result = gate.confirmResume(
-      signedInAccountId: connectedAccountId,
+      signedInAccountId: officialOwnerAccountId,
       status: agentTaskRecovery.lastStatus,
       sessionId: offer.sessionId,
     );
@@ -486,16 +588,17 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     if (!_disposed) notifyListeners();
   }
 
-  /// R3/G5: real session/authorization proof for on-device DSH work. Only a
-  /// ready, authenticated, unlocked session that was not rejected passes; a
-  /// stricter G3a binding check can tighten this further, and nothing defaults
-  /// to true for an unproven path.
+  /// R3/G5/G7: real session/authorization proof for on-device DSH work. Only a
+  /// ready, unlocked session that was not rejected passes; host-bound needs a
+  /// signed-in account, local-only needs the stable synthetic local owner (the
+  /// signed-out app is not authenticated, so `connectedAccountId` stays null).
+  /// Nothing defaults to true for an unproven path.
   bool _agentAuthorizationValid() =>
       _controllersReady &&
-      authenticated &&
       !locked &&
       !_sessionRejected &&
-      connectedAccountId != null;
+      (connectedAccountId != null ||
+          (officialLocalOnly && officialOwnerAccountId != null));
 
   OfficialTaskRecoveryCoordinator _createAgentTaskRecovery(
     OfficialRuntimeClient client,
@@ -503,7 +606,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final coordinator = OfficialTaskRecoveryCoordinator(
       bridge: MethodChannelOfficialTaskRecoveryBridge(),
       center: _notificationCenter,
-      signedInAccountId: () => connectedAccountId,
+      signedInAccountId: () => officialOwnerAccountId,
       appForeground: () => _voiceFlutterResumed,
       notificationAllowed: () =>
           _androidNative && _notificationPermission != false,
@@ -3765,6 +3868,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _earlyLogoutRequested = false;
       if (!authenticated) _invalidateSharedTextContext(discard: true);
       if (_earlyLockRequested) appLock.lock();
+      // R3/G7: resolve host-bound vs local-only after the session-restore
+      // decision, so a signed-in session is host-bound while no account / no
+      // host config resolves local-only with the stable synthetic owner.
+      await _loadOfficialRuntimeMode();
+      if (!_current(generation)) return;
       _ready = true;
       if (connection != null && !locked) unawaited(_refresh());
       _startEventStream();
@@ -3979,6 +4087,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         if (error is HostRequestException &&
             error.failure.code == FailureCode.unauthenticated) {
           _sessionRejected = true;
+          // R3/G7: a rejected session has no signed-in account; re-resolve so
+          // the official runtime drops the host binding (local-only/noAccount).
+          unawaited(_resolveOfficialRuntimeMode());
           _invalidateSharedTextContext(discard: true);
           _invalidateOwnAiDirect();
           _ownAiAccounts = [];
@@ -4662,6 +4773,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   }
 
   Future<void> _logout() async {
+    // R3/G7: capture the owner before credentials are cleared so its official
+    // runtime can be revoked (cancel tasks) and checkpoints purged.
+    final previousOfficialOwner = officialOwnerAccountId;
     _discardVoice();
     _invalidateSharedTextContext(discard: true);
     final generation = ++_generation;
@@ -4721,6 +4835,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     appLock.lock();
     notifyListeners();
     final clear = _secureOperation(() => native.invoke<void>('clearSession'));
+    // R3/G7: logout/revoke invalidates the old owner's mappings and caches by
+    // stopping only that owner's runtime; in local-only mode this is also the
+    // point where the mode returns to the synthetic local owner.
+    final revokeOfficial = _revokeOfficialRuntimeOwner(previousOfficialOwner);
     await pushCleanup;
     await Future.wait<void>([
       clearingAttachment,
@@ -4729,6 +4847,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       if (oldPlugins != null) oldPlugins.unloadAll(),
     ]);
     await clear;
+    await revokeOfficial;
+    await _resolveOfficialRuntimeMode();
     final guest = await _prepareGuestSnapshot(generation);
     if (_current(generation)) _publishSnapshot(guest);
     notifyListeners();
@@ -5517,6 +5637,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       rethrow;
     }
     if (!_current(generation)) return;
+    // R3/G7: the previous owner (account or synthetic local owner) loses its
+    // official runtime when the device binds to a different host/account.
+    final priorOfficialOwner = officialOwnerAccountId;
     _switching = true;
     _discardVoice();
     _discardVoiceRecording();
@@ -5549,6 +5672,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _pendingMention = null;
       _credentials = credentials;
       _sessionRejected = false;
+      // R3/G7: a signed-in account + host config resolves host-bound (and
+      // drops any local-only binding) before the snapshot is published.
+      await _resolveOfficialRuntimeMode();
       _pendingRenewal = null;
       _renewWork = null;
       _refreshWork = null;
@@ -5583,6 +5709,9 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     } finally {
       if (!published) await prepared?.transport?.close();
       _switching = false;
+    }
+    if (priorOfficialOwner != null && priorOfficialOwner != officialOwnerAccountId) {
+      await _revokeOfficialRuntimeOwner(priorOfficialOwner);
     }
     await _refresh();
   });
@@ -6058,6 +6187,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         error.failure.code == FailureCode.unauthenticated &&
         error.failure.details['authenticationRenewalFailed'] != true) {
       _sessionRejected = true;
+      // R3/G7: rejected session => no signed-in account; re-resolve the mode.
+      unawaited(_resolveOfficialRuntimeMode());
       _invalidateSharedTextContext(discard: true);
       _invalidateOwnAiDirect();
       _online = false;

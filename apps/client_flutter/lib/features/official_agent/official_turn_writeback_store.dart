@@ -26,6 +26,7 @@ import 'package:jingyu_client_kit/jingyu_client_kit.dart'
     show ClientPersistence, writeClientSection;
 import 'package:jingyu_core/official_session.dart';
 
+import 'official_runtime_mode.dart';
 import 'official_session_mapping.dart' show officialSessionLogicalKey;
 
 /// Section name used inside the account-scoped encrypted persistence.
@@ -619,23 +620,46 @@ final class ClientPersistenceOfficialTurnWritebackPersistence
       writeClientSection(_persistence, section, data);
 }
 
+/// R3/G7: a ledger mutation was attempted in local-only mode. Nothing is
+/// written (the store's memory and persistence stay unchanged); reads are
+/// still allowed. The coordinator short-circuits before calling the store, so
+/// this is a defence-in-depth refusal for any direct writer.
+final class OfficialTurnWritebackLocalOnlyException implements Exception {
+  const OfficialTurnWritebackLocalOnlyException();
+
+  String get code => 'local_only';
+
+  @override
+  String toString() => 'OfficialTurnWritebackLocalOnlyException(local_only)';
+}
+
 /// Account-scoped durable write-back ledger store.
 final class OfficialTurnWritebackStore {
-  OfficialTurnWritebackStore._(this._persistence, this._ledgers);
+  OfficialTurnWritebackStore._(
+    this._persistence,
+    this._ledgers,
+    this._isLocalOnly,
+  );
 
   static const int schemaVersion = officialTurnWritebackSchemaVersion;
 
   /// Loads and validates the section. A missing section is an empty store; a
   /// malformed section, a wrong/missing/higher schema version or an invalid
   /// ledger/record throws [FormatException] so the caller fails closed.
+  ///
+  /// R3/G7: [isLocalOnly] (null/false = host-bound, unchanged) makes every
+  /// mutation refuse with [OfficialTurnWritebackLocalOnlyException] while
+  /// existing ledgers remain readable. No host request is involved either way.
   static Future<OfficialTurnWritebackStore> load(
-    OfficialTurnWritebackPersistence persistence,
-  ) async {
+    OfficialTurnWritebackPersistence persistence, {
+    bool Function()? isLocalOnly,
+  }) async {
     final raw = await persistence.read();
     if (raw == null) {
       return OfficialTurnWritebackStore._(
         persistence,
         <String, OfficialTurnWritebackLedger>{},
+        isLocalOnly,
       );
     }
     final json = _map(raw, 'turnWriteback');
@@ -649,11 +673,21 @@ final class OfficialTurnWritebackStore {
       if (ledger.logicalKey != entry.key) _bad('ledgerKey');
       ledgers[entry.key] = ledger;
     }
-    return OfficialTurnWritebackStore._(persistence, ledgers);
+    return OfficialTurnWritebackStore._(persistence, ledgers, isLocalOnly);
   }
 
   final OfficialTurnWritebackPersistence _persistence;
   final Map<String, OfficialTurnWritebackLedger> _ledgers;
+  final bool Function()? _isLocalOnly;
+
+  /// Whether mutations are currently refused (local-only mode).
+  bool get isLocalOnly => officialIsLocalOnly(_isLocalOnly);
+
+  void _ensureWritable() {
+    if (officialIsLocalOnly(_isLocalOnly)) {
+      throw const OfficialTurnWritebackLocalOnlyException();
+    }
+  }
 
   /// Every ledger row (one per logical mapping that has state).
   List<OfficialTurnWritebackLedger> get ledgers =>
@@ -707,6 +741,7 @@ final class OfficialTurnWritebackStore {
   Future<OfficialTurnWritebackLedger> save(
     OfficialTurnWritebackLedger ledger,
   ) async {
+    _ensureWritable();
     final key = ledger.logicalKey;
     final next = <String, OfficialTurnWritebackLedger>{
       ..._ledgers,
@@ -723,6 +758,7 @@ final class OfficialTurnWritebackStore {
     Iterable<OfficialTurnOutboxEntry> entries, {
     int? nowMs,
   }) {
+    _ensureWritable();
     final outbox = <String, OfficialTurnOutboxEntry>{...ledger.outbox};
     for (final entry in entries) {
       final request = entry.request;
@@ -750,6 +786,7 @@ final class OfficialTurnWritebackStore {
     Map<String, int>? artifactVersions,
     int? nowMs,
   }) {
+    _ensureWritable();
     final nextReceipts = <String, OfficialWritebackReceipt>{
       ...ledger.receipts,
     };
@@ -789,6 +826,7 @@ final class OfficialTurnWritebackStore {
     bool remove = false,
     int? nowMs,
   }) {
+    _ensureWritable();
     final outbox = <String, OfficialTurnOutboxEntry>{...ledger.outbox};
     for (final key in operationKeys) {
       final existing = outbox[key];
@@ -820,6 +858,7 @@ final class OfficialTurnWritebackStore {
     String turnKey, {
     int? nowMs,
   }) {
+    _ensureWritable();
     final pendingAcks = <String, OfficialTurnAckTicket>{...ledger.pendingAcks}
       ..remove(turnKey);
     return save(

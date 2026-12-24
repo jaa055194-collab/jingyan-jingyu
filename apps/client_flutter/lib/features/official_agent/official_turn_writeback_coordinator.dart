@@ -1,3 +1,5 @@
+// ignore_for_file: prefer_initializing_formals
+
 /// R3/G4b bound-private-chat write-back and delivery idempotency coordinator.
 ///
 /// Responsibilities (see `G4B-SPEC.md` §4.1):
@@ -45,6 +47,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart' show Routes;
 
 import '../../net/host_connection.dart';
 import 'official_local_provider.dart';
+import 'official_runtime_mode.dart';
 import 'official_session_mapping.dart';
 import 'official_turn_driver.dart';
 import 'official_turn_writeback_store.dart';
@@ -68,6 +71,11 @@ abstract final class OfficialTurnWritebackReason {
   static const String retryExhausted = 'retry_exhausted';
   static const String reconcileRequired = 'reconcile_required';
   static const String incompleteReceipt = 'incomplete_receipt';
+
+  /// R3/G7: a host write-back/share operation was requested in local-only
+  /// mode. Nothing is sent and nothing is written; the local turn itself stays
+  /// local (bound `commitTurn` returns an empty receipt, shares are refused).
+  static const String localOnly = 'local_only';
 
   /// Never committed: the caller may retry the same operation keys later.
   static const String transient = 'transient';
@@ -428,7 +436,9 @@ final class OfficialTurnWritebackCoordinator implements TurnExchange {
     int Function()? nowMs,
     this.shareExecutor,
     this.sharePreviewTtlMs = officialWritebackPreviewTtlMs,
-  }) : _nowMs = nowMs ?? _systemNowMs {
+    bool Function()? isLocalOnly,
+  }) : _nowMs = nowMs ?? _systemNowMs,
+       _isLocalOnly = isLocalOnly {
     if (sharePreviewTtlMs < 1 || sharePreviewTtlMs > officialWritebackPreviewTtlMs) {
       throw ArgumentError.value(
         sharePreviewTtlMs,
@@ -470,6 +480,12 @@ final class OfficialTurnWritebackCoordinator implements TurnExchange {
 
   final int Function() _nowMs;
 
+  /// R3/G7 local-only guard. Null/false keeps the host-bound behaviour. In
+  /// local-only mode `commitTurn` returns an empty receipt without touching the
+  /// mapping store, ledger, turn driver or transport; `retryPending` does not
+  /// submit anything; explicit shares are refused with `local_only`.
+  final bool Function()? _isLocalOnly;
+
   late final Future<OfficialTurnWritebackStore> _storeReady;
   OfficialTurnWritebackStore? _store;
   bool _disposed = false;
@@ -506,6 +522,16 @@ final class OfficialTurnWritebackCoordinator implements TurnExchange {
         if (_disposed) {
           throw const R3Error(OfficialTurnWritebackReason.runtimeUnavailable);
         }
+        if (officialIsLocalOnly(_isLocalOnly)) {
+          // Zero write-back: no mapping-store read, no driver/transport call,
+          // no ledger write, no host message/artifact/task/receipt. The local
+          // turn's stable operation keys are untouched (nothing is planned or
+          // persisted here); a later host-bound turn computes the same keys.
+          return const TurnReceipt(
+            messages: <String, String>{},
+            artifacts: <String, String>{},
+          );
+        }
         return _commitBoundInternal(source, result);
       });
 
@@ -516,6 +542,11 @@ final class OfficialTurnWritebackCoordinator implements TurnExchange {
   Future<int> retryPending() => _enqueue(() async {
     if (_disposed) {
       throw const R3Error(OfficialTurnWritebackReason.runtimeUnavailable);
+    }
+    if (officialIsLocalOnly(_isLocalOnly)) {
+      // Local-only never uploads/replays a host outbox: no submission, no
+      // ledger mutation. Existing pending entries stay exactly as they are.
+      return 0;
     }
     final mapStore = await mappingStoreLoader();
     final ledgerStore = await _storeReady;
@@ -663,6 +694,9 @@ final class OfficialTurnWritebackCoordinator implements TurnExchange {
     int? ttlMs,
     int? nowMs,
   }) => _enqueue(() async {
+    if (officialIsLocalOnly(_isLocalOnly)) {
+      throw const R3Error(OfficialTurnWritebackReason.localOnly);
+    }
     if (target != OfficialWritebackTarget.privateShare &&
         target != OfficialWritebackTarget.group &&
         target != OfficialWritebackTarget.external) {
@@ -699,6 +733,9 @@ final class OfficialTurnWritebackCoordinator implements TurnExchange {
     required String ownerAccountId,
     int? nowMs,
   }) => _enqueue(() async {
+    if (officialIsLocalOnly(_isLocalOnly)) {
+      throw const R3Error(OfficialTurnWritebackReason.localOnly);
+    }
     final owner = localAgent.connectedOwnerAccountId;
     if (owner == null || owner != ownerAccountId) {
       throw const R3Error(OfficialTurnWritebackReason.approvalForbidden);
@@ -732,6 +769,9 @@ final class OfficialTurnWritebackCoordinator implements TurnExchange {
     if (_disposed) {
       throw const R3Error(OfficialTurnWritebackReason.runtimeUnavailable);
     }
+    if (officialIsLocalOnly(_isLocalOnly)) {
+      throw const R3Error(OfficialTurnWritebackReason.localOnly);
+    }
     return _commitShareInternal(
       source: source,
       result: result,
@@ -758,6 +798,9 @@ final class OfficialTurnWritebackCoordinator implements TurnExchange {
   }) => _enqueue(() async {
     if (_disposed) {
       throw const R3Error(OfficialTurnWritebackReason.runtimeUnavailable);
+    }
+    if (officialIsLocalOnly(_isLocalOnly)) {
+      throw const R3Error(OfficialTurnWritebackReason.localOnly);
     }
     if (target != OfficialWritebackTarget.privateShare &&
         target != OfficialWritebackTarget.group &&

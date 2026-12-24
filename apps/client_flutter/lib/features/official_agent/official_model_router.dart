@@ -65,6 +65,97 @@ final class _ActiveTurn {
   bool cancelled = false;
 }
 
+/// Why the router cannot run a model turn yet (missing model/profile/config).
+///
+/// R3/G7: missing model configuration must show an explicit configuration
+/// entry instead of crashing or faking a successful turn. [configStatus]
+/// returns this typed reason together with [OfficialModelConfigAction].
+enum OfficialModelMissingReason {
+  profileMissing('profile_missing'),
+  noAuthorization('no_authorization'),
+  noModelSelected('no_model_selected'),
+  modelNotAuthorized('model_not_authorized'),
+  bindingInactive('binding_inactive'),
+  revoked('revoked'),
+  modelUnsupported('model_unsupported');
+
+  const OfficialModelMissingReason(this.wire);
+  final String wire;
+}
+
+/// Typed configuration entry the UI should offer for a missing model state.
+enum OfficialModelConfigAction {
+  /// Open the model center to configure or import a model (local model /
+  /// BYOK credential / authorization). Shown as the 「配置/导入模型」 entry.
+  configureModel('configure_model'),
+
+  /// Select one of the models already authorized for this AI.
+  selectModel('select_model'),
+
+  /// Re-establish the revoked/inactive authorization binding, then choose a
+  /// model again.
+  reauthorize('reauthorize'),
+
+  /// Nothing is missing.
+  none('none');
+
+  const OfficialModelConfigAction(this.wire);
+  final String wire;
+
+  bool get requiresConfig => this != OfficialModelConfigAction.none;
+}
+
+/// Structured missing-model status for one `(owner, AI)` pair.
+///
+/// A ready binding has [ready] true, [reason] null and [action] `none`. A
+/// missing profile/model returns an explicit [reason] plus a configuration
+/// [action]; it never claims success. The router's `complete` stream keeps its
+/// existing explicit failure codes (`binding_missing`, `no_model_selected`,
+/// `no_authorization`, `model_not_authorized`, `revoked`, …); callers should
+/// call [OfficialModelRouter.configStatus] when one of those arrives to show
+/// the configuration entry.
+final class OfficialModelConfigStatus {
+  const OfficialModelConfigStatus({
+    required this.ready,
+    this.reason,
+    required this.action,
+    this.modelId,
+    this.providerId,
+    this.backend,
+  }) : assert(ready == (action == OfficialModelConfigAction.none)),
+       assert(ready == (reason == null));
+
+  final bool ready;
+
+  /// Missing reason; null when ready.
+  final OfficialModelMissingReason? reason;
+
+  /// Typed configuration entry; [OfficialModelConfigAction.none] when ready.
+  final OfficialModelConfigAction action;
+
+  /// Selected/requested model id when known (for the model-center entry).
+  final String? modelId;
+  final String? providerId;
+  final AgentModelBackend? backend;
+
+  bool get missing => !ready;
+
+  /// True when the caller should show a configuration entry.
+  bool get requiresConfig => action.requiresConfig;
+
+  String get code => ready ? 'ready' : reason!.wire;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'ready': ready,
+    'code': code,
+    if (reason != null) 'reason': reason!.wire,
+    'action': action.wire,
+    if (modelId != null) 'modelId': modelId,
+    if (providerId != null) 'providerId': providerId,
+    if (backend != null) 'backend': backend!.wire,
+  };
+}
+
 /// Concrete [OfficialModelDriver] for the public layer.
 final class OfficialModelRouter implements OfficialModelDriver {
   OfficialModelRouter({
@@ -115,6 +206,97 @@ final class OfficialModelRouter implements OfficialModelDriver {
         ),
       );
     }
+  }
+
+  // ------------------------------------------------------------- model config
+
+  /// Structured missing-model / configuration status for one `(owner, AI)`
+  /// pair. Read-only: never touches credentials, backends, the network or the
+  /// binding ledger.
+  ///
+  /// * no local profile or no model binding -> `profile_missing` +
+  ///   [OfficialModelConfigAction.configureModel] (配置/导入模型 entry);
+  /// * no authorized model scope -> `no_authorization` + `configureModel`;
+  /// * authorized scope but nothing selected / selected model not authorized /
+  ///   unsupported model -> `selectModel` (within the authorized list only);
+  /// * inactive/revoked binding -> `reauthorize`;
+  /// * ready -> `ready`, action `none`, selected model/provider/backend.
+  ///
+  /// [requestedModelId] (optional) is echoed as [OfficialModelConfigStatus.modelId]
+  /// when no route is selected yet, so the model center can list the missing
+  /// model the caller tried to use.
+  OfficialModelConfigStatus configStatus({
+    required String ownerAccountId,
+    required String aiAccountId,
+    String? requestedModelId,
+  }) {
+    final requested =
+        requestedModelId == null || requestedModelId.trim().isEmpty
+        ? null
+        : requestedModelId.trim();
+    final profile = _store.profile(ownerAccountId, aiAccountId);
+    if (profile == null) {
+      return OfficialModelConfigStatus(
+        ready: false,
+        reason: OfficialModelMissingReason.profileMissing,
+        action: OfficialModelConfigAction.configureModel,
+        modelId: requested,
+      );
+    }
+    final binding = bindingFor(
+      ownerAccountId: ownerAccountId,
+      aiAccountId: aiAccountId,
+    );
+    if (binding == null) {
+      return OfficialModelConfigStatus(
+        ready: false,
+        reason: OfficialModelMissingReason.profileMissing,
+        action: OfficialModelConfigAction.configureModel,
+        modelId: requested,
+      );
+    }
+    final route = binding.route;
+    if (binding.isReady) {
+      return OfficialModelConfigStatus(
+        ready: true,
+        action: OfficialModelConfigAction.none,
+        modelId: route?.modelId,
+        providerId: route?.providerId,
+        backend: route?.backend,
+      );
+    }
+    final reason = switch (binding.reason) {
+      OfficialModelBindingReason.noAuthorization =>
+        OfficialModelMissingReason.noAuthorization,
+      OfficialModelBindingReason.noModelSelected =>
+        OfficialModelMissingReason.noModelSelected,
+      OfficialModelBindingReason.modelNotAuthorized =>
+        OfficialModelMissingReason.modelNotAuthorized,
+      OfficialModelBindingReason.modelUnsupported =>
+        OfficialModelMissingReason.modelUnsupported,
+      OfficialModelBindingReason.revoked => OfficialModelMissingReason.revoked,
+      _ => OfficialModelMissingReason.bindingInactive,
+    };
+    final action = switch (reason) {
+      OfficialModelMissingReason.noAuthorization =>
+        OfficialModelConfigAction.configureModel,
+      OfficialModelMissingReason.noModelSelected ||
+      OfficialModelMissingReason.modelNotAuthorized ||
+      OfficialModelMissingReason.modelUnsupported =>
+        OfficialModelConfigAction.selectModel,
+      OfficialModelMissingReason.bindingInactive ||
+      OfficialModelMissingReason.revoked => OfficialModelConfigAction.reauthorize,
+      OfficialModelMissingReason.profileMissing =>
+        OfficialModelConfigAction.configureModel,
+    };
+    return OfficialModelConfigStatus(
+      ready: false,
+      reason: reason,
+      action: action,
+      modelId: route?.modelId ?? requested,
+      providerId: route?.providerId,
+      backend: route?.backend,
+    );
   }
 
   // ------------------------------------------------------------------ binding

@@ -1,3 +1,5 @@
+// ignore_for_file: prefer_initializing_formals
+
 /// R3/G3b authorized owner-AI history source for the phone-local DSH Host.
 ///
 /// The host stays read-only: `GET /api/v1/ai-profiles/{aiId}/owner-direct-history`
@@ -12,6 +14,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../app/runtime.dart';
 import '../../net/host_connection.dart';
+import 'official_runtime_mode.dart';
 
 Never _bad(String key) => throw FormatException('invalid_field: $key');
 
@@ -90,6 +93,51 @@ final class UnavailableOfficialHistorySource implements OfficialHistorySource {
     required String aiAccountId,
     String? knownConversationId,
   }) async => null;
+}
+
+/// Stable local conversation id for one AI profile in local-only mode. It is
+/// only a logical key component: no host conversation is created or read.
+String officialLocalConversationId(String aiProfileId) =>
+    'local-conversation-$aiProfileId';
+
+/// Empty history snapshot for local-only mode: zero turns, zero watermarks
+/// and no display name. It never reads the host and carries no host history;
+/// the preparer builds an empty seed (empty protected header) from it.
+OfficialHistorySourceSnapshot officialEmptyLocalHistorySnapshot({
+  required String ownerAccountId,
+  required String aiProfileId,
+  required String aiAccountId,
+  String? conversationId,
+}) {
+  if (ownerAccountId.trim().isEmpty ||
+      aiProfileId.trim().isEmpty ||
+      aiAccountId.trim().isEmpty) {
+    throw const FormatException('invalid_field: localHistoryIdentity');
+  }
+  final conversation =
+      conversationId == null || conversationId.trim().isEmpty
+      ? officialLocalConversationId(aiProfileId)
+      : conversationId;
+  final selection = OfficialHistorySelection(
+    ownerAccountId: ownerAccountId,
+    aiProfileId: aiProfileId,
+    aiAccountId: aiAccountId,
+    conversationId: conversation,
+    sourceCutoffSeq: 0,
+    sourceRevision: 0,
+    turns: const <OfficialHistoryTurn>[],
+    skippedIncomplete: 0,
+    skippedUnpaired: 0,
+    skippedInvisible: 0,
+    skippedForeignSpeaker: 0,
+    skippedEmpty: 0,
+    skippedDuplicates: 0,
+  );
+  return OfficialHistorySourceSnapshot(
+    selection: selection,
+    aiDisplayName: '',
+    grantRevision: 0,
+  );
 }
 
 /// Transport seam for `HostOfficialHistorySource`: receives a resolved route
@@ -449,10 +497,22 @@ _HostPage _parsePage(Object? raw) {
 /// Runtime-backed source. Every page rechecks the same authenticated, unlocked
 /// online session and owner; a stale/offline read fails closed instead of
 /// importing the wrong owner's history.
+///
+/// R3/G7: when [isLocalOnly] is true the source performs **zero host reads**
+/// and returns [officialEmptyLocalHistorySnapshot] (empty selection, cutoff 0,
+/// revision 0) with [officialLocalConversationId] when no known conversation
+/// id is supplied. The default (`null`/false) keeps the host-bound behaviour
+/// unchanged.
 final class RuntimeOfficialHistorySource implements OfficialHistorySource {
-  RuntimeOfficialHistorySource(this._runtime, {this.pageLimit = 100});
+  RuntimeOfficialHistorySource(
+    this._runtime, {
+    this.pageLimit = 100,
+    bool Function()? isLocalOnly,
+  }) : _isLocalOnly = isLocalOnly;
+
   final ClientRuntime _runtime;
   final int pageLimit;
+  final bool Function()? _isLocalOnly;
 
   @override
   Future<OfficialHistorySourceSnapshot?> loadOfficialHistory({
@@ -461,6 +521,14 @@ final class RuntimeOfficialHistorySource implements OfficialHistorySource {
     required String aiAccountId,
     String? knownConversationId,
   }) async {
+    if (officialIsLocalOnly(_isLocalOnly)) {
+      return officialEmptyLocalHistorySnapshot(
+        ownerAccountId: ownerAccountId,
+        aiProfileId: aiProfileId,
+        aiAccountId: aiAccountId,
+        conversationId: knownConversationId,
+      );
+    }
     final runtime = _runtime;
     final session = runtime.connection;
     if (session == null ||

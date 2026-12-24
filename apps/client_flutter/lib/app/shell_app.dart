@@ -351,7 +351,12 @@ class _ShellHomeState extends State<_ShellHome> {
         // G3b: PR1 history source/preparer + PR2 mapping coordinator. The
         // persistent mapping store is loaded lazily inside the coordinator;
         // an unreadable archive fails closed (no old session is resolved).
-        final historySource = RuntimeOfficialHistorySource(model);
+        // R3/G7: in local-only mode the history source performs zero host reads
+        // and returns the empty local snapshot; host-bound behaviour is unchanged.
+        final historySource = RuntimeOfficialHistorySource(
+          model,
+          isLocalOnly: () => model.officialLocalOnly,
+        );
         final sessionDriver = model.officialRuntime.sessionDriver;
         // G4b: durable write-back ledger + host transport + committed-turn
         // driver. Both coordinators share ONE memoized mapping-store loader so
@@ -381,6 +386,9 @@ class _ShellHomeState extends State<_ShellHome> {
           ),
           storeLoader: loadWritebackStore,
           mappingStoreLoader: loadMappingStore,
+          // R3/G7: local-only refuses every write-back (no host message,
+          // attachment, task or receipt); null/false keeps host-bound unchanged.
+          isLocalOnly: () => model.officialLocalOnly,
         );
         writebackCoordinator = turnWriteback;
         late final OfficialSessionPreparer sessionPreparer;
@@ -388,6 +396,9 @@ class _ShellHomeState extends State<_ShellHome> {
         sessionPreparer = OfficialSessionPreparer(
           historySource: historySource,
           driver: sessionDriver,
+          // R3/G7: local-only builds an empty seed (zero history injection) and
+          // never delegates write-back; host-bound behaviour is unchanged.
+          isLocalOnly: () => model.officialLocalOnly,
           journalStore: ClientPersistenceOfficialSessionJournalStore(
             model.shell.persistence,
           ),
