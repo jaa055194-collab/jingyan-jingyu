@@ -26,8 +26,8 @@
 | POST | `/lifecycle/backup/rotate` | admin | 轮转：先核验最新 `verified` 快照，再按 30 天/离开到期清理，案卷写 `backup_rotations` |
 | POST | `/lifecycle/backup/drill` | admin | 对最新未轮转 `verified` 快照执行隔离恢复演练并写 `backup_drill_runs` |
 | GET | `/lifecycle/backup/status` | 已登录 | 只读安全摘要（状态/时间/序号/数量；不含路径、摘要、正文） |
-| GET/POST | `/lifecycle/departure/job` | owner（当前账号） | 查看/恢复自己的离开作业（离开撤销授权前可用） |
-| GET/POST | `/lifecycle/admin/departure/{accountId}/job` | admin | 运维查看/恢复指定账号的离开作业；账号离开后 token 已失效，恢复必须走此路由 |
+| GET/POST | `/lifecycle/departure/job` | owner（当前账号） | 查看/恢复自己的离开作业（离开撤销授权前可用）；GET 无作业返回 200 `state:'none'` |
+| GET/POST | `/lifecycle/admin/departure/{accountId}/job` | admin | 运维查看/恢复指定账号的离开作业；GET 无作业返回 200 `state:'none'`（稳定可核对语义，无内容）；账号离开后 token 已失效，恢复必须走此路由 |
 | GET | `/lifecycle/restore/status` | public（仅只读恢复宿主） | 未验证恢复目录启动时返回 `pendingVerification` 原因；不暴露用户内容/路径 |
 
 离开现有 `GET /lifecycle/departure/survey`、`POST /lifecycle/departure` 保持原路径与旧回执字段；回执只增量扩展。

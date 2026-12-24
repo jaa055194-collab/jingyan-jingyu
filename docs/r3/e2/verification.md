@@ -46,6 +46,15 @@
 - 架构导入门禁：`0 new cross-module edges`（baseline 106, current 104）。
 - 既有 `migration_delete_watermark_test.dart` 4/4；`drill_service` 行为不变。
 
+## Linux CI 暴露并修复的问题
+
+首次 Linux `linux-host` CI（head `2dec647`）共 14 个失败，全部为本机 Windows 无法暴露的 POSIX 行为，已修复并复验：
+
+1. **恢复出的 KEK 权限（13 个 restore 用例）**：归档解包以普通文件复制落盘，Linux 下 `host.sqlite.kek` 继承 umask 默认权限（0644），而 `readKekFile` 以 POSIX `0600-or-stricter` 为 fail-closed 边界 → `kek_invalid`，导致恢复验证全部失败。修复：新增 `secureRestoredKekFile`（POSIX 经 libc `chmod` 降到 0600，Windows 为 no-op），在恢复解密步骤复制必需成员后调用；恢复目录中的 KEK 因此具备与活库 KEK 相同的权限边界。修复后本地 `e2_restore_verify_test` + `e2_restore_blocker_story_test` **13/13 passed**；Linux 复验由新 head CI 给出。
+2. **admin 只读路由扫描（1 个回归用例）**：新增 `GET /lifecycle/admin/departure/{accountId}/job` 原先对无作业账号返回 404，而既有 `admin_no_content_test` 要求每个 admin 只读路由对已播种账号返回 200 且不含正文。修复：无作业时返回 200 `{accountId, state:'none', receipt:null}`（稳定可核对、无用户内容）；admin GET 路由扫描与跨用户回归复跑 **21 passed / 3 skipped / 0 failed**。
+
+根因记录与修复后完整结果见 PR 描述与后续 CI。
+
 ## 未验证边界
 
 1. 真实设备、真实第二物理盘（`DefaultBackupVolumeProbe` 仅卷标识判断；测试用假卷探针）、外部 `age` 二进制真实加解密/错误身份/篡改（测试中为 opt-in，未运行真实 age 往返）、真实远端服务（仅 `DirectoryRemoteSink`）。
