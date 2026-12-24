@@ -15,11 +15,13 @@ Map<String, Object?> completion({
     'completion_tokens': 2,
     'total_tokens': 5,
   },
+  Object? finishReason,
 }) => {
   'id': 'provider-private-id',
   'choices': [
     {
       'message': {'role': 'assistant', 'content': 'Hello back'},
+      'finish_reason': ?finishReason,
     },
   ],
   'usage': ?usage,
@@ -123,6 +125,56 @@ void main() {
       expect('$result ${result.value}', isNot(contains('provider-private-id')));
     },
   );
+
+  test(
+    'normalizes the buffered finish reason and never assumes a missing one',
+    () async {
+      for (final (raw, expected) in <(Object?, String)>[
+        ('stop', 'stop'),
+        ('length', 'length'),
+        ('content_filter', 'content_filter'),
+        ('tool_calls', 'tool_calls'),
+        ('function_call', 'tool_calls'),
+        (null, 'unknown'),
+        ('', 'unknown'),
+        (' stop ', 'unknown'),
+        (7, 'unknown'),
+        ('other', 'unknown'),
+      ]) {
+        requests.reply = () async =>
+            Ok(response(completion(finishReason: raw)));
+        final result = await chat();
+        expect(result.isOk, isTrue, reason: '$raw');
+        expect(result.value.finishReason, expected, reason: '$raw');
+      }
+      // The terminal verdict is the single shared policy used by every
+      // publishing path.
+      expect(completionVerdict('stop'), CompletionVerdict.publishable);
+      expect(completionVerdict('length'), CompletionVerdict.truncated);
+      for (final rejected in [
+        'content_filter',
+        'tool_calls',
+        'unknown',
+        'anything-else',
+      ]) {
+        expect(
+          completionVerdict(rejected),
+          CompletionVerdict.rejected,
+          reason: rejected,
+        );
+      }
+      expect(normalizeFinishReason('function_call'), 'tool_calls');
+      expect(normalizeFinishReason(null), 'unknown');
+    },
+  );
+
+  test('a missing buffered finish reason is still a normalized unknown', () async {
+    requests.reply = () async => Ok(response(completion()));
+    final result = await chat();
+    expect(result.isOk, isTrue);
+    expect(result.value.finishReason, 'unknown');
+    expect(completionVerdict(result.value.finishReason), CompletionVerdict.rejected);
+  });
 
   test(
     'appends endpoint to trailing slash base and honors explicit maxTokens',

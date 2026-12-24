@@ -1031,7 +1031,7 @@ Future<void> main() async {
     }
   }
   final response = jsonEncode({
-    'choices': [{'message': {'role': 'assistant', 'content': '$style at $path'}}],
+    'choices': [{'message': {'role': 'assistant', 'content': '$style at $path'}, 'finish_reason': 'stop'}],
     'usage': {'prompt_tokens': 11, 'completion_tokens': 4, 'total_tokens': 15},
   });
   stdout.writeln(jsonEncode({'ok': true, 'statusCode': 200, 'headers': {}, 'body': base64Encode(utf8.encode(response))}));

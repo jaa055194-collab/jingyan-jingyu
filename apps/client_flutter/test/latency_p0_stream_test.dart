@@ -156,7 +156,7 @@ void main() {
     expect(runtime.messages, isEmpty);
   });
 
-  test('deltas then an error frame keep a failed row with the partial text',
+  test('a terminal error clears the unfinished preview instead of keeping text',
       () async {
     final host = await _Host.start();
     final runtime = await host.open();
@@ -175,21 +175,13 @@ void main() {
         errorCode: 'modelUnavailable',
       ),
     );
-    await _waitFor(
-      () => runtime.messages.any((row) => row.aiDraftFailed),
-    );
-    expect(runtime.messages, hasLength(1));
-    final row = runtime.messages.single;
-    expect(row.text, '半句');
-    expect(row.status, '回复失败：模型服务暂时不可用');
-    expect(row.aiDraft, isTrue);
-    // The host never re-dispatches a failed reply, so no retry is offered.
-    expect(row.retryable, isFalse);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    // The partial preview must not masquerade as a finished assistant row.
+    expect(runtime.messages, isEmpty);
     expect(runtime.shell.outbox.items, isEmpty);
   });
 
-  test('an error frame with no prior delta shows the reason as its text',
-      () async {
+  test('an error frame with no prior delta leaves no preview', () async {
     final host = await _Host.start();
     final runtime = await host.open();
     await runtime.selectConversation(_direct);
@@ -205,15 +197,11 @@ void main() {
         errorCode: 'modelUnavailable',
       ),
     );
-    await _waitFor(() => runtime.messages.any((row) => row.aiDraftFailed));
-    expect(runtime.messages, hasLength(1));
-    final row = runtime.messages.single;
-    expect(row.text, '模型服务暂时不可用');
-    expect(row.status, '回复失败');
-    expect(row.aiDraft, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(runtime.messages, isEmpty);
   });
 
-  test('a new attempt removes the previous failed draft', () async {
+  test('a new attempt after a cleared failure shows one waiting row', () async {
     final host = await _Host.start();
     final runtime = await host.open();
     await runtime.selectConversation(_direct);
@@ -223,7 +211,8 @@ void main() {
     host.sendRaw(
       _delta('req-old', 'ai-1', '', done: true, errorCode: 'internal'),
     );
-    await _waitFor(() => runtime.messages.any((row) => row.aiDraftFailed));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(runtime.messages, isEmpty);
     host.sendRaw(_delta('req-new', 'ai-1', '', done: false));
     await _waitFor(
       () => runtime.messages.any((row) => row.status == 'AI 正在思考'),

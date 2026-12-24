@@ -76,6 +76,7 @@ void main() {
             'choices': [
               {
                 'message': {'role': 'assistant', 'content': _diaryText},
+                'finish_reason': 'stop',
               },
             ],
             'usage': {

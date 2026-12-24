@@ -734,6 +734,29 @@ VALUES(?,?,?,?,?,?,?,1)''',
     },
   );
 
+  for (final reason in ['length', 'content_filter', 'tool_calls', 'unknown']) {
+    test('$reason terminal stays silent and ends as a failed terminal', () async {
+      final conversation = await f.prerequisites();
+      await f.ok('PUT', _settings, body: _schedule());
+      await f.pollAt(_utc(1, 8, 59, 50));
+      f.modelFinishReason = reason;
+      expect(await f.pollAt(_utc(1, 9, 0)), 0);
+      expect(f.modelCalls, hasLength(1));
+      expect(await f.sync(conversation), isEmpty);
+      expect(await f.db.query('SELECT * FROM messages'), isEmpty);
+      expect(
+        await f.db.query('SELECT * FROM owner_model_proactive_delivery'),
+        isEmpty,
+      );
+      final receipt = (await f.db.query(
+        "SELECT state,reason FROM proactive_receipts WHERE channel='model_proactive'",
+      )).single;
+      expect(receipt['state'], 'failed');
+      expect(await f.pollAt(_utc(1, 9, 0, 5)), 0);
+      expect(f.modelCalls, hasLength(1));
+    });
+  }
+
   test(
     'failed commit is retried after lease expiry and binds one message',
     () async {
@@ -1241,6 +1264,7 @@ final class _Fixture {
         })
       >[];
   String modelText = '早安，主人，愿你今天顺利。';
+  String modelFinishReason = 'stop';
   bool modelFail = false;
 
   /// When set, the deterministic model port waits for this gate: used to hold
@@ -1283,6 +1307,7 @@ final class _Fixture {
         inputTokens: 3,
         outputTokens: 2,
         totalTokens: 5,
+        finishReason: modelFinishReason,
       ),
     );
   }

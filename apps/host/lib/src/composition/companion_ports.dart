@@ -134,6 +134,12 @@ DiaryWriter diaryWriterFor({
         }
         return Err(failure);
       }
+      // 只接受有终止证明的完整输出：截断、内容过滤、工具/非文本或缺少
+      // finish_reason 的日记正文不能作为正式记忆写入。
+      if (completionVerdict(result.value.finishReason) !=
+          CompletionVerdict.publishable) {
+        return err(FailureCode.modelUnavailable, 'Diary model unavailable');
+      }
       return Ok(result.value.text);
     };
 

@@ -796,7 +796,7 @@ Future<void> main(List<String> args) async {
       stdout.writeln('{"ok":false,"code":"unavailable"}'); return;
     }
   }
-  final response = jsonEncode({'choices': [{'message': {'role': 'assistant', 'content': text}}], 'usage': {'prompt_tokens': 7, 'completion_tokens': 3, 'total_tokens': 10}});
+  final response = jsonEncode({'choices': [{'message': {'role': 'assistant', 'content': text}, 'finish_reason': 'stop'}], 'usage': {'prompt_tokens': 7, 'completion_tokens': 3, 'total_tokens': 10}});
   stdout.writeln(jsonEncode({'ok': true, 'statusCode': 200, 'headers': {}, 'body': base64Encode(utf8.encode(response))}));
 }
 ''';

@@ -250,6 +250,11 @@ final class LifeScheduler {
         maxTokens: maxDetailTokens,
       );
       if (result.isErr) return Err(result.failureOrNull!);
+      // 只有明确的完整终止才能保存为生活细节；截断/过滤/未知终止不落库。
+      if (completionVerdict(result.value.finishReason) !=
+          CompletionVerdict.publishable) {
+        return err(FailureCode.modelUnavailable, 'Provider chat unavailable');
+      }
       var text = result.value.text.trim();
       if (text.isEmpty) {
         return err(FailureCode.modelUnavailable, 'Provider chat unavailable');
@@ -470,6 +475,11 @@ VALUES(?,?,?,?,?,?)''',
       maxTokens: maxPlanTokens,
     );
     if (completion.isErr) return null;
+    // 截断/过滤/未知终止的规划不是完整输出，不能成为当天生活计划。
+    if (completionVerdict(completion.value.finishReason) !=
+        CompletionVerdict.publishable) {
+      return null;
+    }
     final decoded = lifeDecodeModelJson(completion.value.text);
     if (decoded == null) return null;
     final items = lifeParsePlanItems(
