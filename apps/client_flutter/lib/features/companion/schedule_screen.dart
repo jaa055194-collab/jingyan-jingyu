@@ -213,7 +213,16 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     if (api == null || aiId == null || _busy || !_sessionMatches) return;
     setState(() => _busy = true);
     try {
-      await api.acknowledgeReminder(aiId, reminder.commitmentId, reminder.kind);
+      // 原样回传这条提醒下发时的排期代次（旧宿主未下发时为 null，请求体保持
+      // 空对象）。宿主裁决可能是旧代次（staleSchedule）、改期后缺代次
+      // （scheduleGenerationRequired）或幂等拒绝：都不做本地确认，一律以宿主
+      // 当前有效排期重新加载提醒列表，等用户对当前提醒再次确认。
+      await api.acknowledgeReminder(
+        aiId,
+        reminder.commitmentId,
+        reminder.kind,
+        scheduleGeneration: reminder.scheduleGeneration,
+      );
       if (!mounted || !_sessionMatches) return;
       await _load();
     } catch (_) {

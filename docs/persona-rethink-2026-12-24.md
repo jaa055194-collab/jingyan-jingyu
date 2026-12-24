@@ -45,6 +45,19 @@
 5. **开关**（默认关）
    `JINGYU_ORGANISM_COMMITMENT_PROJECTION` ∈ `off`（缺省/缺失/非法/实例不匹配）｜`shadow`（记录事件并算投影，零模型调用/零投递/零配额）｜`pilot:<ownerId>:<aiProfileId>`（仅完全匹配的实例由投影驱动生成与投递，其余按 `off`）。关闭时废弃试点遗留待发正文；撤权/取消/删除效果继续生效。逐 AI 设置留待 PR-2。
 
+## 三.1 PR-2A（2026-12-24）客户端提醒回执携带排期代次
+
+只改客户端，不改宿主写入口与协议（宿主侧裁决 PR-1 已完成）。GPT大人 开工裁决：旧宿主缺少 `scheduleGeneration` 时客户端可按第 1 代展示，但必须保留「字段缺失」这一信息，回执沿用空对象 `{}`；宿主明确下发正整数时才原样回传（含显式的 `1`）；字段存在但非法按协议错误处理。
+
+1. **解析**（`client_flutter/lib/net/companion_api.dart`）
+   `DueReminder` 与约定详情里的 `CommitmentReminder` 同步解析 `scheduleGeneration`：正整数照收，缺字段保持 `null`（=字段缺失），存在但非正整数抛 `FormatException`。
+2. **回执**（`acknowledgeReminder`）
+   返回 `ReminderAckResult`（`acknowledged` / `staleSchedule` / `scheduleGenerationRequired` / `currentScheduleGeneration`），旧宿主只返回布尔时两标志为 false。请求体仅在宿主显式下发代次时带 `scheduleGeneration`，否则空对象 `{}`。重试绑定用户当时看到的账号、AI、约定、提醒类型与代次，**不用响应里的 `currentScheduleGeneration` 自动补发**。
+3. **页面**（`features/companion/schedule_screen.dart`）
+   过期回执（旧代次、改期后缺代次）与幂等拒绝都不做本地确认，一律重新加载提醒列表，等用户对当前提醒再次确认；切号后的迟到响应丢弃（不重载、不写回已清除的页面）。无新增视觉元素。
+4. **回归**
+   契约层：缺字段/显式 1/非法值；旧代次与缺代次的两个标志；重试不改填代次。页面层：A→B→A、第三代已到期、第一代请求超时后重试仍带第一代、第三代仍可见、点击第三代才确认；切号后迟到响应丢弃。
+
 ## 四、验收（PR-1 合入前必须全绿）
 
 - 模型生成期间取消约定 → 最终可见消息 0、主动配额消耗 0。
@@ -62,7 +75,7 @@
 
 ## 六、已知限制与未验证
 
-- 旧客户端不带代次的回执在"新提醒已到点"时仍会确认当前有效排期；彻底消除该窗口需要客户端回执携带排期代次（字段已下发，纯增量）。
+- 旧客户端（不回传代次的版本）在"新提醒已到点"时仍会确认当前有效排期；自 PR-2A 起客户端回执携带排期代次（宿主已下发字段），该窗口只对旧客户端版本存在。
 - `group_calendar` 的 `source_commitment_id` 只校验 `status='confirmed'`，改期后群日历事件不会自动跟随新时间（未联动，另立任务）。
 - 真实模型双盲、真机、自然长周期效果未验证；所有时间/预算阈值为初值，需按真实节奏标定。
 - 完整共同稿 v2 与参考精读笔记保存在工单工作目录与共享 artifacts 中，不随仓库发布。
