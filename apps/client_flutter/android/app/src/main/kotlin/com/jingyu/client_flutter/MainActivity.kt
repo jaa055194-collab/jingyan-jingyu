@@ -52,7 +52,10 @@ private const val REQUEST_RECORD_AUDIO = 1203
         // bytes are streamed after Dart re-verifies the session/source/version.
         private const val REQUEST_SAVE_STAGED = 1205
         private const val MAX_STAGED_FILE_BYTES = 128L * 1024 * 1024
-        private const val MAX_BACKUP_BYTES = 4 * 1024 * 1024
+        // 4 MiB was the v1 JSON envelope's limit. R3/E1 account-package zips use
+        // the same explicit-save bridge; the Dart caller supplies the actual
+        // bounded limit (at most 768 MiB for that destination type).
+        private const val MAX_BACKUP_BYTES = 768 * 1024 * 1024
         private const val MAX_VRM_BYTES = 128L * 1024 * 1024
         // The Live2D archive picker accepts ZIP and RAR; the extractor decides by content, never
         // by the provider's MIME type or the file name.
@@ -76,6 +79,8 @@ private const val REQUEST_RECORD_AUDIO = 1203
         private val SUPPORTED_SAVE_MIMES = setOf(
             "application/json",
             "image/png",
+            // R3/E1: one complete account package zip.
+            "application/zip",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             "application/vnd.openxmlformats-officedocument.presentationml.presentation"

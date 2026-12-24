@@ -18,6 +18,7 @@ import '../audit/audit_log.dart';
 import 'cleanup.dart';
 import 'departure.dart';
 import 'export.dart';
+import 'export_package.dart';
 import 'import.dart';
 import 'quota.dart';
 import 'quota_service.dart';
@@ -47,6 +48,7 @@ class LifecycleModule extends HostModule {
     QuotaService? quota,
     CleanupService? cleanup,
     ExportService? exportService,
+    ExportPackageService? exportPackageService,
     ImportService? importService,
     DepartureService? departure,
     ImportSink? importSink,
@@ -65,6 +67,13 @@ class LifecycleModule extends HostModule {
       exportService:
           exportService ??
           ExportService(source: InMemoryExportSource(), clock: clock),
+      exportPackageService:
+          exportPackageService ??
+          ExportPackageService(
+            source: InMemoryExportSource(),
+            clock: clock,
+            store: InMemoryExportPackageStore(),
+          ),
       importService: importService ?? ImportService(),
       departure:
           departure ??
@@ -82,6 +91,7 @@ class LifecycleModule extends HostModule {
     required this.quota,
     required this.cleanup,
     required this.exportService,
+    required this.exportPackageService,
     required this.importService,
     required this.departure,
     required this.importSink,
@@ -91,6 +101,7 @@ class LifecycleModule extends HostModule {
   final QuotaService quota;
   final CleanupService cleanup;
   final ExportService exportService;
+  final ExportPackageService exportPackageService;
   final ImportService importService;
   final DepartureService departure;
   final ImportSink importSink;
@@ -115,6 +126,7 @@ class LifecycleModule extends HostModule {
       ..provide<QuotaService>(quota, owner: name)
       ..provide<CleanupService>(cleanup, owner: name)
       ..provide<ExportService>(exportService, owner: name)
+      ..provide<ExportPackageService>(exportPackageService, owner: name)
       ..provide<ImportService>(importService, owner: name)
       ..provide<DepartureService>(departure, owner: name);
   }
@@ -127,6 +139,9 @@ class LifecycleModule extends HostModule {
     router.post(Routes.lifecycleUploadCommit, _commitUpload);
     router.post(Routes.lifecycleExport, _exportData);
     router.post(Routes.lifecycleExportPreflight, _exportPreflight);
+    router.post(Routes.lifecycleExportPackages, _createExportPackage);
+    router.get(Routes.lifecycleExportPackage, _exportPackageStatus);
+    router.get(Routes.lifecycleExportPackageFile, _exportPackageFileChunk);
     router.post(Routes.lifecycleImport, _importData);
     router.post(Routes.lifecycleImportPreflight, _importPreflight);
     router.get(Routes.lifecycleDepartureSurvey, _departureSurvey);
@@ -148,8 +163,7 @@ class LifecycleModule extends HostModule {
       final todayRun = now.isUtc
           ? DateTime.utc(now.year, now.month, now.day, 3, 30)
           : DateTime(now.year, now.month, now.day, 3, 30);
-      if (now.isAfter(todayRun) &&
-          !await cleanup.ranOn(dayKey(now.toUtc()))) {
+      if (now.isAfter(todayRun) && !await cleanup.ranOn(dayKey(now.toUtc()))) {
         _cleanupInFlight = _runScheduledCleanup();
         return;
       }
@@ -164,6 +178,10 @@ class LifecycleModule extends HostModule {
     _cleanupTimer = null;
     // 存储依赖在本模块停止后才关闭。
     await _cleanupInFlight;
+    // R3/E1：导出任务是临时凭据，停止时清理任务与包私有字节。
+    try {
+      await exportPackageService.clear();
+    } catch (_) {}
   }
 
   void _scheduleNextCleanup() {
@@ -340,8 +358,60 @@ class LifecycleModule extends HostModule {
 
   Future<HostResponse> _exportPreflight(HostRequest request) async {
     final accountId = request.principal!.accountId;
+    // R3/E1：`{"packageFormat":2}` 走 v2 二进制包预检；无该字段时保持 v1 行为。
+    final body = request.body;
+    if (body is Map && body['packageFormat'] == 2) {
+      final result = await exportPackageService.preflight(accountId);
+      return HostResponse.fromResult(result);
+    }
     final result = await exportService.preflightExport(accountId);
     return HostResponse.fromResult(result);
+  }
+
+  Future<HostResponse> _createExportPackage(HostRequest request) async {
+    final accountId = request.principal!.accountId;
+    final result = await exportPackageService.create(accountId);
+    return HostResponse.fromResult(result, (job) => job.toJson());
+  }
+
+  Future<HostResponse> _exportPackageStatus(HostRequest request) async {
+    final accountId = request.principal!.accountId;
+    final packageId = request.pathParams['packageId'] ?? '';
+    final result = await exportPackageService.status(accountId, packageId);
+    return HostResponse.fromResult(result, (job) => job.toJson());
+  }
+
+  Future<HostResponse> _exportPackageFileChunk(HostRequest request) async {
+    final accountId = request.principal!.accountId;
+    final packageId = request.pathParams['packageId'] ?? '';
+    final path = request.query['path'] ?? '';
+    final index = int.tryParse(request.query['chunk'] ?? '') ?? -1;
+    final result = await exportPackageService.readChunk(
+      accountId,
+      packageId,
+      path,
+      index,
+    );
+    if (result.isErr) return HostResponse.failure(result.failureOrNull!);
+    final chunk = result.value;
+    return HostResponse(
+      200,
+      bytes: chunk.bytes,
+      headers: {
+        'content-type': chunk.contentType,
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'x-export-package-id': packageId,
+        'x-export-path': chunk.path,
+        'x-export-chunk-index': '${chunk.index}',
+        'x-export-chunk-count': '${chunk.chunkCount}',
+        'x-export-offset': '${chunk.offset}',
+        'x-export-chunk-size': '${chunk.bytes.length}',
+        'x-export-file-size': '${chunk.fileSize}',
+        'x-export-file-sha256': chunk.fileSha256,
+        'x-export-chunk-sha256': chunk.chunkSha256,
+      },
+    );
   }
 
   Future<HostResponse> _importData(HostRequest request) async {
@@ -393,7 +463,10 @@ class LifecycleModule extends HostModule {
       return (
         mode: null,
         files: null,
-        failure: const Failure(FailureCode.invalidArgument, 'bad import request'),
+        failure: const Failure(
+          FailureCode.invalidArgument,
+          'bad import request',
+        ),
       );
     }
     final files = <String, String>{};

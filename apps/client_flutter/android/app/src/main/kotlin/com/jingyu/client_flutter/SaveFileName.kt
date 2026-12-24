@@ -15,9 +15,11 @@ internal object SaveFileName {
     private const val MAX_LENGTH = 100
     private const val JSON_EXTENSION = ".json"
     private const val PNG_EXTENSION = ".png"
+    private const val ZIP_EXTENSION = ".zip"
     private const val DOCX_EXTENSION = ".docx"
     private const val XLSX_EXTENSION = ".xlsx"
     private const val PPTX_EXTENSION = ".pptx"
+    private const val ZIP_MIME = "application/zip"
     private const val DOCX_MIME =
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     private const val XLSX_MIME =
@@ -41,13 +43,14 @@ internal object SaveFileName {
         if (cleaned.isEmpty()) return null
         val extension = when (mime) {
             "image/png" -> PNG_EXTENSION
+            ZIP_MIME -> ZIP_EXTENSION
             DOCX_MIME -> DOCX_EXTENSION
             XLSX_MIME -> XLSX_EXTENSION
             PPTX_MIME -> PPTX_EXTENSION
             else -> JSON_EXTENSION
         }
         val knownExtensions = listOf(
-            JSON_EXTENSION, PNG_EXTENSION, DOCX_EXTENSION, XLSX_EXTENSION, PPTX_EXTENSION
+            JSON_EXTENSION, PNG_EXTENSION, ZIP_EXTENSION, DOCX_EXTENSION, XLSX_EXTENSION, PPTX_EXTENSION
         )
         val previousExtension = knownExtensions.firstOrNull {
             cleaned.endsWith(it, ignoreCase = true)

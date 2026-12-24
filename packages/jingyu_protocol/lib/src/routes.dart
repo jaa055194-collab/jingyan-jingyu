@@ -859,6 +859,18 @@ abstract final class Routes {
   static const String lifecycleExportPreflight =
       '$prefix/lifecycle/export/preflight';
 
+  /// R3/E1: 创建 v2 账号导出包（可离线恢复的二进制包；JSON 返回清单与分块信息）。
+  static const String lifecycleExportPackages =
+      '$prefix/lifecycle/export/packages';
+
+  /// R3/E1: 查询导出包状态与清单（授权变化后旧包失效，需重新创建）。
+  static const String lifecycleExportPackage =
+      '$prefix/lifecycle/export/packages/{packageId}';
+
+  /// R3/E1: 分块下载导出包内的一个文件（`?path=<相对路径>&chunk=<序号>`，响应为原始字节）。
+  static const String lifecycleExportPackageFile =
+      '$prefix/lifecycle/export/packages/{packageId}/file';
+
   /// 导入到当前账号（仅人格 / 人格 + 聊天记录）。
   static const String lifecycleImport = '$prefix/lifecycle/import';
 

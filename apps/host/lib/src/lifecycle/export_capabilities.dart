@@ -139,6 +139,95 @@ ExportDomainCapability? exportDomainCapability(String id) {
   return null;
 }
 
+/// R3/E1：v2 能力表版本。v2 导出包 manifest 与 v2 预检响应用它标记判定口径。
+const int exportCapabilityVersionV2 = 2;
+
+/// R3/E1 v2 能力表：四域 + 非密钥 AI 配置 + 服务端模型资产。
+///
+/// v1 能力表保持不变（老包与老预检按原语义读）；v2 把此前显式不支持的
+/// `aiProviders` 与 `uploadedModelAssets` 变为可导出/可导入（PR2 恢复闭环），
+/// 并给出用户可读的边界说明。
+const List<ExportDomainCapability> exportDomainCapabilitiesV2 = [
+  ExportDomainCapability(
+    id: 'chatHistory',
+    version: 2,
+    exportSupported: true,
+    importSupported: true,
+    summary: '会话与消息（可见聊天历史的 JSONL；含删除空洞证明后的可见后缀）',
+    boundary: '会话类型/群名/成员等会话元数据不在包内；导入后恢复为仅 owner 可见的 joined 历史会话。',
+  ),
+  ExportDomainCapability(
+    id: 'persona',
+    version: 2,
+    exportSupported: true,
+    importSupported: true,
+    summary: 'AI 配置/人格：当前人格卡（P0/P1/P2 与 v2 块），不含密钥',
+    boundary: '只导出当前人格卡，不导人格历史/回滚轨迹；多 AI 时按目标 profile 逐个映射或新建。',
+  ),
+  ExportDomainCapability(
+    id: 'memories',
+    version: 2,
+    exportSupported: true,
+    importSupported: true,
+    summary: '记忆快照：T0/T1 记忆正文与来源引用（T2 只计数，不导出明文）',
+    boundary: 'T2 私密记忆不进导出明文（仅 excludedT2Count）；来源引用按本批次实际写入的消息映射重建。',
+  ),
+  ExportDomainCapability(
+    id: 'attachments',
+    version: 2,
+    exportSupported: true,
+    importSupported: true,
+    summary: '附件索引与字节（v2 包内字节为独立文件 attachments/<id>，逐文件记录大小与摘要）',
+    boundary:
+        '仅 owner 名下且当前获准的附件；字节读不到的条目标 bytesIncluded=false 并计入 manifest 的缺件统计，'
+        '缺件在导入时按域规则处理，不伪造可恢复。旧版 v1 JSON 包仍兼容读取。',
+  ),
+  ExportDomainCapability(
+    id: 'aiProviders',
+    version: 2,
+    exportSupported: true,
+    importSupported: true,
+    summary: '非密钥 AI 配置：provider 名称/清洗后的端点/能力、模型目录、绑定与生成参数',
+    boundary:
+        '密钥、密文、掩码、认证头、带凭据的 URL、用量账本、预留、授权与设备路径不导出；'
+        '含密钥 provider 以 requiresCredential=true、credentialState=placeholder 导出，导入后默认禁用并需重新填写密钥。',
+  ),
+  ExportDomainCapability(
+    id: 'uploadedModelAssets',
+    version: 2,
+    exportSupported: true,
+    importSupported: true,
+    summary: '服务端 VRM 模型资产字节与索引（models/index.json + models/<assetId>.vrm）',
+    boundary:
+        '仅本人已完成的模型资产（草稿不导出）；单件 ≤64 MiB、每账号 ≤10 件/≤2 GiB；'
+        '源端已知缺失的模型记 missing 不随包携带，恢复时回默认形象；恢复后默认私有。',
+  ),
+  ExportDomainCapability(
+    id: 'accountSettings',
+    version: 2,
+    exportSupported: false,
+    importSupported: false,
+    summary: '账号级设置、设备、凭据、配额与用量记录',
+    boundary: '不属 FR-65 的数据域；设备/凭据/token 等安全敏感内容永不导出，不随包迁移。',
+  ),
+  ExportDomainCapability(
+    id: 'deviceLocalModels',
+    version: 2,
+    exportSupported: false,
+    importSupported: false,
+    summary: '设备本地模型（本机模型文件与 local_model_configs 登记）',
+    boundary: '设备本地 Live2D/模型文件不进入共享备份，也不随账号导出（FR-64）；各设备独立管理。',
+  ),
+];
+
+/// 按 id 查 v2 能力声明；未知域返回 null。
+ExportDomainCapability? exportDomainCapabilityV2(String id) {
+  for (final capability in exportDomainCapabilitiesV2) {
+    if (capability.id == id) return capability;
+  }
+  return null;
+}
+
 /// 能力表按域分组的默认不支持说明（固定顺序）。
 List<Map<String, Object?>> unsupportedCapabilityNotices() => [
   for (final capability in exportDomainCapabilities)

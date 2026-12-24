@@ -95,9 +95,27 @@ class SaveFileNameTest {
         assertEquals(true, saved?.endsWith(".pptx"))
     }
 
+    @Test
+    fun zipNamesKeepOrGainTheirZipExtension() {
+        // R3/E1: a complete account package must be offered as one .zip, never
+        // re-suffixed to .json by the shared picker bridge.
+        assertEquals("jingyu-account-package.zip", SaveFileName.sanitize("jingyu-account-package.zip", ZIP))
+        assertEquals("jingyu-account-package.zip", SaveFileName.sanitize("jingyu-account-package", ZIP))
+        assertEquals("jingyu-account-package.zip", SaveFileName.sanitize("jingyu-account-package.json", ZIP))
+        assertEquals("JINGYU-ACCOUNT-PACKAGE.ZIP", SaveFileName.sanitize("JINGYU-ACCOUNT-PACKAGE.ZIP", ZIP))
+    }
+
+    @Test
+    fun zipSuggestionIsCappedWithTheZipExtensionPreserved() {
+        val saved = SaveFileName.sanitize("x".repeat(200) + ".json", ZIP)!!
+        assertEquals(100, saved.length)
+        assertEquals(true, saved.endsWith(".zip"))
+    }
+
     private companion object {
         const val JSON = "application/json"
         const val PNG = "image/png"
+        const val ZIP = "application/zip"
         const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         const val XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         const val PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
