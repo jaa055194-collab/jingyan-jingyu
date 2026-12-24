@@ -183,3 +183,13 @@ M05剩余模型调用链、M06记忆治理（T0/T2通用采集、管理器、关
 - **未执行项**：模拟器/真机通知权限授予与撤销、后台保活时长、Doze/厂商省电、锁屏与悬浮预览、通知点击/冷启动/多会话通知；多人群主持、群聊 S2、跨设备未读一致、多设备同步、免打扰/静默窗、ntfy 兜底、通知栏快捷回复。
 
 > 与历史/验收文档的关系：本文件第 133–137 行「明确未完成」及阶段六/七等段落保留为历史；`docs/acceptance.md` 的 AC-16/AC-30 与 `docs/requirements-traceability.md` 的 REQ-P1-04 仍按各自日期快照记录，本项不改写、不升级；后续验收对账需把“S1 本地通知已实现（仅活进程）+ 自动主持/跨设备未读/进程退出未实现或待测”分开登记。详细说明与证据链接见 [`docs/phase-one/notify-gap.md`](phase-one/notify-gap.md) 第 8 节。
+
+## 2026-12-24 校准：人格写入口、约定改期与追问投影（PR-1）
+
+> 对账基线 `main@4e68c9b6`。本节只追加当前契约变化，不改写上文历史段落。
+>
+> - **人格权限**：`docs/architecture/02-decisions.md` 第 1 行与 `docs/modules/M06-ai-core.md` 规则 1 已按 2026-12-24 修订更新——AI actor 无论锁定与否都只能写 P2，触及 P0/P1 或 `replaceV2` 一律拒绝；上文关于"P0/P1 锁定/A1"的历史表述按当时口径保留，以修订后的决策与模块文档为准。
+> - **约定**：新增 `reschedule`（同 root + 排期代次 + 命令幂等 + CAS），提醒按代次确认；迁移 1330。
+> - **追问**：新增 `organism_events` 事件账本与 `organism_commitment_followups` 唯一占位（迁移 1331），追问完成标记与投递同事务；候选锚点为"事情具备结果的时间"，每条约定最多追问一次且改期不重发；`proactive_life_context` 不再把未来计划写成正在发生，旧 `life_followups` 不再提前 12 小时进入提示。
+> - **开关**：`JINGYU_ORGANISM_COMMITMENT_PROJECTION` 默认 `off`；`shadow` 旁路只计算；`pilot:<ownerId>:<aiProfileId>` 单实例试点。
+> - **未交付**：情绪/身体/输出完整性/记忆整理/人格偏好增量等见 [`docs/persona-rethink-2026-12-24.md`](persona-rethink-2026-12-24.md)；真机、真实模型双盲与自然长周期未验证。

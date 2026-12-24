@@ -22,7 +22,7 @@ apps/host/lib/src/ai/
 ```dart
 abstract class PersonaService {
   Future<Result<PersonaCard>> current(AiId ai);
-  /// 自迭代：锁定时直接拒绝（口径 A-1）。
+  /// 自迭代：AI actor 只能写 P2；触及 P0/P1 或 replaceV2 一律拒绝（2026-12-24 修订）。
   Future<Result<PersonaChange>> selfIterate(AiId ai, PersonaDiff diff, {required String reason, required List<String> evidenceIds});
   Future<Result<void>> lock(AccountId operator, AiId ai, {required bool locked});
   Future<List<PersonaChange>> history(AiId ai);
@@ -41,7 +41,7 @@ abstract class MemoryService {
 
 ## 规则
 
-1. 人格（口径 A-1）：P2 完全自主；P0/P1 可自迭代，operator 可锁定。每次变更写 `persona_history`：diff、原因、证据 id、时间。人格页可看每次改了什么，可撤回、可修改。
+1. 人格（**2026-12-24 人格重塑修订，取代原 A-1 的"P0/P1 可自迭代"**）：P2 完全自主；P0/P1 与 `replaceV2` 整块替换只有 owner 能写，AI actor（`selfIterate`）无论是否锁定都只能写 P2，触及 P0/P1/replaceV2 一律 `forbidden`，混合补丁原子拒绝（不落版本、不落历史）。核心身份保护落在写入入口，独立于任何投影/功能开关。每次变更写 `persona_history`：diff、原因、证据 id、时间。人格页可看每次改了什么，可撤回、可修改。P0 新含义只能 AI 提议、宿主校验、主人逐项确认。见 [人格与拟人化重塑](../persona-rethink-2026-12-24.md)。
 2. 记忆采集：先跑 `MemoryPolicy.collectionDecision`，"别记/别外传"命中则不落库（口径 A-7）。再 `resolveTier`、`initialStatus`。已实现于 `jingyu_core/memory.dart`，**直接调用，不要重写**。
 3. 跨用户（口径 A-6、B-2）：`retrieve` 时，除当前用户的私聊与群 scope，还检索其他人私聊中 `about_account_id == talkingWith` 的 active 条目，注入时加前缀"某某跟我说过"。T2 永不跨用户，T1 确认前不跨用户。
 4. 日记（口径 C-3）："仅自己可见"指 AI 自己；主人查看要 AI 同意（走收件箱）；其他用户不得申请。跨用户内容生成的日记、档案摘要、`query_about_me` 只对 AI 和主人可见；敏感内容不送模型，脱敏后可送。
@@ -56,7 +56,7 @@ abstract class MemoryService {
 
 ## 验收
 
-- [ ] A-1 锁定后 `selfIterate` 返回 forbidden；解锁后可迭代；撤回恢复上一版。
+- [ ] A-1（2026-12-24 修订）AI actor 写入 P0/P1 或 `replaceV2` 一律返回 forbidden（未锁同样拒绝，混合补丁不留版本/历史）；AI 写 P2 仍可；owner 编辑/锁定/回退/替换 v2 正常；撤回恢复上一版。
 - [ ] AC-05 "别记"的内容在库里、检索日志里、导出里都找不到。
 - [ ] AC-05 拿不准的进 T1 pending；pending 不出现在 `retrieve` 结果里。
 - [ ] AC-05 T2 不出现在别人的上下文、导出、朋友圈。
