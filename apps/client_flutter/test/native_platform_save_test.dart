@@ -207,4 +207,38 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('R3/E1 zip save uses the zip mime and the account package budget', () async {
+    final zip = Uint8List.fromList(const [0x50, 0x4B, 0x03, 0x04]);
+    String? seenName;
+    String? seenMime;
+    int? seenMax;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'saveBackupFile');
+          final args = (call.arguments as Map).cast<String, Object?>();
+          seenName = args['suggestedName'] as String?;
+          seenMime = args['mime'] as String?;
+          seenMax = args['maxBytes'] as int?;
+          return {
+            'name': args['suggestedName'],
+            'bytes': zip.length,
+          };
+        });
+
+    final saved = await NativePlatform().saveBackupFile(
+      suggestedName: 'jingyu-account-package-2026-12-24.zip',
+      bytes: zip,
+      mime: 'application/zip',
+    );
+
+    expect(saved?.name, 'jingyu-account-package-2026-12-24.zip');
+    expect(saved?.bytes, zip.length);
+    expect(seenName, 'jingyu-account-package-2026-12-24.zip');
+    expect(seenMime, 'application/zip');
+    expect(seenMax, NativePlatform.maxAccountPackageBytes);
+    expect(NativePlatform.maxAccountPackageBytes, 768 * 1024 * 1024);
+    // The legacy JSON destination keeps its own, much smaller bound.
+    expect(NativePlatform.maxBackupFileBytes, 4 * 1024 * 1024);
+  });
 }

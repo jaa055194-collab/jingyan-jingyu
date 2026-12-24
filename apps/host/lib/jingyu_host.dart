@@ -396,6 +396,7 @@ List<HostModule> defaultModules(
     references: conversation.references,
     attachments: conversation.attachments,
     downloads: conversation.downloads,
+    vrm: conversation.vrmModule.assets,
   ));
 
   return [

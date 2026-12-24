@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:io';
-
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -486,6 +486,654 @@ class LifecycleExportBundle {
   }
 }
 
+final RegExp _exportSha256Pattern = RegExp(r'^[0-9a-f]{64}$');
+
+/// A package-relative path that can never escape the package directory or
+/// become a zip-slip entry. Only metadata is validated; bytes are separate.
+bool _isSafeExportPackagePath(String path) {
+  if (path.isEmpty ||
+      path.length > 1024 ||
+      path.startsWith('/') ||
+      path.contains('\\')) {
+    return false;
+  }
+  if (path.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f)) return false;
+  final parts = path.split('/');
+  return parts.every((part) => part.isNotEmpty && part != '.' && part != '..');
+}
+
+/// A VRM model asset the host could not read while building the package.
+///
+/// These entries are counted in the manifest only; no model bytes are carried
+/// for them. The recovery semantics are "fall back to the default avatar".
+class LifecycleExportMissingModel {
+  const LifecycleExportMissingModel({
+    required this.assetId,
+    this.displayName,
+    this.domain = '',
+    this.reason = '',
+  });
+
+  final String assetId;
+  final String? displayName;
+  final String domain;
+  final String reason;
+
+  /// A display label that is not the account's raw model bytes or path.
+  String get label {
+    final name = displayName?.trim() ?? '';
+    return name.isEmpty ? assetId : name;
+  }
+
+  factory LifecycleExportMissingModel.fromJson(Map<String, Object?> json) {
+    final assetId = json['assetId'];
+    final displayName = json['displayName'];
+    final domain = json['domain'];
+    final reason = json['reason'];
+    if (assetId is! String ||
+        assetId.isEmpty ||
+        assetId.length > 256 ||
+        (displayName != null &&
+            (displayName is! String || displayName.length > 256)) ||
+        (domain != null && (domain is! String || domain.length > 128)) ||
+        (reason != null && (reason is! String || reason.length > 256))) {
+      throw const FormatException('Lifecycle export missing model invalid');
+    }
+    return LifecycleExportMissingModel(
+      assetId: assetId,
+      displayName: displayName as String?,
+      domain: domain as String? ?? '',
+      reason: reason as String? ?? '',
+    );
+  }
+}
+
+/// One export domain row in the v2 preflight: capability boundary, state and
+/// counts. The UI renders only these summary fields, never data content.
+class LifecycleExportDomain {
+  const LifecycleExportDomain._({
+    required this.id,
+    required this.version,
+    required this.exportSupported,
+    required this.importSupported,
+    required this.summary,
+    required this.boundary,
+    required this.state,
+    required this.counts,
+    required this.reason,
+    required this.missing,
+  });
+
+  final String id;
+  final int version;
+  final bool exportSupported;
+  final bool importSupported;
+  final String summary;
+  final String? boundary;
+
+  /// One of `included`, `empty`, `excluded` or `unsupported`.
+  final String state;
+  final Map<String, int> counts;
+  final String? reason;
+  final List<LifecycleExportMissingModel> missing;
+
+  factory LifecycleExportDomain.fromJson(Object? raw) {
+    if (raw is! Map) {
+      throw const FormatException('Lifecycle export domain invalid');
+    }
+    final json = raw.cast<String, Object?>();
+    final id = json['id'];
+    final version = json['version'];
+    final exportSupported = json['exportSupported'];
+    final importSupported = json['importSupported'];
+    final summary = json['summary'];
+    final state = json['state'];
+    final boundary = json['boundary'];
+    final reason = json['reason'];
+    if (id is! String ||
+        id.isEmpty ||
+        id.length > 128 ||
+        version is! int ||
+        version < 1 ||
+        exportSupported is! bool ||
+        importSupported is! bool ||
+        summary is! String ||
+        (boundary != null && boundary is! String) ||
+        (reason != null && reason is! String) ||
+        state is! String ||
+        !const {'included', 'empty', 'excluded', 'unsupported'}.contains(state)) {
+      throw const FormatException('Lifecycle export domain invalid');
+    }
+    final rawCounts = json['counts'];
+    final counts = <String, int>{};
+    if (rawCounts != null) {
+      if (rawCounts is! Map || rawCounts.length > 64) {
+        throw const FormatException('Lifecycle export domain invalid');
+      }
+      for (final entry in rawCounts.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is! String ||
+            key.isEmpty ||
+            key.length > 128 ||
+            value is! int ||
+            value < 0) {
+          throw const FormatException('Lifecycle export domain invalid');
+        }
+        counts[key] = value;
+      }
+    }
+    final rawMissing = json['missing'];
+    final missing = <LifecycleExportMissingModel>[];
+    if (rawMissing != null) {
+      if (rawMissing is! List || rawMissing.length > 1000) {
+        throw const FormatException('Lifecycle export domain invalid');
+      }
+      for (final item in rawMissing) {
+        if (item is! Map) {
+          throw const FormatException('Lifecycle export domain invalid');
+        }
+        missing.add(
+          LifecycleExportMissingModel.fromJson(item.cast<String, Object?>()),
+        );
+      }
+    }
+    return LifecycleExportDomain._(
+      id: id,
+      version: version,
+      exportSupported: exportSupported,
+      importSupported: importSupported,
+      summary: summary,
+      boundary: boundary as String?,
+      state: state,
+      counts: Map.unmodifiable(counts),
+      reason: reason as String?,
+      missing: List.unmodifiable(missing),
+    );
+  }
+}
+
+/// An unsupported domain reported by the v2 preflight, with its fixed boundary
+/// text. The text is capability documentation, never user data.
+class LifecycleExportUnsupportedDomain {
+  const LifecycleExportUnsupportedDomain._({
+    required this.id,
+    required this.reason,
+  });
+
+  final String id;
+  final String reason;
+
+  factory LifecycleExportUnsupportedDomain.fromJson(Object? raw) {
+    if (raw is! Map) {
+      throw const FormatException('Lifecycle export unsupported domain invalid');
+    }
+    final json = raw.cast<String, Object?>();
+    final id = json['id'];
+    final reason = json['reason'];
+    if (id is! String ||
+        id.isEmpty ||
+        id.length > 128 ||
+        reason is! String ||
+        reason.length > 2048) {
+      throw const FormatException('Lifecycle export unsupported domain invalid');
+    }
+    return LifecycleExportUnsupportedDomain._(id: id, reason: reason);
+  }
+}
+
+List<String> _exportStringList(Object? raw, {required int maxLength}) {
+  if (raw is! List || raw.length > maxLength) {
+    throw const FormatException('Lifecycle export preflight invalid');
+  }
+  final result = <String>[];
+  for (final item in raw) {
+    if (item is! String || item.isEmpty || item.length > 256) {
+      throw const FormatException('Lifecycle export preflight invalid');
+    }
+    result.add(item);
+  }
+  return List.unmodifiable(result);
+}
+
+/// v2 export preflight: which domains are included/empty/excluded/unsupported,
+/// their counts and boundaries. It is a report, not an authorization or a
+/// guarantee that every byte will be readable when the package is created.
+class LifecycleExportPreflightV2 {
+  const LifecycleExportPreflightV2._({
+    required this.formatVersion,
+    required this.capabilityVersion,
+    required this.domains,
+    required this.includedDomains,
+    required this.emptyDomains,
+    required this.excludedDomains,
+    required this.unsupportedDomains,
+    required this.complete,
+    required this.notes,
+  });
+
+  final int formatVersion;
+  final int capabilityVersion;
+  final List<LifecycleExportDomain> domains;
+  final List<String> includedDomains;
+  final List<String> emptyDomains;
+  final List<String> excludedDomains;
+  final List<LifecycleExportUnsupportedDomain> unsupportedDomains;
+  final bool complete;
+  final List<String> notes;
+
+  LifecycleExportDomain? domain(String id) {
+    for (final value in domains) {
+      if (value.id == id) return value;
+    }
+    return null;
+  }
+
+  factory LifecycleExportPreflightV2.fromJson(Map<String, Object?> json) {
+    const keys = {
+      'formatVersion',
+      'capabilityVersion',
+      'domains',
+      'includedDomains',
+      'emptyDomains',
+      'excludedDomains',
+      'unsupportedDomains',
+      'complete',
+      'notes',
+    };
+    final formatVersion = json['formatVersion'];
+    final capabilityVersion = json['capabilityVersion'];
+    final rawDomains = json['domains'];
+    final complete = json['complete'];
+    final rawUnsupported = json['unsupportedDomains'];
+    final rawNotes = json['notes'];
+    if (json.length != keys.length ||
+        json.keys.any((key) => !keys.contains(key)) ||
+        formatVersion != 2 ||
+        capabilityVersion is! int ||
+        capabilityVersion < 2 ||
+        complete is! bool ||
+        rawDomains is! List ||
+        rawDomains.isEmpty ||
+        rawDomains.length > 64 ||
+        rawUnsupported is! List ||
+        rawUnsupported.length > 64 ||
+        rawNotes is! List ||
+        rawNotes.length > 64) {
+      throw const FormatException('Lifecycle export preflight invalid');
+    }
+    final domains = <LifecycleExportDomain>[];
+    final byId = <String, LifecycleExportDomain>{};
+    for (final raw in rawDomains) {
+      final domain = LifecycleExportDomain.fromJson(raw);
+      if (byId.containsKey(domain.id)) {
+        throw const FormatException('Lifecycle export preflight invalid');
+      }
+      byId[domain.id] = domain;
+      domains.add(domain);
+    }
+    final included = _exportStringList(
+      json['includedDomains'],
+      maxLength: 64,
+    );
+    final empty = _exportStringList(json['emptyDomains'], maxLength: 64);
+    final excluded = _exportStringList(
+      json['excludedDomains'],
+      maxLength: 64,
+    );
+    final unsupported = <LifecycleExportUnsupportedDomain>[];
+    for (final raw in rawUnsupported) {
+      unsupported.add(LifecycleExportUnsupportedDomain.fromJson(raw));
+    }
+    final notes = <String>[];
+    for (final note in rawNotes) {
+      if (note is! String || note.length > 2048) {
+        throw const FormatException('Lifecycle export preflight invalid');
+      }
+      notes.add(note);
+    }
+    // The summary lists must agree with the domain rows; otherwise the UI could
+    // claim a scope that the capability table contradicts.
+    void expectState(String id, String state) {
+      if (byId[id]?.state != state) {
+        throw const FormatException('Lifecycle export preflight invalid');
+      }
+    }
+
+    for (final id in included) {
+      expectState(id, 'included');
+    }
+    for (final id in empty) {
+      expectState(id, 'empty');
+    }
+    for (final id in excluded) {
+      expectState(id, 'excluded');
+    }
+    for (final entry in unsupported) {
+      expectState(entry.id, 'unsupported');
+    }
+    return LifecycleExportPreflightV2._(
+      formatVersion: 2,
+      capabilityVersion: capabilityVersion,
+      domains: List.unmodifiable(domains),
+      includedDomains: included,
+      emptyDomains: empty,
+      excludedDomains: excluded,
+      unsupportedDomains: List.unmodifiable(unsupported),
+      complete: complete,
+      notes: List.unmodifiable(notes),
+    );
+  }
+}
+
+/// One host data file in a v2 export package. `manifest.json` and `SHA256SUMS`
+/// are returned separately and are not part of this list.
+class LifecycleExportPackageFile {
+  const LifecycleExportPackageFile._({
+    required this.path,
+    required this.size,
+    required this.sha256,
+    required this.kind,
+    required this.domain,
+    required this.chunkCount,
+  });
+
+  final String path;
+  final int size;
+  final String sha256;
+
+  /// `text` (`text/plain; charset=utf-8`) or `binary`
+  /// (`application/octet-stream`).
+  final String kind;
+  final String domain;
+  final int chunkCount;
+
+  factory LifecycleExportPackageFile._fromJson(
+    Object? raw, {
+    required int chunkSizeBytes,
+  }) {
+    if (raw is! Map) {
+      throw const FormatException('Lifecycle export package file invalid');
+    }
+    final json = raw.cast<String, Object?>();
+    final path = json['path'];
+    final size = json['size'];
+    final sha256 = json['sha256'];
+    final kind = json['kind'];
+    final domain = json['domain'];
+    final chunkCount = json['chunkCount'];
+    if (path is! String ||
+        !_isSafeExportPackagePath(path) ||
+        size is! int ||
+        size < 0 ||
+        sha256 is! String ||
+        !_exportSha256Pattern.hasMatch(sha256) ||
+        (kind != 'text' && kind != 'binary') ||
+        domain is! String ||
+        domain.isEmpty ||
+        domain.length > 128 ||
+        chunkCount is! int ||
+        chunkCount < 0) {
+      throw const FormatException('Lifecycle export package file invalid');
+    }
+    final expectedChunks = size == 0
+        ? 0
+        : (size + chunkSizeBytes - 1) ~/ chunkSizeBytes;
+    if (chunkCount != expectedChunks) {
+      throw const FormatException('Lifecycle export package file invalid');
+    }
+    return LifecycleExportPackageFile._(
+      path: path,
+      size: size,
+      sha256: sha256,
+      kind: kind as String,
+      domain: domain,
+      chunkCount: chunkCount,
+    );
+  }
+}
+
+/// A created v2 export package: package metadata, the host's manifest object and
+/// SHA256SUMS text, and the data files to fetch in bounded chunks.
+///
+/// [manifest] is kept in the host's key order so re-encoding it for the local
+/// zip reproduces the exact bytes the host hashed. This client never
+/// recomputes manifest content.
+class LifecycleExportPackage {
+  const LifecycleExportPackage._({
+    required this.packageId,
+    required this.formatVersion,
+    required this.capabilityVersion,
+    required this.ownerAccountId,
+    required this.generatedAt,
+    required this.chunkSizeBytes,
+    required this.totalBytes,
+    required this.manifest,
+    required this.sha256sums,
+    required this.files,
+    required this.counts,
+    required this.missingModels,
+    required this.partialDomains,
+  });
+
+  final String packageId;
+  final int formatVersion;
+  final int capabilityVersion;
+  final String ownerAccountId;
+  final String generatedAt;
+  final int chunkSizeBytes;
+  final int totalBytes;
+  final Map<String, Object?> manifest;
+  final String sha256sums;
+  final List<LifecycleExportPackageFile> files;
+
+  /// The manifest's eight aggregate counts, validated as non-negative ints.
+  final Map<String, int> counts;
+  final List<LifecycleExportMissingModel> missingModels;
+
+  /// Domains the manifest marks as partially exported (some bytes missing).
+  final List<String> partialDomains;
+
+  LifecycleExportPackageFile? file(String path) {
+    for (final value in files) {
+      if (value.path == path) return value;
+    }
+    return null;
+  }
+
+  factory LifecycleExportPackage.fromJson(Map<String, Object?> json) {
+    const keys = {
+      'packageId',
+      'formatVersion',
+      'capabilityVersion',
+      'ownerAccountId',
+      'generatedAt',
+      'chunkSizeBytes',
+      'totalBytes',
+      'manifest',
+      'sha256sums',
+      'files',
+    };
+    final packageId = json['packageId'];
+    final formatVersion = json['formatVersion'];
+    final capabilityVersion = json['capabilityVersion'];
+    final ownerAccountId = json['ownerAccountId'];
+    final generatedAt = json['generatedAt'];
+    final chunkSizeBytes = json['chunkSizeBytes'];
+    final totalBytes = json['totalBytes'];
+    final rawManifest = json['manifest'];
+    final sha256sums = json['sha256sums'];
+    final rawFiles = json['files'];
+    if (json.length != keys.length ||
+        json.keys.any((key) => !keys.contains(key)) ||
+        packageId is! String ||
+        packageId.isEmpty ||
+        packageId.length > 256 ||
+        packageId.codeUnits.any((unit) => unit < 0x20 || unit == 0x7f) ||
+        formatVersion != 2 ||
+        capabilityVersion is! int ||
+        capabilityVersion < 2 ||
+        ownerAccountId is! String ||
+        ownerAccountId.isEmpty ||
+        generatedAt is! String ||
+        generatedAt.isEmpty ||
+        chunkSizeBytes is! int ||
+        chunkSizeBytes < 1 ||
+        totalBytes is! int ||
+        totalBytes < 0 ||
+        rawManifest is! Map ||
+        sha256sums is! String ||
+        sha256sums.isEmpty ||
+        rawFiles is! List ||
+        rawFiles.length > 100000) {
+      throw const FormatException('Lifecycle export package invalid');
+    }
+    final manifest = rawManifest.cast<String, Object?>();
+    if (manifest['formatVersion'] != 2) {
+      throw const FormatException('Lifecycle export package invalid');
+    }
+    final rawCounts = manifest['counts'];
+    if (rawCounts is! Map) {
+      throw const FormatException('Lifecycle export package invalid');
+    }
+    final counts = <String, int>{};
+    for (final key in const [
+      'conversations',
+      'messages',
+      'memories',
+      'attachments',
+      'persona',
+      'providers',
+      'bindings',
+      'models',
+    ]) {
+      final value = rawCounts[key];
+      if (value is! int || value < 0) {
+        throw const FormatException('Lifecycle export package invalid');
+      }
+      counts[key] = value;
+    }
+    final rawMissing = manifest['missing'];
+    final missing = <LifecycleExportMissingModel>[];
+    if (rawMissing != null) {
+      if (rawMissing is! List || rawMissing.length > 1000) {
+        throw const FormatException('Lifecycle export package invalid');
+      }
+      for (final item in rawMissing) {
+        if (item is! Map) {
+          throw const FormatException('Lifecycle export package invalid');
+        }
+        missing.add(
+          LifecycleExportMissingModel.fromJson(item.cast<String, Object?>()),
+        );
+      }
+    }
+    final rawCoverage = manifest['coverage'];
+    final partialDomains = <String>[];
+    if (rawCoverage != null) {
+      if (rawCoverage is! Map) {
+        throw const FormatException('Lifecycle export package invalid');
+      }
+      final rawPartial = rawCoverage['partialDomains'];
+      if (rawPartial != null) {
+        if (rawPartial is! List || rawPartial.length > 64) {
+          throw const FormatException('Lifecycle export package invalid');
+        }
+        for (final item in rawPartial) {
+          if (item is! String || item.isEmpty || item.length > 128) {
+            throw const FormatException('Lifecycle export package invalid');
+          }
+          partialDomains.add(item);
+        }
+      }
+    }
+    final files = <LifecycleExportPackageFile>[];
+    final paths = <String>{};
+    var sum = 0;
+    for (final raw in rawFiles) {
+      final file = LifecycleExportPackageFile._fromJson(
+        raw,
+        chunkSizeBytes: chunkSizeBytes,
+      );
+      if (!paths.add(file.path)) {
+        throw const FormatException('Lifecycle export package invalid');
+      }
+      sum += file.size;
+      files.add(file);
+    }
+    if (sum != totalBytes) {
+      throw const FormatException('Lifecycle export package invalid');
+    }
+    return LifecycleExportPackage._(
+      packageId: packageId,
+      formatVersion: 2,
+      capabilityVersion: capabilityVersion,
+      ownerAccountId: ownerAccountId,
+      generatedAt: generatedAt,
+      chunkSizeBytes: chunkSizeBytes,
+      totalBytes: totalBytes,
+      manifest: Map.unmodifiable(manifest),
+      sha256sums: sha256sums,
+      files: List.unmodifiable(files),
+      counts: Map.unmodifiable(counts),
+      missingModels: List.unmodifiable(missing),
+      partialDomains: List.unmodifiable(partialDomains),
+    );
+  }
+}
+
+/// One verified-shape chunk response. Digest verification against
+/// [chunkSha256]/[fileSha256] belongs to the export flow.
+class LifecycleExportChunk {
+  const LifecycleExportChunk({
+    required this.packageId,
+    required this.path,
+    required this.index,
+    required this.chunkCount,
+    required this.offset,
+    required this.fileSize,
+    required this.fileSha256,
+    required this.chunkSha256,
+    required this.contentType,
+    required this.bytes,
+  });
+
+  final String packageId;
+  final String path;
+  final int index;
+  final int chunkCount;
+  final int offset;
+  final int fileSize;
+  final String fileSha256;
+  final String chunkSha256;
+  final String contentType;
+  final Uint8List bytes;
+}
+
+/// Transport boundary for the v2 export package flow. [LifecycleApi] is the
+/// wire implementation; tests can inject a fake without a host.
+abstract interface class ExportPackageTransport {
+  Future<LifecycleExportPreflightV2> preflightV2({
+    bool retryAuthentication = true,
+  });
+
+  Future<LifecycleExportPackage> createPackage({
+    bool retryAuthentication = true,
+  });
+
+  Future<LifecycleExportPackage> getPackage(
+    String packageId, {
+    bool retryAuthentication = true,
+  });
+
+  Future<LifecycleExportChunk> downloadChunk({
+    required String packageId,
+    required String path,
+    required int chunkIndex,
+    required int maxChunkBytes,
+  });
+}
+
 enum LifecycleImportMode { personaOnly, personaAndConversations }
 
 class LifecycleImportConflict {
@@ -594,7 +1242,7 @@ class LifecycleImportReport {
 /// read-only today; upload/export/import/departure mutations are intentionally
 /// not exposed. Existing [HostConnection] bounded 401 renewal is retained. No
 /// UI, secret, discovery, other module or write behavior is added.
-class LifecycleApi {
+class LifecycleApi implements ExportPackageTransport {
   LifecycleApi(this.connection);
   final HostConnection connection;
 
@@ -632,6 +1280,156 @@ class LifecycleApi {
     retryAuthentication,
     LifecycleExportBundle.fromJson,
   );
+
+  /// Explicit v2 export preflight: reports domain scope and boundaries. It
+  /// reads no package bytes and never exposes data content.
+  @override
+  Future<LifecycleExportPreflightV2> preflightV2({
+    bool retryAuthentication = true,
+  }) => _post(
+    Routes.lifecycleExportPreflight,
+    const {'packageFormat': 2},
+    retryAuthentication,
+    LifecycleExportPreflightV2.fromJson,
+  );
+
+  /// Creates one v2 export package on the host. Creating a new package
+  /// invalidates the account's previous package.
+  @override
+  Future<LifecycleExportPackage> createPackage({
+    bool retryAuthentication = true,
+  }) => _post(
+    Routes.lifecycleExportPackages,
+    null,
+    retryAuthentication,
+    LifecycleExportPackage.fromJson,
+  );
+
+  /// Re-checks a package's manifest and chunk metadata (the host re-derives the
+  /// scope fingerprint, so a stale package answers 409 and an unknown one 404).
+  @override
+  Future<LifecycleExportPackage> getPackage(
+    String packageId, {
+    bool retryAuthentication = true,
+  }) => _read(
+    Routes.lifecycleExportPackage.replaceAll(
+      '{packageId}',
+      Uri.encodeComponent(packageId),
+    ),
+    retryAuthentication,
+    LifecycleExportPackage.fromJson,
+  );
+
+  /// Downloads one bounded chunk. The caller verifies the returned bytes
+  /// against [LifecycleExportChunk.chunkSha256] and the assembled file against
+  /// [LifecycleExportChunk.fileSha256]. This method only proves the response
+  /// headers describe the requested chunk, within [maxChunkBytes].
+  @override
+  Future<LifecycleExportChunk> downloadChunk({
+    required String packageId,
+    required String path,
+    required int chunkIndex,
+    required int maxChunkBytes,
+  }) async {
+    if (packageId.isEmpty || path.isEmpty) {
+      throw ArgumentError('导出分块参数无效');
+    }
+    if (chunkIndex < 0 || maxChunkBytes < 1) {
+      throw ArgumentError('导出分块参数无效');
+    }
+    final headers = <String, String>{};
+    final body = BytesBuilder(copy: false);
+    try {
+      await connection.streamBoundedBinary(
+        Routes.lifecycleExportPackageFile.replaceAll(
+          '{packageId}',
+          Uri.encodeComponent(packageId),
+        ),
+        query: {'path': path, 'chunk': '$chunkIndex'},
+        maxResponseBytes: maxChunkBytes,
+        onHeaders: headers.addAll,
+        onData: (chunk) async {
+          body.add(chunk);
+        },
+      );
+    } on FormatException {
+      throw const FormatException('Lifecycle 响应无效');
+    } on SocketException {
+      throw const HostRequestException(
+        Failure(FailureCode.unavailable, '宿主暂不可用'),
+      );
+    } on HttpException {
+      throw const HostRequestException(
+        Failure(FailureCode.unavailable, '宿主暂不可用'),
+      );
+    } on TlsException {
+      throw const HostRequestException(
+        Failure(FailureCode.unavailable, '宿主暂不可用'),
+      );
+    } on TimeoutException {
+      throw const HostRequestException(
+        Failure(FailureCode.unavailable, '宿主暂不可用'),
+      );
+    }
+    try {
+      String requiredHeader(String name) {
+        final value = headers[name];
+        if (value == null || value.isEmpty) {
+          throw const FormatException('Lifecycle 响应无效');
+        }
+        return value;
+      }
+
+      int requiredInt(String name) {
+        final value = int.tryParse(requiredHeader(name));
+        if (value == null || value < 0) {
+          throw const FormatException('Lifecycle 响应无效');
+        }
+        return value;
+      }
+
+      final headerPackageId = requiredHeader('x-export-package-id');
+      final headerPath = requiredHeader('x-export-path');
+      final headerIndex = requiredInt('x-export-chunk-index');
+      final chunkCount = requiredInt('x-export-chunk-count');
+      final offset = requiredInt('x-export-offset');
+      final chunkSize = requiredInt('x-export-chunk-size');
+      final fileSize = requiredInt('x-export-file-size');
+      final fileSha256 = requiredHeader('x-export-file-sha256');
+      final chunkSha256 = requiredHeader('x-export-chunk-sha256');
+      final contentType = requiredHeader('content-type');
+      final bytes = body.takeBytes();
+      if (headerPackageId != packageId ||
+          headerPath != path ||
+          headerIndex != chunkIndex ||
+          chunkCount < 1 ||
+          chunkIndex >= chunkCount ||
+          chunkSize < 1 ||
+          chunkSize > maxChunkBytes ||
+          chunkSize != bytes.length ||
+          offset + chunkSize > fileSize ||
+          !_exportSha256Pattern.hasMatch(fileSha256) ||
+          !_exportSha256Pattern.hasMatch(chunkSha256) ||
+          (!contentType.startsWith('application/octet-stream') &&
+              !contentType.startsWith('text/plain'))) {
+        throw const FormatException('Lifecycle 响应无效');
+      }
+      return LifecycleExportChunk(
+        packageId: headerPackageId,
+        path: headerPath,
+        index: headerIndex,
+        chunkCount: chunkCount,
+        offset: offset,
+        fileSize: fileSize,
+        fileSha256: fileSha256,
+        chunkSha256: chunkSha256,
+        contentType: contentType,
+        bytes: bytes,
+      );
+    } on FormatException {
+      throw const FormatException('Lifecycle 响应无效');
+    }
+  }
 
   /// Explicit import (POST). Callers must confirm before invoking; uncertain
   /// results are not automatically retried here beyond bounded 401 renewal.

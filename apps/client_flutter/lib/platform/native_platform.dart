@@ -8,15 +8,28 @@ class NativePlatform implements NativeLockAuth {
   static const channel = MethodChannel('jingyu/platform');
   static const int maxBackupFileBytes = 4 * 1024 * 1024;
 
+  /// R3/E1: the v2 account package is a zip, not the v1 JSON envelope. The
+  /// flow's in-memory budget is 768 MiB; the platform bridge must accept that
+  /// destination type and bound. Older callers keep the 4 MiB JSON limit.
+  static const int maxAccountPackageBytes = 768 * 1024 * 1024;
+
   /// Writes [bytes] only after the user explicitly chooses a destination in the
   /// platform save dialog. Returns display metadata, never a native path.
+  ///
+  /// [mime] selects the destination type. The account package is the only
+  /// caller that passes `application/zip`; every other caller keeps the
+  /// historical `application/json` default and its 4 MiB limit.
   Future<PlatformSavedFile?> saveBackupFile({
     required String suggestedName,
     required List<int> bytes,
+    String mime = 'application/json',
   }) => _saveFile(
     suggestedName: suggestedName,
     bytes: bytes,
-    mime: 'application/json',
+    mime: mime,
+    maxBytes: mime == 'application/zip'
+        ? maxAccountPackageBytes
+        : maxBackupFileBytes,
   );
 
   /// Same explicit local-save boundary as [saveBackupFile], for a PNG this
@@ -197,6 +210,7 @@ class NativePlatform implements NativeLockAuth {
     required String suggestedName,
     required List<int> bytes,
     required String mime,
+    int maxBytes = maxBackupFileBytes,
   }) async {
     if (suggestedName.trim().isEmpty ||
         suggestedName.contains('/') ||
@@ -204,13 +218,13 @@ class NativePlatform implements NativeLockAuth {
         suggestedName.codeUnits.any((unit) => unit < 0x20)) {
       throw ArgumentError.value(suggestedName, 'suggestedName');
     }
-    if (bytes.isEmpty || bytes.length > maxBackupFileBytes) {
+    if (bytes.isEmpty || bytes.length > maxBytes) {
       throw ArgumentError.value(bytes.length, 'bytes');
     }
     final raw = await invoke<Object?>('saveBackupFile', {
       'suggestedName': suggestedName,
       'bytes': Uint8List.fromList(bytes),
-      'maxBytes': maxBackupFileBytes,
+      'maxBytes': maxBytes,
       'mime': mime,
     });
     if (raw == null) return null;
