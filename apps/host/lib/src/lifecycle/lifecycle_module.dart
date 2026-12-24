@@ -15,6 +15,10 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../audit/audit_log.dart';
+import 'backup_drill.dart';
+import 'backup_models.dart';
+import 'backup_rotation.dart';
+import 'backup_snapshot_service.dart';
 import 'cleanup.dart';
 import 'departure.dart';
 import 'export.dart';
@@ -54,6 +58,9 @@ class LifecycleModule extends HostModule {
     DepartureService? departure,
     ImportSink? importSink,
     ImportPackageService? importPackageService,
+    BackupSnapshotService? backupSnapshots,
+    BackupRotationService? backupRotations,
+    BackupDrillService? backupDrills,
   }) {
     final effectiveAudit = audit ?? InMemoryAuditLog(clock: clock);
     return LifecycleModule._(
@@ -86,6 +93,9 @@ class LifecycleModule extends HostModule {
           ),
       importSink: importSink ?? InMemoryImportSink(),
       importPackageService: importPackageService,
+      backupSnapshots: backupSnapshots,
+      backupRotations: backupRotations,
+      backupDrills: backupDrills,
     );
   }
 
@@ -99,6 +109,9 @@ class LifecycleModule extends HostModule {
     required this.departure,
     required this.importSink,
     required this.importPackageService,
+    required this.backupSnapshots,
+    required this.backupRotations,
+    required this.backupDrills,
   });
 
   final Clock clock;
@@ -113,12 +126,19 @@ class LifecycleModule extends HostModule {
   /// R3/E1 PR2：v2 导入包服务（默认装配注入；内存默认装配为 null，路由返回不可用）。
   final ImportPackageService? importPackageService;
 
+  /// R3/E2：备份/轮转/演练服务（默认装配按环境配置注入；未启用为 null）。
+  final BackupSnapshotService? backupSnapshots;
+  final BackupRotationService? backupRotations;
+  final BackupDrillService? backupDrills;
+
   final Map<String, _PendingUpload> _pendingUploads =
       <String, _PendingUpload>{};
   var _uploadSeq = 0;
 
   Timer? _cleanupTimer;
   Future<void>? _cleanupInFlight;
+  Timer? _backupTimer;
+  Future<void>? _backupInFlight;
   bool _running = false;
 
   @override
@@ -169,6 +189,36 @@ class LifecycleModule extends HostModule {
     router.post(Routes.lifecycleImportPackageCommit, _importPackageCommit);
     router.get(Routes.lifecycleDepartureSurvey, _departureSurvey);
     router.post(Routes.lifecycleDepartureReceipt, _departureReceipt);
+    // R3/E2：离开作业状态/幂等续跑（owner-only，当前账号）。
+    router.get(Routes.lifecycleDepartureJob, _departureJob);
+    router.post(Routes.lifecycleDepartureJob, _departureResume);
+    router.get(
+      Routes.lifecycleAdminDepartureJob,
+      _adminDepartureJob,
+      access: Access.admin,
+    );
+    router.post(
+      Routes.lifecycleAdminDepartureJob,
+      _adminDepartureResume,
+      access: Access.admin,
+    );
+    // R3/E2：备份快照/轮转/演练（admin-only）与只读状态（已登录）。
+    router.post(
+      Routes.lifecycleBackupSnapshots,
+      _backupSnapshotRun,
+      access: Access.admin,
+    );
+    router.post(
+      Routes.lifecycleBackupRotate,
+      _backupRotate,
+      access: Access.admin,
+    );
+    router.post(
+      Routes.lifecycleBackupDrill,
+      _backupDrillRun,
+      access: Access.admin,
+    );
+    router.get(Routes.lifecycleBackupStatus, _backupStatus);
   }
 
   @override
@@ -184,6 +234,8 @@ class LifecycleModule extends HostModule {
     try {
       await quota.reconcile();
     } catch (_) {}
+    // R3/E2：每日一致性快照调度（默认 03:30；同 UTC 日幂等）。
+    _startBackupSchedule();
     // R3/A4-2 启动漏跑检查：今天的 03:30 已过且今天尚未运行时立即补跑一次。
     try {
       final now = clock.now();
@@ -203,8 +255,11 @@ class LifecycleModule extends HostModule {
     _running = false;
     _cleanupTimer?.cancel();
     _cleanupTimer = null;
+    _backupTimer?.cancel();
+    _backupTimer = null;
     // 存储依赖在本模块停止后才关闭。
     await _cleanupInFlight;
+    await _backupInFlight;
     // R3/E1：导出任务是临时凭据，停止时清理任务与包私有字节。
     try {
       await exportPackageService.clear();
@@ -229,6 +284,47 @@ class LifecycleModule extends HostModule {
     } finally {
       _cleanupInFlight = null;
       _scheduleNextCleanup();
+    }
+  }
+
+  /// 启动备份调度：今天已过配置时刻则立即补跑一次（`runDaily` 同 UTC 日幂等），
+  /// 否则安排到下一个每日时刻；备份未配置时为空操作。
+  void _startBackupSchedule() {
+    final service = backupSnapshots;
+    if (!_running || service == null) return;
+    final now = clock.now();
+    final parts = service.config.scheduleTime.split(':');
+    final hour = int.parse(parts[0]);
+    final minute = int.parse(parts[1]);
+    final today = now.isUtc
+        ? DateTime.utc(now.year, now.month, now.day, hour, minute)
+        : DateTime(now.year, now.month, now.day, hour, minute);
+    if (now.isAfter(today)) {
+      _backupInFlight = _runScheduledBackup();
+      return;
+    }
+    _scheduleNextBackup();
+  }
+
+  void _scheduleNextBackup() {
+    final service = backupSnapshots;
+    if (!_running || service == null) return;
+    final now = clock.now();
+    final delay = service.config.nextScheduledRun(now).difference(now);
+    _backupTimer = Timer(delay, () {
+      _backupTimer = null;
+      _backupInFlight = _runScheduledBackup();
+    });
+  }
+
+  Future<void> _runScheduledBackup() async {
+    try {
+      await backupSnapshots?.runDaily();
+    } catch (_) {
+      // 单次备份失败不终止调度；真实失败原因已写台账/报告。
+    } finally {
+      _backupInFlight = null;
+      _scheduleNextBackup();
     }
   }
 
@@ -656,5 +752,203 @@ class LifecycleModule extends HostModule {
       } catch (_) {}
     }
     return HostResponse.fromResult(result, (receipt) => receipt.toJson());
+  }
+
+  // --- R3/E2：备份/轮转/演练与离开作业 ----------------------------------------
+
+  HostResponse _backupUnavailable(String what) => HostResponse.failure(
+    Failure(FailureCode.unavailable, '$what unavailable'),
+  );
+
+  Future<HostResponse> _backupSnapshotRun(HostRequest request) async {
+    final service = backupSnapshots;
+    if (service == null) return _backupUnavailable('backup snapshots');
+    if (request.query.isNotEmpty || request.body != null) {
+      return HostResponse.failure(
+        const Failure(
+          FailureCode.invalidArgument,
+          'Invalid backup snapshot request',
+        ),
+      );
+    }
+    try {
+      final report = await service.runDaily();
+      return HostResponse.ok(report.toJson());
+    } catch (_) {
+      return HostResponse.failure(
+        const Failure(FailureCode.internal, 'backup snapshot failed'),
+      );
+    }
+  }
+
+  Future<HostResponse> _backupRotate(HostRequest request) async {
+    final service = backupRotations;
+    if (service == null) return _backupUnavailable('backup rotation');
+    if (request.query.isNotEmpty || request.body != null) {
+      return HostResponse.failure(
+        const Failure(
+          FailureCode.invalidArgument,
+          'Invalid backup rotation request',
+        ),
+      );
+    }
+    try {
+      final report = await service.run();
+      return HostResponse.ok(report.toJson());
+    } catch (_) {
+      return HostResponse.failure(
+        const Failure(FailureCode.internal, 'backup rotation failed'),
+      );
+    }
+  }
+
+  Future<HostResponse> _backupDrillRun(HostRequest request) async {
+    final service = backupDrills;
+    if (service == null) return _backupUnavailable('backup drill');
+    if (request.query.isNotEmpty || request.body != null) {
+      return HostResponse.failure(
+        const Failure(
+          FailureCode.invalidArgument,
+          'Invalid backup drill request',
+        ),
+      );
+    }
+    try {
+      final report = await service.runLatest();
+      if (report == null) {
+        return HostResponse.failure(
+          const Failure(FailureCode.notFound, 'no verified backup snapshot'),
+        );
+      }
+      return HostResponse.ok(report.toJson());
+    } catch (_) {
+      return HostResponse.failure(
+        const Failure(FailureCode.internal, 'backup drill failed'),
+      );
+    }
+  }
+
+  Future<HostResponse> _backupStatus(HostRequest request) async {
+    final service = backupSnapshots;
+    if (service == null) {
+      return HostResponse.ok(const {'enabled': false});
+    }
+    try {
+      final snapshots = await service.listSnapshots(limit: 100);
+      final latestVerified = await service.latestVerified();
+      Map<String, Object?>? summary(BackupSnapshot snapshot) => {
+        'id': snapshot.id,
+        'createdAt': backupIso(snapshot.createdAt),
+        'state': snapshot.state.name,
+        'failureReason': snapshot.failureReason,
+        'evidenceSeq': snapshot.evidenceSeq,
+        'remoteVerified': snapshot.remoteVerified,
+      };
+      return HostResponse.ok({
+        'enabled': true,
+        'retentionDays': service.config.retentionDays,
+        'snapshotCount': snapshots.length,
+        'latest': snapshots.isEmpty ? null : summary(snapshots.first),
+        'latestVerified': latestVerified == null
+            ? null
+            : summary(latestVerified),
+      });
+    } catch (_) {
+      return HostResponse.failure(
+        const Failure(FailureCode.internal, 'backup status unavailable'),
+      );
+    }
+  }
+
+  Future<HostResponse> _departureJob(HostRequest request) async {
+    final accountId = request.principal!.accountId;
+    if (request.query.isNotEmpty || request.body != null) {
+      return HostResponse.failure(
+        const Failure(
+          FailureCode.invalidArgument,
+          'Invalid departure job request',
+        ),
+      );
+    }
+    return _departureJobFor(accountId);
+  }
+
+  Future<HostResponse> _adminDepartureJob(HostRequest request) async {
+    final accountId = request.pathParams['accountId'] ?? '';
+    if (accountId.trim().isEmpty ||
+        request.query.isNotEmpty ||
+        request.body != null) {
+      return HostResponse.failure(
+        const Failure(
+          FailureCode.invalidArgument,
+          'Invalid departure job request',
+        ),
+      );
+    }
+    return _departureJobFor(accountId);
+  }
+
+  Future<HostResponse> _departureJobFor(String accountId) async {
+    try {
+      final status = await departure.jobStatus(accountId);
+      if (status == null) {
+        // 只读状态查询：没有离开作业同样是可核对的结论（运维巡检/回归扫描
+        // 需要稳定的 200 语义），不返回任何用户内容。
+        return HostResponse.ok({
+          'accountId': accountId,
+          'state': 'none',
+          'receipt': null,
+        });
+      }
+      return HostResponse.ok(status.toJson());
+    } catch (_) {
+      return HostResponse.failure(
+        const Failure(FailureCode.internal, 'departure job unavailable'),
+      );
+    }
+  }
+
+  Future<HostResponse> _departureResume(HostRequest request) async {
+    final accountId = request.principal!.accountId;
+    if (request.query.isNotEmpty || request.body != null) {
+      return HostResponse.failure(
+        const Failure(
+          FailureCode.invalidArgument,
+          'Invalid departure resume request',
+        ),
+      );
+    }
+    return _departureResumeFor(accountId);
+  }
+
+  Future<HostResponse> _adminDepartureResume(HostRequest request) async {
+    final accountId = request.pathParams['accountId'] ?? '';
+    if (accountId.trim().isEmpty ||
+        request.query.isNotEmpty ||
+        request.body != null) {
+      return HostResponse.failure(
+        const Failure(
+          FailureCode.invalidArgument,
+          'Invalid departure resume request',
+        ),
+      );
+    }
+    return _departureResumeFor(accountId);
+  }
+
+  Future<HostResponse> _departureResumeFor(String accountId) async {
+    try {
+      final result = await departure.resumeDeparture(accountId);
+      if (result.isOk) {
+        try {
+          await quota.reconcile(ownerAccountId: accountId);
+        } catch (_) {}
+      }
+      return HostResponse.fromResult(result, (receipt) => receipt.toJson());
+    } catch (_) {
+      return HostResponse.failure(
+        const Failure(FailureCode.internal, 'departure resume failed'),
+      );
+    }
   }
 }

@@ -46,12 +46,10 @@ final class DrillResult {
   final List<String> memberPaths;
 }
 
-/// Unpacks the package into [DrillRequest.workDir] and probes the restored DB.
-///
-/// The work directory is intentionally preserved for human inspection. The raw
-/// `kek.bin` member is kept in memory only and is never written there.
-Future<DrillResult> drillHostPackage(DrillRequest request) async {
-  final workDir = Directory(request.workDir).absolute;
+/// 隔离工作目录守卫（R3/E2 复用）：必须不存在或为空目录、不是符号链接/文件；
+/// 创建后尽量设 0700。返回绝对路径。`drillHostPackage` 与恢复演练 CLI 共用。
+Future<String> prepareIsolatedWorkDir(String workDirPath) async {
+  final workDir = Directory(workDirPath).absolute;
   final type = await FileSystemEntity.type(workDir.path, followLinks: false);
   if (type == FileSystemEntityType.link) {
     throw const MigrationException.usage(
@@ -73,6 +71,15 @@ Future<DrillResult> drillHostPackage(DrillRequest request) async {
     await workDir.create(recursive: true);
   }
   applyPosixMode(workDir.path, posixMode0700);
+  return workDir.path;
+}
+
+/// Unpacks the package into [DrillRequest.workDir] and probes the restored DB.
+///
+/// The work directory is intentionally preserved for human inspection. The raw
+/// `kek.bin` member is kept in memory only and is never written there.
+Future<DrillResult> drillHostPackage(DrillRequest request) async {
+  final workDir = Directory(await prepareIsolatedWorkDir(request.workDir));
 
   final packageSha256 = await sha256FileHex(request.packagePath);
   final reader = await PackageReader.open(

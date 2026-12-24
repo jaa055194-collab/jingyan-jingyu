@@ -7,6 +7,7 @@ library;
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
+import 'src/accounts/accounts_store.dart';
 import 'src/accounts/db_authenticator.dart';
 import 'src/accounts/password_hasher.dart';
 import 'src/agent/agent_event_bus.dart';
@@ -35,7 +36,9 @@ import 'src/composition/document_delivery_module.dart';
 import 'src/composition/document_delivery_service.dart';
 import 'src/composition/owner_history_context_adapter.dart';
 import 'src/composition/platform_modules.dart';
+import 'src/composition/restore_read_only_module.dart';
 import 'src/composition/voice_modules.dart';
+import 'src/lifecycle/restore_data_dir_guard.dart';
 import 'src/push/push_gateway.dart';
 
 import 'src/storage/image_vision_ports.dart';
@@ -188,6 +191,7 @@ List<HostModule> defaultModules(
   PushGatewayRegistry? pushGateways,
   Duration? pushExecutorInterval,
   PasswordHasher? passwordHasher,
+  Map<String, String> environment = const <String, String>{},
 }) {
   final vendor = prepareVoice(voiceVendor);
 
@@ -398,6 +402,7 @@ List<HostModule> defaultModules(
     storage: platform.storage,
     clock: clock,
     dataDir: config.dataDir,
+    environment: environment,
     messages: conversation.messages,
     conversations: conversation.conversations,
     direct: conversation.direct,
@@ -498,6 +503,25 @@ Future<Host> buildHost({
   Map<String, String> environment = const <String, String>{},
   void Function(String reason)? onVoiceConfigWarning,
 }) async {
+  // R3/E2：恢复目录守卫。带恢复标记但尚未通过最终验证的数据目录绝不打开数据库、
+  // 不启动调度/代理认领/投递等写入模块；只以只读状态模块提供 pending_verification。
+  final restoreState = RestoreDataDirGuard.inspect(config.dataDir);
+  if (!restoreState.writable) {
+    final registry = Registry();
+    registry.register(RestoreReadOnlyModule(restoreState));
+    await registry.boot();
+    final auth = AccountsDomain(
+      store: InMemoryAccountsStore(),
+      clock: clock,
+      hasher: PasswordHasher(),
+    );
+    final pipeline = Pipeline(
+      router: registry.router,
+      authenticate: (_) async => null,
+      onError: (error, stack, _) => onError?.call(error, stack),
+    );
+    return Host._(registry, pipeline, auth);
+  }
   final registry = Registry();
   // Late-bound publisher: composers run before the stream hub exists, while the
   // hub is created after registry.boot(). The slot is a no-op until then.
@@ -517,6 +541,7 @@ Future<Host> buildHost({
         voiceVendor: voiceVendor,
         eventPublisher: publisherSlot,
         agentMcpAllowlist: await config.loadAgentMcpAllowlist(),
+        environment: environment,
       );
   for (final module in list) {
     registry.register(module);

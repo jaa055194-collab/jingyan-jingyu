@@ -47,6 +47,19 @@ Future<Uint8List> readKekFile(String path) async {
   return kek;
 }
 
+/// Lowers an existing KEK file to `0600` on POSIX so [readKekFile] accepts it.
+///
+/// A KEK restored from a backup archive is written by ordinary file copy, which
+/// inherits the umask default (`0644` on Linux) and would otherwise be rejected
+/// by the fail-closed owner-only permission check. No-op on Windows, where
+/// DPAPI protects the blob instead of file permissions and libc is never loaded.
+Future<void> secureRestoredKekFile(String path) async {
+  if (Platform.isWindows) return;
+  final absolute = File(path).absolute.path;
+  await _requireRegularFile(absolute);
+  _posixFileMode.setMode(absolute, 0x180); // 0600
+}
+
 /// Writes the platform-protected KEK file atomically.
 ///
 /// Windows: DPAPI blob. POSIX: raw 32-byte KEK in a `0600` file inside a
