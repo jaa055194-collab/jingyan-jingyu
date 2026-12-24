@@ -2046,6 +2046,199 @@ void main() {
   });
 
   // ---------------------------------------------------------------------------
+  // GPT 17:08 汇总裁决补充：群受众、撤权后重放、旧 P2 内容不复活候选
+  // ---------------------------------------------------------------------------
+
+  test('GPT 收口点1·群受众：只有群会话没有私聊授权 → 零事件、零候选、重放为零', () async {
+    buildServices(projection: 'shadow');
+    // 另一实例：主人与 AI 只有群会话，没有 owner↔AI 直连私聊授权。
+    final joinedAt = clock.now().toUtc().millisecondsSinceEpoch;
+    await db.execute(
+      'INSERT INTO social_conversations '
+      '(id, owner_account_id, name, history_visibility, created_at) '
+      'VALUES (?, ?, ?, ?, ?)',
+      ['group-audience', _otherOwner, '群聊', 'joined', joinedAt],
+    );
+    for (final account in [_otherOwner, _otherAiAccount]) {
+      await db.execute(
+        'INSERT INTO social_members '
+        '(conversation_id, account_id, joined_at, first_visible_seq) '
+        'VALUES (?, ?, ?, 1)',
+        ['group-audience', account, joinedAt],
+      );
+    }
+    final created = await commitments.createConfirmed(
+      ownerAccountId: _otherOwner,
+      aiAccountId: _otherAiAccount,
+      title: '群里提到的约定',
+      startsAt: '2026-01-01T10:00:00.000Z',
+      endsAt: '2026-01-01T12:00:00.000Z',
+      utcOffsetMinutes: 0,
+    );
+    expect(created.isOk, isTrue, reason: '业务侧仍按各自权限创建约定');
+    expect(
+      (await db.query(
+        'SELECT COUNT(*) AS c FROM organism_events '
+        'WHERE owner_id=? AND ai_profile_id=?',
+        [_otherOwner, _otherProfile],
+      )).single['c'],
+      0,
+      reason: '群受众不作为 owner 私聊数据采集',
+    );
+    expect(
+      await organism.syncCommitmentEvents(
+        ownerId: _otherOwner,
+        aiProfileId: _otherProfile,
+      ),
+      0,
+      reason: '群受众零回填',
+    );
+    expect(
+      await organism.candidates(
+        ownerId: _otherOwner,
+        aiProfileId: _otherProfile,
+        now: clock.now().toUtc(),
+      ),
+      isEmpty,
+      reason: '群受众零候选',
+    );
+  });
+
+  test('GPT 收口点1·撤权后重放：重启后账本不产生新候选与追问', () async {
+    buildServices(projection: 'pilot:$_owner:$_profile');
+    final root = await createConfirmed(
+      title: '撤权前的约定',
+      startsAt: '2026-01-01T10:00:00.000Z',
+      endsAt: '2026-01-01T12:00:00.000Z',
+    );
+    final revoked = await OwnerAiDirectConsent(
+      database: db,
+      clock: clock,
+    ).revoke(
+      ownerId: _owner,
+      aiProfileId: _profile,
+      expectedRevision: grantRevision,
+    );
+    expect(revoked.isOk, isTrue);
+    final before =
+        (await db.query(
+              'SELECT COUNT(*) AS c FROM organism_events WHERE stable_source_id=?',
+              [root],
+            )).single['c']
+            as int;
+    // 重启（同一数据库重建服务）并重放：候选为空、账本不增长、追问为 0。
+    buildServices(projection: 'pilot:$_owner:$_profile');
+    expect(await candidates(), isEmpty);
+    expect(
+      await organism.syncCommitmentEvents(
+        ownerId: _owner,
+        aiProfileId: _profile,
+      ),
+      0,
+    );
+    expect(
+      (await db.query(
+        'SELECT COUNT(*) AS c FROM organism_events WHERE stable_source_id=?',
+        [root],
+      )).single['c'],
+      before,
+      reason: '撤权后重放不再新增事件',
+    );
+    expect(await followupCount(root), 0);
+    expect(modelCalls, isEmpty, reason: '撤权后重放不再调用模型');
+  });
+
+  test('旧 P2 内容不能让已取消/已改期/已撤权的约定重新进入追问', () async {
+    // 初始化人格卡，并用 AI actor 只写 P2 的旧内容（提及两条约定）。
+    final ownerPersona = SqlitePersonaService.forOwner(
+      ownerId: _owner,
+      actorAccountId: _owner,
+      database: db,
+      cipher: cipher,
+      clock: clock,
+    );
+    final initialized = await ownerPersona.initialize(
+      ai,
+      initial: PersonaLayers(
+        p0: const {'名字': '鲸言'},
+        p1: const {'口吻': '简短自然'},
+        p2: const {'当前心情': '平静'},
+      ),
+    );
+    expect(initialized.isOk, isTrue, reason: '${initialized.failureOrNull}');
+    final cancelled = await createConfirmed(
+      title: '会被取消的约定',
+      startsAt: '2026-01-01T10:00:00.000Z',
+      endsAt: '2026-01-01T12:00:00.000Z',
+    );
+    final moved = await createConfirmed(
+      title: '会被改期的约定',
+      startsAt: '2026-01-02T10:00:00.000Z',
+      endsAt: '2026-01-02T12:00:00.000Z',
+    );
+    final aiPersona = SqlitePersonaService.forOwner(
+      ownerId: _owner,
+      actorAccountId: _aiAccount,
+      database: db,
+      cipher: cipher,
+      clock: clock,
+    );
+    final card = (await aiPersona.current(ai)).value;
+    final iterated = await aiPersona.selfIterate(
+      ai,
+      PersonaDiff(p2: {'近期关注话题': '会被取消的约定；会被改期的约定'}),
+      expectedVersion: card.version,
+      reason: '生活引擎心跳',
+      evidenceIds: const ['activity-p2-fixture'],
+    );
+    expect(iterated.isOk, isTrue, reason: '${iterated.failureOrNull}');
+    // 取消 A、改期 B（新代次）。
+    await commitments.transition(
+      ownerAccountId: _owner,
+      aiAccountId: _aiAccount,
+      commitmentId: cancelled,
+      status: 'cancelled',
+    );
+    final rescheduled = await commitments.reschedule(
+      ownerAccountId: _owner,
+      aiAccountId: _aiAccount,
+      commitmentId: moved,
+      startsAt: '2026-01-01T10:00:00.000Z',
+      endsAt: '2026-01-01T12:00:00.000Z',
+      utcOffsetMinutes: 0,
+      expectedRevision: 1,
+      commandId: 'cmd-p2-nonrevive',
+    );
+    expect(rescheduled.isOk, isTrue, reason: '${rescheduled.failureOrNull}');
+    final cands = await candidates();
+    expect(
+      cands.map((candidate) => candidate['rootCommitmentId']),
+      isNot(contains(cancelled)),
+      reason: 'P2 旧内容不复活已取消约定',
+    );
+    expect(cands.single['rootCommitmentId'], moved);
+    expect(
+      cands.single['ref'],
+      'commitment:$moved:g2',
+      reason: '改期后只以新代次进入候选，旧代 ref 不复活',
+    );
+    // 撤权：P2 旧内容同样不能让任何约定进入追问。
+    final revoked = await OwnerAiDirectConsent(
+      database: db,
+      clock: clock,
+    ).revoke(
+      ownerId: _owner,
+      aiProfileId: _profile,
+      expectedRevision: grantRevision,
+    );
+    expect(revoked.isOk, isTrue);
+    expect(await candidates(), isEmpty);
+    expect(await followupCount(cancelled), 0);
+    expect(await followupCount(moved), 0);
+    expect(modelCalls, isEmpty, reason: '没有因 P2 旧内容产生追问生成');
+  });
+
+  // ---------------------------------------------------------------------------
   // GPT 收口点 4 要求的 CI 交叉回归：P2 同步 + 重启 + 重放
   // ---------------------------------------------------------------------------
 
