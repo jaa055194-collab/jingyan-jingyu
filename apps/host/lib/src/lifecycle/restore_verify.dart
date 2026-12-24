@@ -205,7 +205,8 @@ final class RestoreVerifyService implements BackupVerifyPort {
         updatedAt: backupIso(_now()),
       );
       // workdir 步骤在目录创建后才写日志；其余步骤开始时目录已存在。
-      if (step != restoreStepWorkdir || await Directory(current.workDir).exists()) {
+      if (step != restoreStepWorkdir ||
+          await Directory(current.workDir).exists()) {
         await RestoreJobStore.write(current.workDir, current);
       }
       try {
@@ -469,10 +470,21 @@ final class RestoreVerifyService implements BackupVerifyPort {
     }
     try {
       for (final name in requiredMembers) {
-        final source = File('${extracted.path}$sep${name.replaceAll('/', sep)}');
+        final source = File(
+          '${extracted.path}$sep${name.replaceAll('/', sep)}',
+        );
         final target = File('$workDir$sep$name');
         await target.parent.create(recursive: true);
         await source.copy(target.path);
+      }
+      // 恢复出的 KEK 经普通文件复制落盘会带上 umask 默认权限（Linux 常为 0644），
+      // 而 POSIX 上 readKekFile 以 0600-or-stricter 为 fail-closed 边界；这里把
+      // 恢复目录里的 KEK 降到 0600，使后续完整性/解包步骤能读取真实密钥。
+      try {
+        await secureRestoredKekFile('$workDir$sep$backupKeyMember');
+      } catch (_) {
+        await _deleteQuietly(tarFile);
+        throw const _StepFailure('kek_invalid');
       }
     } on FileSystemException {
       await _deleteQuietly(tarFile);
@@ -680,16 +692,16 @@ final class RestoreVerifyService implements BackupVerifyPort {
     for (final root in const ['media', 'vrm']) {
       final rootDir = Directory('$extractedDir$sep$root');
       if (!await rootDir.exists()) continue;
-      await for (final entity in rootDir.list(recursive: true, followLinks: false)) {
+      await for (final entity in rootDir.list(
+        recursive: true,
+        followLinks: false,
+      )) {
         if (entity is! File) continue;
         final relative = entity.path
             .substring(extractedDir.length + 1)
             .replaceAll(sep, '/');
         if (!expectedMembers.contains(relative)) {
-          throw _StepFailure(
-            'archive_unexpected_member',
-            detail: relative,
-          );
+          throw _StepFailure('archive_unexpected_member', detail: relative);
         }
       }
     }
@@ -707,8 +719,10 @@ final class RestoreVerifyService implements BackupVerifyPort {
         }
         mediaMissing.add('${row.kind}:${row.id}');
         // manifest 记录缺失：确保最终目录里没有旧残留。
-        final stray = File('$workDir$sep${row.storageRoot}'
-            '$sep${row.relPath.replaceAll('/', sep)}');
+        final stray = File(
+          '$workDir$sep${row.storageRoot}'
+          '$sep${row.relPath.replaceAll('/', sep)}',
+        );
         if (await stray.exists()) await _deleteQuietly(stray);
         continue;
       }
@@ -727,7 +741,9 @@ final class RestoreVerifyService implements BackupVerifyPort {
           detail: '${row.kind} ${row.id} index differs from manifest',
         );
       }
-      final source = File('$extractedDir$sep${entry.member.replaceAll('/', sep)}');
+      final source = File(
+        '$extractedDir$sep${entry.member.replaceAll('/', sep)}',
+      );
       if (!await source.exists()) {
         throw _StepFailure(
           'media_member_missing',
@@ -751,7 +767,8 @@ final class RestoreVerifyService implements BackupVerifyPort {
       if (!_isSafeRelative(entry.storagePath)) {
         throw const _StepFailure('media_path_unsafe');
       }
-      final target = '$workDir$sep${row.storageRoot}$sep'
+      final target =
+          '$workDir$sep${row.storageRoot}$sep'
           '${entry.storagePath.replaceAll('/', sep)}';
       placements.add((source: source.path, target: target));
     }
@@ -817,7 +834,8 @@ final class RestoreVerifyService implements BackupVerifyPort {
       throw _PendingVerification(verification);
     }
     return _StepResult(
-      detail: 'head_seq=${verification.headSeq} base_seq=${verification.baseSeq} '
+      detail:
+          'head_seq=${verification.headSeq} base_seq=${verification.baseSeq} '
           'entries=${verification.entryCount}',
       evidenceHeadSeq: verification.headSeq,
     );
@@ -853,10 +871,7 @@ final class RestoreVerifyService implements BackupVerifyPort {
     } on RestoreReplayFailure catch (error) {
       throw _StepFailure(error.reason, detail: error.detail);
     } catch (error) {
-      throw _StepFailure(
-        'replay_failed',
-        detail: error.runtimeType.toString(),
-      );
+      throw _StepFailure('replay_failed', detail: error.runtimeType.toString());
     }
   }
 
@@ -953,10 +968,7 @@ final class RestoreVerifyService implements BackupVerifyPort {
     );
     void check(bool condition, String code, [String? detail]) {
       if (!condition) {
-        throw _StepFailure(
-          'post_replay_$code',
-          detail: detail,
-        );
+        throw _StepFailure('post_replay_$code', detail: detail);
       }
     }
 
@@ -1044,11 +1056,7 @@ final class RestoreVerifyService implements BackupVerifyPort {
               final rows = db.select(
                 'SELECT sequence FROM owner_delete_watermarks '
                 'WHERE owner_id = ? AND scope_key = ? AND kind = ?',
-                [
-                  payload['owner_id'],
-                  payload['scope_key'],
-                  payload['kind'],
-                ],
+                [payload['owner_id'], payload['scope_key'], payload['kind']],
               );
               check(
                 rows.isNotEmpty &&
@@ -1072,10 +1080,9 @@ final class RestoreVerifyService implements BackupVerifyPort {
       for (final entry in departures.entries) {
         final accountId = entry.key;
         if (has('account')) {
-          final rows = db.select(
-            'SELECT disabled FROM account WHERE id = ?',
-            [accountId],
-          );
+          final rows = db.select('SELECT disabled FROM account WHERE id = ?', [
+            accountId,
+          ]);
           if (rows.isNotEmpty) {
             check(
               (rows.single['disabled']! as num).toInt() == 1,
@@ -1086,10 +1093,9 @@ final class RestoreVerifyService implements BackupVerifyPort {
         }
         if (has('device')) {
           check(
-            count(
-                  'SELECT COUNT(*) FROM device WHERE account_id = ?',
-                  [accountId],
-                ) ==
+            count('SELECT COUNT(*) FROM device WHERE account_id = ?', [
+                  accountId,
+                ]) ==
                 0,
             'departed_device_remains',
             'account=$accountId',
@@ -1109,10 +1115,9 @@ final class RestoreVerifyService implements BackupVerifyPort {
         }
         if (has('vrm_assets')) {
           check(
-            count(
-                  'SELECT COUNT(*) FROM vrm_assets WHERE owner_id = ?',
-                  [accountId],
-                ) ==
+            count('SELECT COUNT(*) FROM vrm_assets WHERE owner_id = ?', [
+                  accountId,
+                ]) ==
                 0,
             'departed_model_remains',
             'account=$accountId',
@@ -1120,7 +1125,9 @@ final class RestoreVerifyService implements BackupVerifyPort {
         }
         if (has('departure_ledger')) {
           final columns = {
-            for (final row in db.select('PRAGMA table_info("departure_ledger")'))
+            for (final row in db.select(
+              'PRAGMA table_info("departure_ledger")',
+            ))
               row['name']! as String,
           };
           if (columns.contains('departed_at')) {
@@ -1135,10 +1142,9 @@ final class RestoreVerifyService implements BackupVerifyPort {
             );
           } else {
             check(
-              exists(
-                'SELECT 1 FROM departure_ledger WHERE account_id = ?',
-                [accountId],
-              ),
+              exists('SELECT 1 FROM departure_ledger WHERE account_id = ?', [
+                accountId,
+              ]),
               'departure_ledger_missing',
               'account=$accountId',
             );
@@ -1187,10 +1193,9 @@ final class RestoreVerifyService implements BackupVerifyPort {
             }
             if (has('refresh_token')) {
               check(
-                !exists(
-                  'SELECT 1 FROM refresh_token WHERE device_id = ?',
-                  [deviceId],
-                ),
+                !exists('SELECT 1 FROM refresh_token WHERE device_id = ?', [
+                  deviceId,
+                ]),
                 'refresh_token_resurrected',
                 'device=$deviceId',
               );
@@ -1200,10 +1205,9 @@ final class RestoreVerifyService implements BackupVerifyPort {
             final deviceId = payload['device_id'] as String;
             if (has('refresh_token')) {
               check(
-                !exists(
-                  'SELECT 1 FROM refresh_token WHERE device_id = ?',
-                  [deviceId],
-                ),
+                !exists('SELECT 1 FROM refresh_token WHERE device_id = ?', [
+                  deviceId,
+                ]),
                 'refresh_token_resurrected',
                 'device=$deviceId',
               );
@@ -1224,7 +1228,8 @@ final class RestoreVerifyService implements BackupVerifyPort {
                       [slotId],
                     )
                   : const <sqlite3.Row>[];
-              final tombstone = has('delivery_tombstones') &&
+              final tombstone =
+                  has('delivery_tombstones') &&
                   exists(
                     "SELECT 1 FROM delivery_tombstones WHERE kind = 'proactive_slot' "
                     'AND key IN (?, ?)',
@@ -1270,13 +1275,15 @@ final class RestoreVerifyService implements BackupVerifyPort {
               }
             } else if (payload['kind'] == EvidenceKind.receiptAgentWriteback) {
               final key = payload['operation_key'] as String;
-              final receiptExists = has('agent_writeback_receipts') &&
+              final receiptExists =
+                  has('agent_writeback_receipts') &&
                   exists(
                     'SELECT 1 FROM agent_writeback_receipts '
                     'WHERE operation_key = ?',
                     [key],
                   );
-              final tombstone = has('delivery_tombstones') &&
+              final tombstone =
+                  has('delivery_tombstones') &&
                   exists(
                     "SELECT 1 FROM delivery_tombstones "
                     "WHERE kind = 'agent_writeback' AND key = ?",
@@ -1514,8 +1521,10 @@ Future<void> _deleteQuietly(File file) async {
 String _randomSuffix() {
   final random = Random.secure();
   const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
-  return List.generate(8, (_) => alphabet[random.nextInt(alphabet.length)])
-      .join();
+  return List.generate(
+    8,
+    (_) => alphabet[random.nextInt(alphabet.length)],
+  ).join();
 }
 
 final class _MediaIndexRow {

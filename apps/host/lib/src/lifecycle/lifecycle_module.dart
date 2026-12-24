@@ -892,9 +892,13 @@ class LifecycleModule extends HostModule {
     try {
       final status = await departure.jobStatus(accountId);
       if (status == null) {
-        return HostResponse.failure(
-          const Failure(FailureCode.notFound, 'no departure job'),
-        );
+        // 只读状态查询：没有离开作业同样是可核对的结论（运维巡检/回归扫描
+        // 需要稳定的 200 语义），不返回任何用户内容。
+        return HostResponse.ok({
+          'accountId': accountId,
+          'state': 'none',
+          'receipt': null,
+        });
       }
       return HostResponse.ok(status.toJson());
     } catch (_) {

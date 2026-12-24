@@ -278,7 +278,10 @@ void main() {
         Routes.lifecycleAdminDepartureJob.replaceAll('{accountId}', 'nobody'),
         token: 'admin',
       );
-      expect(missing.status, 404);
+      // 只读状态查询：无作业返回 200 `state:'none'`（可核对的稳定语义，无内容）。
+      expect(missing.status, 200);
+      expect((missing.json as Map)['state'], 'none');
+      expect((missing.json as Map)['receipt'], isNull);
 
       final forbidden = await get(
         Routes.lifecycleAdminDepartureJob.replaceAll(

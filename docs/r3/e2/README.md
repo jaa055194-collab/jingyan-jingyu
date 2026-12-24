@@ -70,7 +70,7 @@
 
 - 备份/迁移/清单/tar/age/远端 7 文件：**84 passed / 1 skipped / 0 failed**（skip = 真实 `age` opt-in，显式标 UNVERIFIED）。
 - 恢复/证据/重放/阻断 `e2_restore_*` 4 文件：**19 passed / 0 failed**，含 T0–T3 阻断故事 **5/5**（T3 覆盖 7 个崩溃边界）。
-- 离开作业 + T1：**20 passed / 0 failed**；T1 独立复跑 1/1。
+- 离开作业 + T1：**20 passed / 0 failed**（T1 1 项含在内）。
 - E2 路由（7）、只读恢复宿主守卫（2）、启动补跑调度（1）：**10 passed / 0 failed**。
 - E2 集成 + 受影响既有生命周期/迁移/装配套件：**46 passed / 0 failed**；迁移/装配回归 **19 passed / 0 failed**。
 - `dart analyze --fatal-infos` 全部新增/改动文件：**No issues found**。

@@ -40,7 +40,7 @@
 | 启动补跑每日快照（`e2_backup_schedule_test`） | **1 passed / 0 failed**（修正了测试对 `created` 中间态的竞态等待；断言最终 `verified` 且同日幂等） |
 | E2 集成 + 受影响既有套件（`e2_backup_routes`、`e2_restore_guard_host`、`e1_import_package_migration`、`default_assembly_order`、`lifecycle_routes`、`lifecycle_module`、`lifecycle_departure_delete`） | **46 passed / 0 failed**（exit 0） |
 | 迁移/装配/回归（`commitment_reschedule`、`host_models_assembly`、`b1_durable_task`） | **19 passed / 0 failed** |
-| T1 离开故事独立复跑（`e2_departure_t1_test`） | **1 passed / 0 failed** |
+| T1 离开故事（`e2_departure_t1_test`） | **1 passed / 0 failed**（含在上方离开 20 项内） |
 
 - `dart analyze --fatal-infos`：新增/改动 lib/test 文件与集成测试 **No issues found**。
 - 架构导入门禁：`0 new cross-module edges`（baseline 106, current 104）。
