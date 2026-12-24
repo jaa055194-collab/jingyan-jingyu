@@ -3,9 +3,14 @@ import 'dart:convert';
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../ai/context/completion_terminal.dart';
 import '../security/guarded_http.dart';
 import '../security/process_http.dart';
 import 'binding_params.dart';
+
+// 终止判定与适配器共同构成"可发布性"契约；调用方既可经本文件也可直接引用
+// 共享路径 `ai/context/completion_terminal.dart`。
+export '../ai/context/completion_terminal.dart';
 
 /// Trusted injection boundary with exactly the guarded transport request shape.
 /// Production callers should use [OpenAiCompatibleChatAdapter] with a transport.
@@ -55,9 +60,17 @@ final class ChatCompletion extends MeteredChatResponse {
     required super.inputTokens,
     required super.outputTokens,
     required super.totalTokens,
+    this.finishReason = finishReasonStop,
   });
 
   final String text;
+
+  /// Normalized provider terminal proof for this answer. Every adapter path
+  /// sets it explicitly from the provider's `finish_reason`; the default only
+  /// keeps deterministic test doubles meaningful. HTTP 200, a closed stream or
+  /// partial text is never proof by itself: a missing or unrecognized terminal
+  /// is [finishReasonUnknown], which the publish gate rejects.
+  final String finishReason;
 }
 
 /// A blank assistant string conveys usage only and cannot be published.
@@ -263,6 +276,9 @@ final class OpenAiCompatibleChatAdapter {
         inputTokens: input,
         outputTokens: output,
         totalTokens: total,
+        // Explicit and normalized: a missing or malformed terminal is unknown,
+        // never an implicit stop. Only the publish gate may accept it.
+        finishReason: normalizeFinishReason(choice['finish_reason']),
       ),
     );
   }
@@ -653,7 +669,9 @@ final class _StreamInvalid implements Exception {
 /// the final usage chunk, then applies exactly the buffered validation rules:
 /// blank text with tool calls or a tool finish reason is unavailable, blank
 /// text otherwise conveys usage only, and missing or malformed usage never
-/// becomes an answer.
+/// becomes an answer. The normalized terminal is carried on the completion so
+/// the publish gate can reject a missing/unknown or incomplete answer; a
+/// stream close or `[DONE]` alone is never terminal proof.
 final class _SseReader {
   _SseReader({required void Function(String delta) onDelta})
     : _onDelta = onDelta;
@@ -810,6 +828,9 @@ final class _SseReader {
         inputTokens: input,
         outputTokens: output,
         totalTokens: total,
+        // A stream that closes with text and usage but no explicit terminal
+        // proof stays unknown; neither [DONE] nor the socket close completes it.
+        finishReason: normalizeFinishReason(_finishReason),
       ),
     );
   }

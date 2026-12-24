@@ -657,7 +657,11 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           required String baseUrl,
         }) async =>
             ai.value == grant.aiProfileId &&
-            requestId == claim!.requestId &&
+            // The one shorter regeneration is a second metered attempt of the
+            // same logical reply, so its attempt id must also pass the live
+            // authorization fence at handoff. Everything else is unchanged.
+            (requestId == claim!.requestId ||
+                requestId == _retryRequestId(claim!.requestId)) &&
             (use == null || use.matchesRecipient(providerId, model, baseUrl)) &&
             (notes == null ||
                 notes.matchesRecipient(providerId, model, baseUrl)) &&
@@ -776,25 +780,41 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
                     ChatTurn(role: 'assistant', content: pair.assistant),
                   ],
               ];
+        // The last dispatched request shape, so the one shorter regeneration
+        // reuses exactly the prompt/input/binding that produced the truncated
+        // answer instead of silently changing what was asked.
+        var sentSystem = effectiveSystem;
+        var sentSlip = predictionSlip;
+        var sentPersona = includeStoredPersona;
+        List<ChatTurn>? sentHistory = historyTurns;
         Future<Result<ChatCompletion>> dispatch(
           String systemText,
           String? slip,
           bool includePersona, {
           List<ChatTurn>? withHistory,
+          String? requestId,
+          int? maxTokensOverride,
+          bool buffered = false,
         }) {
           final port = chat!;
+          final attemptRequestId = requestId ?? claim!.requestId;
+          final attemptMaxTokens = maxTokensOverride ?? maxTokens;
+          sentSystem = systemText;
+          sentSlip = slip;
+          sentPersona = includePersona;
+          sentHistory = withHistory;
           if (withHistory != null) historySent = true;
-          if (publisher == null) {
+          if (buffered || publisher == null) {
             return port.chat(
               ownerId: grant.ownerAccountId,
               ai: AiId.parse(grant.aiProfileId),
               conversationId: grant.conversationId,
-              requestId: claim!.requestId,
+              requestId: attemptRequestId,
               system: systemText,
               input: source.inputText,
               expectedProviderId: resolvedBinding.providerId,
               expectedModel: resolvedBinding.model,
-              maxTokens: maxTokens,
+              maxTokens: attemptMaxTokens,
               preferenceChoices: use?.choices,
               memoryNotes: notes?.notes,
               autoMemoryEntries: semantic?.entries ?? auto?.entries,
@@ -814,12 +834,12 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
             ownerId: grant.ownerAccountId,
             ai: AiId.parse(grant.aiProfileId),
             conversationId: grant.conversationId,
-            requestId: claim!.requestId,
+            requestId: attemptRequestId,
             system: systemText,
             input: source.inputText,
             expectedProviderId: resolvedBinding.providerId,
             expectedModel: resolvedBinding.model,
-            maxTokens: maxTokens,
+            maxTokens: attemptMaxTokens,
             preferenceChoices: use?.choices,
             memoryNotes: notes?.notes,
             autoMemoryEntries: semantic?.entries ?? auto?.entries,
@@ -884,7 +904,74 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
             );
             return;
           }
-          output = result.value.text;
+          // Publication requires terminal proof, not just a 200 response, a
+          // closed stream or some partial text. The adapter already normalized
+          // the provider finish reason; only an explicit `stop` is complete.
+          final completion = result.value;
+          final verdict = completionVerdict(completion.finishReason);
+          if (verdict == CompletionVerdict.publishable) {
+            output = completion.text;
+          } else if (verdict == CompletionVerdict.truncated) {
+            // One shorter regeneration is allowed only for an explicit length
+            // truncation with budget headroom. This direct-reply path performs
+            // no tools and no world actions before publishing, so no external
+            // operation is established or of unknown outcome here. Both calls
+            // are metered separately by the gateway under distinct request ids;
+            // the stable logical reply id stays claim.requestId and is only
+            // used for the final append. The retry is non-streaming, so it
+            // never emits new preview deltas.
+            final shorter = _shorterRetryMaxTokens(
+              maxTokens,
+              completion.outputTokens,
+            );
+            if (shorter != null) {
+              final retried = await dispatch(
+                sentSystem,
+                sentSlip,
+                sentPersona,
+                withHistory: sentHistory,
+                requestId: _retryRequestId(claim!.requestId),
+                maxTokensOverride: shorter,
+                buffered: true,
+              );
+              if (retried.isOk &&
+                  completionVerdict(retried.value.finishReason) ==
+                      CompletionVerdict.publishable) {
+                output = retried.value.text;
+              } else {
+                // The second generation failed, was still truncated, or was
+                // rejected. No message is appended and the partial preview is
+                // ended with a safe failure code for the client to clear.
+                endPreview(errorCode: FailureCode.modelUnavailable.name);
+                await _terminal(
+                  claim!,
+                  OwnerReplyAttemptStatus.failed,
+                  FailureCode.modelUnavailable,
+                );
+                return;
+              }
+            } else {
+              // No strictly shorter budget exists (the floor is 64 tokens), so
+              // the truncated answer cannot be regenerated and is not published.
+              endPreview(errorCode: FailureCode.modelUnavailable.name);
+              await _terminal(
+                claim!,
+                OwnerReplyAttemptStatus.failed,
+                FailureCode.modelUnavailable,
+              );
+              return;
+            }
+          } else {
+            // content_filter, tool/non-text output, a missing terminal and every
+            // unknown terminal are rejected: no message, no history, no retry.
+            endPreview(errorCode: FailureCode.modelUnavailable.name);
+            await _terminal(
+              claim!,
+              OwnerReplyAttemptStatus.failed,
+              FailureCode.modelUnavailable,
+            );
+            return;
+          }
           if (recallAllowedIds != null &&
               !_citationsWithin(output, recallAllowedIds)) {
             // The reply cites a source outside this turn's allowed set: the
@@ -1292,6 +1379,24 @@ bool _citationsWithin(String output, Set<String> allowed) {
   }
   return true;
 }
+
+/// The single shorter regeneration budget for an explicitly length-truncated
+/// answer. It never drops below 64 tokens and must stay strictly below the
+/// first request's limit; otherwise no retry is possible and the truncated
+/// answer is not published. A positive reported output count bounds the retry
+/// (a provider that produced fewer tokens than the limit gets exactly that
+/// much), while an unknown/zero count halves the original budget.
+int? _shorterRetryMaxTokens(int firstMaxTokens, int outputTokens) {
+  final candidate = outputTokens > 0
+      ? (outputTokens < firstMaxTokens ? outputTokens : firstMaxTokens)
+      : firstMaxTokens ~/ 2;
+  final bounded = candidate < 64 ? 64 : candidate;
+  return bounded < firstMaxTokens ? bounded : null;
+}
+
+/// Per-attempt request id of the one shorter regeneration. The logical reply
+/// id (the claim's request id, also the message clientMsgId) stays stable.
+String _retryRequestId(String requestId) => '${requestId}_2';
 
 /// Per-description byte budget. The vision service may return far more text
 /// than the chat facade accepts, so every description is cut on a code-point

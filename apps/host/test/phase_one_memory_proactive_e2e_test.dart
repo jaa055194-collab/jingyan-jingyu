@@ -683,7 +683,7 @@ Future<void> main(List<String> args) async {
   final text = system.contains('主动') ? 'proactive-model-reply' : 'b2-model-reply';
   final response = jsonEncode({
     'choices': [
-      {'message': {'role': 'assistant', 'content': text}},
+      {'message': {'role': 'assistant', 'content': text}, 'finish_reason': 'stop'},
     ],
     'usage': {'prompt_tokens': 11, 'completion_tokens': 4, 'total_tokens': 15},
   });

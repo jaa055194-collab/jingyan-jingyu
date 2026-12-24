@@ -1029,6 +1029,22 @@ WHERE owner_id=? AND ai_profile_id=? AND revision=? AND observed_through<?''',
         );
         return 0;
       }
+      // Terminal proof: only an explicit `stop` may become a visible proactive
+      // message. A length-truncated, content-filtered, tool/non-text or
+      // missing/unknown terminal is treated like unusable output: no message,
+      // no history, no notification and no proactive candidate.
+      if (completionVerdict(result.value.finishReason) !=
+          CompletionVerdict.publishable) {
+        await engine.finishAttempt(
+          claim.lease,
+          attempt.attemptNo,
+          ProactiveAttemptOutcome.invalid,
+          failureCode: 'incomplete_output',
+          usageState: ProactiveUsageState.settled,
+        );
+        await engine.commitDelivery(claim.lease, 'terminal:failed');
+        return 0;
+      }
       final text = result.value.text;
       if (text.trim().isEmpty ||
           !_wellFormed(text) ||

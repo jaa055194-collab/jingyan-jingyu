@@ -47,6 +47,11 @@ void main() {
   Failure? failure;
   Completer<void>? entered, release;
   List<ChatTurn> receivedTurns = [];
+  final chatRequests = <({String requestId, int? maxTokens})>[];
+  List<String> finishReasons = [];
+  List<String> completionTexts = [];
+  List<Failure?> callFailures = [];
+  Future<void> Function(int index, String requestId)? onChatCall;
   final pinned = ResolvedBinding(
     ownerId: 'owner',
     aiProfileId: AiId.parse('profile'),
@@ -65,12 +70,13 @@ void main() {
     StatelessOwnerChat? chatOverride,
     MessageEventPublisher? publisher,
     OwnerReplyDecisionService? decisions,
+    int maxTokens = 32,
   }) => OwnerAiDirectReplyObserver(
     database: db,
     cipher: cipher,
     messages: store ?? messages,
     system: 'Trusted system.',
-    maxTokens: 32,
+    maxTokens: maxTokens,
     admitS1:
         admit ??
         (_) async {
@@ -208,6 +214,11 @@ void main() {
     entered = null;
     release = null;
     receivedTurns = [];
+    chatRequests.clear();
+    finishReasons = [];
+    completionTexts = [];
+    callFailures = [];
+    onChatCall = null;
     chat = StatelessOwnerChat(
       db: db,
       cipher: cipher,
@@ -226,18 +237,31 @@ void main() {
           }) async {
             calls++;
             receivedTurns = turns;
+            final index = chatRequests.length;
+            chatRequests.add((requestId: requestId, maxTokens: maxTokens));
             expect(layer, BudgetLayer.b2DeepChat);
             expect(expectedProviderId, 'provider');
             expect(expectedModel, 'model');
             entered?.complete();
             await release?.future;
-            if (failure != null) return Err<ChatCompletion>(failure!);
-            return const Ok(
+            await onChatCall?.call(index, requestId);
+            final callFailure = index < callFailures.length
+                ? callFailures[index]
+                : failure;
+            if (callFailure != null) return Err<ChatCompletion>(callFailure);
+            final text = index < completionTexts.length
+                ? completionTexts[index]
+                : 'Synthetic answer';
+            final finishReason = index < finishReasons.length
+                ? finishReasons[index]
+                : 'stop';
+            return Ok(
               ChatCompletion(
-                text: 'Synthetic answer',
+                text: text,
                 inputTokens: 2,
                 outputTokens: 3,
                 totalTokens: 5,
+                finishReason: finishReason,
               ),
             );
           },
@@ -841,6 +865,164 @@ void main() {
     expect(publisher.messages, isEmpty);
     expect((await attempt(source))!.status, OwnerReplyAttemptStatus.failed);
   });
+
+  test(
+    'length triggers exactly one shorter regeneration and publishes only the retry',
+    () async {
+      finishReasons = ['length', 'stop'];
+      completionTexts = ['Truncated half', 'Short complete'];
+      final publisher = _RecordingPublisher();
+      final source = await send(text: '为什么这样？');
+      await compose(publisher: publisher, maxTokens: 128).onAccepted(source);
+
+      // Two separately metered provider requests, not one call with a retry
+      // hidden inside the gateway: the attempt ids and budgets differ.
+      expect(calls, 2);
+      expect(chatRequests, hasLength(2));
+      final logicalId = (await attempt(source))!.claim.requestId;
+      expect(chatRequests[0].requestId, logicalId);
+      expect(chatRequests[1].requestId, '${logicalId}_2');
+      expect(chatRequests[1].requestId, isNot(chatRequests[0].requestId));
+      expect(chatRequests[0].maxTokens, 128);
+      expect(chatRequests[1].maxTokens, 64);
+      expect(chatRequests[1].maxTokens!, lessThan(chatRequests[0].maxTokens!));
+
+      // Exactly one AI message, and it is the complete retry text.
+      expect(await rows(), hasLength(2));
+      final reply = (await rows()).last;
+      expect(reply.body, {
+        'text': 'Short complete',
+        'source': 's2',
+        'activityRefs': <String>[],
+      });
+      expect(reply.clientMsgId, logicalId);
+      expect(publisher.messages, hasLength(1));
+      expect(
+        (publisher.messages.single['body'] as Map<String, Object?>)['text'],
+        'Short complete',
+      );
+      // The preview keeps the stable logical reply id throughout, and ends
+      // cleanly; the truncated first text is never the canonical row.
+      expect(publisher.deltas.map((d) => d.requestId).toSet(), {logicalId});
+      expect(publisher.deltas.last.done, isTrue);
+      expect(publisher.deltas.last.errorCode, isNull);
+      expect(
+        (await attempt(source))!.status,
+        OwnerReplyAttemptStatus.completed,
+      );
+
+      // Re-delivering the same accepted source after commit is a no-op.
+      await compose(publisher: _RecordingPublisher()).onAccepted(source);
+      expect(calls, 2);
+      expect(await rows(), hasLength(2));
+    },
+  );
+
+  test('a length truncation with no shorter budget is not retried', () async {
+    finishReasons = ['length'];
+    completionTexts = ['Truncated half'];
+    final publisher = _RecordingPublisher();
+    final source = await send(text: '为什么这样？');
+    // The default fixture budget is 32 tokens; the retry floor is 64, so no
+    // strictly shorter budget exists and the truncated text must not publish.
+    await compose(publisher: publisher).onAccepted(source);
+    expect(calls, 1);
+    expect(await rows(), hasLength(1));
+    expect(publisher.messages, isEmpty);
+    expect(publisher.deltas.last.done, isTrue);
+    expect(publisher.deltas.last.errorCode, 'modelUnavailable');
+    final failed = (await attempt(source))!;
+    expect(failed.status, OwnerReplyAttemptStatus.failed);
+    expect(failed.failureCode, FailureCode.modelUnavailable);
+  });
+
+  for (final retry in <(String, Failure?)>[
+    ('length', null),
+    ('content_filter', null),
+    ('unknown', null),
+    ('err', const Failure(FailureCode.modelUnavailable, 'provider down')),
+  ]) {
+    test('length then ${retry.$1} publishes nothing and ends the preview',
+        () async {
+      finishReasons = retry.$1 == 'err' ? ['length'] : ['length', retry.$1];
+      completionTexts = ['Truncated half', 'Still incomplete'];
+      if (retry.$2 != null) callFailures = [null, retry.$2];
+      final publisher = _RecordingPublisher();
+      final source = await send(text: '为什么这样？');
+      await compose(publisher: publisher, maxTokens: 128).onAccepted(source);
+      expect(calls, 2);
+      expect(await rows(), hasLength(1));
+      expect(publisher.messages, isEmpty);
+      expect(publisher.deltas.last.done, isTrue);
+      expect(publisher.deltas.last.errorCode, 'modelUnavailable');
+      final failed = (await attempt(source))!;
+      expect(failed.status, OwnerReplyAttemptStatus.failed);
+      expect(failed.failureCode, FailureCode.modelUnavailable);
+    });
+  }
+
+  for (final reason in ['content_filter', 'tool_calls', 'unknown']) {
+    test('$reason completion publishes nothing and never retries', () async {
+      finishReasons = [reason];
+      completionTexts = ['Filtered or unproven'];
+      final publisher = _RecordingPublisher();
+      final source = await send(text: '为什么这样？');
+      await compose(publisher: publisher, maxTokens: 128).onAccepted(source);
+      expect(calls, 1);
+      expect(await rows(), hasLength(1));
+      expect(publisher.messages, isEmpty);
+      expect(publisher.deltas.last.done, isTrue);
+      expect(publisher.deltas.last.errorCode, 'modelUnavailable');
+      final failed = (await attempt(source))!;
+      expect(failed.status, OwnerReplyAttemptStatus.failed);
+      expect(failed.failureCode, FailureCode.modelUnavailable);
+    });
+  }
+
+  test(
+    'revocation during the shorter regeneration discards with zero messages',
+    () async {
+      finishReasons = ['length', 'stop'];
+      completionTexts = ['Truncated half', 'Short complete'];
+      final publisher = _RecordingPublisher();
+      final retryEntered = Completer<void>();
+      final retryRelease = Completer<void>();
+      onChatCall = (index, requestId) async {
+        if (index == 1) {
+          retryEntered.complete();
+          await retryRelease.future;
+        }
+      };
+      final source = await send(text: '为什么这样？');
+      final pending = compose(
+        publisher: publisher,
+        maxTokens: 128,
+      ).onAccepted(source);
+      await retryEntered.future;
+      // A late/duplicate delivery of the same source while the retry is in
+      // flight must not start a third generation.
+      await compose(publisher: _RecordingPublisher()).onAccepted(source);
+      await consent.revoke(
+        ownerId: 'owner',
+        aiProfileId: 'profile',
+        expectedRevision: 1,
+      );
+      retryRelease.complete();
+      await pending;
+      expect(calls, 2);
+      expect(await rows(), hasLength(1));
+      expect(publisher.messages, isEmpty);
+      expect(publisher.deltas.last.done, isTrue);
+      expect(publisher.deltas.last.errorCode, 'conflict');
+      final discarded = (await attempt(source))!;
+      expect(discarded.status, OwnerReplyAttemptStatus.discarded);
+      expect(discarded.failureCode, FailureCode.conflict);
+      // The finished claim is never replayed, even after the revocation.
+      await compose(publisher: _RecordingPublisher()).onAccepted(source);
+      expect(calls, 2);
+      expect(await rows(), hasLength(1));
+    },
+  );
 
   test('a decided reply publishes a start frame before any delta', () async {
     final publisher = _RecordingPublisher();

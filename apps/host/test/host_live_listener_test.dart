@@ -432,7 +432,7 @@ Future<void> main(List<String> args) async {
     return;
   }
   final content = utf8.encode(jsonEncode({
-    'choices': [{'message': {'role': 'assistant', 'content': 'synthetic worker reply'}}],
+    'choices': [{'message': {'role': 'assistant', 'content': 'synthetic worker reply'}, 'finish_reason': 'stop'}],
     'usage': {'prompt_tokens': 5, 'completion_tokens': 2, 'total_tokens': 7},
   }));
   stdout.writeln(jsonEncode({'ok': true, 'statusCode': 200, 'headers': {}, 'body': base64Encode(content)}));

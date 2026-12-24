@@ -42,6 +42,7 @@ final _aiId = AiId.parse(_ai);
 
 class _ChatPort {
   String text = '好的，我在听。';
+  String finishReason = 'stop';
   Failure? failure;
   final List<Map<String, Object?>> calls = <Map<String, Object?>>[];
 
@@ -77,6 +78,7 @@ class _ChatPort {
         inputTokens: 7,
         outputTokens: 5,
         totalTokens: 12,
+        finishReason: finishReason,
       ),
     );
   }
@@ -328,4 +330,15 @@ void main() {
     expect(result.isErr, isTrue);
     expect(result.failureOrNull?.code, FailureCode.modelUnavailable);
   });
+
+  for (final reason in ['length', 'content_filter', 'tool_calls', 'unknown']) {
+    test('$reason terminal is never spoken aloud', () async {
+      f = await _Fixture.create();
+      f.port.finishReason = reason;
+      final result = await _reply(f.brain());
+      expect(result.isErr, isTrue);
+      expect(result.failureOrNull?.code, FailureCode.modelUnavailable);
+      expect(f.port.calls, hasLength(1));
+    });
+  }
 }

@@ -81,6 +81,7 @@ Map<String, Object?> _body() => {
   'choices': [
     {
       'message': {'role': 'assistant', 'content': 'OK'},
+      'finish_reason': 'stop',
     },
   ],
   'usage': {'prompt_tokens': 5, 'completion_tokens': 2, 'total_tokens': 7},

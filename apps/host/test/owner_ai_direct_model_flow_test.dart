@@ -68,6 +68,7 @@ const _nextQuestion = '为什么会不同？请解释原因。';
 const _answer = 'Synthetic S2 explanation';
 const _normalChoice = {
   'message': {'role': 'assistant', 'content': _answer},
+  'finish_reason': 'stop',
 };
 const _blankChoice = {
   'message': {'role': 'assistant', 'content': ' \t\n'},

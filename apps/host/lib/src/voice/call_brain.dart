@@ -10,6 +10,7 @@ library;
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../ai/context/completion_terminal.dart';
 import '../ai/context/request_time_snapshot.dart';
 import '../ai/context/request_time_sources.dart';
 import '../models/binding_matrix.dart';
@@ -182,6 +183,13 @@ final class StatelessCallBrain implements CallBrain {
       timeChannel: RequestChannel.voice,
     );
     if (completion.isErr) return Err<String>(completion.failureOrNull!);
+    // TTS must not read a partial or unproven answer aloud: only an explicit
+    // `stop` terminal is complete enough to speak. Everything else falls back
+    // to the honest text-only path instead of voicing a cut-off reply.
+    if (completionVerdict(completion.value.finishReason) !=
+        CompletionVerdict.publishable) {
+      return err<String>(FailureCode.modelUnavailable, '模型未返回完整回复');
+    }
     final text = _truncate(completion.value.text.trim(), maxReplyChars);
     if (text.isEmpty) {
       return err<String>(FailureCode.modelUnavailable, '模型未返回可用文本');

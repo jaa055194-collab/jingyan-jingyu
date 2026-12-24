@@ -199,6 +199,37 @@ void main() {
     ]);
   });
 
+  test('carries the normalized terminal and keeps a missing one unknown',
+      () async {
+    for (final (raw, expected) in <(Object?, String)>[
+      ('stop', 'stop'),
+      ('length', 'length'),
+      ('content_filter', 'content_filter'),
+      ('tool_calls', 'tool_calls'),
+      ('function_call', 'tool_calls'),
+      (null, 'unknown'),
+      (' stop ', 'unknown'),
+      (7, 'unknown'),
+    ]) {
+      requests.reply = () async => Ok(
+        sseResponse(
+          bytes([
+            textChunk('answer'),
+            if (raw != null) textChunk('', finishReason: raw),
+            frame(usageChunk()),
+            'data: [DONE]\n\n',
+          ]),
+        ),
+      );
+      final result = await stream();
+      expect(result.isOk, isTrue, reason: '$raw');
+      expect((result.value as ChatCompletion).finishReason, expected, reason: '$raw');
+      expect(deltas, ['answer']);
+      deltas.clear();
+      requests.count = 0;
+    }
+  });
+
   test('honours explicit maxTokens and binding params in the stream request', () async {
     requests.reply = () async => Ok(
       sseResponse(bytes([textChunk('hi'), frame(usageChunk()), 'data: [DONE]\n\n'])),
@@ -702,6 +733,28 @@ void main() {
       expect(result.value, isA<BlankChatReply>());
       expect(result.value.totalTokens, 10);
       expect(deltas, isEmpty);
+    });
+
+    test('a JSON completion carries its normalized finish reason', () async {
+      for (final (raw, expected) in <(Object?, String)>[
+        ('stop', 'stop'),
+        ('length', 'length'),
+        ('content_filter', 'content_filter'),
+        ('tool_calls', 'tool_calls'),
+        (null, 'unknown'),
+        (7, 'unknown'),
+      ]) {
+        requests.reply = () async =>
+            Ok(sseResponse(bytes([completion(finishReason: raw)])));
+        final result = await stream();
+        expect(result.isOk, isTrue, reason: '$raw');
+        expect(
+          (result.value as ChatCompletion).finishReason,
+          expected,
+          reason: '$raw',
+        );
+        requests.count = 0;
+      }
     });
 
     test('real SSE bodies keep streaming incrementally', () async {
