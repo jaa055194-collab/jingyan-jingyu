@@ -25,6 +25,7 @@ void main() {
       urlGuard: UrlGuard(),
       imageAttachments: null,
       references: null,
+      shortTermP2: null,
     );
   });
 
@@ -54,6 +55,7 @@ void main() {
       urlGuard: UrlGuard(),
       imageAttachments: null,
       references: null,
+      shortTermP2: null,
     );
 
     expect(() => composeModels(invalid), throwsA(isA<ArgumentError>()));
@@ -69,6 +71,7 @@ void main() {
       urlGuard: UrlGuard(),
       imageAttachments: null,
       references: null,
+      shortTermP2: null,
     );
 
     final composition = composeModels(configured);

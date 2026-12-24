@@ -8,6 +8,7 @@ import '../../message_event_publisher.dart';
 import '../agent/agent_broker.dart';
 import '../ai/context/request_time_snapshot.dart';
 import '../ai/context/request_time_sources.dart';
+import '../ai/context/short_term_p2.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/memory/owner_memory_notes.dart';
 import '../ai/memory/owner_reply_preferences.dart';
@@ -65,6 +66,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
     this.publisher,
     this.agentBroker,
     this.requestTimeClock,
+    this.shortTermP2,
   });
 
   /// R3/T1: optional request-level clock snapshot. Null keeps the legacy
@@ -141,6 +143,10 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   /// run the broker owns this message; null or an off policy keeps the exact
   /// legacy reply path unchanged.
   final AgentBroker? agentBroker;
+
+  /// PR-2B：短期 P2 投影读取端口（与 raw-JSON 回退共用同一实例与过滤规则）。
+  /// null 时旧卡动态键仅被滤除，不注入投影值。
+  final ShortTermP2Slot? shortTermP2;
 
   static const _rules = RulesS1Responder();
 
@@ -720,10 +726,17 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
             ai: AiId.parse(grant.aiProfileId),
           );
           if (card.isOk) {
+            // PR-2B：旧卡动态 P2 键（当前心情/能量/近期关注话题/当前所在）永不
+            // 进提示；短期投影（organism 账本重放 + 世界快照）是唯一动态状态来源。
+            // 与 raw-JSON 回退共用 jingyu_core 的同一条过滤规则。
+            final shortTerm = await shortTermP2?.read(
+              ownerId: grant.ownerAccountId,
+              aiProfileId: grant.aiProfileId,
+            );
             final layers = <String, Map<String, String>>{
               'p0': card.value.layers.p0,
               'p1': card.value.layers.p1,
-              'p2': card.value.layers.p2,
+              'p2': applyShortTermP2(card.value.layers.p2, shortTerm),
             };
             final slipCandidate = decision?.prediction?.toSlipJson();
             final budget =

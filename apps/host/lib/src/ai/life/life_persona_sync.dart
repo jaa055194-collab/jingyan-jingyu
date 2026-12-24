@@ -3,146 +3,101 @@ import 'package:jingyu_core/jingyu_core.dart';
 import '../../../world_snapshot_port.dart';
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
-import '../persona/persona_service.dart';
-import 'life_engine.dart';
-import 'life_rules.dart';
+import '../organism/life_short_term_projection.dart';
+import '../organism/organism_commitment_switch.dart';
+import '../organism/organism_events.dart';
 
-/// Bounded, best-effort bridge from the rule life heartbeat to the persona P2
-/// layer (FR-41 P2: mood/energy/current-interest are fully autonomous and
-/// driven by the life engine).
+/// PR-2B 起只读：从 organism 事件账本重放生活事实，投影出短期 P2（当前心情 /
+/// 能量 / 近期关注话题），外加世界快照的「当前所在」。
 ///
-/// Only the P2 layer is written, through [PersonaService.selfIterate] with the
-/// AI actor identity (so P0/P1 lock rules keep applying). Each change records
-/// the real `activity_log` id as evidence and its reason. A persisted watermark
-/// limits writes to at most one per [minInterval] per AI so the encrypted
-/// persona history cannot grow without bound; no model call, no message and no
-/// narrative are produced here. Any failure (missing persona, version race,
-/// storage) is silently skipped — life keeps running without a P2 update.
+/// **绝不再写人格修订、不写水位**：存储层人格卡不再承载动态短期状态；存量旧卡
+/// 上的动态键由 `filterStoredDynamicP2` 在提示读取处统一滤除（未知一律省略）。
+///
+/// 撤权后存量事件不得复活为投影：仅当当前存在有效直连授权、且最新事件的授权代次
+/// 与当前授权代次一致时才返回非空投影。
 final class LifePersonaSync {
   LifePersonaSync({
     required this.database,
     required this.cipher,
     required this.clock,
-    this.minInterval = const Duration(minutes: 30),
-    this.maxPerTick = 32,
-  });
+    OrganismCommitmentSwitch? config,
+    OrganismEventStore? events,
+  }) : config = config ?? OrganismCommitmentSwitch.off,
+       events = events ?? OrganismEventStore(database: database, clock: clock);
 
   final Database database;
   final ColumnCipher cipher;
   final Clock clock;
-  final Duration minInterval;
-  final int maxPerTick;
+  final OrganismCommitmentSwitch config;
+  final OrganismEventStore events;
 
   WorldSnapshotPort? _worldSnapshots;
 
-  /// 挂载世界快照端口（中立层，由 `LifeModule` 注入）。用于把「当前所在房间」这一
-  /// 事实经 P2 人格层送入生产聊天提示——persona 是 ai→聊天 的既有桥（生产主人回复
-  /// 路径 models/brain 不在本切片改动范围）。null 时不写位置键；未知一律留空或清除，
-  /// 不编造。沿用既有 minInterval 水印，位置键不增加额外历史写入频率。
   void attachWorldSnapshotPort(WorldSnapshotPort? port) =>
       _worldSnapshots = port;
 
-  /// Applies the activity records from one heartbeat tick, best effort.
-  Future<void> apply(List<LifeRecord> records) async {
-    var applied = 0;
-    for (final record in records) {
-      if (record.kind != LifeRecordKind.activity || record.state == null) {
-        continue;
-      }
-      if (applied >= maxPerTick) return;
-      try {
-        if (await _applyOne(record)) applied++;
-      } catch (_) {
-        // A single AI/persona failure must never stop the heartbeat or others.
-      }
+  /// 返回 (owner, ai) 当前的短期 P2 投影。
+  ///
+  /// 只有 `pilot:<ownerId>:<aiProfileId>` 完全匹配的实例才注入投影（与 PR-1
+  /// 的灰度语义一致）：`off` 不采集也不注入；`shadow` 只登记事件、可重放，
+  /// **不改变提示**；pilot 未匹配的实例一律按 off。无有效授权、已撤权（授权代次
+  /// 变化）或无窗口内新鲜事实时返回空 map。「当前所在」仅在解析得到世界快照
+  /// 房间名时出现；未知一律省略。
+  Future<Map<String, String>> projectedShortTerm({
+    required String ownerId,
+    required String aiProfileId,
+  }) async {
+    if (config.effectiveFor(ownerId: ownerId, aiProfileId: aiProfileId) !=
+        OrganismCommitmentMode.pilot) {
+      return const <String, String>{};
     }
+    // 有效授权 + 当前授权代次 + AI 账号（世界快照端口需要）。
+    final grant = await _activeGrant(ownerId, aiProfileId);
+    if (grant == null) return const <String, String>{};
+    final events = await this.events.listEvents(
+      ownerId: ownerId,
+      aiProfileId: aiProfileId,
+      sourceDomain: 'life',
+    );
+    if (events.isEmpty) return const <String, String>{};
+    // 撤权/重新授权后旧代次事件一律不复活。
+    if (events.last.authEpoch != grant.revision) {
+      return const <String, String>{};
+    }
+    final facts = replayLifeFacts(events);
+    final projected = Map<String, String>.of(
+      projectLifeShortTerm(facts: facts, observedAt: clock.now()),
+    );
+    if (projected.isEmpty) return const <String, String>{};
+    final location = await _worldLocationFact(ownerId, grant.aiAccountId);
+    if (location != null) projected['当前所在'] = location;
+    return Map<String, String>.unmodifiable(projected);
   }
 
-  Future<bool> _applyOne(LifeRecord record) async {
-    final state = record.state!;
+  Future<({int revision, String aiAccountId})?> _activeGrant(
+    String ownerId,
+    String aiProfileId,
+  ) async {
     final rows = await database.query(
       '''
-SELECT o.operator_id AS owner,a.id AS ai_account FROM ai_profile p
-JOIN account a ON a.id=p.account_id AND a.kind='ai' AND a.disabled=0
-JOIN ai_operator o ON o.ai_id=a.id
+SELECT g.revision AS revision, g.ai_account_id AS ai_account FROM owner_ai_direct_grants g
+JOIN direct_conversations d ON d.id=g.conversation_id
+ AND ((d.account_low=g.owner_account_id AND d.account_high=g.ai_account_id)
+   OR (d.account_high=g.owner_account_id AND d.account_low=g.ai_account_id))
+JOIN ai_profile p ON p.id=g.ai_profile_id AND p.account_id=g.ai_account_id
+JOIN account ai ON ai.id=p.account_id AND ai.kind='ai' AND ai.disabled=0
+JOIN ai_operator o ON o.ai_id=ai.id AND o.operator_id=g.owner_account_id
 JOIN account h ON h.id=o.operator_id AND h.kind='human' AND h.disabled=0
-WHERE p.id=?''',
-      [record.ai.value],
+WHERE g.owner_account_id=? AND g.ai_profile_id=? AND g.enabled=1''',
+      [ownerId, aiProfileId],
     );
-    if (rows.length != 1) return false;
-    final owner = rows.single['owner'] as String;
-    final aiAccount = rows.single['ai_account'] as String;
-    final now = record.at.toUtc();
-    final syncRows = await database.query(
-      'SELECT last_synced_at FROM life_persona_sync WHERE owner_id=? AND ai_profile_id=?',
-      [owner, record.ai.value],
-    );
-    if (syncRows.isNotEmpty) {
-      final lastSynced = DateTime.tryParse(
-        syncRows.single['last_synced_at'] as String,
-      );
-      if (lastSynced != null && now.difference(lastSynced) < minInterval) {
-        return false;
-      }
-    }
-    // The AI actor identity is required: only P2 may change autonomously.
-    final persona = SqlitePersonaService.forOwner(
-      ownerId: owner,
-      actorAccountId: aiAccount,
-      database: database,
-      cipher: cipher,
-      clock: clock,
-    );
-    final current = await persona.current(record.ai);
-    final PersonaCard card;
-    if (current case Ok<PersonaCard>(:final value)) {
-      card = value;
-    } else {
-      // No initialized persona card: never auto-create one from a heartbeat.
-      return false;
-    }
-    final desired = _p2Values(state);
-    // 世界快照的「当前所在房间」事实（如「卧室」）。未知（无房间/快照失败/房间名
-    // 缺失）时不写入；若人格卡上残留旧位置则清掉（null=删除键），不让过期位置
-    // 留在聊天提示里（NFR-08：未知不得作为事实）。
-    final location = await _worldLocationFact(owner, aiAccount);
-    if (location != null) desired['当前所在'] = location;
-    final diff = <String, String?>{
-      for (final entry in desired.entries)
-        if (card.layers.p2[entry.key] != entry.value) entry.key: entry.value,
-    };
-    if (location == null && card.layers.p2.containsKey('当前所在')) {
-      diff['当前所在'] = null;
-    }
-    if (diff.isEmpty) return false;
-    final updated = await persona.selfIterate(
-      record.ai,
-      PersonaDiff(p2: diff),
-      expectedVersion: card.version,
-      reason: '生活引擎心跳',
-      evidenceIds: <String>[record.id],
-    );
-    if (updated.isErr) return false;
-    await database.execute(
-      '''
-INSERT INTO life_persona_sync
-(owner_id,ai_profile_id,last_synced_at,last_activity_id) VALUES(?,?,?,?)
-ON CONFLICT(owner_id,ai_profile_id) DO UPDATE SET
-last_synced_at=excluded.last_synced_at,
-last_activity_id=excluded.last_activity_id''',
-      [owner, record.ai.value, now.toIso8601String(), record.id],
-    );
-    return true;
+    if (rows.length != 1) return null;
+    final revision = rows.single['revision'] as int? ?? 0;
+    final account = rows.single['ai_account'] as String;
+    return (revision: revision, aiAccountId: account);
   }
 
-  Map<String, String> _p2Values(LifeState state) => <String, String>{
-    '当前心情': lifeMoodLabels[state.mood]!,
-    '能量': '${state.energy}',
-    '近期关注话题': lifeActivityLabels[state.activity]!,
-  };
-
-  /// 该 AI 当前所在房间的事实标签（房间名，≤32 字）。来自世界快照 selfRoomId +
-  /// 房间名；无端口、无房间、快照失败或房间名缺失都返回 null（未知，不编造）。
+  /// 该 AI 当前所在房间的事实标签（房间名，≤32 字）。未知一律 null，不编造。
   Future<String?> _worldLocationFact(String owner, String aiAccount) async {
     final port = _worldSnapshots;
     if (port == null) return null;

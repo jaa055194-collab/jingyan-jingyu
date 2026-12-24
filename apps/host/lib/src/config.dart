@@ -23,7 +23,14 @@ class HostConfig {
     this.appReleaseDir,
     this.agentMcpAllowlistPath,
     this.organismCommitmentProjection,
+    this.organismLifeProjection,
   });
+
+  /// PR-2B 生活域短期投影开关原值（`JINGYU_ORGANISM_LIFE_PROJECTION`）。
+  ///
+  /// 与约定域开关相互独立：约定试点授权绝不自动扩展到生活域。缺失 / 非法 /
+  /// 实例不匹配一律按关闭处理（`OrganismCommitmentSwitch.parse` 复用三态语法）。
+  final String? organismLifeProjection;
 
   /// PR-1 约定追问投影开关原值（`JINGYU_ORGANISM_COMMITMENT_PROJECTION`）。
   ///
@@ -131,6 +138,7 @@ class HostConfig {
       agentMcpAllowlistPath: env['JINGYU_AGENT_MCP_ALLOWLIST'],
       organismCommitmentProjection:
           env['JINGYU_ORGANISM_COMMITMENT_PROJECTION'],
+      organismLifeProjection: env['JINGYU_ORGANISM_LIFE_PROJECTION'],
     );
   }
 }

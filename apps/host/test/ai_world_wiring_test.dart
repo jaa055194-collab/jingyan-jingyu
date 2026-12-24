@@ -7,22 +7,18 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
-import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/ai/life/life_engine.dart';
-import 'package:jingyu_host/src/ai/life/life_migrations.dart';
 import 'package:jingyu_host/src/ai/life/life_persona_sync.dart';
-import 'package:jingyu_host/src/ai/life/life_persona_sync_migration.dart';
 import 'package:jingyu_host/src/ai/life/life_scheduler.dart';
-import 'package:jingyu_host/src/ai/life/life_scheduler_migration.dart';
-import 'package:jingyu_host/src/ai/life/life_small_things_migration.dart';
 import 'package:jingyu_host/src/ai/life/proactive_life_context.dart';
-import 'package:jingyu_host/src/ai/persona/persona_migrations.dart';
+import 'package:jingyu_host/src/ai/organism/life_fact_events.dart';
+import 'package:jingyu_host/src/ai/organism/organism_commitment_switch.dart';
 import 'package:jingyu_host/src/ai/persona/persona_service.dart';
-import 'package:jingyu_host/src/models/ai_identity.dart';
+import 'package:jingyu_host/src/composition/migration_plan.dart';
 import 'package:jingyu_host/src/models/model_gateway.dart';
 import 'package:jingyu_host/src/models/openai_chat_adapter.dart';
+import 'package:jingyu_host/src/social/owner_ai_direct_consent.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
-import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_host/world_snapshot_port.dart';
 import 'package:test/test.dart';
@@ -31,16 +27,8 @@ const _owner = 'owner';
 const _aiAccount = 'ai';
 const _profile = 'profile';
 
-const _migrations = [
-  ...allMigrations,
-  ...accountsMigrations,
-  aiIdentityMigration,
-  ...personaMigrations,
-  ...lifeMigrations,
-  lifeSchedulerMigration,
-  lifeSmallThingsMigration,
-  lifePersonaSyncMigration,
-];
+// PR-2B：短期 P2 投影需要 organism 账本 + 直连授权表，统一用完整迁移计划。
+final _migrations = defaultMigrationPlan();
 
 void main() {
   late Directory directory;
@@ -183,9 +171,28 @@ VALUES (?,?,?,0,0,?,0,0)''',
     expect(fallback.worldScene, isNull);
   });
 
-  test('persona P2：有房间事实写「当前所在」，未知时清掉旧值', () async {
-    final sync = LifePersonaSync(database: db, cipher: cipher, clock: clock)
-      ..attachWorldSnapshotPort(port);
+  test('persona P2 投影：有房间事实含「当前所在」，未知时省略且不写人格', () async {
+    // PR-2B：短期状态不再落人格卡，只能从 organism 账本重放投影。
+    final opened = await OwnerAiDirectConsent(
+      database: db,
+      clock: clock,
+    ).open(ownerId: _owner, aiProfileId: _profile, expectedRevision: 0);
+    expect(opened.isOk, isTrue, reason: '${opened.failureOrNull}');
+    final lifeSwitch = OrganismCommitmentSwitch.parse(
+      'pilot:$_owner:$_profile',
+    );
+    final recorder = LifeFactEventRecorder(
+      database: db,
+      clock: clock,
+      config: lifeSwitch,
+    );
+    final sync = LifePersonaSync(
+      database: db,
+      cipher: cipher,
+      clock: clock,
+      config: lifeSwitch,
+      events: recorder.events,
+    )..attachWorldSnapshotPort(port);
     final persona = SqlitePersonaService.forOwner(
       ownerId: _owner,
       actorAccountId: _aiAccount,
@@ -193,12 +200,11 @@ VALUES (?,?,?,0,0,?,0,0)''',
       cipher: cipher,
       clock: clock,
     );
-    LifeRecord record(String id) => LifeRecord(
-      id: id,
-      ai: ai,
-      kind: LifeRecordKind.activity,
-      at: clock.now(),
-      state: const LifeState(
+    final engine = LifeEngine.forOwner(
+      ownerId: _owner,
+      db: db,
+      clock: clock,
+      ruleSelector: (ai, now, previous) => const LifeState(
         activity: LifeActivity.reading,
         location: LifeLocation.home,
         energy: 70,
@@ -206,19 +212,37 @@ VALUES (?,?,?,0,0,?,0,0)''',
         presence: LifePresence.busy,
         focus: 80,
       ),
+      gapThreshold: const Duration(minutes: 5),
+      factRecorder: recorder,
     );
-    await sync.apply([record('activity_01')]);
-    var card = (await persona.current(ai)).value;
-    expect(card.layers.p2['当前所在'], '卧室');
-    expect(card.layers.p2['当前心情'], '专注');
+    expect((await engine.tick(ai)).value, isNotNull);
 
-    // 房间变为未知（快照 selfRoomId=null）：清掉旧值，不让过期位置留作事实。
-    port.snapshot = _buildSnapshot(selfRoomId: null);
-    clock.advance(const Duration(minutes: 31));
-    await sync.apply([record('activity_02')]);
-    card = (await persona.current(ai)).value;
+    final projected = await sync.projectedShortTerm(
+      ownerId: _owner,
+      aiProfileId: _profile,
+    );
+    expect(projected['当前所在'], '卧室');
+    expect(projected['当前心情'], '专注');
+    expect(projected['能量'], '70');
+    expect(projected['近期关注话题'], '看书');
+    // 人格卡上没有任何新修订：P2 投影不再落库。旧卡残留的「当前心情」保持原样
+    // （提示读取时由统一过滤规则滤除，见 life_organism_projection_test），心跳
+    // 绝不写入「当前所在」等新键。
+    final card = (await persona.current(ai)).value;
+    expect(card.version, 1);
+    expect(card.layers.p2, {'当前心情': '平静'});
     expect(card.layers.p2.containsKey('当前所在'), isFalse);
-    expect(card.layers.p2['当前心情'], isNotNull);
+
+    // 房间变为未知（快照 selfRoomId=null）：「当前所在」省略，不让过期位置
+    // 留作事实；人格卡同样保持不动。
+    port.snapshot = _buildSnapshot(selfRoomId: null);
+    final unknown = await sync.projectedShortTerm(
+      ownerId: _owner,
+      aiProfileId: _profile,
+    );
+    expect(unknown.containsKey('当前所在'), isFalse);
+    expect(unknown['当前心情'], '专注');
+    expect((await persona.current(ai)).value.version, 1);
   });
 }
 

@@ -58,6 +58,25 @@
 4. **回归**
    契约层：缺字段/显式 1/非法值；旧代次与缺代次的两个标志；重试不改填代次。页面层：A→B→A、第三代已到期、第一代请求超时后重试仍带第一代、第三代仍可见、点击第三代才确认；切号后迟到响应丢弃。
 
+## 三.2 PR-2B（2026-12-24）生活事实入账、短期投影与只读人格同步
+
+目标：短期动态状态（当前心情 / 能量 / 近期关注话题 / 当前所在）不再写进人格卡，而是由生活事实事件重放出的投影按需注入提示；旧卡残留动态键一律不进提示。GPT大人 裁决：生活事实写入同一 `organism_events` 账本（`source_domain='life'`），逐 AI 开关默认关、独立于约定域，旧卡结构化读取与原始 JSON 回退共用一套动态键过滤规则；无需新表/迁移。
+
+1. **生活事实入账**（`ai/organism/life_fact_events.dart`，`LifeEngine.tick` 内同事务调用）
+   每条 `activity_log` 行（`life.activity`）与离线 `gap` 行（`life.gap`）在生活事实事务内登记一条事件：`stable_source_id` = 活动行 id（insert-only，`source_revision=1`）、`evidence_level='host_decision'`、`audience='owner_private'`、`auth_epoch` = 当前有效直连授权 revision。写入前复验实例归属、`owner_private` 用途与有效直连授权（与约定域共用 `OwnerAiDirectConsent` 探针）；`off`/无授权/已撤权零事件，生活业务行本身不受影响。载荷只含结构化标签（活动 / 心情 / 能量整数），不含叙事文本或位置名。同键异内容 → 回滚整个生活事务。
+2. **短期投影**（`ai/organism/life_short_term_projection.dart`，纯函数无 IO）
+   按 `instance_seq` 重放 `life` 域事件；只取有效期（初始 30 分钟，待标定）内**最新一条活动事实**投影为当前心情 / 能量 / 近期关注话题；`gap` 不改变状态也不遮蔽更早的新鲜事实；超窗或缺失一律省略（未知不编造）。重放零模型调用、零外发、零工具、零计费。
+3. **`LifePersonaSync` 只读**（`ai/life/life_persona_sync.dart`）
+   删除 `selfIterate` 写路径与水位写入；心跳不再产生任何人格修订。`projectedShortTerm(ownerId, aiProfileId)` 仅在 `pilot` 匹配实例、存在有效直连授权且最新事件 `authEpoch` 等于当前授权 revision 时返回投影；「当前所在」来自世界快照端口，未知省略。
+4. **开关**（`JINGYU_ORGANISM_LIFE_PROJECTION`，默认关，独立于 `JINGYU_ORGANISM_COMMITMENT_PROJECTION`）
+   `off` 不采集不注入；`shadow` 只登记事件、可重放，不改变提示；`pilot:<ownerId>:<aiProfileId>` 才注入提示；缺失 / 非法 / 实例不匹配一律按 off。约定试点授权不会自动扩展到生活域。
+5. **旧卡动态键统一过滤**（`packages/jingyu_core/lib/src/persona_dynamic_p2.dart`）
+   `personaDynamicP2Keys`（当前心情 / 能量 / 近期关注话题 / 当前所在）、`filterStoredDynamicP2`、`applyShortTermP2`。结构化层组装（`brain/owner_ai_direct_reply_observer.dart`）与 raw-JSON 回退（`models/stateless_owner_chat.dart`）共用同一条规则：存储层动态键永不进提示，短期投影是唯一动态来源，其它个人偏好照常保留；投影缺失/失败退化为全部未知。
+6. **回归**（`test/life_organism_projection_test.dart` 等）
+   每条活动行恰一条事件、幂等与 `instance_seq` 单调；off / pilot 未匹配 / 无授权 / 已撤权零事件；连续心跳零人格修订；投影新鲜度（新鲜 / 超窗 / 只有 gap）；shadow 只登记不注入、pilot 才注入；raw-JSON 与结构化两条提示路径都滤除旧卡动态键并注入投影值、保留个人偏好；撤权后存量事件不复活。
+
+已知限制：30 分钟有效期与「只有新鲜活动才带当前所在」为初始口径，待真实节奏标定；真机、真实模型与长周期效果未验证。
+
 ## 四、验收（PR-1 合入前必须全绿）
 
 - 模型生成期间取消约定 → 最终可见消息 0、主动配额消耗 0。

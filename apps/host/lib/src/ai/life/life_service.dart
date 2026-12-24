@@ -1,6 +1,7 @@
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../../storage/database.dart';
+import '../organism/life_fact_events.dart';
 import 'life_engine.dart';
 import 'life_plan.dart';
 import 'life_presence.dart';
@@ -37,6 +38,7 @@ final class LifeService {
     this.gapThreshold = const Duration(minutes: 5),
     this.scheduler,
     this.presenceBridge,
+    this.factRecorder,
   });
 
   final Database database;
@@ -46,12 +48,16 @@ final class LifeService {
   final LifeScheduler? scheduler;
   final LifePresenceBridge? presenceBridge;
 
+  /// PR-2B：可选 organism 生活事实事件登记器（与活动行同事务提交）。
+  final LifeFactEventRecorder? factRecorder;
+
   LifeEngine engine(String owner) => LifeEngine.forOwner(
     ownerId: owner,
     db: database,
     clock: clock,
     ruleSelector: ruleSelector,
     gapThreshold: gapThreshold,
+    factRecorder: factRecorder,
   );
 
   LifeEngine _engine(String owner, LifeRuleSelector selector) =>
@@ -61,6 +67,7 @@ final class LifeService {
         clock: clock,
         ruleSelector: selector,
         gapThreshold: gapThreshold,
+        factRecorder: factRecorder,
       );
 
   /// One 60s heartbeat for every canonical owner↔AI pair.

@@ -11,6 +11,7 @@ export 'src/clock.dart';
 export 'src/ids.dart';
 export 'src/memory.dart';
 export 'src/notify/push_contracts.dart';
+export 'src/persona_dynamic_p2.dart';
 export 'src/persona_v2.dart';
 export 'src/persona_v2_prompt.dart';
 export 'src/result.dart';

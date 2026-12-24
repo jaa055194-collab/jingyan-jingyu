@@ -44,6 +44,7 @@ import 'message_event_publisher.dart';
 import 'src/messages/messages_module.dart';
 import 'src/messages/legacy_seq_gap_backfill.dart';
 import 'src/messages/blind_index.dart';
+import 'src/ai/context/short_term_p2.dart';
 import 'src/ai/memory/kurolace_assets.dart';
 import 'src/ai/memory/kurolace_runtime.dart';
 import 'src/ai/memory/memory_recall_maintenance_module.dart';
@@ -202,6 +203,8 @@ List<HostModule> defaultModules(
   ));
   // 图片接受戳晚于消息模块装配：先建槽位，图片模块就绪后回填。
   final imageStamperSlot = ImageSourceStamperSlot();
+  // PR-2B 短期 P2 投影：模型/回复链路先建，生活模块装配时回填 reader。
+  final shortTermP2 = ShortTermP2Slot();
   final conversation = composeConversation((
     storage: platform.storage,
     clock: clock,
@@ -239,6 +242,7 @@ List<HostModule> defaultModules(
             )).map((content) => (mime: content.mime, bytes: content.bytes)),
       ),
       references: conversation.references,
+      shortTermP2: shortTermP2,
     ),
     imageFriendEligibility: conversation.imageFriendEligibility,
     imageFriendConversation: conversation.imageFriendConversation,
@@ -354,6 +358,7 @@ List<HostModule> defaultModules(
     publisher: eventPublisher,
     agentBroker: agent.broker,
     agentFallback: agent.fallbackSlot,
+    shortTermP2: shortTermP2,
     // Shared local Kurolace runtime: ordinary S2 recall now runs the same
     // local-only semantic channels as the agent path (missing model => lexical).
     kurolaceRuntime: kurolaceRuntime,
@@ -370,6 +375,8 @@ List<HostModule> defaultModules(
     journeys: conversation.journeys,
     actions: conversation.actionService,
     organismCommitmentProjection: config.organismCommitmentProjection,
+    organismLifeProjection: config.organismLifeProjection,
+    shortTermP2: shortTermP2,
   ));
   final creative = composeCreative((
     storage: platform.storage,

@@ -259,12 +259,12 @@ VALUES(?,'Synthetic AI','ai',0,0,NULL,0,0)''',
     expect((await service.tickAll()).value, isEmpty);
   });
 
-  test('life heartbeat drives P2 mood/energy and is bounded by a watermark', () async {
+  test('life heartbeat no longer writes persona revisions (PR-2B read-only sync)', () async {
     await initializePersona();
     final service = host.registry.services.get<LifeService>();
     final sync = host.registry.services.get<LifePersonaSync>();
     final records = await service.tickAll();
-    await sync.apply(records.value);
+    expect(records.value, hasLength(1));
 
     final persona = json(
       await call(
@@ -273,9 +273,11 @@ VALUES(?,'Synthetic AI','ai',0,0,NULL,0,0)''',
       ),
     );
     final p2 = ((persona['layers'] as Map)['p2'] as Map).cast<String, Object?>();
-    expect(p2['当前心情'], isNotNull);
-    expect(p2['能量'], isNotNull);
-    expect(p2['近期关注话题'], isNotNull);
+    // PR-2B：短期动态状态只来自账本投影，绝不落到存储层人格卡。
+    expect(p2['当前心情'], isNull);
+    expect(p2['能量'], isNull);
+    expect(p2['近期关注话题'], isNull);
+    expect(p2['mood'], 'calm');
     expect(p2.keys, isNot(contains('boundary')));
 
     final history = json(
@@ -284,28 +286,26 @@ VALUES(?,'Synthetic AI','ai',0,0,NULL,0,0)''',
         Routes.aiPersonaHistory.replaceFirst('{aiId}', profile),
       ),
     );
-    final changes = history['changes'] as List;
-    // Explicit owner initialization plus exactly one autonomous P2 change.
-    expect(changes, hasLength(2));
-    final change = (changes.last as Map).cast<String, Object?>();
-    expect(change['kind'], 'selfIterate');
-    expect(change['reason'], '生活引擎心跳');
-    expect(change['evidenceIds'], hasLength(1));
-    expect(change['evidenceIds'], [records.value.single.id]);
-    final diff = (change['diff'] as Map).cast<String, Object?>();
-    expect((diff['p0'] as Map), isEmpty);
-    expect((diff['p1'] as Map), isEmpty);
-    expect((diff['p2'] as Map), isNotEmpty);
+    // 只有 owner 初始化一条修订：心跳不再产生 selfIterate。
+    expect(history['changes'] as List, hasLength(1));
 
-    // Re-applying the same heartbeat inside the watermark window changes
-    // nothing and cannot grow the encrypted persona history.
-    await sync.apply(records.value);
+    // 默认装配（未开 JINGYU_ORGANISM_LIFE_PROJECTION）：生活开关 off，零事件、
+    // 空投影；世界快照缺失时同样不编造。
+    expect(
+      await sync.projectedShortTerm(ownerId: owner, aiProfileId: profile),
+      isEmpty,
+    );
+    expect(await db.query('SELECT * FROM organism_events'), isEmpty);
+
+    // 连续心跳也不会让人格历史增长。
+    clock.advance(const Duration(seconds: 61));
+    await service.tickAll();
     final again = json(
       await call(
         'GET',
         Routes.aiPersonaHistory.replaceFirst('{aiId}', profile),
       ),
     );
-    expect((again['changes'] as List), hasLength(2));
+    expect((again['changes'] as List), hasLength(1));
   });
 }

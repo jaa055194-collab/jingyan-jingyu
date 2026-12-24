@@ -4,6 +4,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 import '../../message_event_publisher.dart';
 import '../agent/agent_broker.dart';
 import '../ai/context/request_time_snapshot.dart';
+import '../ai/context/short_term_p2.dart';
 import '../ai/memory/owner_auto_memory.dart';
 import '../ai/image/image_vision_service.dart';
 import '../ai/memory/kurolace_runtime.dart';
@@ -71,6 +72,7 @@ typedef BrainInputs = ({
   MessageEventPublisher? publisher,
   AgentBroker? agentBroker,
   AgentPlainReplyFallbackSlot? agentFallback,
+  ShortTermP2Slot? shortTermP2,
 
   /// Shared local Kurolace runtime (same instance as the agent semantic memory).
   /// Null (or a missing model) keeps the semantic channels off and falls back to
@@ -334,6 +336,7 @@ BrainComposition composeBrain(BrainInputs inputs) {
     // R3/T1: one shared request clock for direct replies. Each request captures
     // an immutable UTC/IANA/interval/cutoff/authorization snapshot once.
     requestTimeClock: RequestTimeClock(clock: clock),
+    shortTermP2: inputs.shortTermP2,
   );
   inputs.agentFallback?.delegate = ownerReplies.onAcceptedPlain;
   final commitPost = groupAiCommitPost(

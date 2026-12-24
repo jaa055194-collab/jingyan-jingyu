@@ -93,11 +93,9 @@ final class LifeModule extends HostModule {
 
   Future<void> _poll() async {
     try {
-      final records = await service.tickAll();
-      final written = records.valueOrNull;
-      if (written != null && written.isNotEmpty) {
-        await personaSync.apply(written);
-      }
+      // PR-2B：生活事实事件已在 LifeEngine 的同一事务内登记；心跳不再写人格。
+      // 短期 P2 由提示读取路径通过 LifePersonaSync.projectedShortTerm 按需重放。
+      await service.tickAll();
     } catch (_) {
       // A heartbeat failure must never take down the host; the next tick retries
       // and the gap policy keeps offline time honest.

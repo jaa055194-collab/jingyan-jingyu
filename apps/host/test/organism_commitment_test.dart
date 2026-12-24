@@ -13,7 +13,6 @@ import 'dart:math';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/ai/companion/commitments.dart';
 import 'package:jingyu_host/src/ai/life/life_engine.dart';
-import 'package:jingyu_host/src/ai/life/life_persona_sync.dart';
 import 'package:jingyu_host/src/ai/life/life_rules.dart';
 import 'package:jingyu_host/src/ai/life/life_scheduler.dart';
 import 'package:jingyu_host/src/ai/life/owner_model_proactive.dart';
@@ -2253,7 +2252,8 @@ void main() {
     expect(await followupCount(asked), 1);
     final sentBefore = await messageCount();
 
-    // 2) 触发一次 LifePersonaSync 的 P2 自迭代：先有 owner 初始化的人格卡。
+    // 2) PR-2B：生活心跳只登记 organism 事实，不再写任何 P2 自迭代。
+    // 先由 owner 初始化人格卡（含旧卡残留动态键，用于验证其不复活约定）。
     final ownerPersona = SqlitePersonaService.forOwner(
       ownerId: _owner,
       actorAccountId: _owner,
@@ -2280,17 +2280,16 @@ void main() {
     final record = await engine.tick(ai);
     expect(record.isOk, isTrue, reason: '${record.failureOrNull}');
     expect(record.value, isNotNull);
-    await LifePersonaSync(database: db, cipher: cipher, clock: clock).apply([
-      record.value!,
-    ]);
+    // LifePersonaSync 已只读：心跳后历史里绝不能出现 selfIterate 修订。
     final history = await ownerPersona.history(ai);
-    final lastChange = history.value.last;
-    expect(lastChange.kind, PersonaChangeKind.selfIterate);
-    expect(lastChange.diff.p2, isNotEmpty, reason: 'P2 自迭代确实发生');
-    expect(lastChange.diff.p0, isEmpty, reason: 'AI 只写 P2，不写 P0');
-    expect(lastChange.diff.p1, isEmpty, reason: 'AI 只写 P2，不写 P1');
+    expect(
+      history.value.map((change) => change.kind),
+      everyElement(isNot(PersonaChangeKind.selfIterate)),
+      reason: 'PR-2B 起生活心跳不写人格修订',
+    );
+    expect(history.value, hasLength(1));
 
-    // 3) 再建一条约定并取消；重启（同一数据库重建服务）后再次 P2 同步并重放。
+    // 3) 再建一条约定并取消；重启（同一数据库重建服务）后再次心跳并重放。
     final cancelled = await createConfirmed(
       title: '将被取消的约定',
       startsAt: '2026-01-02T10:00:00.000Z',
@@ -2303,9 +2302,10 @@ void main() {
       status: 'cancelled',
     );
     buildServices(projection: 'pilot:$_owner:$_profile');
-    await LifePersonaSync(database: db, cipher: cipher, clock: clock).apply([
-      record.value!,
-    ]);
+    // 重启后再跑一次生活心跳：同样零人格写入，且不影响约定重放。
+    expect((await engine.tick(ai)).isOk, isTrue);
+    final afterRestart = await ownerPersona.history(ai);
+    expect(afterRestart.value, hasLength(1));
     expect(await candidates(), isEmpty, reason: '已追问不候选；取消的候选仍失效');
     expect(await followupCount(asked), 1, reason: '已追问的根不重发');
     expect(await followupCount(cancelled), 0, reason: '取消的约定不产生追问');

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../ai/context/request_time_snapshot.dart';
+import '../ai/context/short_term_p2.dart';
 import '../ai/life/life_module.dart';
 import '../ai/life/life_persona_sync.dart';
 import '../ai/life/life_presence.dart';
@@ -16,6 +17,7 @@ import '../ai/life/owner_rule_greeting_module.dart';
 import '../ai/life/proactive_history.dart';
 import '../ai/life/proactive_life_context.dart';
 import '../ai/organism/commitment_followup_service.dart';
+import '../ai/organism/life_fact_events.dart';
 import '../ai/organism/organism_commitment_switch.dart';
 import '../messages/sqlite_message_store.dart';
 import '../models/model_runtime.dart';
@@ -37,6 +39,12 @@ typedef LifeInputs = ({
   /// PR-1 开关原值（`JINGYU_ORGANISM_COMMITMENT_PROJECTION`）：
   /// `off`（缺省 / 缺失 / 非法 / 实例不匹配）| `shadow` | `pilot:<ownerId>:<aiProfileId>`。
   String? organismCommitmentProjection,
+
+  /// PR-2B 生活域开关原值（`JINGYU_ORGANISM_LIFE_PROJECTION`）：与约定域独立。
+  String? organismLifeProjection,
+
+  /// PR-2B 短期 P2 投影接线槽位（模型/回复链路先于本模块构造）。
+  ShortTermP2Slot? shortTermP2,
 });
 
 typedef LifeComposition = ({
@@ -64,6 +72,21 @@ LifeComposition composeLife(LifeInputs inputs) {
     journeys: inputs.journeys,
     actions: inputs.actions,
   );
+  // PR-2B 生活域：独立开关 + 同事务事实登记 + 与约定域相同的 I6 授权探针。
+  final lifeSwitch = OrganismCommitmentSwitch.parse(inputs.organismLifeProjection);
+  final lifeFacts = LifeFactEventRecorder(
+    database: storage.database,
+    clock: clock,
+    config: lifeSwitch,
+    grantActiveInTx:
+        (tx, {required String ownerId, required String aiProfileId}) async =>
+            await OwnerAiDirectConsent.resolveForAiInTx(
+              tx,
+              ownerAccountId: ownerId,
+              aiProfileId: aiProfileId,
+            ) !=
+            null,
+  );
   final lifeService = LifeService(
     database: storage.database,
     clock: clock,
@@ -71,12 +94,17 @@ LifeComposition composeLife(LifeInputs inputs) {
     gapThreshold: const Duration(minutes: 5),
     scheduler: lifeScheduler,
     presenceBridge: lifePresence,
+    factRecorder: lifeFacts,
   );
   final lifePersonaSync = LifePersonaSync(
     database: storage.database,
     cipher: storage.cipher,
     clock: clock,
+    config: lifeSwitch,
+    events: lifeFacts.events,
   );
+  // 短期 P2 读取端口接线：结构化提示与 raw-JSON 回退共用同一投影。
+  inputs.shortTermP2?.reader = lifePersonaSync.projectedShortTerm;
   final proactiveHistory = ProactiveHistoryStore(
     database: storage.database,
     cipher: storage.cipher,

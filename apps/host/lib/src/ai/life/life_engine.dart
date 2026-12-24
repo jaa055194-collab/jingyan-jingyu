@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:jingyu_core/jingyu_core.dart';
 
 import '../../storage/database.dart';
+import '../organism/life_fact_events.dart';
 
 enum LifeActivity {
   sleeping,
@@ -75,11 +76,13 @@ final class LifeEngine {
     required Clock clock,
     required LifeRuleSelector ruleSelector,
     required Duration gapThreshold,
+    LifeFactEventRecorder? factRecorder,
   }) : _ownerId = validateId(ownerId, kind: 'owner'),
        _db = db,
        _clock = clock,
        _ruleSelector = ruleSelector,
-       _gapThreshold = _checkThreshold(gapThreshold);
+       _gapThreshold = _checkThreshold(gapThreshold),
+       _factRecorder = factRecorder;
 
   final String _ownerId;
   final Database _db;
@@ -87,6 +90,10 @@ final class LifeEngine {
   final LifeRuleSelector _ruleSelector;
   final Duration _gapThreshold;
   final Random _random = Random.secure();
+
+  /// PR-2B：可选 organism 生活事实事件登记器；null（如未配置开关实例）时
+  /// 心跳保持完全不变。事件与活动行在同一事务提交或一起回滚。
+  final LifeFactEventRecorder? _factRecorder;
 
   static Duration _checkThreshold(Duration value) {
     if (value < const Duration(seconds: 60)) {
@@ -142,15 +149,20 @@ VALUES (?,?,?,?,?,?)''',
                 ai.value,
               ],
             );
-            return Ok(
-              LifeRecord(
-                id: gap,
-                ai: ai,
-                kind: LifeRecordKind.gap,
-                at: now,
-                gapStart: lastHeartbeat,
-              ),
+            final gapRecord = LifeRecord(
+              id: gap,
+              ai: ai,
+              kind: LifeRecordKind.gap,
+              at: now,
+              gapStart: lastHeartbeat,
             );
+            await _factRecorder?.recordLifeFactInTx(
+              tx,
+              ownerId: _ownerId,
+              aiProfileId: ai.value,
+              record: gapRecord,
+            );
+            return Ok(gapRecord);
           }
           final lastActivity = DateTime.parse(
             row['last_activity_at'] as String,
@@ -205,15 +217,20 @@ mood=excluded.mood,presence=excluded.presence,focus=excluded.focus''',
             state.focus,
           ],
         );
-        return Ok(
-          LifeRecord(
-            id: id,
-            ai: ai,
-            kind: LifeRecordKind.activity,
-            at: now,
-            state: state,
-          ),
+        final activityRecord = LifeRecord(
+          id: id,
+          ai: ai,
+          kind: LifeRecordKind.activity,
+          at: now,
+          state: state,
         );
+        await _factRecorder?.recordLifeFactInTx(
+          tx,
+          ownerId: _ownerId,
+          aiProfileId: ai.value,
+          record: activityRecord,
+        );
+        return Ok(activityRecord);
       });
     } on FormatException {
       return err(FailureCode.internal, 'Invalid stored life state');
