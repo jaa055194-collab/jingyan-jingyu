@@ -34,11 +34,10 @@ abstract final class OfficialWebKeys {
 /// Production uses [OfficialWebAndroidView]; widget tests and evidence
 /// captures inject a fake surface and report it through [onSurfaceCreated]
 /// (the screen forwards that to `controller.attachSurface`).
-typedef OfficialWebSurfaceBuilder =
-    Widget Function(
-      BuildContext context,
-      ValueChanged<OfficialWebSurface> onSurfaceCreated,
-    );
+typedef OfficialWebSurfaceBuilder = Widget Function(
+  BuildContext context,
+  ValueChanged<OfficialWebSurface> onSurfaceCreated,
+);
 
 /// Full-screen shell around the official DSH web page (R3/G2).
 ///
@@ -92,10 +91,7 @@ class _OfficialWebScreenState extends State<OfficialWebScreen> {
             resizeToAvoidBottomInset: true,
             body: Column(
               children: <Widget>[
-                _OfficialWebTopBar(
-                  controller: widget.controller,
-                  state: state,
-                ),
+                _OfficialWebTopBar(controller: widget.controller, state: state),
                 Expanded(
                   child: Stack(
                     fit: StackFit.expand,
@@ -103,10 +99,7 @@ class _OfficialWebScreenState extends State<OfficialWebScreen> {
                       _surface(context, state),
                       Positioned.fill(
                         child: AnimatedSwitcher(
-                          duration: JyMotion.of(
-                            context,
-                            JyDurations.standard,
-                          ),
+                          duration: JyMotion.of(context, JyDurations.standard),
                           switchInCurve: JyCurves.enter,
                           switchOutCurve: JyCurves.exit,
                           child: state.masked
@@ -154,7 +147,9 @@ class _OfficialWebScreenState extends State<OfficialWebScreen> {
                             icon: state.engineRunning
                                 ? Icons.web_asset_off_outlined
                                 : Icons.power_settings_new_rounded,
-                            title: state.engineRunning ? '官方界面加载失败' : 'Agent 未运行',
+                            title: state.engineRunning
+                                ? '官方界面加载失败'
+                                : 'Agent 未运行',
                             detail: _reasonDetail(
                               state.retryReason,
                               state.errorDetail,
@@ -243,58 +238,96 @@ class _OfficialWebTopBar extends StatelessWidget {
         ),
         child: SafeArea(
           bottom: false,
-          child: SizedBox(
-            height: 52,
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.2,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(start: 4, end: 12),
-                child: Row(
-                  children: <Widget>[
-                    Tooltip(
-                      message: '返回鲸言',
-                      child: TextButton.icon(
-                        key: OfficialWebKeys.returnToJingyan,
-                        onPressed: () => unawaited(
-                          controller.returnToJingyan(),
-                        ),
-                        icon: const Icon(Icons.arrow_back_rounded, size: 20),
-                        label: const Text('返回鲸言'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: palette.text1,
-                          minimumSize: const Size(48, 48),
-                          tapTargetSize: MaterialTapTargetSize.padded,
-                          padding: const EdgeInsetsDirectional.only(
-                            start: 8,
-                            end: 10,
-                          ),
-                          textStyle: theme.textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              // R3/U1 200% text (WCAG 1.4.4): keep the original left/right
+              // Row at normal sizes and only reflow when large text needs it.
+              final Widget back = Tooltip(
+                message: '返回鲸言',
+                child: TextButton.icon(
+                  key: OfficialWebKeys.returnToJingyan,
+                  onPressed: () => unawaited(controller.returnToJingyan()),
+                  icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                  label: const Text('返回鲸言'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: palette.text1,
+                    minimumSize: const Size(48, 48),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: const EdgeInsetsDirectional.only(
+                      start: 8,
+                      end: 10,
                     ),
-                    Container(width: 1, height: 18, color: palette.hairline),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        state.expectation.displayAiName,
-                        key: OfficialWebKeys.aiName,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: palette.text1,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                    textStyle: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
                     ),
-                    const SizedBox(width: 8),
-                    _AgentStatusBadge(engineRunning: state.engineRunning),
-                  ],
+                  ),
                 ),
-              ),
-            ),
+              );
+              final Widget aiName = Text(
+                state.expectation.displayAiName,
+                key: OfficialWebKeys.aiName,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: palette.text1,
+                  fontWeight: FontWeight.w700,
+                ),
+              );
+              final Widget badge = _AgentStatusBadge(
+                engineRunning: state.engineRunning,
+              );
+              final divider = Container(
+                width: 1,
+                height: 18,
+                color: palette.hairline,
+              );
+              const padding = EdgeInsetsDirectional.only(start: 4, end: 12);
+              if (MediaQuery.textScalerOf(context).scale(1) <= 1.2) {
+                return SizedBox(
+                  height: 52,
+                  child: Padding(
+                    padding: padding,
+                    child: Row(
+                      children: [
+                        back,
+                        divider,
+                        const SizedBox(width: 10),
+                        Expanded(child: aiName),
+                        const SizedBox(width: 8),
+                        badge,
+                      ],
+                    ),
+                  ),
+                );
+              }
+              final double aiNameMaxWidth = math.max(
+                0,
+                constraints.maxWidth * 0.45,
+              );
+              return ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 52),
+                child: Center(
+                  child: Padding(
+                    padding: padding,
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        back,
+                        divider,
+                        const SizedBox(width: 10),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: aiNameMaxWidth),
+                          child: aiName,
+                        ),
+                        const SizedBox(width: 8),
+                        badge,
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),
@@ -384,9 +417,7 @@ class _OfficialWebMask extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        ColoredBox(
-          color: theme.colorScheme.scrim.withValues(alpha: 0.72),
-        ),
+        ColoredBox(color: theme.colorScheme.scrim.withValues(alpha: 0.72)),
         // Blocks taps from reaching the WebView while nothing is proven yet.
         const ModalBarrier(dismissible: false),
         SafeArea(
@@ -436,12 +467,19 @@ class _OfficialWebMask extends StatelessWidget {
                                       ),
                               ),
                               const SizedBox(height: JySpace.lg),
-                              Text(
-                                _message,
-                                key: OfficialWebKeys.maskStage,
-                                textAlign: TextAlign.center,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  color: palette.text1,
+                              // R3/U1: the stage text is a live region so a
+                              // screen reader announces opening -> loading ->
+                              // locating without moving focus.
+                              Semantics(
+                                container: true,
+                                liveRegion: true,
+                                child: Text(
+                                  _message,
+                                  key: OfficialWebKeys.maskStage,
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    color: palette.text1,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: JySpace.sm),
@@ -494,9 +532,7 @@ class _OfficialWebNoticePage extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
-        ColoredBox(
-          color: theme.colorScheme.scrim.withValues(alpha: 0.72),
-        ),
+        ColoredBox(color: theme.colorScheme.scrim.withValues(alpha: 0.72)),
         SafeArea(
           top: false,
           child: LayoutBuilder(
@@ -591,7 +627,8 @@ String _reasonDetail(OfficialWebRetryReason? reason, String? errorDetail) {
     OfficialWebRetryReason.timeout => '官方界面在限定时间内没有完成会话就绪校验。',
     OfficialWebRetryReason.bridgeUnavailable =>
       '官方页面没有提供会话定位能力，无法定位到目标会话。请确认官方界面已注入受信客户端扩展后重试。',
-    OfficialWebRetryReason.identityMismatch => '官方页面显示的账号或 AI 与鲸言当前账号不一致，已停止显示。',
+    OfficialWebRetryReason.identityMismatch =>
+      '官方页面显示的账号或 AI 与鲸言当前账号不一致，已停止显示。',
     OfficialWebRetryReason.historyMismatch => '该会话的历史记录尚未达到预期边界，已停止显示。',
     OfficialWebRetryReason.pageLoadFailed => '官方界面页面加载失败。',
     OfficialWebRetryReason.engineNotRunning => '本机 Agent 未在运行，无法打开官方界面。',

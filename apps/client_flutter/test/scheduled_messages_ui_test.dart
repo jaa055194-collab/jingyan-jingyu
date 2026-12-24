@@ -264,4 +264,62 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  // U1: 200% text on a 360/390 phone must keep the review actions and the
+  // list title/refresh row inside the dialog; every action and the title stay
+  // present and reachable.
+  for (final width in [360.0, 390.0]) {
+    testWidgets('schedule review and list title fit $width at 200% text', (
+      t,
+    ) async {
+      t.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      final evidence = <String, Object?>{};
+      await chat(t, width: width);
+      // Empty pending list: the built list is short enough that the
+      // title/refresh row stays on screen without scrolling.
+      await tapScheduleAndWait(t, open, compose);
+      expect(scheduleKey('schedule-list-refresh'), findsOneWidget);
+      expect(find.text('本人待发送'), findsOneWidget);
+      evidence['pending title row'] = t.takeException();
+
+      await tapSchedule(t, compose);
+      await enterScheduleFields(t);
+      await tapSchedule(t, review);
+      expect(scheduleKey('schedule-review-cancel'), findsOneWidget);
+      expect(scheduleKey('schedule-review-abandon'), findsOneWidget);
+      expect(scheduleKey(confirm).hitTestable(), findsOneWidget);
+      evidence['review actions row'] = t.takeException();
+
+      await tapScheduleAndWait(t, confirm, 'schedule-created');
+      await tapSchedule(t, 'schedule-tab-history');
+      for (final chip in [
+        'schedule-history-delivered',
+        'schedule-history-cancelled',
+        'schedule-history-expired',
+      ]) {
+        await tapSchedule(t, chip);
+        expect(scheduleKey('schedule-list-refresh'), findsOneWidget);
+        expect(find.textContaining('历史 · '), findsWidgets);
+        evidence['history title row ${_historyTitleOf(chip)}'] = t
+            .takeException();
+      }
+
+      expect(evidence, {
+        'pending title row': isNull,
+        'review actions row': isNull,
+        'history title row 已发送': isNull,
+        'history title row 已取消/未发送': isNull,
+        'history title row 已过期': isNull,
+      });
+    });
+  }
 }
+
+/// The longest history filter yields the widest list title, so the evidence
+/// keys carry the visible label instead of the chip key.
+String _historyTitleOf(String chip) => switch (chip) {
+  'schedule-history-delivered' => '已发送',
+  'schedule-history-cancelled' => '已取消/未发送',
+  _ => '已过期',
+};

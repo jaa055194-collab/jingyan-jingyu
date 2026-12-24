@@ -183,7 +183,8 @@ class _ContentRefDownloadCardState extends State<ContentRefDownloadCard> {
     ContentRefFileCheck check;
     try {
       check =
-          await widget.verify?.call(widget.view, file) ?? ContentRefFileCheck.ok;
+          await widget.verify?.call(widget.view, file) ??
+          ContentRefFileCheck.ok;
     } catch (_) {
       check = ContentRefFileCheck.offline;
     }
@@ -234,7 +235,9 @@ class _ContentRefDownloadCardState extends State<ContentRefDownloadCard> {
                 ) ??
                 ContentRefFileActionResult.failed('保存不可用');
     } catch (_) {
-      result = ContentRefFileActionResult.failed(share ? '分享失败，请重试' : '保存失败，请重试');
+      result = ContentRefFileActionResult.failed(
+        share ? '分享失败，请重试' : '保存失败，请重试',
+      );
     }
     if (!mounted) return;
     setState(() {
@@ -272,7 +275,11 @@ class _ContentRefDownloadCardState extends State<ContentRefDownloadCard> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Icon(Icons.insert_drive_file_outlined, size: 22, color: palette.text2),
+              Icon(
+                Icons.insert_drive_file_outlined,
+                size: 22,
+                color: palette.text2,
+              ),
               const SizedBox(width: JySpace.sm),
               Expanded(
                 child: Column(
@@ -290,7 +297,8 @@ class _ContentRefDownloadCardState extends State<ContentRefDownloadCard> {
                       <String>[
                         if (widget.showSourceLabel) view.sourceLabel,
                         '文件',
-                        if (view.size != null) ContentRefView.formatBytes(view.size!),
+                        if (view.size != null)
+                          ContentRefView.formatBytes(view.size!),
                       ].join(' · '),
                       style: text.bodySmall?.copyWith(color: palette.text3),
                     ),
@@ -307,9 +315,18 @@ class _ContentRefDownloadCardState extends State<ContentRefDownloadCard> {
                 ),
             ],
           ),
+          if (_phase == _CardPhase.idle &&
+              widget.downloader == null) ...<Widget>[
+            const SizedBox(height: JySpace.xs),
+            Text(
+              '当前会话不可下载：请先登录、解锁并保持在线。',
+              key: Key('$prefix-unavailable'),
+              style: text.bodySmall?.copyWith(color: palette.text2),
+            ),
+          ],
           if (_phase == _CardPhase.downloading) ...<Widget>[
             const SizedBox(height: JySpace.sm),
-            LinearProgressIndicator(value: progress),
+            JyBusyIndicator(label: '正在下载附件', linear: true, value: progress),
             const SizedBox(height: JySpace.xs),
             Row(
               children: <Widget>[
@@ -343,24 +360,36 @@ class _ContentRefDownloadCardState extends State<ContentRefDownloadCard> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Icon(Icons.check_circle_outline, size: 18, color: palette.success),
+                    Icon(
+                      Icons.check_circle_outline,
+                      size: 18,
+                      color: palette.success,
+                    ),
                     const SizedBox(width: 4),
-                    Text(
-                      '已下载并校验 ${ContentRefView.formatBytes(_received)}',
-                      key: Key('$prefix-downloaded'),
-                      style: text.bodySmall?.copyWith(color: palette.text2),
+                    Semantics(
+                      container: true,
+                      liveRegion: true,
+                      child: Text(
+                        '已下载并校验 ${ContentRefView.formatBytes(_received)}',
+                        key: Key('$prefix-downloaded'),
+                        style: text.bodySmall?.copyWith(color: palette.text2),
+                      ),
                     ),
                   ],
                 ),
                 TextButton.icon(
                   key: Key('$prefix-save'),
-                  onPressed: _working ? null : () => _runFileAction(share: false),
+                  onPressed: _working
+                      ? null
+                      : () => _runFileAction(share: false),
                   icon: const Icon(Icons.save_alt_outlined, size: 18),
                   label: Text(_saving ? '保存中…' : '保存到本机'),
                 ),
                 TextButton.icon(
                   key: Key('$prefix-share'),
-                  onPressed: _working ? null : () => _runFileAction(share: true),
+                  onPressed: _working
+                      ? null
+                      : () => _runFileAction(share: true),
                   icon: const Icon(Icons.ios_share_outlined, size: 18),
                   label: Text(_sharing ? '分享中…' : '分享'),
                 ),
@@ -372,10 +401,14 @@ class _ContentRefDownloadCardState extends State<ContentRefDownloadCard> {
             Row(
               children: <Widget>[
                 Expanded(
-                  child: Text(
-                    _message ?? '下载失败，请重试',
-                    key: Key('$prefix-failure'),
-                    style: text.bodySmall?.copyWith(color: palette.danger),
+                  child: Semantics(
+                    container: true,
+                    liveRegion: true,
+                    child: Text(
+                      _message ?? '下载失败，请重试',
+                      key: Key('$prefix-failure'),
+                      style: text.bodySmall?.copyWith(color: palette.danger),
+                    ),
                   ),
                 ),
                 TextButton(
@@ -390,10 +423,14 @@ class _ContentRefDownloadCardState extends State<ContentRefDownloadCard> {
               _phase != _CardPhase.failed &&
               _phase != _CardPhase.downloading) ...<Widget>[
             const SizedBox(height: JySpace.xs),
-            Text(
-              _message!,
-              key: Key('$prefix-notice'),
-              style: text.bodySmall?.copyWith(color: palette.text2),
+            Semantics(
+              container: true,
+              liveRegion: true,
+              child: Text(
+                _message!,
+                key: Key('$prefix-notice'),
+                style: text.bodySmall?.copyWith(color: palette.text2),
+              ),
             ),
           ],
         ],

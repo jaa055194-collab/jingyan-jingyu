@@ -1,0 +1,205 @@
+
+00:00 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/settings_agent_notifications_test.dart            
+00:01 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/settings_agent_notifications_test.dart            
+00:02 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/settings_agent_notifications_test.dart            
+00:03 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/settings_agent_notifications_test.dart            
+00:04 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/settings_agent_notifications_test.dart            
+00:05 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/settings_agent_notifications_test.dart            
+00:06 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/settings_agent_notifications_test.dart            
+00:07 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/settings_agent_notifications_test.dart            
+00:07 +0: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                           
+00:08 +0: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                           
+00:08 +1: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                           
+00:08 +2: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                           
+00:08 +3: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                           
+00:08 +4: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                           
+00:08 +5: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                           
+00:08 +6: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                           
+00:08 +7: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                           
+00:08 +8: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                           
+00:08 +9: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                           
+00:08 +10: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +11: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +12: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +13: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +14: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +15: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +16: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +17: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +18: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +19: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +20: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +21: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +22: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +23: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +24: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +25: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +26: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +27: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +28: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +29: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +30: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +31: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +32: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +33: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +34: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:08 +35: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:09 +35: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:09 +36: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:09 +37: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:09 +38: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:09 +39: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:09 +40: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:09 +41: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:09 +42: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:09 +43: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:09 +44: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:09 +45: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:09 +46: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:10 +46: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:11 +46: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:12 +46: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:12 +47: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:12 +48: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:12 +49: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:12 +50: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:12 +51: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:12 +52: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:13 +52: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:13 +53: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:13 +54: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:13 +55: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:14 +55: ... Agent 通知 is a 通知 group switch that defaults on                                                                                                                                          
+00:14 +56: ... the Agent notification switch persists across a restart                                                                                                                                 
+00:14 +57: ... the Agent notification switch persists across a restart                                                                                                                                 
+00:14 +58: ... the Agent notification switch persists across a restart                                                                                                                                 
+00:15 +58: ... the Agent notification switch persists across a restart                                                                                                                                 
+00:15 +59: ... 隐藏通知正文 and Agent 通知 stay independently switchable                                                                                                                                       
+00:15 +60: ... notification taps open the conversation and read it once visible                                                                                                                        
+00:15 +61: ... a streamed recall cancels the row and stays terminal                                                                                                                                    
+00:15 +62: ... a streamed recall cancels the row and stays terminal                                                                                                                                    
+00:15 +63: ... the conversation on screen is exempt, background rows still notify                                                                                                                      
+00:15 +63: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/runtime_message_notification_test.dart: the foreground service starts after authentication even if refresh fails
+Client refresh failed: HostRequestException
+#0      HostConnection._requestJson (package:client_flutter/net/host_connection.dart:511:7)
+<asynchronous suspension>
+#1      HostConnection.request (package:client_flutter/net/host_connection.dart:69:21)
+<asynchronous suspension>
+#2      ClientRuntime._performRefresh (package:client_flutter/app/runtime.dart:5067:20)
+<asynchronous suspension>
+#3      ClientRuntime.refreshConversations (package:client_flutter/app/runtime.dart:5781:5)
+<asynchronous suspension>
+#4      main.<anonymous closure> (file:///C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/runtime_message_notification_test.dart:151:7)
+<asynchronous suspension>
+#5      Declarer.test.<anonymous closure>.<anonymous closure> (package:test_api/src/backend/declarer.dart:253:15)
+<asynchronous suspension>
+#6      Declarer.test.<anonymous closure> (package:test_api/src/backend/declarer.dart:250:11)
+<asynchronous suspension>
+#7      Invoker._waitForOutstandingCallbacks.<anonymous closure> (package:test_api/src/backend/invoker.dart:318:9)
+<asynchronous suspension>
+
+
+00:15 +64: ... the conversation on screen is exempt, background rows still notify                                                                                                                      
+00:16 +64: ... the conversation on screen is exempt, background rows still notify                                                                                                                      
+00:16 +65: ... system notification denial is visible and clears when granted                                                                                                                           
+00:16 +66: ... a streamed edit updates the displayed row in place, silently                                                                                                                            
+00:16 +67: ... logout cancels every message row of the account                                                                                                                                         
+00:17 +67: ... logout cancels every message row of the account                                                                                                                                         
+00:17 +68: ... a streamed account read bound clears covered rows                                                                                                                                       
+00:17 +69: ... a denied permission suppresses posts without replaying on restore                                                                                                                       
+00:18 +69: ... a denied permission suppresses posts without replaying on restore                                                                                                                       
+00:18 +70: ... a denied permission suppresses posts without replaying on restore                                                                                                                       
+00:19 +70: ... a denied permission suppresses posts without replaying on restore                                                                                                                       
+00:19 +71: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +72: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +73: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +74: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +75: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +76: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +77: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +78: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +79: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +80: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +81: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +82: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +83: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +84: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +85: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +86: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +87: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +88: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +89: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +90: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +91: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +92: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +93: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +94: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +95: ... shows a loading state while the host read is pending                                                                                                                                    
+00:19 +96: ... shows a loading state while the host read is pending                                                                                                                                    
+00:20 +96: ... shows a loading state while the host read is pending                                                                                                                                    
+00:21 +96: ... shows a loading state while the host read is pending                                                                                                                                    
+00:22 +96: ... shows a loading state while the host read is pending                                                                                                                                    
+00:22 +97: ... shows a loading state while the host read is pending                                                                                                                                    
+00:22 +98: ... shows a loading state while the host read is pending                                                                                                                                    
+00:22 +99: ... member sees every host setting but cannot edit them                                                                                                                                     
+00:23 +99: ... member sees every host setting but cannot edit them                                                                                                                                     
+00:23 +100: ... member sees every host setting but cannot edit them                                                                                                                                    
+00:23 +101: ... member sees every host setting but cannot edit them                                                                                                                                    
+00:23 +102: ... member sees every host setting but cannot edit them                                                                                                                                    
+00:23 +103: ... member sees every host setting but cannot edit them                                                                                                                                    
+00:24 +103: ... member sees every host setting but cannot edit them                                                                                                                                    
+00:24 +104: ... member sees every host setting but cannot edit them                                                                                                                                    
+00:24 +105: ... member sees every host setting but cannot edit them                                                                                                                                    
+00:24 +106: ... member sees every host setting but cannot edit them                                                                                                                                    
+00:24 +107: ... a host without a budget configuration shows the gap, not zero                                                                                                                          
+00:24 +108: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/agent_usage_screen_test.dart: ... in micros and each day
+00:24 +109: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/repo/apps/client_flutter/test/agent_usage_screen_test.dart: ... in micros and each day
+00:24 +110: ... owner edits the shared settings and shows the host readback                                                                                                                            
+00:25 +110: ... owner edits the shared settings and shows the host readback                                                                                                                            
+00:25 +111: ... owner edits the shared settings and shows the host readback                                                                                                                            
+00:25 +112: ... owner edits the shared settings and shows the host readback                                                                                                                            
+00:25 +113: ... owner edits the shared settings and shows the host readback                                                                                                                            
+00:25 +114: ... owner edits the shared settings and shows the host readback                                                                                                                            
+00:25 +115: ... owner edits the shared settings and shows the host readback                                                                                                                            
+00:26 +115: ... owner edits the shared settings and shows the host readback                                                                                                                            
+00:26 +116: ... owner edits the shared settings and shows the host readback                                                                                                                            
+00:26 +117: ... the switch center opens the panel for the selected AI                                                                                                                                  
+00:26 +118: ... the switch center opens the panel for the selected AI                                                                                                                                  
+00:27 +118: ... the switch center opens the panel for the selected AI                                                                                                                                  
+00:27 +119: ... a read failure offers retry and a successful retry renders                                                                                                                             
+00:27 +120: ... a read failure offers retry and a successful retry renders                                                                                                                             
+00:27 +121: ... the switch center entry is disabled without a host                                                                                                                                     
+00:27 +122: ... the page only ever reads                                                                                                                                                               
+00:27 +123: ... a save conflict tells the user to reload and reload resets                                                                                                                             
+00:28 +124: ... a save conflict tells the user to reload and reload resets                                                                                                                             
+00:28 +125: ... the desensitized request id can be copied                                                                                                                                              
+00:28 +126: ... invalid input is refused before the host is called                                                                                                                                     
+00:28 +127: ... invalid input is refused before the host is called                                                                                                                                     
+00:28 +127: ... an unconfigured group lets the owner start a first config                                                                                                                              
+00:29 +127: ... an unconfigured group lets the owner start a first config                                                                                                                              
+00:29 +128: ... an unconfigured group lets the owner start a first config                                                                                                                              
+00:29 +128: ... owner reads and sets one explicit AI mute with host readback                                                                                                                           
+00:30 +128: ... owner reads and sets one explicit AI mute with host readback                                                                                                                           
+00:30 +129: ... owner reads and sets one explicit AI mute with host readback                                                                                                                           
+00:30 +129: ... host status renders counters, per-AI state and ledger cost                                                                                                                             
+00:31 +130: ... host status renders counters, per-AI state and ledger cost                                                                                                                             
+00:31 +130: ... rule-only cost renders without model charges                                                                                                                                           
+00:31 +131: ... rule-only cost renders without model charges                                                                                                                                           
+00:31 +131: ... a non-ledger caller sees only the cost visibility notice                                                                                                                               
+00:31 +132: ... a non-ledger caller sees only the cost visibility notice                                                                                                                               
+00:31 +132: ... an old host without ai-stats shows 宿主不支持 while settings still work                                                                                                                     
+00:32 +132: ... an old host without ai-stats shows 宿主不支持 while settings still work                                                                                                                     
+00:32 +133: ... an old host without ai-stats shows 宿主不支持 while settings still work                                                                                                                     
+00:32 +133: ... status errors are honest, retryable and clear stale numbers                                                                                                                            
+00:32 +134: ... status errors are honest, retryable and clear stale numbers                                                                                                                            
+00:32 +134: ... legacy loose settings show normalized effective values                                                                                                                                 
+00:33 +134: ... legacy loose settings show normalized effective values                                                                                                                                 
+00:33 +135: ... legacy loose settings show normalized effective values                                                                                                                                 
+00:33 +135: ... a successful save re-reads the host status                                                                                                                                             
+00:33 +136: ... a successful save re-reads the host status                                                                                                                                             
+00:33 +136: ... session invalidation hides the status snapshot too                                                                                                                                     
+00:34 +136: ... session invalidation hides the status snapshot too                                                                                                                                     
+00:34 +137: ... session invalidation hides the status snapshot too                                                                                                                                     
+00:34 +137: ... next allowed labels are explicit about absent, past and future                                                                                                                         
+00:34 +138: ... next allowed labels are explicit about absent, past and future                                                                                                                         
+00:34 +138: All tests passed!                                                                                                                                                                          

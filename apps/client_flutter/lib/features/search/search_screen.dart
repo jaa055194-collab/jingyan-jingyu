@@ -665,10 +665,7 @@ class _SearchScreenState extends State<SearchScreen> {
       if (mounted) setState(() => _actionNotice = message);
     }
 
-    Future<void> open(
-      Future<void> Function() action, {
-      String? failure,
-    }) async {
+    Future<void> open(Future<void> Function() action, {String? failure}) async {
       try {
         await action();
         if (widget.closeOnOpen && mounted) {
@@ -704,25 +701,19 @@ class _SearchScreenState extends State<SearchScreen> {
           return;
         }
         await open(() => openHit(hit));
-      case FileHit(
-        :final conversationId,
-        :final name,
-      ):
+      case FileHit(:final conversationId, :final name):
         // R3/A3: a file hit can reliably reach its source conversation only
         // (the hit carries attachmentId + conversationId, not a refId or
         // messageId). Open that conversation; stay on Search with an honest
         // notice when it is no longer available.
         final openConversation = widget.onOpenConversation;
         if (openConversation == null) {
-          notice(
-            '当前页面未连接会话打开入口，无法打开文件「$name」的来源会话（$conversationId）。',
-          );
+          notice('当前页面未连接会话打开入口，无法打开文件「$name」的来源会话（$conversationId）。');
           return;
         }
         await open(
           () => openConversation(conversationId),
-          failure:
-              '无法打开文件「$name」的来源会话（会话可能已不可见、已退出或当前离线）；未打开文件。',
+          failure: '无法打开文件「$name」的来源会话（会话可能已不可见、已退出或当前离线）；未打开文件。',
         );
       case FavoriteHit(:final id, :final title):
         if (!hit.hasSourceMessage) {
@@ -1065,28 +1056,44 @@ class _SearchScreenState extends State<SearchScreen> {
         borderRadius: BorderRadius.circular(JyRadius.md),
         border: Border.all(color: palette.hairline),
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  state.domain.label,
-                  style: text.titleSmall?.copyWith(color: palette.text1),
-                ),
-                const SizedBox(height: 2),
-                Text(detail, style: text.bodySmall?.copyWith(color: tone)),
-              ],
-            ),
-          ),
-          const SizedBox(width: JySpace.sm),
-          TextButton(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final Widget summary = Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                state.domain.label,
+                style: text.titleSmall?.copyWith(color: palette.text1),
+              ),
+              const SizedBox(height: 2),
+              Text(detail, style: text.bodySmall?.copyWith(color: tone)),
+            ],
+          );
+          final Widget open = TextButton(
             key: Key('search-summary-open-${state.domain.wire}'),
             onPressed: () => _selectDomain(state.domain),
             child: const Text('进入该域继续查找'),
-          ),
-        ],
+          );
+          // Large text on a phone must not crush the honest status line
+          // against a full-width button: the pair stays on one row while it
+          // fits and stacks otherwise, with both controls always reachable.
+          return Wrap(
+            spacing: JySpace.sm,
+            runSpacing: JySpace.xs,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: constraints.hasBoundedWidth
+                      ? constraints.maxWidth
+                      : double.infinity,
+                ),
+                child: summary,
+              ),
+              open,
+            ],
+          );
+        },
       ),
     );
   }
@@ -1664,21 +1671,29 @@ class _HitCardState extends State<_HitCard> {
             ),
             Row(
               children: [
-                if (action != null)
-                  TextButton.icon(
-                    key: Key('search-act-${hit.stableKey}'),
-                    onPressed: widget.onActivate,
-                    icon: const Icon(Icons.open_in_new, size: 16),
-                    label: Text(action),
+                // Locating and copying share the leading edge and wrap instead
+                // of overflowing; the fold chevron keeps the trailing edge.
+                Expanded(
+                  child: Wrap(
+                    runSpacing: JySpace.xs,
+                    children: [
+                      if (action != null)
+                        TextButton.icon(
+                          key: Key('search-act-${hit.stableKey}'),
+                          onPressed: widget.onActivate,
+                          icon: const Icon(Icons.open_in_new, size: 16),
+                          label: Text(action),
+                        ),
+                      if (widget.onCopyLink != null)
+                        TextButton.icon(
+                          key: Key('search-link-copy-${hit.stableKey}'),
+                          onPressed: widget.onCopyLink,
+                          icon: const Icon(Icons.copy_rounded, size: 16),
+                          label: const Text('复制链接'),
+                        ),
+                    ],
                   ),
-                if (widget.onCopyLink != null)
-                  TextButton.icon(
-                    key: Key('search-link-copy-${hit.stableKey}'),
-                    onPressed: widget.onCopyLink,
-                    icon: const Icon(Icons.copy_rounded, size: 16),
-                    label: const Text('复制链接'),
-                  ),
-                const Spacer(),
+                ),
                 if (folds)
                   TextButton.icon(
                     key: Key('search-hit-expand-${hit.stableKey}'),

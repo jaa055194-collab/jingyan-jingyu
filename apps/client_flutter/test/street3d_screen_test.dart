@@ -6732,6 +6732,76 @@ void main() {
     );
 
     testWidgets(
+      'R3/U1: at 200% text the interact reason clears the home controls and is whole',
+      (tester) async {
+        for (final width in [360.0, 390.0]) {
+          tester.view.physicalSize = Size(width, 800);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          const reason = '连接中断，位置已冻结；30 秒内可重连';
+          final source = interactSource(objects: const [seat], layoutVersion: 2)
+            ..interactReply = (call) => WorldInteractReceipt(
+              commandId: call['commandId'] as String,
+              action: 'seat.sit',
+              objectId: 'furn:seat-1',
+              completed: false,
+              reason: 'disconnect',
+              objectRevision: 5,
+              layoutVersion: 2,
+            );
+          final page = await enterSelf(tester, source);
+          page.say('interact', interactPayload(page));
+          await settle(tester);
+
+          final noticeFinder = find.byKey(
+            const Key('street3d-interact-notice'),
+          );
+          final controlsFinder = find.byKey(
+            const Key('street3d-home-interior'),
+          );
+          expect(noticeFinder, findsOneWidget, reason: 'width $width');
+          expect(controlsFinder, findsOneWidget, reason: 'width $width');
+          expect(find.text(reason), findsOneWidget, reason: 'width $width');
+          final notice = tester.getRect(noticeFinder);
+          final controls = tester.getRect(controlsFinder);
+          expect(
+            notice.overlaps(controls),
+            isFalse,
+            reason: 'width $width: notice $notice vs controls $controls',
+          );
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'width $width must not overflow',
+          );
+
+          // The reason is information the user must read: never ellipsized.
+          final text = tester.widget<Text>(
+            find.descendant(of: noticeFinder, matching: find.byType(Text)),
+          );
+          expect(text.data, reason);
+          expect(text.maxLines, isNull, reason: 'reason must not be capped');
+          expect(text.overflow, isNot(TextOverflow.ellipsis));
+
+          // Screen readers hear the rejection as it appears.
+          final liveRegion = find.ancestor(
+            of: noticeFinder,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Semantics &&
+                  (widget.properties.liveRegion ?? false),
+            ),
+          );
+          expect(liveRegion, findsOneWidget);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump();
+        }
+      },
+    );
+
+    testWidgets(
       'a movable seat follows host held/available states on pick, place and re-entry',
       (tester) async {
         const heldSeat = WorldObjectState(

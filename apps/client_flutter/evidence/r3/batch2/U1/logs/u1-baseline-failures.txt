@@ -1,0 +1,857 @@
+
+00:00 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:01 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:02 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:03 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:04 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:05 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:06 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:07 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:08 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:09 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:10 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:11 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:12 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:13 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:14 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:15 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:16 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:17 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:18 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:19 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:20 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:21 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:22 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:23 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:24 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:25 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:26 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:27 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:28 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:29 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:30 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:31 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:32 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:33 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:34 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:35 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:36 +0: loading C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart                        
+00:36 +0: ... runtime rejects a stale selection and never writes hidden or recalled IDs                                                                                                                
+00:37 +0: ... runtime rejects a stale selection and never writes hidden or recalled IDs                                                                                                                
+00:37 +1: ... runtime rejects a stale selection and never writes hidden or recalled IDs                                                                                                                
+00:37 +1: ... the in-chat list projects only current visible live pins                                                                                                                                 
+00:38 +1: ... the in-chat list projects only current visible live pins                                                                                                                                 
+00:38 +2: ... the in-chat list projects only current visible live pins                                                                                                                                 
+00:38 +3: ... the in-chat list projects only current visible live pins                                                                                                                                 
+00:39 +3: ... the in-chat list projects only current visible live pins                                                                                                                                 
+00:39 +4: ... the in-chat list projects only current visible live pins                                                                                                                                 
+00:39 +5: ... the in-chat list projects only current visible live pins                                                                                                                                 
+00:39 +6: ... the in-chat list projects only current visible live pins                                                                                                                                 
+00:40 +6: ... the in-chat list projects only current visible live pins                                                                                                                                 
+00:40 +7: ... the in-chat list projects only current visible live pins                                                                                                                                 
+00:40 +8: ... the in-chat list projects only current visible live pins                                                                                                                                 
+00:40 +9: ... the in-chat list projects only current visible live pins                                                                                                                                 
+00:40 +9 -1: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_latency_test.dart: a peer message reaches the open chat without waiting for the slow refresh [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-11f09b62' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                             FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16  Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                          Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5   Fixture.cleanup
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_latency_test.dart -p vm --plain-name "a peer message reaches the open chat without waiting for the slow refresh"
+
+00:40 +10 -1: ... the in-chat list projects only current visible live pins                                                                                                                             
+00:41 +10 -1: ... the in-chat list projects only current visible live pins                                                                                                                             
+00:41 +10 -2: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart: the in-chat list projects only current visible live pins [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-91a398b4' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                    FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16         Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                 Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5          Fixture.cleanup
+  test\support\chat_pins_fixture.dart 68:34  ChatPinsFixture.cleanup
+  test\chat_pins_ui_test.dart 96:19          main.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart -p vm --plain-name "the in-chat list projects only current visible live pins"
+
+00:41 +11 -2: ... kebab opens fixed aggregate and mine states without exposing legacy strings                                                                                                          
+00:42 +11 -2: ... kebab opens fixed aggregate and mine states without exposing legacy strings                                                                                                          
+00:42 +11 -3: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_reactions_ui_test.dart: kebab opens fixed aggregate and mine states without exposing legacy strings [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-adf28e0e' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                         FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16              Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                      Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5               Fixture.cleanup
+  test\support\chat_pins_fixture.dart 68:34       ChatPinsFixture.cleanup
+  test\support\chat_reactions_fixture.dart 56:34  ChatReactionsFixture.cleanup
+  test\chat_reactions_ui_test.dart 71:19          main.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_reactions_ui_test.dart -p vm --plain-name "kebab opens fixed aggregate and mine states without exposing legacy strings"
+
+00:43 +11 -3: ... a locked or backgrounded app does not keep reading the open chat                                                                                                                     
+00:43 +12 -3: ... a locked or backgrounded app does not keep reading the open chat                                                                                                                     
+00:44 +12 -3: ... a locked or backgrounded app does not keep reading the open chat                                                                                                                     
+00:44 +13 -3: ... a locked or backgrounded app does not keep reading the open chat                                                                                                                     
+00:44 +14 -3: ... a locked or backgrounded app does not keep reading the open chat                                                                                                                     
+00:44 +14 -4: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart: non-Android runtime cannot fetch or call the Android player [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-5ddcab5a' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                      FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16           Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                   Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5            Fixture.cleanup
+  test\runtime_voice_playback_test.dart 56:18  _Fixture.open.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart -p vm --plain-name "non-Android runtime cannot fetch or call the Android player"
+
+00:44 +15 -4: ... unknown toggle and failed explicit refresh do not invite blind toggles                                                                                                               
+00:44 +16 -4: ... unknown toggle and failed explicit refresh do not invite blind toggles                                                                                                               
+00:44 +17 -4: ... unknown toggle and failed explicit refresh do not invite blind toggles                                                                                                               
+00:45 +17 -4: ... unknown toggle and failed explicit refresh do not invite blind toggles                                                                                                               
+00:45 +18 -4: ... unknown toggle and failed explicit refresh do not invite blind toggles                                                                                                               
+00:45 +19 -4: ... unknown toggle and failed explicit refresh do not invite blind toggles                                                                                                               
+00:45 +20 -4: ... unknown toggle and failed explicit refresh do not invite blind toggles                                                                                                               
+00:45 +21 -4: ... unknown toggle and failed explicit refresh do not invite blind toggles                                                                                                               
+00:45 +22 -4: ... a covered chat is left to the periodic refresh                                                                                                                                       
+00:45 +23 -4: ... a covered chat is left to the periodic refresh                                                                                                                                       
+00:45 +23 -5: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart: stop cancels the fetching attempt without a native command [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-da3dc504' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                      FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16           Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                   Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5            Fixture.cleanup
+  test\runtime_voice_playback_test.dart 56:18  _Fixture.open.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart -p vm --plain-name "stop cancels the fetching attempt without a native command"
+
+00:46 +24 -5: ... a covered chat is left to the periodic refresh                                                                                                                                       
+00:46 +24 -6: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart: switch cancels the fetching attempt without a native command [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-f8308256' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                      FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16           Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                   Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5            Fixture.cleanup
+  test\runtime_voice_playback_test.dart 56:18  _Fixture.open.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart -p vm --plain-name "switch cancels the fetching attempt without a native command"
+
+00:46 +24 -7: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart: a legacy host without host-info still refreshes core chats [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-7ad5b7d1' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                    FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16         Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                 Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5          Fixture.cleanup
+  test\support\chat_pins_fixture.dart 68:34  ChatPinsFixture.cleanup
+  test\chat_pins_ui_test.dart 96:19          main.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart -p vm --plain-name "a legacy host without host-info still refreshes core chats"
+
+00:46 +25 -7: ... a covered chat is left to the periodic refresh                                                                                                                                       
+00:46 +26 -7: ... a covered chat is left to the periodic refresh                                                                                                                                       
+00:46 +26 -8: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart: background cancels the fetching attempt without a native command [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-b4316c23' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                      FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16           Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                   Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5            Fixture.cleanup
+  test\runtime_voice_playback_test.dart 56:18  _Fixture.open.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart -p vm --plain-name "background cancels the fetching attempt without a native command"
+
+00:47 +26 -9: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart: dispose cancels the fetching attempt without a native command [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-2ebdaca0' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                      FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16           Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                   Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5            Fixture.cleanup
+  test\runtime_voice_playback_test.dart 56:18  _Fixture.open.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart -p vm --plain-name "dispose cancels the fetching attempt without a native command"
+
+00:47 +26 -10: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart: a background epoch invalidates late native prepare and old completion [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-6a9ec5e5' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                      FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16           Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                   Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5            Fixture.cleanup
+  test\runtime_voice_playback_test.dart 56:18  _Fixture.open.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart -p vm --plain-name "a background epoch invalidates late native prepare and old completion"
+
+00:47 +27 -10: ... an offline list prompts a read after reconnect and never implies empty                                                                                                              
+00:47 +27 -10: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart: an offline list prompts a read after reconnect and never implies empty
+Client refresh failed: HostRequestException
+#0      HostConnection._requestJson (package:client_flutter/net/host_connection.dart:511:7)
+<asynchronous suspension>
+#1      HostConnection.request (package:client_flutter/net/host_connection.dart:69:21)
+<asynchronous suspension>
+#2      ClientRuntime._performRefresh (package:client_flutter/app/runtime.dart:5046:22)
+<asynchronous suspension>
+#3      StackZoneSpecification._registerCallback.<anonymous closure> (package:stack_trace/src/stack_zone_specification.dart:114:42)
+<asynchronous suspension>
+#4      ClientRuntime.refreshConversations (package:client_flutter/app/runtime.dart:5781:5)
+<asynchronous suspension>
+#5      _AsyncCompleter.complete (dart:async/future_impl.dart:96:3)
+<asynchronous suspension>
+#6      main.<anonymous closure> (file:///C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart:232:7)
+<asynchronous suspension>
+#7      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#8      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+<asynchronous suspension>
+#9      StackZoneSpecification._registerCallback.<anonymous closure> (package:stack_trace/src/stack_zone_specification.dart:114:42)
+<asynchronous suspension>
+
+
+00:47 +28 -10: ... an offline list prompts a read after reconnect and never implies empty                                                                                                              
+00:48 +28 -10: ... an offline list prompts a read after reconnect and never implies empty                                                                                                              
+00:48 +29 -10: ... an offline list prompts a read after reconnect and never implies empty                                                                                                              
+00:48 +29 -10: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart: an offline list prompts a read after reconnect and never implies empty
+Client refresh failed: PathAccessException
+#0      _checkForErrorResponse (dart:io/common.dart:58:9)
+#1      _File.rename.<anonymous closure> (dart:io/file_impl.dart:373:7)
+#2      StackZoneSpecification._registerUnaryCallback.<anonymous closure>.<anonymous closure> (package:stack_trace/src/stack_zone_specification.dart:127:36)
+#3      StackZoneSpecification._run (package:stack_trace/src/stack_zone_specification.dart:207:15)
+#4      StackZoneSpecification._registerUnaryCallback.<anonymous closure> (package:stack_trace/src/stack_zone_specification.dart:127:24)
+<asynchronous suspension>
+#5      FilePersistence.write.<anonymous closure> (package:client_flutter/data/file_persistence.dart:45:7)
+<asynchronous suspension>
+#6      writeClientSection.<anonymous closure> (package:jingyu_client_kit/src/persistence.dart:27:5)
+<asynchronous suspension>
+#7      ClientShellController._flush.<anonymous closure> (package:jingyu_client_kit/src/shell_controller.dart:311:5)
+<asynchronous suspension>
+#8      ClientShellController.flush.<anonymous closure> (package:jingyu_client_kit/src/shell_controller.dart:296:7)
+<asynchronous suspension>
+
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following TestFailure was thrown running a test:
+Expected: true
+  Actual: <false>
+
+When the exception was thrown, this was the stack:
+#4      main.<anonymous closure> (file:///C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart:244:7)
+<asynchronous suspension>
+#5      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#6      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+<asynchronous suspension>
+<asynchronous suspension>
+(elided one frame from package:stack_trace)
+
+This was caught by the test expectation on the following line:
+  file:///C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart line 244
+The test description was:
+  an offline list prompts a read after reconnect and never implies empty
+════════════════════════════════════════════════════════════════════════════════════════════════════
+
+00:49 +29 -11: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart: an offline list prompts a read after reconnect and never implies empty [E]
+  Test failed. See exception logs above.
+  The test description was: an offline list prompts a read after reconnect and never implies empty
+  
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-9aa1b30f' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                    FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16         Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                 Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5          Fixture.cleanup
+  test\support\chat_pins_fixture.dart 68:34  ChatPinsFixture.cleanup
+  test\chat_pins_ui_test.dart 96:19          main.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart -p vm --plain-name "an offline list prompts a read after reconnect and never implies empty"
+
+00:49 +29 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +30 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +31 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +32 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +33 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +34 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +35 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +36 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +37 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +38 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +39 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +40 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +41 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +42 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +43 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +44 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +45 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +46 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:49 +47 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:50 +47 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:50 +48 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:51 +48 -11: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:51 +48 -12: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_reactions_ui_test.dart: a retained toggle is inert after chat A→B→A [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-1e079867' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                         FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16              Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                      Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5               Fixture.cleanup
+  test\support\chat_pins_fixture.dart 68:34       ChatPinsFixture.cleanup
+  test\support\chat_reactions_fixture.dart 56:34  ChatReactionsFixture.cleanup
+  test\chat_reactions_ui_test.dart 71:19          main.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_reactions_ui_test.dart -p vm --plain-name "a retained toggle is inert after chat A→B→A"
+
+00:51 +48 -12: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:51 +48 -13: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart: pins and group controls fit at 375.0 logical pixels [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-4524384a' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                    FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16         Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                 Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5          Fixture.cleanup
+  test\support\chat_pins_fixture.dart 68:34  ChatPinsFixture.cleanup
+  test\chat_pins_ui_test.dart 96:19          main.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart -p vm --plain-name "pins and group controls fit at 375.0 logical pixels"
+
+00:51 +48 -13: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:52 +48 -13: ... leaving a real chat cancels its pending read before native play                                                                                                                     
+00:52 +48 -14: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_reactions_ui_test.dart: a delayed confirmed toggle cannot publish or read back after chat switch [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-c4e2214a' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                         FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16              Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                      Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5               Fixture.cleanup
+  test\support\chat_pins_fixture.dart 68:34       ChatPinsFixture.cleanup
+  test\support\chat_reactions_fixture.dart 56:34  ChatReactionsFixture.cleanup
+  test\chat_reactions_ui_test.dart 71:19          main.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_reactions_ui_test.dart -p vm --plain-name "a delayed confirmed toggle cannot publish or read back after chat switch"
+
+00:53 +48 -15: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart: pins and group controls fit at 768.0 logical pixels [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-699e1298' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                    FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16         Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                 Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5          Fixture.cleanup
+  test\support\chat_pins_fixture.dart 68:34  ChatPinsFixture.cleanup
+  test\chat_pins_ui_test.dart 96:19          main.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart -p vm --plain-name "pins and group controls fit at 768.0 logical pixels"
+
+00:53 +48 -16: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart: leaving a real chat cancels its pending read before native play [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-b15d3548' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                      FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16           Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                   Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5            Fixture.cleanup
+  test\runtime_voice_playback_test.dart 56:18  _Fixture.open.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart -p vm --plain-name "leaving a real chat cancels its pending read before native play"
+
+00:53 +48 -16: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart: local direct-call audio still plays while the host is unreachable
+Client refresh failed: HttpException
+dart:async/future_impl.dart 21:26                              _interceptError
+dart:async/future_impl.dart 52:23                              _interceptUserError
+dart:async/stream_controller.dart 624:39                       _StreamController.addError
+dart:_http/http_parser.dart 1304:17                            _HttpParser._reportHttpError
+dart:_http/http_parser.dart 990:9                              _HttpParser._onDone
+package:stack_trace/src/stack_zone_specification.dart 207:15   StackZoneSpecification._run
+package:stack_trace/src/stack_zone_specification.dart 114:48   StackZoneSpecification._registerCallback.<fn>
+dart:async/zone.dart 474:14                                    Zone.runGuarded
+dart:async/stream_impl.dart 434:13                             _BufferingStreamSubscription._sendDone.sendDone
+dart:async/stream_impl.dart 444:7                              _BufferingStreamSubscription._sendDone
+dart:async/stream_impl.dart 333:7                              _BufferingStreamSubscription._close
+dart:async/stream_controller.dart 806:19                       _SyncStreamControllerDispatch._sendDone
+dart:async/stream_controller.dart 652:7                        _StreamController._closeUnchecked
+dart:async/stream_controller.dart 645:5                        _StreamController.close
+dart:io-patch/socket_patch.dart 2913:21                        _Socket._onData
+package:stack_trace/src/stack_zone_specification.dart 127:36   StackZoneSpecification._registerUnaryCallback.<fn>.<fn>
+package:stack_trace/src/stack_zone_specification.dart 207:15   StackZoneSpecification._run
+package:stack_trace/src/stack_zone_specification.dart 127:24   StackZoneSpecification._registerUnaryCallback.<fn>
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:io-patch/socket_patch.dart 2351:33                        new _RawSocket.<fn>
+dart:io-patch/socket_patch.dart 1672:18                        _NativeSocket.issueReadEvent.issue
+dart:async/schedule_microtask.dart 40:35                       _microtaskLoop
+dart:async/schedule_microtask.dart 49:5                        _startMicrotaskLoop
+===== asynchronous gap ===========================
+dart:async/zone.dart 528:7                                     Zone.registerCallback
+dart:async/stream_impl.dart 201:17                             _BufferingStreamSubscription._registerDoneHandler
+dart:async/stream_impl.dart 138:17                             new _BufferingStreamSubscription.zoned
+dart:async/stream_impl.dart 125:12                             new _BufferingStreamSubscription
+dart:async/stream_controller.dart 878:7                        new _ControllerSubscription
+dart:async/stream_controller.dart 697:47                       _StreamController._subscribe
+dart:async/stream_controller.dart 854:20                       _ControllerStream._createSubscription
+dart:async/stream_impl.dart 516:42                             _StreamImpl.listen
+dart:io-patch/socket_patch.dart 2753:31                        _Socket.listen
+dart:_http/http_parser.dart 364:34                             _HttpParser.listenToStream
+dart:_http/http_impl.dart 2183:17                              new _HttpClientConnection
+dart:_http/http_impl.dart 2718:30                              _ConnectionTarget.connect.<fn>.<fn>
+package:stack_trace/src/stack_zone_specification.dart 127:36   StackZoneSpecification._registerUnaryCallback.<fn>.<fn>
+package:stack_trace/src/stack_zone_specification.dart 207:15   StackZoneSpecification._run
+package:stack_trace/src/stack_zone_specification.dart 127:24   StackZoneSpecification._registerUnaryCallback.<fn>
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+dart:async/future_impl.dart 409:23                             Future.then
+dart:_http/http_impl.dart 2712:29                              _ConnectionTarget.connect.<fn>
+package:stack_trace/src/stack_zone_specification.dart 127:36   StackZoneSpecification._registerUnaryCallback.<fn>.<fn>
+package:stack_trace/src/stack_zone_specification.dart 207:15   StackZoneSpecification._run
+package:stack_trace/src/stack_zone_specification.dart 127:24   StackZoneSpecification._registerUnaryCallback.<fn>
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+dart:async/future_impl.dart 409:23                             Future.then
+dart:_http/http_impl.dart 2704:27                              _ConnectionTarget.connect
+dart:_http/http_impl.dart 3200:12                              _HttpClient._getConnection.connect
+dart:_http/http_impl.dart 3205:12                              _HttpClient._getConnection
+dart:_http/http_impl.dart 3026:12                              _HttpClient._openUrl
+dart:_http/http_impl.dart 2868:7                               _HttpClient.openUrl
+package:client_flutter/net/host_connection.dart 417:28         HostConnection._requestJson
+package:client_flutter/net/host_connection.dart 69:27          HostConnection.request
+package:client_flutter/app/runtime.dart 5067:44                ClientRuntime._performRefresh
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+package:client_flutter/app/runtime.dart 5039:7                 ClientRuntime._performRefresh
+package:client_flutter/app/runtime.dart 4832:18                ClientRuntime._refresh
+package:client_flutter/app/runtime.dart 3750:52                ClientRuntime.initialize
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+package:client_flutter/app/runtime.dart 3611:27                ClientRuntime.initialize
+test\runtime_voice_playback_test.dart 92:21                    _Fixture.open
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+test\runtime_voice_playback_test.dart 52:18                    _Fixture.open
+test\runtime_voice_playback_test.dart 437:32                   main.<fn>
+package:test_api/src/backend/declarer.dart 253:25              Declarer.test.<fn>.<fn>
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+package:test_api/src/backend/declarer.dart 252:15              Declarer.test.<fn>.<fn>
+dart:async/zone_api.dart 162:18                                _runZoned
+dart:async/zone_api.dart 91:10                                 runZoned
+package:test_api/src/backend/declarer.dart 250:17              Declarer.test.<fn>
+package:test_api/src/backend/invoker.dart 318:17               Invoker._waitForOutstandingCallbacks.<fn>
+dart:async/zone_api.dart 162:18                                _runZoned
+dart:async/zone_api.dart 91:10                                 runZoned
+package:test_api/src/backend/invoker.dart 314:5                Invoker._waitForOutstandingCallbacks
+package:test_api/src/backend/invoker.dart 457:21               Invoker._onRun.<fn>.<fn>.<fn>
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+package:test_api/src/backend/invoker.dart 455:15               Invoker._onRun.<fn>.<fn>.<fn>
+dart:async/zone_api.dart 162:18                                _runZoned
+dart:async/zone_api.dart 91:10                                 runZoned
+package:test_api/src/backend/invoker.dart 445:11               Invoker._onRun.<fn>.<fn>
+package:test_api/src/backend/invoker.dart 500:15               Invoker._guardIfGuarded
+package:test_api/src/backend/invoker.dart 444:9                Invoker._onRun.<fn>
+package:stack_trace/src/chain.dart 97:24                       Chain.capture.<fn>
+dart:async/zone_api.dart 162:18                                _runZoned
+dart:async/zone_api.dart 91:10                                 runZoned
+package:stack_trace/src/chain.dart 95:12                       Chain.capture
+package:test_api/src/backend/invoker.dart 442:11               Invoker._onRun
+package:test_api/src/backend/live_test_controller.dart 161:11  LiveTestController.run
+package:test_api/src/backend/remote_listener.dart 320:16       RemoteListener._runLiveTest.<fn>
+dart:async/zone_api.dart 162:18                                _runZoned
+dart:async/zone_api.dart 91:10                                 runZoned
+package:test_api/src/backend/remote_listener.dart 319:5        RemoteListener._runLiveTest
+package:test_api/src/backend/remote_listener.dart 261:7        RemoteListener._serializeTest.<fn>
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:async/stream_controller.dart 898:13                       _StreamSinkWrapper.add
+package:stream_channel/src/guarantee_channel.dart 125:12       _GuaranteeSink.add
+package:stream_channel/src/multi_channel.dart 159:31           new _MultiChannel.<fn>
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:_internal/async_cast.dart 95:11                           CastStreamSubscription._onData
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:async/stream_controller.dart 898:13                       _StreamSinkWrapper.add
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_pipe.dart 154:11                             _ForwardingStreamSubscription._add
+dart:async/stream_pipe.dart 252:10                             _MapStream._handleData
+dart:async/stream_pipe.dart 184:13                             _ForwardingStreamSubscription._handleData
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:_http/websocket_impl.dart 1586:27                         new _WebSocketImpl._fromSocket.<fn>
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_transformers.dart 67:11                      _SinkTransformerStreamSubscription._add
+dart:async/stream_transformers.dart 13:11                      _EventSinkWrapper.add
+dart:_http/websocket_impl.dart 531:23                          _WebSocketProtocolTransformer._messageFrameEnd
+dart:_http/websocket_impl.dart 411:46                          _WebSocketProtocolTransformer.add
+dart:async/stream_transformers.dart 115:24                     _SinkTransformerStreamSubscription._handleData
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:io-patch/socket_patch.dart 2906:41                        _Socket._onData
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:io-patch/socket_patch.dart 2344:31                        new _RawSocket.<fn>
+dart:io-patch/socket_patch.dart 1679:14                        _NativeSocket.issueReadEvent.issue
+dart:async/schedule_microtask.dart 40:35                       _microtaskLoop
+dart:async/schedule_microtask.dart 49:5                        _startMicrotaskLoop
+
+
+00:53 +48 -17: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart: local direct-call audio still plays while the host is unreachable [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-12edd91f' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                      FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16           Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                   Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5            Fixture.cleanup
+  test\runtime_voice_playback_test.dart 56:18  _Fixture.open.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart -p vm --plain-name "local direct-call audio still plays while the host is unreachable"
+
+00:53 +49 -17: ... pins and group controls fit at 1280.0 logical pixels                                                                                                                                
+00:53 +49 -17: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart: offline host voice messages stay offline without a media request
+Client refresh failed: HttpException
+dart:async/future_impl.dart 21:26                              _interceptError
+dart:async/future_impl.dart 52:23                              _interceptUserError
+dart:async/stream_controller.dart 624:39                       _StreamController.addError
+dart:_http/http_parser.dart 1304:17                            _HttpParser._reportHttpError
+dart:_http/http_parser.dart 990:9                              _HttpParser._onDone
+package:stack_trace/src/stack_zone_specification.dart 207:15   StackZoneSpecification._run
+package:stack_trace/src/stack_zone_specification.dart 114:48   StackZoneSpecification._registerCallback.<fn>
+dart:async/zone.dart 474:14                                    Zone.runGuarded
+dart:async/stream_impl.dart 434:13                             _BufferingStreamSubscription._sendDone.sendDone
+dart:async/stream_impl.dart 444:7                              _BufferingStreamSubscription._sendDone
+dart:async/stream_impl.dart 333:7                              _BufferingStreamSubscription._close
+dart:async/stream_controller.dart 806:19                       _SyncStreamControllerDispatch._sendDone
+dart:async/stream_controller.dart 652:7                        _StreamController._closeUnchecked
+dart:async/stream_controller.dart 645:5                        _StreamController.close
+dart:io-patch/socket_patch.dart 2913:21                        _Socket._onData
+package:stack_trace/src/stack_zone_specification.dart 127:36   StackZoneSpecification._registerUnaryCallback.<fn>.<fn>
+package:stack_trace/src/stack_zone_specification.dart 207:15   StackZoneSpecification._run
+package:stack_trace/src/stack_zone_specification.dart 127:24   StackZoneSpecification._registerUnaryCallback.<fn>
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:io-patch/socket_patch.dart 2351:33                        new _RawSocket.<fn>
+dart:io-patch/socket_patch.dart 1672:18                        _NativeSocket.issueReadEvent.issue
+dart:async/schedule_microtask.dart 40:35                       _microtaskLoop
+dart:async/schedule_microtask.dart 49:5                        _startMicrotaskLoop
+===== asynchronous gap ===========================
+dart:async/zone.dart 528:7                                     Zone.registerCallback
+dart:async/stream_impl.dart 201:17                             _BufferingStreamSubscription._registerDoneHandler
+dart:async/stream_impl.dart 138:17                             new _BufferingStreamSubscription.zoned
+dart:async/stream_impl.dart 125:12                             new _BufferingStreamSubscription
+dart:async/stream_controller.dart 878:7                        new _ControllerSubscription
+dart:async/stream_controller.dart 697:47                       _StreamController._subscribe
+dart:async/stream_controller.dart 854:20                       _ControllerStream._createSubscription
+dart:async/stream_impl.dart 516:42                             _StreamImpl.listen
+dart:io-patch/socket_patch.dart 2753:31                        _Socket.listen
+dart:_http/http_parser.dart 364:34                             _HttpParser.listenToStream
+dart:_http/http_impl.dart 2183:17                              new _HttpClientConnection
+dart:_http/http_impl.dart 2718:30                              _ConnectionTarget.connect.<fn>.<fn>
+package:stack_trace/src/stack_zone_specification.dart 127:36   StackZoneSpecification._registerUnaryCallback.<fn>.<fn>
+package:stack_trace/src/stack_zone_specification.dart 207:15   StackZoneSpecification._run
+package:stack_trace/src/stack_zone_specification.dart 127:24   StackZoneSpecification._registerUnaryCallback.<fn>
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+dart:async/future_impl.dart 409:23                             Future.then
+dart:_http/http_impl.dart 2712:29                              _ConnectionTarget.connect.<fn>
+package:stack_trace/src/stack_zone_specification.dart 127:36   StackZoneSpecification._registerUnaryCallback.<fn>.<fn>
+package:stack_trace/src/stack_zone_specification.dart 207:15   StackZoneSpecification._run
+package:stack_trace/src/stack_zone_specification.dart 127:24   StackZoneSpecification._registerUnaryCallback.<fn>
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+dart:async/future_impl.dart 409:23                             Future.then
+dart:_http/http_impl.dart 2704:27                              _ConnectionTarget.connect
+dart:_http/http_impl.dart 3200:12                              _HttpClient._getConnection.connect
+dart:_http/http_impl.dart 3205:12                              _HttpClient._getConnection
+dart:_http/http_impl.dart 3026:12                              _HttpClient._openUrl
+dart:_http/http_impl.dart 2868:7                               _HttpClient.openUrl
+package:client_flutter/net/host_connection.dart 417:28         HostConnection._requestJson
+package:client_flutter/net/host_connection.dart 69:27          HostConnection.request
+package:client_flutter/app/runtime.dart 5046:46                ClientRuntime._performRefresh
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+package:client_flutter/app/runtime.dart 5039:7                 ClientRuntime._performRefresh
+package:client_flutter/app/runtime.dart 4832:18                ClientRuntime._refresh
+package:client_flutter/app/runtime.dart 3750:52                ClientRuntime.initialize
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+package:client_flutter/app/runtime.dart 3611:27                ClientRuntime.initialize
+test\runtime_voice_playback_test.dart 92:21                    _Fixture.open
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+test\runtime_voice_playback_test.dart 52:18                    _Fixture.open
+test\runtime_voice_playback_test.dart 451:32                   main.<fn>
+package:test_api/src/backend/declarer.dart 253:25              Declarer.test.<fn>.<fn>
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+package:test_api/src/backend/declarer.dart 252:15              Declarer.test.<fn>.<fn>
+dart:async/zone_api.dart 162:18                                _runZoned
+dart:async/zone_api.dart 91:10                                 runZoned
+package:test_api/src/backend/declarer.dart 250:17              Declarer.test.<fn>
+package:test_api/src/backend/invoker.dart 318:17               Invoker._waitForOutstandingCallbacks.<fn>
+dart:async/zone_api.dart 162:18                                _runZoned
+dart:async/zone_api.dart 91:10                                 runZoned
+package:test_api/src/backend/invoker.dart 314:5                Invoker._waitForOutstandingCallbacks
+package:test_api/src/backend/invoker.dart 457:21               Invoker._onRun.<fn>.<fn>.<fn>
+===== asynchronous gap ===========================
+dart:async/zone.dart 537:7                                     Zone.registerUnaryCallback
+package:test_api/src/backend/invoker.dart 455:15               Invoker._onRun.<fn>.<fn>.<fn>
+dart:async/zone_api.dart 162:18                                _runZoned
+dart:async/zone_api.dart 91:10                                 runZoned
+package:test_api/src/backend/invoker.dart 445:11               Invoker._onRun.<fn>.<fn>
+package:test_api/src/backend/invoker.dart 500:15               Invoker._guardIfGuarded
+package:test_api/src/backend/invoker.dart 444:9                Invoker._onRun.<fn>
+package:stack_trace/src/chain.dart 97:24                       Chain.capture.<fn>
+dart:async/zone_api.dart 162:18                                _runZoned
+dart:async/zone_api.dart 91:10                                 runZoned
+package:stack_trace/src/chain.dart 95:12                       Chain.capture
+package:test_api/src/backend/invoker.dart 442:11               Invoker._onRun
+package:test_api/src/backend/live_test_controller.dart 161:11  LiveTestController.run
+package:test_api/src/backend/remote_listener.dart 320:16       RemoteListener._runLiveTest.<fn>
+dart:async/zone_api.dart 162:18                                _runZoned
+dart:async/zone_api.dart 91:10                                 runZoned
+package:test_api/src/backend/remote_listener.dart 319:5        RemoteListener._runLiveTest
+package:test_api/src/backend/remote_listener.dart 261:7        RemoteListener._serializeTest.<fn>
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:async/stream_controller.dart 898:13                       _StreamSinkWrapper.add
+package:stream_channel/src/guarantee_channel.dart 125:12       _GuaranteeSink.add
+package:stream_channel/src/multi_channel.dart 159:31           new _MultiChannel.<fn>
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:_internal/async_cast.dart 95:11                           CastStreamSubscription._onData
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:async/stream_controller.dart 898:13                       _StreamSinkWrapper.add
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_pipe.dart 154:11                             _ForwardingStreamSubscription._add
+dart:async/stream_pipe.dart 252:10                             _MapStream._handleData
+dart:async/stream_pipe.dart 184:13                             _ForwardingStreamSubscription._handleData
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:_http/websocket_impl.dart 1586:27                         new _WebSocketImpl._fromSocket.<fn>
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_transformers.dart 67:11                      _SinkTransformerStreamSubscription._add
+dart:async/stream_transformers.dart 13:11                      _EventSinkWrapper.add
+dart:_http/websocket_impl.dart 531:23                          _WebSocketProtocolTransformer._messageFrameEnd
+dart:_http/websocket_impl.dart 411:46                          _WebSocketProtocolTransformer.add
+dart:async/stream_transformers.dart 115:24                     _SinkTransformerStreamSubscription._handleData
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:io-patch/socket_patch.dart 2906:41                        _Socket._onData
+dart:async/zone.dart 486:14                                    Zone.runUnaryGuarded
+dart:async/stream_impl.dart 381:11                             _BufferingStreamSubscription._sendData
+dart:async/stream_impl.dart 312:7                              _BufferingStreamSubscription._add
+dart:async/stream_controller.dart 798:19                       _SyncStreamControllerDispatch._sendData
+dart:async/stream_controller.dart 663:7                        _StreamController._add
+dart:async/stream_controller.dart 618:5                        _StreamController.add
+dart:io-patch/socket_patch.dart 2344:31                        new _RawSocket.<fn>
+dart:io-patch/socket_patch.dart 1679:14                        _NativeSocket.issueReadEvent.issue
+dart:async/schedule_microtask.dart 40:35                       _microtaskLoop
+dart:async/schedule_microtask.dart 49:5                        _startMicrotaskLoop
+
+
+00:53 +49 -18: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart: offline host voice messages stay offline without a media request [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-542e4d99' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                      FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16           Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                   Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5            Fixture.cleanup
+  test\runtime_voice_playback_test.dart 56:18  _Fixture.open.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/runtime_voice_playback_test.dart -p vm --plain-name "offline host voice messages stay offline without a media request"
+
+00:54 +50 -18: ... pins and group controls fit at 1280.0 logical pixels                                                                                                                                
+00:54 +51 -18: ... pins and group controls fit at 1280.0 logical pixels                                                                                                                                
+00:54 +51 -19: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart: pins and group controls fit at 1280.0 logical pixels [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-4482d2c7' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                    FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16         Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                 Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5          Fixture.cleanup
+  test\support\chat_pins_fixture.dart 68:34  ChatPinsFixture.cleanup
+  test\chat_pins_ui_test.dart 96:19          main.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart -p vm --plain-name "pins and group controls fit at 1280.0 logical pixels"
+
+00:54 +51 -19: ... a write refusal is not shown as a confirmed change                                                                                                                                  
+00:55 +51 -19: ... a write refusal is not shown as a confirmed change                                                                                                                                  
+00:56 +51 -19: ... a write refusal is not shown as a confirmed change                                                                                                                                  
+00:56 +52 -19: ... after: memory library unauthorized names the real switch                                                                                                                            
+00:57 +52 -19: ... after: memory library unauthorized names the real switch                                                                                                                            
+00:57 +53 -19: ... an ambiguous receipt disables writes until an explicit read                                                                                                                         
+00:58 +53 -19: ... an ambiguous receipt disables writes until an explicit read                                                                                                                         
+00:58 +54 -19: ... an ambiguous receipt disables writes until an explicit read                                                                                                                         
+00:58 +55 -19: ... before: baseline main has no recall switch                                                                                                                                          
+00:58 +56 -19: ... before: baseline main has no recall switch                                                                                                                                          
+00:59 +56 -19: ... before: baseline main has no recall switch                                                                                                                                          
+00:59 +57 -19: ... before: baseline main has no recall switch                                                                                                                                          
+00:59 +58 -19: ... a stale confirmation cannot write after the selection changes                                                                                                                       
+01:00 +58 -19: ... a stale confirmation cannot write after the selection changes                                                                                                                       
+01:00 +58 -20: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart: a stale confirmation cannot write after the selection changes [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-8ee96090' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                    FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16         Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                 Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5          Fixture.cleanup
+  test\support\chat_pins_fixture.dart 68:34  ChatPinsFixture.cleanup
+  test\chat_pins_ui_test.dart 96:19          main.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart -p vm --plain-name "a stale confirmation cannot write after the selection changes"
+
+01:00 +58 -20: ... after: default-off switch with disclosure                                                                                                                                           
+01:00 +58 -20: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/recall_auth_evidence_test.dart: after: default-off switch with disclosure
+══╡ EXCEPTION CAUGHT BY FLUTTER TEST FRAMEWORK ╞════════════════════════════════════════════════════
+The following assertion was thrown while running async test code:
+Golden "../evidence/recall-auth-after.png": Pixel test failed, 22.49%, 74024px diff detected.
+Failure feedback can be found at
+/C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/failures
+
+When the exception was thrown, this was the stack:
+#0      LocalFileComparator.compare (package:flutter_test/src/_goldens_io.dart:108:5)
+<asynchronous suspension>
+#1      MatchesGoldenFile.matchAsync.<anonymous closure> (package:flutter_test/src/_matchers_io.dart:123:32)
+<asynchronous suspension>
+<asynchronous suspension>
+#3      _expect.<anonymous closure> (package:matcher/src/expect/expect.dart:153:17)
+<asynchronous suspension>
+<asynchronous suspension>
+#5      expectLater.<anonymous closure> (package:flutter_test/src/widget_tester.dart:508:19)
+<asynchronous suspension>
+#6      main.<anonymous closure> (file:///C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/recall_auth_evidence_test.dart:126:5)
+<asynchronous suspension>
+#7      testWidgets.<anonymous closure>.<anonymous closure> (package:flutter_test/src/widget_tester.dart:192:15)
+<asynchronous suspension>
+#8      TestWidgetsFlutterBinding._runTestBody (package:flutter_test/src/binding.dart:1968:5)
+<asynchronous suspension>
+<asynchronous suspension>
+(elided 3 frames from dart:async and package:stack_trace)
+
+The exception was caught asynchronously.
+════════════════════════════════════════════════════════════════════════════════════════════════════
+
+01:00 +58 -21: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/recall_auth_evidence_test.dart: after: default-off switch with disclosure [E]
+  Test failed. See exception logs above.
+  The test description was: after: default-off switch with disclosure
+  
+Warning: At least one test in this suite creates an HttpClient. When running a test suite that uses
+TestWidgetsFlutterBinding, all HTTP requests will return status code 400, and no network request
+will actually be made. Any test expecting a real network connection and status code will fail.
+To test code that needs an HttpClient, provide your own HttpClient implementation to the code under
+test, so that your test can consistently provide a testable response to the code under test.
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/recall_auth_evidence_test.dart -p vm --plain-name "after: default-off switch with disclosure"
+
+01:00 +58 -21: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart: ... a pin in another chat
+01:01 +58 -21: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart: ... a pin in another chat
+01:01 +58 -22: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart: a late read cannot expose a pin in another chat [E]
+  PathAccessException: Deletion failed, path = 'C:\Users\hu888\AppData\Local\Temp\m11-runtime-auth-454a3ccb' (OS Error: 另一个程序正在使用此文件，进程无法访问。, errno = 32)
+  dart:io                                    FileSystemEntity.delete
+  test\runtime_auth_test.dart 119:16         Fixture.cleanup
+  ===== asynchronous gap ===========================
+  dart:async                                 Zone.registerUnaryCallback
+  test\runtime_auth_test.dart 116:5          Fixture.cleanup
+  test\support\chat_pins_fixture.dart 68:34  ChatPinsFixture.cleanup
+  test\chat_pins_ui_test.dart 96:19          main.<fn>
+  
+
+To run this test again: C:\Users\hu888\AppData\Local\Programs\Flutter\flutter\bin\cache\dart-sdk\bin\dart.exe test C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/chat_pins_ui_test.dart -p vm --plain-name "a late read cannot expose a pin in another chat"
+
+01:02 +59 -22: ... before: baseline main has no preset selector                                                                                                                                        
+01:02 +59 -22: ... after: three short-named tiers with the safe default                                                                                                                                
+01:02 +60 -22: ... after: three short-named tiers with the safe default                                                                                                                                
+01:02 +60 -22: C:/Users/hu888/Documents/deepseek-harness/default-workspace/superagent-state/work/ui-u1-6be7d848bbba/baseline/apps/client_flutter/test/recall_presets_evidence_test.dart: (tearDownAll) 
+01:02 +60 -22: Some tests failed.                                                                                                                                                                      
