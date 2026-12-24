@@ -290,6 +290,7 @@ List<HostModule> defaultModules(
     attachments: conversation.attachments,
     runtime: models.runtime,
     kurolaceRuntime: kurolaceRuntime,
+    organismCommitmentProjection: config.organismCommitmentProjection,
   ));
   final imageVision = composeImageVision((
     storage: platform.storage,
@@ -368,6 +369,7 @@ List<HostModule> defaultModules(
     presence: conversation.presence,
     journeys: conversation.journeys,
     actions: conversation.actionService,
+    organismCommitmentProjection: config.organismCommitmentProjection,
   ));
   final creative = composeCreative((
     storage: platform.storage,

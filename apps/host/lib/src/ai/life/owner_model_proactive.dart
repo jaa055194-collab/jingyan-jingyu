@@ -7,6 +7,8 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../context/request_context_assembler.dart';
 import '../context/request_time_snapshot.dart';
+import '../organism/commitment_followup_projection.dart';
+import '../organism/commitment_followup_service.dart';
 import '../../models/model_gateway.dart';
 import '../../models/openai_chat_adapter.dart';
 import '../../models/usage_meter.dart';
@@ -108,6 +110,7 @@ final class OwnerModelProactive {
     required this.chat,
     this.maxTokens = 64,
     this.lifeContext,
+    this.organismFollowups,
     this.history,
     this.requestTimeClock,
     this.cipher,
@@ -158,12 +161,14 @@ final class OwnerModelProactive {
     required MessageTxAppender messages,
     required Clock clock,
     ProactiveLifeContext? lifeContext,
+    OrganismCommitmentFollowups? organismFollowups,
     ProactiveHistoryStore? history,
   }) => OwnerModelProactive(
     database: database,
     messages: messages,
     clock: clock,
     lifeContext: lifeContext,
+    organismFollowups: organismFollowups,
     history: history,
     chat:
         ({
@@ -191,7 +196,14 @@ final class OwnerModelProactive {
   /// Optional v2 dependencies. Absent means the legacy single fixed greeting
   /// path, so existing constructor callers and tests keep their exact behavior.
   final ProactiveLifeContext? lifeContext;
+
+  /// PR-1 约定追问投影服务。注入后：提交事务内复验候选仍有效、在同一事务里写
+  /// "已追问"唯一占位 + 追问事件；关闭 / 非试点实例会废弃试点遗留待发正文。
+  final OrganismCommitmentFollowups? organismFollowups;
   final ProactiveHistoryStore? history;
+
+  /// 计划槽位引擎（诊断 / 测试用：可注册额外槽位验证并发占位）。
+  ProactiveSlotEngine get engine => _engine;
 
   static const pollInterval = Duration(seconds: 10);
   static const _maxBodyBytes = 512;
@@ -271,7 +283,8 @@ final class OwnerModelProactive {
       }
       final resolver = OwnerAiTimeZones.resolverFor(
         zone,
-        legacyOffsetMinutes: update.offsetMinutes ?? row?['offset_minutes'] as int?,
+        legacyOffsetMinutes:
+            update.offsetMinutes ?? row?['offset_minutes'] as int?,
       );
       if (update.enabled && !resolver.isKnown) {
         // No usable zone: refuse rather than scheduling against the host zone.
@@ -301,9 +314,7 @@ final class OwnerModelProactive {
       final reportedOffset = update.offsetMinutes;
       final storedOffset =
           reportedOffset ??
-          (resolver.timeZoneId != null
-              ? resolver.offsetMinutesAt(now)
-              : null);
+          (resolver.timeZoneId != null ? resolver.offsetMinutesAt(now) : null);
       final before = _snapshot(row, revision, timeZoneId: previousZoneId);
       await tx.execute(
         modern
@@ -619,9 +630,7 @@ WHERE owner_id=? AND ai_profile_id=? AND revision=?''',
         }
         final row = await _settingsRow(tx, owner, ai);
         final global = await _stop(tx, owner);
-        return Ok(
-          row?['conversation_id'] != null && !global.blocked,
-        );
+        return Ok(row?['conversation_id'] != null && !global.blocked);
       });
 
   /// R3/T2 removed the old unreplied auto-throttle: two silent days no longer
@@ -821,6 +830,16 @@ ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision,blocked=excluded.
       // Registration is best effort per poll; the durable watermark only
       // advances inside the registration transaction, so nothing is skipped.
     }
+    // PR-1：关闭 / 旁路 / 不匹配实例废弃试点遗留待发正文（sealed body），
+    // 旧稿不会被投递；槽位本身保留，下一轮按当前开关的路径重新生成。
+    final organism = organismFollowups;
+    if (organism != null) {
+      try {
+        await organism.discardPendingPilotBodies();
+      } catch (_) {
+        // 清理失败不阻断本轮；提交阶段仍会按投影复验并拒绝过期正文。
+      }
+    }
     final claims = await _engine.claimDueSlots(now, 8);
     var sent = 0;
     for (final claim in claims) {
@@ -835,11 +854,9 @@ ON CONFLICT(owner_id) DO UPDATE SET revision=excluded.revision,blocked=excluded.
   }
 
   Future<void> _scanAndRegister(DateTime high) async {
-    final rows = await database.query(
-      '''SELECT * FROM owner_model_proactive
+    final rows = await database.query('''SELECT * FROM owner_model_proactive
 WHERE conversation_id IS NOT NULL
-ORDER BY owner_id,ai_profile_id''',
-    );
+ORDER BY owner_id,ai_profile_id''');
     for (final row in rows) {
       try {
         final owner = row['owner_id']! as String;
@@ -877,7 +894,13 @@ ORDER BY owner_id,ai_profile_id''',
             await tx.execute(
               '''UPDATE owner_model_proactive SET observed_through=?
 WHERE owner_id=? AND ai_profile_id=? AND revision=? AND observed_through<?''',
-              [high.millisecondsSinceEpoch, owner, ai, revision, high.millisecondsSinceEpoch],
+              [
+                high.millisecondsSinceEpoch,
+                owner,
+                ai,
+                revision,
+                high.millisecondsSinceEpoch,
+              ],
             );
           },
         );
@@ -907,7 +930,10 @@ WHERE owner_id=? AND ai_profile_id=? AND revision=? AND observed_through<?''',
           _attemptOutcomeForTerminal(prepared.terminal!),
           failureCode: prepared.terminal,
         );
-        await engine.commitDelivery(claim.lease, 'terminal:${prepared.terminal}');
+        await engine.commitDelivery(
+          claim.lease,
+          'terminal:${prepared.terminal}',
+        );
         return 0;
       }
       if (prepared.defer != null) {
@@ -930,7 +956,8 @@ WHERE owner_id=? AND ai_profile_id=? AND revision=? AND observed_through<?''',
       final attempt = await engine.beginAttempt(claim.lease);
       await engine.markCallIssued(claim.lease, attempt.attemptNo);
       final requestId =
-          attempt.requestId ?? 'mp_${slot.slotId.substring(3)}_${attempt.attemptNo}';
+          attempt.requestId ??
+          'mp_${slot.slotId.substring(3)}_${attempt.attemptNo}';
       final selected = await composeTurns(
         ownerId: plan.owner,
         ai: plan.ai,
@@ -1035,9 +1062,16 @@ WHERE owner_id=? AND ai_profile_id=? AND revision=? AND observed_through<?''',
     if (!renewed) return 0;
     final receipt = await engine.commitDelivery(claim.lease, body);
     if (receipt.messageId == null) return 0;
-    if (followupRef != null && lifeContext != null) {
+    // 追问完成标记已在投递事务内写入（约定追问走 organism 唯一占位；旧
+    // life_followups 走 ProactiveFollowupCommitter）。只有 lifeContext 未实现
+    // 事务内标记（旧测试替身）时才保留提交后兜底，且只针对旧 life_followups。
+    final context = lifeContext;
+    if (followupRef != null &&
+        context != null &&
+        !isCommitmentFollowupRef(followupRef) &&
+        context is! ProactiveFollowupCommitter) {
       try {
-        await lifeContext!.markFollowupAsked(
+        await context.markFollowupAsked(
           ownerId: slot.ownerId,
           ai: AiId.parse(slot.aiProfileId),
           followupId: followupRef,
@@ -1185,7 +1219,9 @@ WHERE owner_id=? AND ai_profile_id=? AND revision=? AND observed_through<?''',
     final context = await life.contextFor(ownerId: ownerId, ai: ai, now: now);
     if (context != null && !context.isEmpty) {
       return (
-        turns: withTime([ChatTurn(role: 'system', content: _lifePrompt(context))]),
+        turns: withTime([
+          ChatTurn(role: 'system', content: _lifePrompt(context)),
+        ]),
         followupId: context.followupId,
       );
     }
@@ -1262,6 +1298,20 @@ SELECT conversation_id FROM owner_ai_direct_grants g WHERE owner_account_id=? AN
       return null;
     }
     return valid;
+  }
+
+  /// 槽位最新一次尝试记录的追问引用（生成时捕获；静默延后复用正文时沿用）。
+  ///
+  /// 在 claim / commit / append 三个事务内都按 `slot.attemptCount` 读取，用于
+  /// 按投影复验候选与在投递事务内写"已追问"占位。
+  Future<String?> _attemptFollowupRefInTx(Tx tx, ProactiveSlot slot) async {
+    final rows = await tx.query(
+      'SELECT followup_ref FROM proactive_attempts '
+      'WHERE slot_id=? AND attempt_no=?',
+      [slot.slotId, slot.attemptCount],
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['followup_ref'] as String?;
   }
 
   Future<String?> _level(Tx tx, String owner, AiId ai) async =>
@@ -1361,7 +1411,6 @@ WHERE d.id=? AND d.account_id=? AND d.access_hash=? AND d.access_expires>?''',
   }
 }
 
-
 final class _ModelProactiveAdapter implements ProactiveChannelAdapter {
   _ModelProactiveAdapter(this.service);
   final OwnerModelProactive service;
@@ -1419,6 +1468,23 @@ final class _ModelProactiveAdapter implements ProactiveChannelAdapter {
     }
     final dailyLimit = row['daily_limit'] as int? ?? 3;
     final interval = row['interval_minutes']! as int;
+    // PR-1：追问候选复验（生成前 + 提交前）。生成阶段捕获的约定追问引用在本
+    // 事务内按投影复验：已取消 / 已改期 / 已追问过 / 授权或来源失效 → terminal，
+    // 不发消息、不占配额；撤权 / 取消 / 删除效果在本轮立即生效。
+    final organism = service.organismFollowups;
+    if (organism != null) {
+      final ref = await service._attemptFollowupRefInTx(tx, slot);
+      if (ref != null && isCommitmentFollowupRef(ref)) {
+        final verdict = await organism.followupCommitVerdictInTx(
+          tx,
+          ownerId: owner,
+          aiProfileId: ai.value,
+          ref: ref,
+          now: now,
+        );
+        if (verdict != null) return ProactiveGateTerminal(verdict);
+      }
+    }
     return ProactiveGateAllow(
       quotas: [
         if (service.accountQuota != null) service.accountQuota!,
@@ -1506,6 +1572,40 @@ last_at=excluded.last_at''',
         'revision': slot.planRevision,
       },
     );
+    // PR-1：在同一事务内写追问完成标记（唯一占位 + 追问事件）；消息写入、
+    // 追问记录、投递回执与配额结算因此原子。约定追问的占位以 root 为主键，
+    // 同一根第二次插入被拒绝（false）→ 抛错整体回滚，绝不发出第二条追问。
+    final ref = await service._attemptFollowupRefInTx(tx, slot);
+    if (ref != null) {
+      if (isCommitmentFollowupRef(ref)) {
+        final organism = service.organismFollowups;
+        if (organism != null) {
+          final marked = await organism.markFollowupAskedInTx(
+            tx,
+            ownerId: owner,
+            aiProfileId: ai.value,
+            ref: ref,
+            slotId: slot.slotId,
+            messageId: message.messageId,
+            askedAt: sentAt,
+          );
+          if (!marked) {
+            throw StateError('Follow-up placeholder rejected at append');
+          }
+        }
+      } else {
+        final context = service.lifeContext;
+        if (context is ProactiveFollowupCommitter) {
+          await (context as ProactiveFollowupCommitter).markFollowupAskedInTx(
+            tx,
+            ownerId: owner,
+            ai: ai,
+            followupId: ref,
+            askedAt: sentAt,
+          );
+        }
+      }
+    }
     return ProactiveAppendResult(
       messageId: message.messageId,
       duplicate: appended.value.duplicate,
@@ -1529,7 +1629,9 @@ String _attemptOutcomeForTerminal(String reason) {
   if (reason.startsWith('expired') || reason.endsWith('beyond_validity')) {
     return ProactiveAttemptOutcome.expired;
   }
-  if (reason.startsWith('superseded')) return ProactiveAttemptOutcome.superseded;
+  if (reason.startsWith('superseded')) {
+    return ProactiveAttemptOutcome.superseded;
+  }
   if (reason.startsWith('cancelled')) return ProactiveAttemptOutcome.cancelled;
   if (reason.startsWith('revoked') ||
       reason.startsWith('plan_changed') ||
@@ -1607,4 +1709,3 @@ Result<Map<String, Object?>> _changed() =>
     err(FailureCode.conflict, 'Model proactive consent or eligibility changed');
 Result<Map<String, Object?>> _invalid() =>
     err(FailureCode.invalidArgument, 'Invalid model proactive settings');
-

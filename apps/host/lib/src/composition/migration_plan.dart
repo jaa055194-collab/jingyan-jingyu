@@ -1,5 +1,6 @@
 import '../accounts/accounts_migrations.dart';
 import '../agent/agent_migrations.dart';
+import '../ai/companion/companion_commitment_reschedule_migration.dart';
 import '../ai/companion/companion_migrations.dart';
 import '../ai/companion/owner_about_me_context_migration.dart';
 import '../ai/companion/owner_diary_material_migration.dart';
@@ -7,6 +8,7 @@ import '../ai/history/owner_history_backfill_migration.dart';
 import '../ai/image/image_vision_migrations.dart';
 import '../ai/noreply/owner_noreply_migration.dart';
 import '../ai/meme/owner_meme_library_migration.dart';
+import '../ai/organism/organism_migrations.dart';
 import '../ai/life/life_migrations.dart';
 import '../ai/life/life_persona_sync_migration.dart';
 import '../ai/life/life_scheduler_migration.dart';
@@ -173,4 +175,6 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   ...quotaMigrations,
   ...reclaimMigrations,
   ...myAttachmentsMigrations,
+  companionCommitmentRescheduleMigration,
+  organismMigration,
 ];

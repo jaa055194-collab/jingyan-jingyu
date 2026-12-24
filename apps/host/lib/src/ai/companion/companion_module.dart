@@ -470,22 +470,77 @@ final class CompanionModule extends HostModule {
     );
   }
 
+  /// PATCH 同一路径承载两类命令（不新增路由常量、不改既有 `{status}` 迁移）：
+  /// * `{"status": "...", "expectedRevision"?: N}`：状态机迁移（旧客户端只传
+  ///   `status`，行为不变；带 `expectedRevision` 时做 CAS）。
+  /// * `{"action": "reschedule", "startsAt", "utcOffsetMinutes",
+  ///   "expectedRevision", "commandId", "endsAt"?}`：改期命令（PR-1）。
+  ///   保留稳定约定根 id，产生新排期代次；改期不改变 status、不计作取消。
   Future<HostResponse> _commitmentTransition(HostRequest request) async {
     final owner = await _currentOwner(request);
     if (owner == null) return _unauthenticated();
     if (request.query.isNotEmpty) return _invalid();
+    final commitmentId = request.pathParams['commitmentId'] ?? '';
+    final raw = request.jsonObject().valueOrNull;
+    if (raw == null) return _invalid();
+    if (raw['action'] == 'reschedule') {
+      final body = _expectBody(
+        request,
+        const {
+          'action',
+          'startsAt',
+          'endsAt',
+          'utcOffsetMinutes',
+          'expectedRevision',
+          'commandId',
+        },
+        required: const {
+          'action',
+          'startsAt',
+          'utcOffsetMinutes',
+          'expectedRevision',
+          'commandId',
+        },
+      );
+      if (body == null ||
+          body['startsAt'] is! String ||
+          body['utcOffsetMinutes'] is! int ||
+          body['expectedRevision'] is! int ||
+          body['commandId'] is! String ||
+          (body['endsAt'] != null && body['endsAt'] is! String)) {
+        return _invalid();
+      }
+      return _response(
+        await commitments.reschedule(
+          ownerAccountId: owner,
+          aiAccountId: _aiId(request),
+          commitmentId: commitmentId,
+          startsAt: body['startsAt'] as String,
+          endsAt: body['endsAt'] as String?,
+          utcOffsetMinutes: body['utcOffsetMinutes'] as int,
+          expectedRevision: body['expectedRevision'] as int,
+          commandId: body['commandId'] as String,
+        ),
+      );
+    }
     final body = _expectBody(
       request,
-      const {'status'},
+      const {'status', 'expectedRevision'},
       required: const {'status'},
     );
-    if (body == null || body['status'] is! String) return _invalid();
+    if (body == null ||
+        body['status'] is! String ||
+        (body['expectedRevision'] != null &&
+            body['expectedRevision'] is! int)) {
+      return _invalid();
+    }
     return _response(
       await commitments.transition(
         ownerAccountId: owner,
         aiAccountId: _aiId(request),
-        commitmentId: request.pathParams['commitmentId'] ?? '',
+        commitmentId: commitmentId,
         status: body['status'] as String,
+        expectedRevision: body['expectedRevision'] as int?,
       ),
     );
   }
@@ -502,16 +557,28 @@ final class CompanionModule extends HostModule {
     );
   }
 
+  /// 提醒回执。旧客户端只发空 body 或 `{}`（只带路径里的 commitmentId/kind），
+  /// 仍作用于**当前有效排期**；新客户端可带 `{"scheduleGeneration": N}` 精确
+  /// 回执它看到的那一代，旧代次迟到回执视为无效（不确认新提醒、不报错）。
   Future<HostResponse> _ackReminder(HostRequest request) async {
     final owner = await _currentOwner(request);
     if (owner == null) return _unauthenticated();
     if (request.query.isNotEmpty) return _invalid();
+    int? scheduleGeneration;
+    if (request.body != null) {
+      final body = _expectBody(request, const {'scheduleGeneration'});
+      if (body == null) return _invalid();
+      final raw = body['scheduleGeneration'];
+      if (raw != null && raw is! int) return _invalid();
+      scheduleGeneration = raw as int?;
+    }
     return _response(
       await commitments.acknowledgeReminder(
         ownerAccountId: owner,
         aiAccountId: _aiId(request),
         commitmentId: request.pathParams['commitmentId'] ?? '',
         kind: request.pathParams['kind'] ?? '',
+        scheduleGeneration: scheduleGeneration,
       ),
     );
   }

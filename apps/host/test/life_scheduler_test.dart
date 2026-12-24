@@ -354,7 +354,7 @@ VALUES (?,?,?,0,0,?,0,0)''',
     expect(followups, isEmpty);
   });
 
-  test('主动消息上下文取自当天计划和到期跟进，问过即标记', () async {
+  test('主动消息上下文取自当天计划和已到期跟进，问过即标记；未来跟进不提前进提示', () async {
     _setClockLocal(clock, 9, 5);
     final service = scheduler();
     chat.planReply = jsonEncode({
@@ -369,29 +369,55 @@ VALUES (?,?,?,0,0,?,0,0)''',
       ],
     });
     await service.ensurePlanForTick(_owner, ai);
-    final followup = await service.addFollowup(
+    final now = clock.now();
+    final due = await service.addFollowup(
       owner: _owner,
       ai: ai,
       what: '面试结果怎么样',
-      dueAt: clock.now().add(const Duration(minutes: 30)),
+      dueAt: now.subtract(const Duration(minutes: 1)),
+    );
+    // 未来的跟进不提前进入 prompt（PR-1：去掉提前 12 小时；到期才进提示）。
+    final future = await service.addFollowup(
+      owner: _owner,
+      ai: ai,
+      what: '晚上问她电影好不好看',
+      dueAt: now.add(const Duration(hours: 2)),
     );
     final context = LifeProactiveContext(scheduler: service);
-    final value = await context.contextFor(
-      ownerId: _owner,
-      ai: ai,
-      now: clock.now(),
-    );
+    final value = await context.contextFor(ownerId: _owner, ai: ai, now: now);
     expect(value, isNotNull);
     expect(value!.planScene, contains('看书'));
     expect(value.planScene, contains('读一本旧小说'));
     expect(value.followupWhat, '面试结果怎么样');
-    expect(value.followupId, followup.value.id);
+    expect(value.followupId, due.value.id);
     await context.markFollowupAsked(
       ownerId: _owner,
       ai: ai,
       followupId: value.followupId!,
     );
-    expect(await service.followups(_owner, ai), isEmpty);
+    // 到期跟进已被标记为已问；队列里只剩未来那条，且尚未被问。
+    final remaining = await service.followups(_owner, ai);
+    expect(remaining.map((item) => item.id), [future.value.id]);
+    expect(remaining.single.askedAt, isNull);
+    // 只剩未来跟进时，上下文不带跟进（不提前追问）。
+    final futureOnly = await context.contextFor(
+      ownerId: _owner,
+      ai: ai,
+      now: now,
+    );
+    expect(futureOnly, isNotNull);
+    expect(futureOnly!.followupWhat, isNull);
+    expect(futureOnly.followupId, isNull);
+    // 到期后才进入提示。
+    clock.advance(const Duration(hours: 3));
+    final later = await context.contextFor(
+      ownerId: _owner,
+      ai: ai,
+      now: clock.now(),
+    );
+    expect(later, isNotNull);
+    expect(later!.followupWhat, '晚上问她电影好不好看');
+    expect(later.followupId, future.value.id);
   });
 }
 

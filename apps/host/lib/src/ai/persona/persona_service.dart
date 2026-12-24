@@ -41,6 +41,8 @@ final class PersonaLayers {
 ///
 /// [replaceV2] switches the whole v2 block: when true, [v2] is the new block and
 /// null removes it; when false the current block is preserved.
+/// 核心身份保护：AI actor（selfIterate）不得使用 [replaceV2]，否则整块替换会
+/// 成为间接改写身份载体的旁路；只有 owner 的 edit/editV2 可以替换或移除 v2。
 final class PersonaDiff {
   PersonaDiff({
     Map<String, String?> p0 = const {},
@@ -142,6 +144,10 @@ abstract interface class PersonaService {
     int afterVersion = 0,
     int limit = 50,
   });
+
+  /// AI actor 的自迭代入口。核心身份保护：只允许写 P2；任何 P0/P1 写入或
+  /// replaceV2 整块替换都返回 forbidden（无论 locked 与否，独立于投影开关），
+  /// 混合补丁原子拒绝，不留版本或历史。P0/P1 只能由 owner 经 [edit] 确认修改。
   Future<Result<PersonaChange>> selfIterate(
     AiId ai,
     PersonaDiff diff, {
@@ -182,10 +188,12 @@ abstract interface class PersonaService {
   });
 }
 
-/// A1 supersedes FR-04/FR-41's P0 approval prohibition: unlocked P0/P1 may
-/// self-iterate, P2 is always autonomous. M06's blanket locked-selfIterate
-/// comment/acceptance conflicts with its own rule 1 and A1; only P0/P1 are locked.
-/// No evaluation frequency or magnitude threshold is invented here.
+/// 核心身份保护落在写入入口（共同稿 v2 §4.1/§7.6/§8 与 GPT 裁决 3），独立于
+/// 任何投影/功能开关生效：AI actor（selfIterate）无论 locked 与否都只能写 P2；
+/// P0/P1 与 replaceV2 整块替换一律 forbidden，混合补丁原子拒绝、P2 不得部分落库。
+/// owner 的 edit/editV2/revert/lock 语义不变：即使锁定也可手改 P0/P1，P2 始终自主。
+/// 锁定仍是 owner 的显式标记与历史事件，不再放宽 AI 的可写范围。
+/// 不在这里发明评估频率或幅度阈值；P0 新含义只能 AI 提议、主人逐项确认。
 final class SqlitePersonaService implements PersonaService {
   SqlitePersonaService.forOwner({
     required String ownerId,
@@ -659,9 +667,23 @@ WHERE owner_id=? AND ai_profile_id=? AND version=?''',
     if (before.version != expectedVersion) {
       return err(FailureCode.conflict, 'Persona version conflict');
     }
-    // Reject a mixed patch atomically, leaving its P2 changes unapplied.
-    if (self && before.locked && (diff.p0.isNotEmpty || diff.p1.isNotEmpty)) {
-      return err(FailureCode.forbidden, 'Persona is locked');
+    // 核心身份保护（共同稿 v2 §4.1/§7.6、GPT 裁决 3）：AI actor 无论是否锁定
+    // 都不得改写 P0/P1；P0 新含义只能 AI 提议、宿主校验、主人逐项确认。
+    // 混合补丁在此原子拒绝：事务内尚未写卡/历史，P2 不会部分落库。
+    if (self && (diff.p0.isNotEmpty || diff.p1.isNotEmpty)) {
+      return err(
+        FailureCode.forbidden,
+        before.locked ? 'Persona is locked' : 'AI actor cannot write P0/P1',
+      );
+    }
+    // 同一入口封堵整块替换旁路：AI 不得用 replaceV2 间接改写身份载体。
+    // 已核实生产 P2 同步（LifePersonaSync）只走 diff.p2，不依赖 replaceV2；
+    // owner 的 edit/editV2 替换/移除 v2 不受影响。
+    if (self && diff.replaceV2) {
+      return err(
+        FailureCode.forbidden,
+        'AI actor cannot replace the persona v2 block',
+      );
     }
     final after = PersonaLayers(
       p0: _patch(before.layers.p0, diff.p0),

@@ -15,8 +15,11 @@ import '../ai/life/owner_rule_greeting.dart';
 import '../ai/life/owner_rule_greeting_module.dart';
 import '../ai/life/proactive_history.dart';
 import '../ai/life/proactive_life_context.dart';
+import '../ai/organism/commitment_followup_service.dart';
+import '../ai/organism/organism_commitment_switch.dart';
 import '../messages/sqlite_message_store.dart';
 import '../models/model_runtime.dart';
+import '../social/owner_ai_direct_consent.dart';
 import '../world/journey.dart';
 import '../world/presence.dart';
 import '../world/sqlite_presence_service.dart';
@@ -30,6 +33,10 @@ typedef LifeInputs = ({
   SqlitePresenceService presence,
   WorldJourneyService journeys,
   AiLifeActionService? actions,
+
+  /// PR-1 开关原值（`JINGYU_ORGANISM_COMMITMENT_PROJECTION`）：
+  /// `off`（缺省 / 缺失 / 非法 / 实例不匹配）| `shadow` | `pilot:<ownerId>:<aiProfileId>`。
+  String? organismCommitmentProjection,
 });
 
 typedef LifeComposition = ({
@@ -75,9 +82,28 @@ LifeComposition composeLife(LifeInputs inputs) {
     cipher: storage.cipher,
     clock: clock,
   );
+  // PR-1 约定追问投影：同一实例同时给主动消息上下文（选候选）与投递事务
+  // （复验 + 唯一占位）。授权探针复用社交域的直连同意解析，撤权立即退出候选。
+  final organismFollowups = OrganismCommitmentFollowups(
+    database: storage.database,
+    cipher: storage.cipher,
+    clock: clock,
+    config: OrganismCommitmentSwitch.parse(inputs.organismCommitmentProjection),
+    grantActiveInTx:
+        (tx, {required String ownerId, required String aiProfileId}) async =>
+            await OwnerAiDirectConsent.resolveForAiInTx(
+              tx,
+              ownerAccountId: ownerId,
+              aiProfileId: aiProfileId,
+            ) !=
+            null,
+  );
   final proactiveLife = lifeScheduler == null
       ? null
-      : LifeProactiveContext(scheduler: lifeScheduler);
+      : LifeProactiveContext(
+          scheduler: lifeScheduler,
+          organism: organismFollowups,
+        );
   return (
     ownerRuleGreetingModule: OwnerRuleGreetingModule(
       OwnerRuleGreeting(
@@ -94,6 +120,7 @@ LifeComposition composeLife(LifeInputs inputs) {
               messages: inputs.messages,
               clock: clock,
               lifeContext: proactiveLife,
+              organismFollowups: organismFollowups,
               history: proactiveHistory,
             )
           : OwnerModelProactive(
@@ -102,6 +129,7 @@ LifeComposition composeLife(LifeInputs inputs) {
               clock: clock,
               chat: runtime.chat,
               lifeContext: proactiveLife,
+              organismFollowups: organismFollowups,
               history: proactiveHistory,
               requestTimeClock: RequestTimeClock(clock: clock),
               cipher: storage.cipher,

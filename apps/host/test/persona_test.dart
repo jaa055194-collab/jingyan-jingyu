@@ -41,6 +41,7 @@ void main() {
       );
   Future<PersonaCard> initialize() async =>
       (await owner.initialize(profile, initial: initial())).value;
+  // 核心身份保护：AI actor 只能自迭代 P2，默认 diff 用 P2 作为合法正例。
   Future<PersonaChange> iterate({
     int version = 1,
     PersonaDiff? diff,
@@ -48,7 +49,7 @@ void main() {
     List<String> evidence = const ['message_1'],
   }) async => (await ai.selfIterate(
     profile,
-    diff ?? PersonaDiff(p1: {'style': 'concise'}),
+    diff ?? PersonaDiff(p2: {'mood': 'focused'}),
     expectedVersion: version,
     reason: reason,
     evidenceIds: evidence,
@@ -174,25 +175,60 @@ VALUES (?,?,?,?,0,?,0,0)''',
     },
   );
 
-  test(
-    'A1 unlocked P0 and P1 iterate without an invented approval step',
-    () async {
-      await initialize();
-      clock.advance(const Duration(minutes: 1));
-      final change = await iterate(
-        diff: PersonaDiff(p0: {'name': 'Nova'}, p1: {'style': 'concise'}),
+  test('核心身份保护在写入入口且独立于投影开关：未锁定时 AI 也禁写 P0/P1', () async {
+    await initialize();
+    clock.advance(const Duration(minutes: 1));
+    for (final diff in [
+      PersonaDiff(p0: {'name': 'Nova'}),
+      PersonaDiff(p1: {'style': 'concise'}),
+      // 混合补丁原子拒绝：同一 diff 里的 P2 不得部分落库。
+      PersonaDiff(p0: {'name': 'Nova'}, p2: {'mood': 'blocked'}),
+      PersonaDiff(p1: {'style': 'concise'}, p2: {'mood': 'blocked'}),
+    ]) {
+      expect(
+        (await ai.selfIterate(
+          profile,
+          diff,
+          expectedVersion: 1,
+          reason: 'Conversation review',
+          evidenceIds: ['message_1'],
+        )).failureOrNull?.code,
+        FailureCode.forbidden,
+        reason: '${diff.toJson()}',
       );
-      expect(change.version, 2);
-      expect(change.kind, PersonaChangeKind.selfIterate);
-      expect(change.before!.p0['name'], 'Nora');
-      expect(change.after.p0['name'], 'Nova');
-      expect(change.after.p1['humor'], 'gentle');
-      expect(change.reason, 'Conversation review');
-      expect(change.evidenceIds, ['message_1']);
-      expect(change.at, clock.now());
-      expect((await owner.current(profile)).value.layers.p0['name'], 'Nova');
-    },
-  );
+    }
+    // 审计/历史不留半条变更：版本与 persona_history 行数不变。
+    final current = (await owner.current(profile)).value;
+    expect(current.version, 1);
+    expect(current.layers.p0['name'], 'Nora');
+    expect(current.layers.p1['style'], 'warm');
+    expect(current.layers.p2['mood'], 'calm');
+    expect((await owner.history(profile)).value, hasLength(1));
+    // 正例：P0/P1 只能由 owner 显式确认修改（未锁定也可以）。
+    final change = (await owner.edit(
+      profile,
+      PersonaDiff(p0: {'name': 'Nova'}, p1: {'style': 'concise'}),
+      expectedVersion: 1,
+      reason: 'Owner confirmed identity revision',
+    )).value;
+    expect(change.version, 2);
+    expect(change.kind, PersonaChangeKind.edit);
+    expect(change.before!.p0['name'], 'Nora');
+    expect(change.after.p0['name'], 'Nova');
+    expect(change.after.p1['humor'], 'gentle');
+    expect(change.reason, 'Owner confirmed identity revision');
+    expect(change.at, clock.now());
+    expect((await owner.current(profile)).value.layers.p0['name'], 'Nova');
+    // AI 的 P2 自迭代不受核心身份保护影响。
+    final p2 = await iterate(
+      version: 2,
+      diff: PersonaDiff(p2: {'mood': 'happy'}),
+    );
+    expect(p2.version, 3);
+    expect(p2.kind, PersonaChangeKind.selfIterate);
+    expect(p2.reason, 'Conversation review');
+    expect(p2.evidenceIds, ['message_1']);
+  });
 
   test(
     'A1 lock blocks P0 P1 atomically but P2 remains fully autonomous',
@@ -231,6 +267,7 @@ VALUES (?,?,?,?,0,?,0,0)''',
       expect((await owner.current(profile)).value.locked, isTrue);
       expect(p2.after.p2['mood'], 'happy');
       await owner.lock(profile, locked: false, expectedVersion: 3);
+      // 解锁不再重新开放 P0/P1：核心身份保护独立于锁，AI 仍只能自迭代 P2。
       expect((await iterate(version: 4)).version, 5);
       expect((await owner.history(profile)).value.length, 5);
     },
@@ -450,7 +487,8 @@ VALUES (?,?,?,?,0,?,0,0)''',
       }
       for (final diff in [
         PersonaDiff(),
-        PersonaDiff(p1: {'style': 'warm'}),
+        // 无实际变化的 P2 diff 仍是 invalidArgument（而非权限问题）。
+        PersonaDiff(p2: {'mood': 'calm'}),
       ]) {
         expect(
           (await ai.selfIterate(
@@ -598,37 +636,45 @@ VALUES (?,?,?,?,0,?,0,0)''',
     'revert restores prior content as a new version and preserves history and lock',
     () async {
       await initialize();
-      final change = await iterate(
-        diff: PersonaDiff(p1: {'style': 'terse', 'humor': null}),
+      // AI 只写 P2；owner 随后手改 P1（核心身份保护下 P1 只能由 owner 改）。
+      final change = await iterate(diff: PersonaDiff(p2: {'mood': 'busy'}));
+      await owner.edit(
+        profile,
+        PersonaDiff(p1: {'style': 'terse', 'humor': null}),
+        expectedVersion: 2,
+        reason: 'Owner style revision',
       );
       final originalHistory = await db.query(
         'SELECT * FROM persona_history ORDER BY version',
       );
-      await owner.lock(profile, locked: true, expectedVersion: 2);
+      await owner.lock(profile, locked: true, expectedVersion: 3);
+      // 回滚到 AI 那次 P2 变更之前：之后的内容修改（含 owner 的 P1）一并撤销，
+      // 但保留当前锁定状态——revert 语义不受核心身份保护影响。
       final reverted = (await owner.revert(
         profile,
         change.id,
-        expectedVersion: 3,
+        expectedVersion: 4,
         reason: 'Restore previous style',
       )).value;
-      expect(reverted.version, 4);
+      expect(reverted.version, 5);
       expect(reverted.kind, PersonaChangeKind.revert);
       expect(reverted.revertsChangeId, change.id);
       expect(reverted.after.p1, {'style': 'warm', 'humor': 'gentle'});
+      expect(reverted.after.p2['mood'], 'calm');
       expect((await owner.current(profile)).value.locked, isTrue);
       expect(
         (await db.query(
           'SELECT * FROM persona_history ORDER BY version',
-        )).take(2),
+        )).take(3),
         originalHistory,
       );
       final history = (await owner.history(profile)).value;
-      expect(history.map((c) => c.version), [1, 2, 3, 4]);
+      expect(history.map((c) => c.version), [1, 2, 3, 4, 5]);
       expect(
         (await owner.revert(
           profile,
           history.first.id,
-          expectedVersion: 4,
+          expectedVersion: 5,
           reason: 'invalid initial revert',
         )).failureOrNull?.code,
         FailureCode.invalidArgument,
@@ -637,7 +683,7 @@ VALUES (?,?,?,?,0,?,0,0)''',
         (await owner.revert(
           profile,
           'missing',
-          expectedVersion: 4,
+          expectedVersion: 5,
           reason: 'missing',
         )).failureOrNull?.code,
         FailureCode.notFound,
@@ -701,7 +747,7 @@ BEGIN SELECT RAISE(ABORT, 'fixture failure'); END''',
     await expectLater(
       ai.selfIterate(
         profile,
-        PersonaDiff(p1: {'style': 'lost'}),
+        PersonaDiff(p2: {'mood': 'lost'}),
         expectedVersion: 1,
         reason: 'review',
         evidenceIds: ['e1'],
@@ -710,6 +756,7 @@ BEGIN SELECT RAISE(ABORT, 'fixture failure'); END''',
     );
     expect((await owner.current(profile)).value.version, 1);
     expect((await owner.current(profile)).value.layers.p1['style'], 'warm');
+    expect((await owner.current(profile)).value.layers.p2['mood'], 'calm');
     expect((await owner.history(profile)).value.length, 1);
   });
 
@@ -726,7 +773,7 @@ BEGIN SELECT RAISE(ABORT, 'fixture failure'); END''',
     ai = service('owner', 'ai');
     final current = (await owner.current(profile)).value;
     expect(current.version, 3);
-    expect(current.layers.p1['style'], 'concise');
+    expect(current.layers.p2['mood'], 'focused');
     expect(current.locked, isTrue);
     expect((await owner.history(profile)).value.map((c) => c.version), [
       1,
@@ -840,18 +887,29 @@ BEGIN SELECT RAISE(ABORT, 'fixture failure'); END''',
       ),
     )).value;
     expect(card.layers.p0['setting'], 'Lives by the sea.\nKeeps a journal.');
+    // AI 自迭代只能写 P2；多行 P1 文本由 owner 手改，两条路径都保留换行。
     final change = await iterate(
-      diff: PersonaDiff(p1: {'style': 'warm\nand concise'}),
+      diff: PersonaDiff(p2: {'mood': 'calm\nand focused'}),
       reason: 'Review:\nConversation remained engaging.',
     );
     expect(change.reason, 'Review:\nConversation remained engaging.');
     expect(
-      (await owner.current(profile)).value.layers.p1['style'],
-      'warm\nand concise',
+      (await owner.current(profile)).value.layers.p2['mood'],
+      'calm\nand focused',
     );
     expect(
       (await owner.history(profile)).value.last.reason,
       'Review:\nConversation remained engaging.',
+    );
+    await owner.edit(
+      profile,
+      PersonaDiff(p1: {'style': 'warm\nand concise'}),
+      expectedVersion: 2,
+      reason: 'Owner:\nmanual style revision',
+    );
+    expect(
+      (await owner.current(profile)).value.layers.p1['style'],
+      'warm\nand concise',
     );
   });
 
@@ -866,9 +924,9 @@ BEGIN SELECT RAISE(ABORT, 'fixture failure'); END''',
     await owner.initialize(profile, initial: layers);
     expect((await owner.current(profile)).value.layers.p0['name'], 'Nora');
     final change = await iterate();
-    expect(() => change.after.p1['style'] = 'tamper', throwsUnsupportedError);
-    expect(() => change.diff.p1['style'] = 'tamper', throwsUnsupportedError);
+    expect(() => change.after.p2['mood'] = 'tamper', throwsUnsupportedError);
+    expect(() => change.diff.p2['mood'] = 'tamper', throwsUnsupportedError);
     expect(() => change.evidenceIds.add('tamper'), throwsUnsupportedError);
-    expect((await owner.current(profile)).value.layers.p1['style'], 'concise');
+    expect((await owner.current(profile)).value.layers.p2['mood'], 'focused');
   });
 }
