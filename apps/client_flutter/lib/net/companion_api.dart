@@ -389,11 +389,16 @@ final class CommitmentReminder {
     required this.kind,
     required this.dueAt,
     this.deliveredAt,
+    this.scheduleGeneration,
   });
 
   final String kind;
   final DateTime dueAt;
   final DateTime? deliveredAt;
+
+  /// 该提醒位点所属的排期代次；旧宿主不返回时保持 null（字段缺失），与
+  /// [DueReminder.scheduleGeneration] 同一口径。
+  final int? scheduleGeneration;
 
   static CommitmentReminder fromJson(Object? value) {
     if (value is! Map ||
@@ -405,10 +410,15 @@ final class CommitmentReminder {
     if (deliveredAt != null && deliveredAt is! String) {
       throw const FormatException('提醒位点响应无效');
     }
+    final generation = value['scheduleGeneration'];
+    if (generation != null && (generation is! int || generation < 1)) {
+      throw const FormatException('提醒位点响应无效');
+    }
     return CommitmentReminder(
       kind: value['kind'] as String,
       dueAt: DateTime.parse(value['dueAt'] as String),
       deliveredAt: deliveredAt is String ? DateTime.parse(deliveredAt) : null,
+      scheduleGeneration: generation as int?,
     );
   }
 }
@@ -521,6 +531,7 @@ final class DueReminder {
     required this.startsAt,
     required this.dueAt,
     required this.overdueSeconds,
+    this.scheduleGeneration,
   });
 
   final String commitmentId;
@@ -529,6 +540,13 @@ final class DueReminder {
   final DateTime startsAt;
   final DateTime dueAt;
   final int overdueSeconds;
+
+  /// 这条提醒实际所属的排期代次（自 PR-1 起宿主按当前有效排期下发）。
+  ///
+  /// 旧宿主不返回该字段时保持 null，回执随之省略代次，不向不识别该字段的
+  /// 旧宿主多发键。代次必须原样回传用户实际看到的这条提醒；重试时不得改填
+  /// 最新代次（人格共同稿 v3 §2.1）。
+  final int? scheduleGeneration;
 
   static DueReminder fromJson(Object? value) {
     if (value is! Map ||
@@ -540,6 +558,10 @@ final class DueReminder {
         value['overdueSeconds'] is! int) {
       throw const FormatException('提醒响应无效');
     }
+    final generation = value['scheduleGeneration'];
+    if (generation != null && (generation is! int || generation < 1)) {
+      throw const FormatException('提醒响应无效');
+    }
     return DueReminder(
       commitmentId: value['commitmentId'] as String,
       kind: value['kind'] as String,
@@ -547,6 +569,56 @@ final class DueReminder {
       startsAt: DateTime.parse(value['startsAt'] as String),
       dueAt: DateTime.parse(value['dueAt'] as String),
       overdueSeconds: value['overdueSeconds'] as int,
+      scheduleGeneration: generation as int?,
+    );
+  }
+}
+
+/// 提醒回执的宿主裁决结果（自 PR-1 起宿主按排期代次裁决）。
+final class ReminderAckResult {
+  const ReminderAckResult({
+    required this.acknowledged,
+    this.staleSchedule = false,
+    this.scheduleGenerationRequired = false,
+    this.currentScheduleGeneration,
+  });
+
+  /// 宿主是否把**当前有效排期**的这条提醒记为已展示。重复回执也可能为
+  /// `false`（幂等），以重新读取的提醒列表为准。
+  final bool acknowledged;
+
+  /// 回执携带的是旧代次：宿主保持新提醒待展示。
+  final bool staleSchedule;
+
+  /// 约定已改期而回执缺代次：宿主零写入，需携带用户实际看到那条提醒的代次重试。
+  final bool scheduleGenerationRequired;
+
+  /// 宿主当前有效代次，仅供诊断；**不得**用它自动补发或改填回执代次。
+  final int? currentScheduleGeneration;
+
+  /// 回执已过期：调用方重新加载提醒列表，等用户对当前提醒再次确认。
+  bool get stale => staleSchedule || scheduleGenerationRequired;
+
+  static ReminderAckResult fromJson(Object? value) {
+    if (value is! Map || value['acknowledged'] is! bool) {
+      throw const FormatException('提醒回执响应无效');
+    }
+    bool flag(String key) {
+      final raw = value[key];
+      if (raw == null) return false;
+      if (raw is! bool) throw const FormatException('提醒回执响应无效');
+      return raw;
+    }
+
+    final current = value['currentScheduleGeneration'];
+    if (current != null && (current is! int || current < 1)) {
+      throw const FormatException('提醒回执响应无效');
+    }
+    return ReminderAckResult(
+      acknowledged: value['acknowledged'] as bool,
+      staleSchedule: flag('staleSchedule'),
+      scheduleGenerationRequired: flag('scheduleGenerationRequired'),
+      currentScheduleGeneration: current as int?,
     );
   }
 }
@@ -963,11 +1035,23 @@ final class CompanionApi {
     return List<DueReminder>.unmodifiable(items.map(DueReminder.fromJson));
   }
 
-  Future<bool> acknowledgeReminder(
+  /// 回执用户实际看到的那条提醒。
+  ///
+  /// [scheduleGeneration] 必须来自展示该提醒时宿主下发的代次
+  /// （[DueReminder.scheduleGeneration]），原样回传；重试同一条提醒时沿用同一
+  /// 账号、AI、约定、提醒类型与代次，**不得**用响应里的
+  /// `currentScheduleGeneration` 自动补发。旧宿主未下发代次时传 null，请求体保持
+  /// 空对象 `{}`。
+  ///
+  /// 返回宿主的裁决：旧代次（`staleSchedule`）或改期后缺代次
+  /// （`scheduleGenerationRequired`）时宿主保持新提醒待展示，调用方重新加载提醒
+  /// 列表、不做本地确认，等用户对当前提醒再次确认。
+  Future<ReminderAckResult> acknowledgeReminder(
     String aiId,
     String commitmentId,
-    String kind,
-  ) async {
+    String kind, {
+    int? scheduleGeneration,
+  }) async {
     final json = await _write(
       'POST',
       _aiPath(
@@ -978,12 +1062,11 @@ final class CompanionApi {
           'kind': kind,
         },
       ),
-      body: const <String, Object?>{},
+      body: scheduleGeneration == null
+          ? const <String, Object?>{}
+          : <String, Object?>{'scheduleGeneration': scheduleGeneration},
     );
-    if (json['acknowledged'] is! bool) {
-      throw const FormatException('提醒回执响应无效');
-    }
-    return json['acknowledged'] as bool;
+    return ReminderAckResult.fromJson(json);
   }
 
   // ---- FR-56 提收件箱 ----

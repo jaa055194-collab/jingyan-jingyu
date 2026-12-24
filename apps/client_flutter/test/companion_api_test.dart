@@ -132,6 +132,27 @@ Map<String, Object?> _commitmentJson({String status = 'confirmed'}) => {
   ],
 };
 
+/// 约定详情：给第 [index] 条提醒位点带上 `scheduleGeneration`（[scheduleGeneration]
+/// 传什么就下发什么，便于验证合法值与协议错误）。
+Map<String, Object?> _commitmentJsonWithReminderGeneration({
+  required int index,
+  required Object? scheduleGeneration,
+}) {
+  final json = _commitmentJson();
+  final reminders = (json['reminders']! as List).cast<Map<String, Object?>>();
+  json['reminders'] = <Map<String, Object?>>[
+    for (var i = 0; i < reminders.length; i++)
+      if (i == index)
+        <String, Object?>{
+          ...reminders[i],
+          'scheduleGeneration': scheduleGeneration,
+        }
+      else
+        reminders[i],
+  ];
+  return json;
+}
+
 void main() {
   late _FixtureConnection connection;
   late CompanionApi api;
@@ -389,9 +410,18 @@ void main() {
     final commitments = await api.commitments('ai-1');
     expect(commitments.single.reminders.length, 2);
     expect(commitments.single.status, 'confirmed');
+    // 旧宿主不在约定详情里下发排期代次：提醒位点保持 null（字段缺失）。
+    expect(
+      commitments.single.reminders.every(
+        (reminder) => reminder.scheduleGeneration == null,
+      ),
+      isTrue,
+    );
     final due = await api.dueReminders('ai-1');
     expect(due.single.kind, 'same_day');
     expect(due.single.overdueSeconds, 120);
+    // 旧宿主不下发排期代次：保持 null，回执沿用空对象。
+    expect(due.single.scheduleGeneration, isNull);
 
     connection.writer = (method, path) {
       expect(method, 'POST');
@@ -401,9 +431,166 @@ void main() {
       );
       return {'acknowledged': true};
     };
-    expect(
-      await api.acknowledgeReminder('ai-1', 'commitment-1', 'same_day'),
-      isTrue,
+    final legacyAck = await api.acknowledgeReminder(
+      'ai-1',
+      'commitment-1',
+      'same_day',
+    );
+    expect(legacyAck.acknowledged, isTrue);
+    expect(legacyAck.stale, isFalse);
+    expect(legacyAck.currentScheduleGeneration, isNull);
+    expect(connection.requests.last.$3, isEmpty);
+  });
+
+  test(
+    'reminder acknowledgement echoes the displayed schedule generation',
+    () async {
+      connection.getter = (path) {
+        if (path == '/api/v1/ai-profiles/ai-1/commitments') {
+          return {
+            'items': [
+              _commitmentJsonWithReminderGeneration(
+                index: 1,
+                scheduleGeneration: 3,
+              ),
+            ],
+          };
+        }
+        return {
+          'items': [
+            {
+              'commitmentId': 'commitment-1',
+              'kind': 'same_day',
+              'title': '一起看晚场电影',
+              'startsAt': '2026-12-05T02:00:00.000Z',
+              'dueAt': '2026-12-05T01:00:00.000Z',
+              'overdueSeconds': 120,
+              'scheduleGeneration': 3,
+            },
+          ],
+        };
+      };
+      final commitments = await api.commitments('ai-1');
+      expect(commitments.single.reminders[0].scheduleGeneration, isNull);
+      expect(commitments.single.reminders[1].scheduleGeneration, 3);
+      final due = await api.dueReminders('ai-1');
+      expect(due.single.scheduleGeneration, 3);
+
+      connection.writer = (method, path) => {
+        'acknowledged': false,
+        'commitmentId': 'commitment-1',
+        'kind': 'same_day',
+        'scheduleGeneration': 3,
+        'currentScheduleGeneration': 4,
+        'staleSchedule': true,
+      };
+      // 旧代次回执：宿主保持新提醒待展示，客户端不抛错、不做本地确认。
+      final stale = await api.acknowledgeReminder(
+        'ai-1',
+        'commitment-1',
+        'same_day',
+        scheduleGeneration: due.single.scheduleGeneration,
+      );
+      expect(stale.acknowledged, isFalse);
+      expect(stale.staleSchedule, isTrue);
+      expect(stale.scheduleGenerationRequired, isFalse);
+      expect(stale.stale, isTrue);
+      expect(stale.currentScheduleGeneration, 4);
+      expect(connection.requests.last.$3, {'scheduleGeneration': 3});
+
+      // 重试用户仍看到的那条提醒：请求仍带原代次，不用响应里的当前代次自动补发。
+      final retry = await api.acknowledgeReminder(
+        'ai-1',
+        'commitment-1',
+        'same_day',
+        scheduleGeneration: due.single.scheduleGeneration,
+      );
+      expect(retry.staleSchedule, isTrue);
+      expect(connection.requests.last.$3, {'scheduleGeneration': 3});
+
+      // 重新加载后用户点的是当前代次的提醒：带当前代次才确认成功。
+      connection.writer = (method, path) => {
+        'acknowledged': true,
+        'commitmentId': 'commitment-1',
+        'kind': 'same_day',
+        'scheduleGeneration': 4,
+        'currentScheduleGeneration': 4,
+        'staleSchedule': false,
+      };
+      final current = await api.acknowledgeReminder(
+        'ai-1',
+        'commitment-1',
+        'same_day',
+        scheduleGeneration: 4,
+      );
+      expect(current.acknowledged, isTrue);
+      expect(current.stale, isFalse);
+      expect(connection.requests.last.$3, {'scheduleGeneration': 4});
+    },
+  );
+
+  test('a generation-less acknowledgement on a rescheduled commitment '
+      'reports the required flag', () async {
+    connection.writer = (method, path) => {
+      'acknowledged': false,
+      'commitmentId': 'commitment-1',
+      'kind': 'same_day',
+      'scheduleGeneration': null,
+      'currentScheduleGeneration': 2,
+      'staleSchedule': false,
+      'scheduleGenerationRequired': true,
+    };
+    final result = await api.acknowledgeReminder(
+      'ai-1',
+      'commitment-1',
+      'same_day',
+    );
+    expect(result.acknowledged, isFalse);
+    expect(result.scheduleGenerationRequired, isTrue);
+    expect(result.stale, isTrue);
+    expect(connection.requests.last.$3, isEmpty);
+  });
+
+  test('due reminders reject a malformed schedule generation', () async {
+    connection.getter = (path) => {
+      'items': [
+        {
+          'commitmentId': 'commitment-1',
+          'kind': 'same_day',
+          'title': '一起看晚场电影',
+          'startsAt': '2026-12-05T02:00:00.000Z',
+          'dueAt': '2026-12-05T01:00:00.000Z',
+          'overdueSeconds': 120,
+          'scheduleGeneration': 0,
+        },
+      ],
+    };
+    await expectLater(
+      api.dueReminders('ai-1'),
+      throwsA(isA<FormatException>()),
+    );
+  });
+
+  test('commitment reminders reject a malformed schedule generation', () async {
+    connection.getter = (path) => {
+      'items': [
+        _commitmentJsonWithReminderGeneration(
+          index: 0,
+          scheduleGeneration: '3',
+        ),
+      ],
+    };
+    await expectLater(api.commitments('ai-1'), throwsA(isA<FormatException>()));
+  });
+
+  test('reminder acknowledgement rejects malformed verdict flags', () async {
+    connection.writer = (method, path) => {
+      'acknowledged': false,
+      'staleSchedule': 'yes',
+    };
+    await expectLater(
+      api.acknowledgeReminder('ai-1', 'commitment-1', 'same_day'),
+      throwsA(isA<FormatException>()),
     );
   });
 
