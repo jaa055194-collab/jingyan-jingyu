@@ -7,6 +7,7 @@ import 'package:jingyu_host/src/accounts/accounts_sql_store.dart';
 import 'package:jingyu_host/src/accounts/db_authenticator.dart';
 import 'package:jingyu_host/src/accounts/password_hasher.dart';
 import 'package:jingyu_host/src/ai/companion/companion_migrations.dart';
+import 'package:jingyu_host/src/ai/companion/companion_commitment_reschedule_migration.dart';
 import 'package:jingyu_host/src/social/group_tools/group_calendar_migrations.dart';
 import 'package:jingyu_host/src/social/group_tools/group_calendar_routes.dart';
 import 'package:jingyu_host/src/social/private_conversation_migration.dart';
@@ -216,6 +217,7 @@ void main() {
         ...socialMigrations,
         privateConversationMigration,
         companionMigration,
+        companionCommitmentRescheduleMigration,
         ...groupCalendarMigrations,
       ],
     );
@@ -310,7 +312,8 @@ void main() {
   });
 
   test('migration 323 creates the calendar event table', () async {
-    expect(await db.schemaVersion(), 612);
+    // 本测试的迁移清单同时含约定改期迁移 1330（用于改期后的发布快照回归）。
+    expect(await db.schemaVersion(), 1330);
     final migrations = await db.query(
       'SELECT version FROM schema_migrations WHERE version IN (322, 323)',
     );
@@ -505,6 +508,40 @@ void main() {
       },
     );
     expect(outsiderWithOwnCommitment.status, 404);
+  });
+
+  // GPT大人 2026-12-24 裁决（收口点 3）：已发布的群日历条目保留发布时的
+  // 时间快照与"来自约定"标记，不随约定改期自动联动；联动另立待办
+  // 「FR-24 × FR-53 群日历来源约定变更联动」，不阻断 PR-1。
+  test('published event keeps its publish-time snapshot after reschedule', () async {
+    final created = await createEvent(
+      title: '从约定导入',
+      startsAt: '2026-11-15T10:00:00Z',
+      sourceCommitmentId: commitments['own'],
+    );
+    // 模拟 PR-1 reschedule 对约定行的效果：新时间、新排期代次、修订号 +1。
+    await db.execute(
+      '''UPDATE companion_commitments
+       SET starts_at='2026-11-18T14:00:00.000Z', ends_at=NULL,
+           schedule_generation=schedule_generation+1, revision=revision+1
+       WHERE id=?''',
+      [commitments['own']],
+    );
+    final raw =
+        (await db.query(
+              'SELECT starts_at, ends_at, utc_offset_minutes, '
+              'source_commitment_id FROM group_calendar_events WHERE id=?',
+              [created['id']],
+            )).single;
+    // 发布时的时间快照原样保留，不跟随约定的新时间。
+    expect(raw['starts_at'], '2026-11-15T10:00:00.000Z');
+    expect(raw['ends_at'], isNull);
+    expect(raw['utc_offset_minutes'], 480);
+    // "来自约定"标记仍在，读者仍能追溯来源约定。
+    expect(raw['source_commitment_id'], commitments['own']);
+    final listed = (await listEvents()) as List<Map<String, Object?>>;
+    expect(listed.single['startsAt'], contains('2026-11-15T10:00'));
+    expect(listed.single['sourceCommitmentId'], commitments['own']);
   });
 
   test('non-members get 404 from every endpoint', () async {
