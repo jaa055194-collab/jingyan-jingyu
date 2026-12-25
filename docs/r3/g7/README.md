@@ -34,9 +34,26 @@
 - 未改 `AgentLocalSlots.kt`/`OfficialRuntimeCoordinator.kt`/`MainActivity.kt`/`PrivateAiVault.kt`；native `exportCheckpoints/importCheckpoints/purgeCheckpoints` 与真实 DSH JSONL/分代日志/工作区/遥测积压网络行为未在真机/私有构建验证。
 
 ### 6. 接线
-- `runtime.dart`：启动/会话恢复/登出/切换/会话拒绝时解析模式；登出/owner 切换时撤销旧 owner 的 official runtime（`revokeAccount` 等）；`confirmAgentResume`/任务恢复使用 effective owner；localOnly 下 `_agentAuthorizationValid` 允许合成 owner（仍要求控制器就绪、未锁定、未被拒）。
-- `shell_app.dart`：`RuntimeOfficialHistorySource`、`OfficialTurnWritebackCoordinator`、`OfficialSessionPreparer` 注入 `isLocalOnly`；mapping/writeback store 与 identity gate 可用。
-- 未新增独立 UI 入口（无视觉变更）；`OfficialSettingsPolicy`/`OfficialIdentityGate` 的页面 DOM/导航拦截与私有 DSH 遥测积压执行需在后续接线/V1 核验（见限制）。
+- `runtime.dart`：启动/会话恢复/登出/切换/会话拒绝时解析模式；登出/owner 切换调用完整生命周期失效；`confirmAgentResume`/任务恢复使用 effective owner；localOnly 下 `_agentAuthorizationValid` 允许合成 owner（仍要求控制器就绪、未锁定、未被拒）。
+- `shell_app.dart` 与独立 localOnly 页共用 `OfficialAgentHost.create(model)`：`RuntimeOfficialHistorySource`、`OfficialTurnWritebackCoordinator`、`OfficialSessionPreparer`、settings policy、identity gate、mapping/writeback store 均由 host 构建；销毁走 `host.dispose()`，注入型 host 不重复 dispose。
+
+### 7. 独立 localOnly 入口、建档与缺模型提示（本轮补齐）
+- `OnboardingScreen` 在 `officialLocalOnly` 下新增「本机 Agent（离线，无需登录）」入口（key `onboarding-local-agent-entry`），无账号新机可直接进入独立 Agent 页，不需要登录宿主；hostBound/旧测试保持原行为。
+- `OfficialLocalAgentScreen` 提供独立离线页：开关、打开/返回/关闭、离线说明；首次使用显示「尚未创建本机 AI」卡并提供「创建本机 AI（本机小鲸）」（`OfficialAgentHost.createLocalProfile`，`LocalAgentAuthorization.local`，不触宿主）；创建后显示本机 AI，并可按 `OfficialModelRouter.configStatus` 给出缺模型提示与「配置模型」入口（默认打开 `AndroidLocalModelScreen`）。
+- `OfficialAgentHost.create(model)` 成为共享构建（shell 与独立页同一路径），包含 settings policy + identity gate；shell 内联构建已切换到该 host。
+- Before/After 截图证据：`apps/client_flutter/evidence/r3/batch2/G7/`（基线 `main@8227f63d` 与本分支同场景、同 viewport/theme；390x844 light + 1280x960 dark；`before/onboarding{,-bottom}` 与 `after/…`、`after/local-agent-screen-…`，README 记录命令与限制）。
+
+### 8. 页面层强制接入（本轮补齐）
+- `OfficialWebController` 注入 `OfficialSettingsPolicy.standard` 与 `OfficialIdentityGate`（通过 `OfficialAgentController.controllerFactory`），旧测试默认不变。
+- 设置白名单：`settingsPolicyScript` 在每次页面 finish/重载/重进时幂等注入，隐藏/禁用受管设置项，拦截受管/未知 `/settings/...` 导航与点击（含 pushState/replaceState/popstate），上报 `settingsApplied/settingsBlocked`；控制器拒绝受管路由，不允许转发。
+- 身份门：`open/reenter/locate/reveal/ready-open` 与页面发起 `identityGuard` 都先重验 `OfficialIdentityGate`；拒绝时保持掩码/返回 `identityGateRefused`，不执行任何 runtime/页面副作用；拒绝码含 stale/revoked/retired/cross-account/AI、旧代次、未批准工作区等。页面可见新增文案只有新分支「当前身份或授权已失效，需要重新进入本机 Agent。」（其余既有 UI 不变）。
+- 已知缺口：设置 DOM 隐藏依赖页面包装器暴露 `data-settings-id/data-settings-entry` 等标记；`location.assign/window.open/整页刷新` 到受管路由需 native `OfficialWebRules.kt`/可信扩展兜底（控制器与脚本已记录并上报）；fork 由门返回 plan，fence/commit 在 mapping store/coordinator 侧（当前由现有流程处理；控制器不写库）。
+
+### 9. 生产失效与迁移编排（本轮补齐）
+- `OfficialAgentLifecycle`：logout/switch/revoke/delete 依次退役本地绑定 → 映射失效+防复活 → 清缓存 keys → 撤销 G5 许可/offer → 清检查点 → 清未决操作 → 清写回台账 → 撤销 runtime owner；每步结构化结果，失败不阻塞其余步骤。
+- `runtime.dart` 登出/账号切换已接入该生命周期（沿用旧 owner 的 snapshot persistence），登出与切换都会让旧 owner 的映射/许可/检查点/写回/绑定失效；AI 级 revoke 与删除入口仍待后续接入（native 检查点无 AI 归属，撤销会 owner-wide 清理，已记录）。
+- `OfficialMigrationFlow`：真实导出（mapping store + checkpoint port + 未决操作 + 注入 memories/file/model index + private archive exporter）/真实恢复（bounded unzip + codec + restore service + bindingRebuilder/E1 适配）；缺端口/旧版本/超限/损坏/重复导入/缺模型均如实报告；导出/恢复当前以服务 API 暴露，未接 UI 文件选择（模型缺省提示已接）。
+- Kotlin `AgentLocalSlotEngine.checkpointSlots/importCheckpoint` 与 `AgentTaskRecoveryChannel.exportCheckpoints/importCheckpoints/purgeCheckpoints` 已实现（android-jvm CI 测试）；真实私有 DSH 会话归档导出/导入与按账号+AI 数据目录/遥测执行仍未验证（契约 + Dart/Kotlin 端口）。
 
 ## 验证（实际执行）
 
@@ -44,8 +61,8 @@
 
 ## 未验证与限制
 
-1. 真实设备、真实换机、私有 DSH 构建、真实遥测/积压日志网络行为未验证；本 PR 以注入端口/替身与真实映射/任务存储验证。
-2. 无新增独立 UI 入口/截图；localOnly 模式解析与 official effective-owner/zero-injection/zero-writeback 接线已实现，但设置白名单的页面 DOM/导航拦截、身份门在官方 Web 控制器各操作上的强制调用、模型缺省配置入口的实际 UI 呈现尚未接线（纯策略/门/模型状态 API 已测试）。如需完整独立模式用户入口，应补 UI 并附 Before/After 证据。
-3. 迁移包会话归档导入/任务检查点 native 导入导出/删除清理依赖私有 runtime 通道，当前未在 native 实现（Dart 侧缺端口时如实 `needs_rebuild`/`skipped`，不伪造）。
-4. 迁移导入的 `bindingRebuilder` 需要宿主 E1 映射/本地档案适配（Lead 接线层），本 PR 测试使用注入重建器；生产装配尚未接入导出/恢复界面。
-5. 运行时模式持久化使用设备设置存储；真实账号切换/登出/删除钩子已加，但删除/撤权全链路与真实设备行为未验证。
+1. 真实设备、真实换机、私有 DSH 构建、真实 JSONL/分代日志/派生索引/工作区隔离执行、真实遥测/积压日志网络行为未验证；本 PR 以注入端口/替身与真实映射/任务存储验证。
+2. localOnly 本机档案持久化依赖 `runtime.shell.persistence`（无账号时 guest snapshot）；登录后本地 owner 数据不在宿主账号快照内可见，登出回到 guest 可恢复；真实跨重启/多账号行为未在真机验证。
+3. 页面层限制：受管 DOM 隐藏依赖页面包装器暴露 `data-settings-id/data-settings-entry`；`location.assign/window.open/整页刷新` 到受管路由需 native `OfficialWebRules.kt`/可信扩展兜底；fork 由 gate 生成 plan，fence/commit 由 mapping store/coordinator 侧执行；workspace 未配置已批准根（当前拒绝所有工作区路径，fail closed）。
+4. 迁移导出/恢复以服务 API（`OfficialMigrationFlow`）接入，无独立导出/恢复 UI 与文件选择；真实私有 DSH 归档导出/导入、E1 宿主适配与 native 私有驱动执行未验证（缺端口/失败均如实 `needs_rebuild`/`skipped`/`rejected`）。
+5. 真实账号登出/撤权/删除全链路、AI 级 revoke（native 检查点 owner-wide over-purge）、删除/本地档案持久化/真实设备行为未在真机验证。

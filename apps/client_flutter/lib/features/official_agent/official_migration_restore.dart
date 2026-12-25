@@ -600,6 +600,26 @@ final class OfficialUnresolvedOperationStore {
     return true;
   }
 
+  /// Drops records matching [predicate] (identity invalidation). Returns the
+  /// number of removed records. The caller decides scope: for a single-AI
+  /// revoke pass a predicate keyed on the AI profile id; for logout/delete
+  /// pass `(_) => true`.
+  Future<int> removeWhere(
+    bool Function(OfficialUnresolvedOperationRecord record) predicate,
+  ) async {
+    final next = <String, OfficialUnresolvedOperationRecord>{
+      for (final entry in _records.entries)
+        if (!predicate(entry.value)) entry.key: entry.value,
+    };
+    final removed = _records.length - next.length;
+    if (removed == 0) return 0;
+    await _persist(next);
+    _records
+      ..clear()
+      ..addAll(next);
+    return removed;
+  }
+
   Future<void> _persist(Map<String, OfficialUnresolvedOperationRecord> records) =>
       _persistence.write(<String, Object?>{
         'schemaVersion': schemaVersion,

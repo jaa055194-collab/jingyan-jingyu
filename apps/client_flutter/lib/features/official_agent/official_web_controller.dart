@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 
+import 'official_identity_gate.dart';
 import 'official_runtime_client.dart';
 import 'official_runtime_models.dart';
+import 'official_settings_policy.dart';
 import 'official_web_models.dart' as models;
 import 'official_web_scripts.dart';
 import 'official_web_surface.dart';
@@ -157,6 +159,11 @@ enum OfficialWebRetryReason {
   timeout,
   bridgeUnavailable,
   identityMismatch,
+
+  /// R3/G7: the identity/permission gate refused the open target (stale
+  /// generation, revoked/retired mapping, cross-account/AI or no active
+  /// identity). The page is never loaded/revealed for a refusal.
+  identityGateRefused,
   historyMismatch,
   pageLoadFailed,
   engineNotRunning,
@@ -182,6 +189,8 @@ class OfficialWebState {
     this.pendingApprovals = 0,
     this.queuedTasks = 0,
     this.surfaceEpoch = 0,
+    this.policyEvents = const <models.OfficialWebPolicyEvent>[],
+    this.lastGuardResult,
   });
 
   final OfficialWebPhase phase;
@@ -211,6 +220,15 @@ class OfficialWebState {
   /// Bumped whenever the controller releases the current surface and the UI
   /// must build a fresh one (identity/generation change, renderer gone).
   final int surfaceEpoch;
+
+  /// R3/G7 settings-policy evidence: `applied` / `blocked` events from the page
+  /// allowlist script (bounded list, newest last).
+  final List<models.OfficialWebPolicyEvent> policyEvents;
+
+  /// R3/G7 last identity-guard evaluation. Never null is *not* required; the
+  /// field is only populated after an `identityGuard` bridge request (or an
+  /// explicit [guardX] call) completes.
+  final models.OfficialWebGuardResult? lastGuardResult;
 
   /// Whether the full-screen overlay should be shown. `closing`, `closed` and
   /// `returned` do not show the page.
@@ -259,6 +277,8 @@ class OfficialWebState {
     int? pendingApprovals,
     int? queuedTasks,
     int? surfaceEpoch,
+    List<models.OfficialWebPolicyEvent>? policyEvents,
+    Object? lastGuardResult = _unset,
   }) => OfficialWebState(
     phase: phase ?? this.phase,
     expectation: identical(expectation, _unset)
@@ -276,6 +296,10 @@ class OfficialWebState {
     pendingApprovals: pendingApprovals ?? this.pendingApprovals,
     queuedTasks: queuedTasks ?? this.queuedTasks,
     surfaceEpoch: surfaceEpoch ?? this.surfaceEpoch,
+    policyEvents: policyEvents ?? this.policyEvents,
+    lastGuardResult: identical(lastGuardResult, _unset)
+        ? this.lastGuardResult
+        : lastGuardResult as models.OfficialWebGuardResult?,
   );
 
   @override
@@ -308,6 +332,8 @@ class OfficialWebController extends ChangeNotifier {
     OfficialWebScheduler? scheduler,
     OfficialWebScripts scripts = const OfficialWebScripts(),
     OfficialWebTimings timings = const OfficialWebTimings(),
+    this.settingsPolicy,
+    this.identityGate,
   }) : _runtime = runtime, // ignore: prefer_initializing_formals
        _scheduler = scheduler ?? const OfficialWebTimerScheduler(),
        _scripts = scripts, // ignore: prefer_initializing_formals
@@ -327,6 +353,18 @@ class OfficialWebController extends ChangeNotifier {
   final OfficialWebScheduler _scheduler;
   final OfficialWebScripts _scripts;
   final OfficialWebTimings _timings;
+
+  /// R3/G7 official settings allowlist injection. Null (default) keeps the
+  /// legacy page behaviour for existing tests; production wiring must pass
+  /// [OfficialSettingsPolicy.standard] so managed entries are hidden/disabled
+  /// and managed/unknown `/settings/...` routes are refused.
+  final OfficialSettingsPolicy? settingsPolicy;
+
+  /// R3/G7 runtime identity/permission gate injection. Null (default) keeps the
+  /// legacy page behaviour for existing tests; production wiring must pass a
+  /// gate bound to the active identity and the G3b mapping store. New
+  /// gate-guarded entry points fail closed when it is absent.
+  final OfficialIdentityGate? identityGate;
 
   OfficialWebState _state = const OfficialWebState();
   OfficialWebSurface? _surface;
@@ -398,6 +436,9 @@ class OfficialWebController extends ChangeNotifier {
   /// different current session triggers a locate instead of an immediate
   /// mismatch.
   bool _reenterLocate = false;
+
+  /// R3/G7: an async identity-gate check for the locate hook is in flight.
+  bool _locateGateInFlight = false;
 
   /// Guards the fresh-runtime reveal check so concurrent ready observations do
   /// not stack refresh calls; [_revealSeq] invalidates an in-flight check as
@@ -536,6 +577,10 @@ class OfficialWebController extends ChangeNotifier {
               ? null
               : _renamed(_viewExpectation!, expectation);
           _setState(_state);
+          // R3/G7: even an already-proven page is re-checked against the live
+          // identity/mapping state on every open. A refusal never keeps the
+          // page revealed: the mask returns with the structured retry page.
+          unawaited(_reverifyReadyGate());
           return;
         case OfficialWebPhase.opening:
         case OfficialWebPhase.loading:
@@ -555,6 +600,39 @@ class OfficialWebController extends ChangeNotifier {
       }
     }
     await _runOpenAttempt(expectation);
+  }
+
+  /// R3/G7: async identity re-verification for a page that is already `ready`.
+  /// No-op without a gate. A refusal returns the shell to the retry page with
+  /// the structured code; the mask stays up until the user re-enters/rebuilds.
+  Future<void> _reverifyReadyGate() async {
+    final OfficialIdentityGate? gate = identityGate;
+    if (gate == null) return;
+    if (_disposed || _closing) return;
+    final int attempt = _attempt;
+    final models.OfficialUiExpectation working = _expectation;
+    OfficialIdentityDecision? decision;
+    try {
+      decision = await _gateCheckFor(working);
+    } catch (_) {
+      decision = OfficialIdentityDecision.deny(
+        OfficialIdentityDenial.mappingUnavailable,
+        recovery: const <OfficialIdentityRecovery>[
+          OfficialIdentityRecovery.reenter,
+          OfficialIdentityRecovery.rebuild,
+        ],
+      );
+    }
+    if (_disposed || attempt != _attempt) return;
+    if (_state.phase != OfficialWebPhase.ready) return;
+    if (decision != null && !decision.allowed) {
+      _enterRetry(OfficialWebRetryReason.identityGateRefused);
+      _setState(
+        _state.copyWith(
+          lastGuardResult: _guardResultFor('ready-reverify', decision),
+        ),
+      );
+    }
   }
 
   /// Retries locating / page loading from the retry or load-failed page.
@@ -685,6 +763,23 @@ class OfficialWebController extends ChangeNotifier {
         await _failEngineUnavailable(detail: '官方界面运行代次不可用。');
         return;
       }
+      // R3/G7: identity/permission gate re-check before the page route is
+      // opened or loaded. A refusal is a structured stop: no openOfficialUi,
+      // no page load, no locate dispatch and no reveal.
+      final OfficialIdentityDecision? gateDecision = await _gateCheckFor(
+        working,
+      );
+      if (_disposed || attempt != _attempt) return;
+      if (gateDecision != null && !gateDecision.allowed) {
+        release();
+        _enterRetry(OfficialWebRetryReason.identityGateRefused);
+        _setState(
+          _state.copyWith(
+            lastGuardResult: _guardResultFor('open', gateDecision),
+          ),
+        );
+        return;
+      }
       OpenUiReceipt? receipt;
       try {
         receipt = await _runtime.openOfficialUi(working.routeTarget);
@@ -813,6 +908,12 @@ class OfficialWebController extends ChangeNotifier {
           return;
         }
         await _safeEvaluate(surface, _scripts.probeStateScript());
+        if (_disposed ||
+            attempt != _attempt ||
+            !identical(surface, _surface)) {
+          return;
+        }
+        await _applySettingsPolicyScript(surface);
         if (_disposed ||
             attempt != _attempt ||
             !identical(surface, _surface)) {
@@ -1101,6 +1202,23 @@ class OfficialWebController extends ChangeNotifier {
         await _failEngineUnavailable(detail: '官方界面运行代次不可用。');
         return;
       }
+      // R3/G7: identity/permission gate re-check before the page route is
+      // opened or loaded. A refusal is a structured stop: no openOfficialUi,
+      // no page load, no locate dispatch and no reveal.
+      final OfficialIdentityDecision? gateDecision = await _gateCheckFor(
+        working,
+      );
+      if (_disposed || attempt != _attempt) return;
+      if (gateDecision != null && !gateDecision.allowed) {
+        release();
+        _enterRetry(OfficialWebRetryReason.identityGateRefused);
+        _setState(
+          _state.copyWith(
+            lastGuardResult: _guardResultFor('open', gateDecision),
+          ),
+        );
+        return;
+      }
       OpenUiReceipt? receipt;
       try {
         receipt = await _runtime.openOfficialUi(working.routeTarget);
@@ -1319,6 +1437,19 @@ class OfficialWebController extends ChangeNotifier {
     if (_disposed || _surface == null) return;
     final OfficialWebPhase phase = _state.phase;
     if (phase != OfficialWebPhase.loading && phase != OfficialWebPhase.locating) {
+      // R3/G7: a page reload while the shell is ready/returned re-applies the
+      // settings allowlist rules (plus page context and the bridge watcher)
+      // idempotently. The state machine itself is unchanged; without a policy
+      // this branch is a no-op, preserving the legacy behaviour.
+      if (settingsPolicy != null &&
+          (phase == OfficialWebPhase.ready ||
+              phase == OfficialWebPhase.returned)) {
+        final Uri? origin = _origin;
+        if (origin != null &&
+            models.OfficialUiUrl.isAllowedNavigation(origin, uri)) {
+          unawaited(_reapplyPolicyAfterReload(uri));
+        }
+      }
       return;
     }
     final Uri? origin = _origin;
@@ -1419,6 +1550,10 @@ class OfficialWebController extends ChangeNotifier {
       }
     }
     await _safeEvaluate(surface, _scripts.injectBridgeScript());
+    if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
+      return;
+    }
+    await _applySettingsPolicyScript(surface);
     if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
       return;
     }
@@ -1544,7 +1679,512 @@ class OfficialWebController extends ChangeNotifier {
       _onGoOpenResult(decoded);
     } else if (decoded is models.OfficialWebGoSessionState) {
       _onGoSessionState(decoded);
+    } else if (decoded is models.OfficialWebSettingsPolicyMessage) {
+      _onSettingsPolicyMessage(decoded);
+    } else if (decoded is models.OfficialWebSettingsNavigateRequest) {
+      _onSettingsNavigateRequest(decoded);
+    } else if (decoded is models.OfficialWebIdentityGuardRequest) {
+      _onIdentityGuardRequest(decoded);
     }
+  }
+
+  // ---------------------------------------------------------------------
+  // R3/G7 settings allowlist + runtime identity gate
+  // ---------------------------------------------------------------------
+
+  /// Whether the allowlist is injected/enforced for the current shell. The
+  /// production wiring (entry) always passes [OfficialSettingsPolicy.standard];
+  /// tests may construct a controller without it to keep legacy behaviour.
+  bool get settingsPolicyActive => settingsPolicy != null;
+
+  /// Entry/query API: is this settings entry allowed in the official UI?
+  /// Unknown ids fail closed.
+  OfficialSettingsDecision settingsEntryDecision(String id) =>
+      settingsPolicy?.evaluate(id) ??
+      OfficialSettingsDecision(
+        id: id,
+        kind: OfficialSettingsDecisionKind.unknown,
+      );
+
+  /// Entry/query API: is this `/settings/...` route navigable? Managed and
+  /// unknown routes (and a missing policy) are refused. This is the
+  /// controller-side backstop for a route the page asks to open; the page
+  /// script itself blocks link clicks and SPA history changes.
+  bool isSettingsRouteAllowed(String route) =>
+      settingsPolicy?.canNavigate(route) ?? false;
+
+  static List<String> _recoveryWires(
+    List<OfficialIdentityRecovery> recovery,
+  ) => <String>[for (final item in recovery) item.wire];
+
+  /// R3/G7 guard: sidebar/recent/session list for the *current* identity.
+  /// Never forwards anything to the page on refusal; a refusal is recorded in
+  /// [OfficialWebState.lastGuardResult] and notifies listeners.
+  Future<OfficialIdentityListResult> guardSidebar() async {
+    final gate = identityGate;
+    if (gate == null) {
+      final result = _listGateUnavailable();
+      _recordListGuardDenial('sidebar', result);
+      return result;
+    }
+    final result = await gate.sidebar();
+    if (result.refused) _recordListGuardDenial('sidebar', result);
+    return result;
+  }
+
+  /// R3/G7 guard: newest [limit] mapped sessions of the current identity.
+  Future<OfficialIdentityListResult> guardRecent({int limit = 20}) async {
+    final gate = identityGate;
+    if (gate == null) {
+      final result = _listGateUnavailable();
+      _recordListGuardDenial('recent', result);
+      return result;
+    }
+    final result = await gate.recent(limit: limit);
+    if (result.refused) _recordListGuardDenial('recent', result);
+    return result;
+  }
+
+  /// R3/G7 guard: search restricted to the current identity's mapped sessions.
+  Future<OfficialIdentityListResult> guardSearch(
+    String query, {
+    Iterable<String> candidateSessionIds = const <String>[],
+  }) async {
+    final gate = identityGate;
+    if (gate == null) {
+      final result = _listGateUnavailable();
+      _recordListGuardDenial('search', result);
+      return result;
+    }
+    final result = await gate.search(
+      query,
+      candidateSessionIds: candidateSessionIds,
+    );
+    if (result.refused) _recordListGuardDenial('search', result);
+    return result;
+  }
+
+  /// R3/G7 guard: export requires an active mapping, the exact current session
+  /// generation and an explicit approval.
+  Future<OfficialIdentityDecision> guardExport({
+    required String sessionId,
+    required int sessionGeneration,
+    required bool approved,
+  }) async {
+    final gate = identityGate;
+    final result = gate == null
+        ? _decisionGateUnavailable()
+        : await gate.exportSession(
+            sessionId: sessionId,
+            sessionGeneration: sessionGeneration,
+            approved: approved,
+          );
+    if (result.refused) _recordDecisionGuardDenial('export', result);
+    return result;
+  }
+
+  /// R3/G7 guard: fork a session. The returned plan must be fenced/committed
+  /// by the G3b session coordinator (see the returned plan); this controller
+  /// never creates the fork itself and never reveals it when the gate refuses.
+  Future<OfficialIdentityForkResult> guardFork({
+    required String sessionId,
+    required int sessionGeneration,
+    required String newSessionId,
+    required String newConversationId,
+    String? workspaceId,
+  }) async {
+    final gate = identityGate;
+    final result = gate == null
+        ? _forkGateUnavailable()
+        : await gate.forkSession(
+            sessionId: sessionId,
+            sessionGeneration: sessionGeneration,
+            newSessionId: newSessionId,
+            newConversationId: newConversationId,
+            workspaceId: workspaceId,
+          );
+    if (result.refused) _recordForkGuardDenial('fork', result);
+    return result;
+  }
+
+  /// R3/G7 guard: subtask inherits identity + approval tier, never widened.
+  Future<OfficialIdentityDecision> guardSubtask({
+    required String sessionId,
+    required int sessionGeneration,
+    required OfficialApprovalTier inheritedTier,
+    required OfficialApprovalTier requestedTier,
+  }) async {
+    final gate = identityGate;
+    final result = gate == null
+        ? _decisionGateUnavailable()
+        : await gate.subtask(
+            sessionId: sessionId,
+            sessionGeneration: sessionGeneration,
+            inheritedTier: inheritedTier,
+            requestedTier: requestedTier,
+          );
+    if (result.refused) _recordDecisionGuardDenial('subtask', result);
+    return result;
+  }
+
+  /// R3/G7 guard: workspace path must stay inside an approved root.
+  Future<OfficialIdentityWorkspaceResult> guardWorkspace({
+    required String path,
+  }) async {
+    final gate = identityGate;
+    final result = gate == null
+        ? _workspaceGateUnavailable()
+        : await gate.workspace(path: path);
+    if (result.refused) _recordWorkspaceGuardDenial('workspace', result);
+    return result;
+  }
+
+  void _recordListGuardDenial(
+    String operation,
+    OfficialIdentityListResult result,
+  ) {
+    if (_disposed) return;
+    _setState(
+      _state.copyWith(
+        lastGuardResult: models.OfficialWebGuardResult(
+          guardId: operation,
+          operation: operation,
+          allowed: false,
+          code: result.code,
+          recovery: <String>[for (final item in result.recovery) item.wire],
+        ),
+      ),
+    );
+  }
+
+  void _recordDecisionGuardDenial(
+    String operation,
+    OfficialIdentityDecision result,
+  ) {
+    if (_disposed) return;
+    _setState(
+      _state.copyWith(lastGuardResult: _guardResultFor(operation, result)),
+    );
+  }
+
+  void _recordForkGuardDenial(
+    String operation,
+    OfficialIdentityForkResult result,
+  ) {
+    if (_disposed) return;
+    _setState(
+      _state.copyWith(
+        lastGuardResult: models.OfficialWebGuardResult(
+          guardId: operation,
+          operation: operation,
+          allowed: false,
+          code: result.code,
+          recovery: <String>[for (final item in result.recovery) item.wire],
+        ),
+      ),
+    );
+  }
+
+  void _recordWorkspaceGuardDenial(
+    String operation,
+    OfficialIdentityWorkspaceResult result,
+  ) {
+    if (_disposed) return;
+    _setState(
+      _state.copyWith(
+        lastGuardResult: models.OfficialWebGuardResult(
+          guardId: operation,
+          operation: operation,
+          allowed: false,
+          code: result.code,
+          recovery: <String>[for (final item in result.recovery) item.wire],
+        ),
+      ),
+    );
+  }
+
+  OfficialIdentityListResult _listGateUnavailable() =>
+      OfficialIdentityListResult.deny(
+        OfficialIdentityDenial.noActiveIdentity,
+        recovery: const <OfficialIdentityRecovery>[
+          OfficialIdentityRecovery.reenter,
+        ],
+      );
+
+  OfficialIdentityDecision _decisionGateUnavailable() =>
+      OfficialIdentityDecision.deny(
+        OfficialIdentityDenial.noActiveIdentity,
+        recovery: const <OfficialIdentityRecovery>[
+          OfficialIdentityRecovery.reenter,
+        ],
+      );
+
+  OfficialIdentityForkResult _forkGateUnavailable() =>
+      OfficialIdentityForkResult.deny(
+        OfficialIdentityDenial.noActiveIdentity,
+        recovery: const <OfficialIdentityRecovery>[
+          OfficialIdentityRecovery.reenter,
+        ],
+      );
+
+  OfficialIdentityWorkspaceResult _workspaceGateUnavailable() =>
+      OfficialIdentityWorkspaceResult.deny(
+        OfficialIdentityDenial.noActiveIdentity,
+        recovery: const <OfficialIdentityRecovery>[
+          OfficialIdentityRecovery.reenter,
+        ],
+      );
+
+  void _onSettingsPolicyMessage(models.OfficialWebSettingsPolicyMessage message) {
+    if (_disposed || settingsPolicy == null) return;
+    final exp = _expectation;
+    // Staleness: a report from an older request/page is dropped, never acted
+    // on. Only reports carrying the current page context are evidence.
+    if (message.requestId == null || message.requestId != exp.requestId) return;
+    if (message.pageGeneration == null ||
+        message.pageGeneration != exp.pageGeneration) {
+      return;
+    }
+    if (message.blocked) {
+      // The controller-side backstop re-evaluates the allowlist: a block report
+      // for an allowlisted route (or with no route/entry) is not accepted as
+      // policy evidence; a managed/unknown route/entry is recorded as a
+      // refusal and nothing is forwarded.
+      final String? route = message.route;
+      if (route != null && settingsPolicy!.canNavigate(route)) return;
+      if (route == null && message.entryId == null) return;
+    }
+    _recordPolicyEvent(
+      models.OfficialWebPolicyEvent(
+        kind: message.blocked ? 'blocked' : 'applied',
+        route: message.route,
+        entryId: message.entryId,
+        reason: message.reason,
+      ),
+    );
+  }
+
+  void _onSettingsNavigateRequest(
+    models.OfficialWebSettingsNavigateRequest request,
+  ) {
+    if (_disposed || settingsPolicy == null) return;
+    final exp = _expectation;
+    if (request.requestId == null || request.requestId != exp.requestId) return;
+    if (request.pageGeneration == null ||
+        request.pageGeneration != exp.pageGeneration) {
+      return;
+    }
+    final decision = settingsPolicy!.evaluateRoute(request.route);
+    if (decision.allowed) return; // allowlisted: the page navigates normally
+    // Managed/unknown route: refused at the controller boundary, recorded,
+    // and never forwarded (no navigation script is injected, no runtime call).
+    _recordPolicyEvent(
+      models.OfficialWebPolicyEvent(
+        kind: 'blocked',
+        route: decision.route,
+        reason: 'controller',
+      ),
+    );
+  }
+
+  void _recordPolicyEvent(models.OfficialWebPolicyEvent event) {
+    final next = <models.OfficialWebPolicyEvent>[
+      ..._state.policyEvents,
+      event,
+    ];
+    const int maxEvents = 50;
+    _setState(
+      _state.copyWith(
+        policyEvents: next.length > maxEvents
+            ? next.sublist(next.length - maxEvents)
+            : next,
+      ),
+    );
+  }
+
+  void _onIdentityGuardRequest(models.OfficialWebIdentityGuardRequest request) {
+    if (_disposed) return;
+    final exp = _expectation;
+    if (request.requestId == null || request.requestId != exp.requestId) return;
+    if (request.pageGeneration == null ||
+        request.pageGeneration != exp.pageGeneration) {
+      return;
+    }
+    unawaited(_evaluateIdentityGuard(request));
+  }
+
+  Future<void> _evaluateIdentityGuard(
+    models.OfficialWebIdentityGuardRequest request,
+  ) async {
+    final models.OfficialWebGuardResult result = await _runIdentityGuard(
+      request,
+    );
+    if (_disposed) return;
+    _setState(_state.copyWith(lastGuardResult: result));
+    final surface = _surface;
+    if (surface != null) {
+      await _safeEvaluate(
+        surface,
+        _scripts.identityGuardResultScript(result.toJson()),
+      );
+    }
+  }
+
+  Future<models.OfficialWebGuardResult> _runIdentityGuard(
+    models.OfficialWebIdentityGuardRequest request,
+  ) async {
+    final gate = identityGate;
+    models.OfficialWebGuardResult make({
+      required String code,
+      required bool allowed,
+      List<String> recovery = const <String>[],
+      Map<String, Object?>? payload,
+    }) => models.OfficialWebGuardResult(
+      guardId: request.guardId,
+      operation: request.operation,
+      allowed: allowed,
+      code: code,
+      recovery: recovery,
+      payload: payload,
+      requestId: request.requestId,
+      pageGeneration: request.pageGeneration,
+    );
+
+    if (gate == null) {
+      return make(code: 'no_active_identity', allowed: false);
+    }
+    final sessionId = request.sessionId ?? '';
+    final sessionGeneration = request.sessionGeneration ?? 0;
+    switch (request.operation) {
+      case 'sidebar':
+        final result = await gate.sidebar();
+        return make(
+          code: result.code,
+          allowed: result.allowed,
+          recovery: _recoveryWires(result.recovery),
+          payload: result.allowed
+              ? <String, Object?>{'sessionIds': result.sessionIds}
+              : null,
+        );
+      case 'recent':
+        final result = await gate.recent(limit: 20);
+        return make(
+          code: result.code,
+          allowed: result.allowed,
+          recovery: _recoveryWires(result.recovery),
+          payload: result.allowed
+              ? <String, Object?>{'sessionIds': result.sessionIds}
+              : null,
+        );
+      case 'search':
+        final result = await gate.search(
+          request.query ?? '',
+          candidateSessionIds: request.candidateSessionIds,
+        );
+        return make(
+          code: result.code,
+          allowed: result.allowed,
+          recovery: _recoveryWires(result.recovery),
+          payload: result.allowed
+              ? <String, Object?>{'sessionIds': result.sessionIds}
+              : null,
+        );
+      case 'export':
+        final result = await gate.exportSession(
+          sessionId: sessionId,
+          sessionGeneration: sessionGeneration,
+          approved: request.approved,
+        );
+        return make(
+          code: result.code,
+          allowed: result.allowed,
+          recovery: _recoveryWires(result.recovery),
+        );
+      case 'fork':
+        final result = await gate.forkSession(
+          sessionId: sessionId,
+          sessionGeneration: sessionGeneration,
+          newSessionId: request.newSessionId ?? '',
+          newConversationId: request.newConversationId ?? '',
+        );
+        return make(
+          code: result.code,
+          allowed: result.allowed,
+          recovery: _recoveryWires(result.recovery),
+          payload: result.plan?.toJson(),
+        );
+      case 'subtask':
+        OfficialApprovalTier? inherited;
+        OfficialApprovalTier? requested;
+        try {
+          inherited = OfficialApprovalTier.parse(request.inheritedTier);
+          requested = OfficialApprovalTier.parse(request.requestedTier);
+        } on FormatException {
+          return make(code: 'invalid_request', allowed: false);
+        }
+        final result = await gate.subtask(
+          sessionId: sessionId,
+          sessionGeneration: sessionGeneration,
+          inheritedTier: inherited,
+          requestedTier: requested,
+        );
+        return make(
+          code: result.code,
+          allowed: result.allowed,
+          recovery: _recoveryWires(result.recovery),
+        );
+      case 'workspace':
+        final result = await gate.workspace(path: request.path ?? '');
+        return make(
+          code: result.code,
+          allowed: result.allowed,
+          recovery: _recoveryWires(result.recovery),
+          payload: <String, Object?>{
+            if (result.normalizedPath != null)
+              'normalizedPath': result.normalizedPath,
+            if (result.approvedRoot != null)
+              'approvedRoot': result.approvedRoot,
+          },
+        );
+      default:
+        return make(code: 'invalid_request', allowed: false);
+    }
+  }
+
+  Future<void> _applySettingsPolicyScript(
+    OfficialWebSurface surface,
+  ) async {
+    final policy = settingsPolicy;
+    if (policy == null) return;
+    await _safeEvaluate(surface, _scripts.settingsPolicyScript(policy.toJson()));
+  }
+
+  /// R3/G7: re-applies page context, the read-only bridge watcher and the
+  /// settings allowlist script after a reload of an already-ready page. The
+  /// script is idempotent (install guard + re-apply), so repeated reloads never
+  /// duplicate listeners/observers. No locate, reveal or phase change happens.
+  Future<void> _reapplyPolicyAfterReload(Uri uri) async {
+    final OfficialWebSurface? surface = _surface;
+    final Uri? origin = _origin;
+    if (_disposed || surface == null || origin == null) return;
+    if (!models.OfficialUiUrl.isAllowedNavigation(origin, uri)) return;
+    final int attempt = _attempt;
+    final models.OfficialUiExpectation exp = _expectation;
+    await _safeEvaluate(
+      surface,
+      _scripts.pageContextScript(
+        requestId: exp.requestId,
+        pageGeneration: exp.pageGeneration,
+      ),
+    );
+    if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
+      return;
+    }
+    await _safeEvaluate(surface, _scripts.injectBridgeScript());
+    if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
+      return;
+    }
+    await _applySettingsPolicyScript(surface);
   }
 
   /// Capabilities must carry the exact current request/page context: a missing
@@ -1676,12 +2316,57 @@ class OfficialWebController extends ChangeNotifier {
       if (_observation.actualSessionId == target) return;
     }
     if (caps.openSession) {
-      _dispatchLocate('openSession', target);
+      _dispatchLocateGuarded('openSession', target);
     } else if (caps.goBridge) {
-      _dispatchLocate('goBridge', target);
+      _dispatchLocateGuarded('goBridge', target);
     } else {
       _enterRetry(OfficialWebRetryReason.bridgeUnavailable);
     }
+  }
+
+  /// R3/G7: before the locate hook is forwarded to the page, the identity gate
+  /// re-checks that the target session is still an active mapping of the
+  /// current identity. With no gate injected the legacy path is unchanged.
+  void _dispatchLocateGuarded(String via, String target) {
+    if (_openDispatched || _locateVia != null) return;
+    final OfficialIdentityGate? gate = identityGate;
+    if (gate == null) {
+      _dispatchLocate(via, target);
+      return;
+    }
+    if (_locateGateInFlight) return;
+    _locateGateInFlight = true;
+    final int attempt = _attempt;
+    final models.OfficialUiExpectation exp = _expectation;
+    unawaited(() async {
+      OfficialIdentityDecision? decision;
+      try {
+        decision = await _gateCheckFor(exp);
+      } catch (_) {
+        decision = OfficialIdentityDecision.deny(
+          OfficialIdentityDenial.mappingUnavailable,
+          recovery: const <OfficialIdentityRecovery>[
+            OfficialIdentityRecovery.reenter,
+          ],
+        );
+      }
+      _locateGateInFlight = false;
+      if (_disposed ||
+          attempt != _attempt ||
+          _state.phase != OfficialWebPhase.locating) {
+        return;
+      }
+      if (decision != null && !decision.allowed) {
+        _enterRetry(OfficialWebRetryReason.identityGateRefused);
+        _setState(
+          _state.copyWith(
+            lastGuardResult: _guardResultFor('locate', decision),
+          ),
+        );
+        return;
+      }
+      _dispatchLocate(via, target);
+    }());
   }
 
   void _dispatchLocate(String via, String target) {
@@ -1816,8 +2501,108 @@ class OfficialWebController extends ChangeNotifier {
           expectation: _expectation,
           observation: _observation,
         );
-    if (result.ready && _runtimeConfirms()) _revealReady();
+    if (!result.ready || !_runtimeConfirms()) return;
+    // R3/G7: every reveal re-checks the identity gate against the live
+    // mapping state (revoked/retired/stale/cross-account since the page was
+    // opened blocks the unmask and shows the structured retry page).
+    if (identityGate != null) {
+      OfficialIdentityDecision? gateDecision;
+      try {
+        gateDecision = await _gateCheckFor(_expectation);
+      } catch (_) {
+        gateDecision = OfficialIdentityDecision.deny(
+          OfficialIdentityDenial.mappingUnavailable,
+          recovery: const <OfficialIdentityRecovery>[
+            OfficialIdentityRecovery.reenter,
+            OfficialIdentityRecovery.rebuild,
+          ],
+        );
+      }
+      if (_disposed ||
+          seq != _revealSeq ||
+          attempt != _attempt ||
+          _state.phase != OfficialWebPhase.locating) {
+        return;
+      }
+      if (gateDecision != null && !gateDecision.allowed) {
+        _enterRetry(OfficialWebRetryReason.identityGateRefused);
+        _setState(
+          _state.copyWith(
+            lastGuardResult: _guardResultFor('reveal', gateDecision),
+          ),
+        );
+        return;
+      }
+    }
+    _revealReady();
   }
+
+  /// R3/G7: gate re-check for opening/locating/revealing one expectation.
+  /// Returns null when no gate is injected (legacy behaviour unchanged). A
+  /// session target must be an active mapping of the current identity at the
+  /// expected generation; a home/independent view only needs an active,
+  /// readable identity. Refusals carry the gate's denial + recovery hints.
+  Future<OfficialIdentityDecision?> _gateCheckFor(
+    models.OfficialUiExpectation working,
+  ) async {
+    final OfficialIdentityGate? gate = identityGate;
+    if (gate == null) return null;
+    final OfficialIdentityListResult list = await gate.sidebar();
+    if (!list.allowed) {
+      return OfficialIdentityDecision.deny(
+        list.denial ?? OfficialIdentityDenial.noActiveIdentity,
+        recovery: list.recovery,
+      );
+    }
+    final String? target = working.sessionId;
+    if (target == null) return OfficialIdentityDecision.allow();
+    final int? expectedGeneration = working.sessionGeneration;
+    String? matchedKey;
+    int? matchedGeneration;
+    for (final entry in list.entries) {
+      if (entry.sessionId == target &&
+          (expectedGeneration == null ||
+              entry.sessionGeneration == expectedGeneration)) {
+        matchedKey = entry.logicalKey;
+        matchedGeneration = entry.sessionGeneration;
+        break;
+      }
+    }
+    if (matchedKey == null) {
+      // Not in the identity's eligible list: run the detailed mapping check so
+      // the refusal distinguishes cross-account/AI, revoked, retired, stale
+      // authorization and stale generation instead of a generic denial.
+      final OfficialIdentityDecision detailed = await gate.exportSession(
+        sessionId: target,
+        sessionGeneration: expectedGeneration ?? 1,
+        approved: true,
+      );
+      if (detailed.refused) return detailed;
+      return OfficialIdentityDecision.deny(
+        OfficialIdentityDenial.staleGeneration,
+        recovery: const <OfficialIdentityRecovery>[
+          OfficialIdentityRecovery.reenter,
+          OfficialIdentityRecovery.rebuild,
+        ],
+        detail: 'session target not mapped to current identity',
+      );
+    }
+    return OfficialIdentityDecision.allow(
+      logicalKey: matchedKey,
+      sessionGeneration: matchedGeneration,
+    );
+  }
+
+  models.OfficialWebGuardResult _guardResultFor(
+    String operation,
+    OfficialIdentityDecision decision,
+  ) => models.OfficialWebGuardResult(
+    guardId: operation,
+    operation: operation,
+    allowed: decision.allowed,
+    code: decision.code,
+    recovery: <String>[for (final item in decision.recovery) item.wire],
+  );
 
   OfficialWebRetryReason _retryReasonForMismatch(
     models.OfficialUiMismatchReason reason,
@@ -2353,6 +3138,7 @@ class OfficialWebController extends ChangeNotifier {
     _goAttempt = null;
     _goStateSession = null;
     _pendingDocumentClear = false;
+    _locateGateInFlight = false;
     // Invalidate any in-flight reveal verification for the previous attempt.
     _revealSeq++;
     _revealInFlight = false;
@@ -2411,6 +3197,7 @@ class OfficialWebController extends ChangeNotifier {
     OfficialWebRetryReason.timeout => '官方界面在限定时间内没有完成会话就绪校验。',
     OfficialWebRetryReason.bridgeUnavailable => '官方页面没有提供会话定位能力，无法定位到目标会话。',
     OfficialWebRetryReason.identityMismatch => '当前 Agent 运行账号与界面绑定不一致。',
+    OfficialWebRetryReason.identityGateRefused => '当前身份或授权已失效，需要重新进入本机 Agent。',
     OfficialWebRetryReason.historyMismatch => '该会话的历史记录尚未达到预期边界。',
     OfficialWebRetryReason.pageLoadFailed => '官方界面加载失败。',
     OfficialWebRetryReason.engineNotRunning => '本机 Agent 未在运行，无法打开官方界面。',

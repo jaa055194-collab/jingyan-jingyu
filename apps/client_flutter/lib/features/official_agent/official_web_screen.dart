@@ -629,6 +629,8 @@ String _reasonDetail(OfficialWebRetryReason? reason, String? errorDetail) {
       '官方页面没有提供会话定位能力，无法定位到目标会话。请确认官方界面已注入受信客户端扩展后重试。',
     OfficialWebRetryReason.identityMismatch =>
       '官方页面显示的账号或 AI 与鲸言当前账号不一致，已停止显示。',
+    OfficialWebRetryReason.identityGateRefused =>
+      '当前身份或授权已失效，需要重新进入本机 Agent。',
     OfficialWebRetryReason.historyMismatch => '该会话的历史记录尚未达到预期边界，已停止显示。',
     OfficialWebRetryReason.pageLoadFailed => '官方界面页面加载失败。',
     OfficialWebRetryReason.engineNotRunning => '本机 Agent 未在运行，无法打开官方界面。',

@@ -525,6 +525,10 @@ final class OfficialSessionMappingStore {
   final Map<String, OfficialSessionSourceMap> _sourceMaps;
   final Map<String, List<OfficialSessionRetiredRecord>> _retired;
 
+  /// True when an invalidation fenced in memory could not be persisted yet; the
+  /// next invalidation call retries the durable write.
+  bool _pendingInvalidationPersist = false;
+
   /// Whether any state is held (false for a fresh/empty archive).
   bool get isEmpty => _mappings.isEmpty && _retired.isEmpty;
 
@@ -871,7 +875,9 @@ final class OfficialSessionMappingStore {
       if (dropSourceMaps) nextSourceMaps.remove(key);
     }
     if (invalidated > 0 || dropSourceMaps) {
-      await _persist(nextMappings, nextSourceMaps, nextRetired);
+      // Fence in memory first: a late writer is refused immediately even if
+      // the durable write fails. A failed write leaves the invalidation
+      // pending so the next invalidation call retries persisting it.
       _mappings
         ..clear()
         ..addAll(nextMappings);
@@ -881,6 +887,18 @@ final class OfficialSessionMappingStore {
       _retired
         ..clear()
         ..addAll(nextRetired);
+      try {
+        await _persist(nextMappings, nextSourceMaps, nextRetired);
+        _pendingInvalidationPersist = false;
+      } catch (_) {
+        _pendingInvalidationPersist = true;
+        rethrow;
+      }
+    } else if (_pendingInvalidationPersist) {
+      // Retry a previously failed durable fence (in-memory state is already
+      // fenced; persist it so a restart cannot resurrect the old mapping).
+      await _persist(_mappings, _sourceMaps, _retired);
+      _pendingInvalidationPersist = false;
     }
     var tombstones = 0;
     for (final list in _retired.values) {

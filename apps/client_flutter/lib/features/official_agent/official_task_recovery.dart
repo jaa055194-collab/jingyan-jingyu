@@ -1112,13 +1112,13 @@ final class OfficialTaskCheckpoint {
     final revision = json['revision'];
     final attemptCount = json['attemptCount'];
     final generation = json['generation'];
-    final updatedAt = json['updatedAtMs'];
+    final updatedAt = json['updatedAtMs'] ?? 0;
     if (dueAt is! int || dueAt < 0 ||
         validUntil is! int || validUntil < 0 ||
         revision is! int || revision < 1 ||
         attemptCount is! int || attemptCount < 0 ||
         (generation != null && (generation is! int || generation < 0)) ||
-        updatedAt is! int || updatedAt < 0) {
+        (updatedAt is! int || updatedAt < 0)) {
       throw const FormatException('invalid_field: checkpoint.range');
     }
     final requires = json['requiresResumeConfirmation'];

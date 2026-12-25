@@ -29,11 +29,20 @@ import '../features/agent/agent_chat_run_controller.dart';
 import '../features/agent/agent_run_controller.dart';
 import '../features/chat/peer_identity.dart';
 import '../features/moments/moments_offline.dart';
+import '../features/official_agent/official_agent_lifecycle.dart';
+import '../features/official_agent/official_local_material.dart';
+import '../features/official_agent/official_local_provider.dart';
+import '../features/official_agent/official_migration_restore.dart'
+    show
+        ClientPersistenceOfficialUnresolvedOperationPersistence,
+        OfficialUnresolvedOperationStore;
 import '../features/official_agent/official_runtime_client.dart';
 import '../features/official_agent/official_runtime_mode.dart';
 import '../features/official_agent/official_runtime_models.dart';
+import '../features/official_agent/official_session_mapping.dart';
 import '../features/official_agent/official_task_recovery.dart';
 import '../features/official_agent/official_task_recovery_bridge.dart';
+import '../features/official_agent/official_turn_writeback_store.dart';
 import '../features/onboarding/room_presets.dart';
 import '../features/plugins/plugin_activation_host.dart';
 import '../features/plugins/plugin_controller.dart';
@@ -531,6 +540,68 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           .timeout(const Duration(seconds: 5));
     } catch (_) {
       // No native recovery bridge (tests/older build) or nothing to purge.
+    }
+  }
+
+  /// R3/G7: full identity invalidation for a leaving owner (logout, account
+  /// switch, deletion): mapping fence + tombstones, local material retire,
+  /// resume permit/offer + checkpoint purge, unresolved-operation cleanup,
+  /// writeback ledger clear and the private runtime owner revoke. Every step is
+  /// best-effort; a failure falls back to the old runtime revoke and never
+  /// blocks logout. [persistence] must be the leaving owner's snapshot storage
+  /// (captured before the shell publishes the next owner's snapshot).
+  Future<void> _invalidateOfficialOwner(
+    String? owner, {
+    required ClientPersistence persistence,
+    OfficialAgentIdentityOperation operation = OfficialAgentIdentityOperation.logout,
+  }) async {
+    if (owner == null || owner.isEmpty) return;
+    try {
+      final mappingStore = await OfficialSessionMappingStore.load(
+        ClientPersistenceOfficialSessionMappingPersistence(persistence),
+      );
+      final writebackStore = await OfficialTurnWritebackStore.load(
+        ClientPersistenceOfficialTurnWritebackPersistence(persistence),
+        isLocalOnly: () => officialLocalOnly,
+      );
+      final unresolved = await OfficialUnresolvedOperationStore.load(
+        ClientPersistenceOfficialUnresolvedOperationPersistence(persistence),
+      );
+      LocalAgentMaterialStore? material;
+      try {
+        material = await LocalAgentMaterialStore.load(
+          ClientPersistenceLocalAgentMaterialPersistence(persistence),
+        );
+      } catch (_) {
+        // Unreadable material archive: the other invalidation steps still run.
+      }
+      final lifecycle = OfficialAgentLifecycle(
+        mappingStore: mappingStore,
+        taskRecovery: _agentTaskRecovery,
+        checkpointPort: MethodChannelOfficialTaskRecoveryBridge(),
+        unresolvedOperationStore: unresolved,
+        clearWriteback: () => writebackStore.clear(ownerAccountId: owner),
+        materialStore: material,
+        revokeRuntime: (String ownerAccountId) async {
+          final client = _officialRuntime ??= OfficialRuntimeClient();
+          await client
+              .revokeAccount(ownerAccountId)
+              .timeout(const Duration(seconds: 5));
+        },
+      );
+      switch (operation) {
+        case OfficialAgentIdentityOperation.switchAccount:
+          await lifecycle.switchAccount(previousOwnerAccountId: owner);
+        case OfficialAgentIdentityOperation.delete:
+          await lifecycle.delete(ownerAccountId: owner);
+        case OfficialAgentIdentityOperation.logout:
+        case OfficialAgentIdentityOperation.revoke:
+          await lifecycle.logout(ownerAccountId: owner);
+      }
+    } catch (_) {
+      // Last-resort stop: the native runtime must still lose this owner even
+      // when a local archive was unreadable.
+      await _revokeOfficialRuntimeOwner(owner);
     }
   }
 
@@ -4835,10 +4906,15 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     appLock.lock();
     notifyListeners();
     final clear = _secureOperation(() => native.invoke<void>('clearSession'));
-    // R3/G7: logout/revoke invalidates the old owner's mappings and caches by
-    // stopping only that owner's runtime; in local-only mode this is also the
-    // point where the mode returns to the synthetic local owner.
-    final revokeOfficial = _revokeOfficialRuntimeOwner(previousOfficialOwner);
+    // R3/G7: logout invalidates the old owner's mappings, local bindings,
+    // resume permits/checkpoints, unresolved operations, writeback ledger and
+    // runtime binding while the old account snapshot is still the shell's
+    // persistence. In local-only mode the mode returns to the synthetic local
+    // owner afterwards.
+    final revokeOfficial = _invalidateOfficialOwner(
+      previousOfficialOwner,
+      persistence: shell.persistence,
+    );
     await pushCleanup;
     await Future.wait<void>([
       clearingAttachment,
@@ -5640,6 +5716,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     // R3/G7: the previous owner (account or synthetic local owner) loses its
     // official runtime when the device binds to a different host/account.
     final priorOfficialOwner = officialOwnerAccountId;
+    final priorOfficialPersistence = shell.persistence;
     _switching = true;
     _discardVoice();
     _discardVoiceRecording();
@@ -5711,7 +5788,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _switching = false;
     }
     if (priorOfficialOwner != null && priorOfficialOwner != officialOwnerAccountId) {
-      await _revokeOfficialRuntimeOwner(priorOfficialOwner);
+      await _invalidateOfficialOwner(
+        priorOfficialOwner,
+        persistence: priorOfficialPersistence,
+        operation: OfficialAgentIdentityOperation.switchAccount,
+      );
     }
     await _refresh();
   });

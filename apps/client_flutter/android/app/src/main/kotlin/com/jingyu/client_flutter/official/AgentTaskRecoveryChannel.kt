@@ -224,9 +224,119 @@ class AgentTaskRecoveryChannel(
                 AgentTaskRecoveryScheduler.sync(app, call.argument<Boolean>("enabled") == true)
                 reply(result, null)
             }
+            "exportCheckpoints" -> {
+                val owner = call.argument<String>("ownerAccountId")?.trim().orEmpty()
+                if (owner.isEmpty()) {
+                    result.error("bad_args", "ownerAccountId is required", null)
+                    return
+                }
+                val slots = AgentLocalSlotEngine(slotStore).checkpointSlots(owner)
+                reply(result, slots.map(::checkpointToMap))
+            }
+            "importCheckpoints" -> {
+                val owner = call.argument<String>("ownerAccountId")?.trim().orEmpty()
+                val batchId = call.argument<String>("batchId")?.trim().orEmpty()
+                if (owner.isEmpty() || batchId.isEmpty()) {
+                    result.error("bad_args", "ownerAccountId and batchId are required", null)
+                    return
+                }
+                val now = call.argument<Number>("nowMs")?.toLong() ?: System.currentTimeMillis()
+                val engine = AgentLocalSlotEngine(slotStore)
+                val raw = call.argument<List<*>>("checkpoints").orEmpty()
+                var imported = 0
+                var invalid = 0
+                var existing = 0
+                val known = engine.slots().mapTo(HashSet()) { it.slotId }
+                for (entry in raw) {
+                    val checkpoint = parseCheckpoint(entry, owner) ?: run {
+                        invalid++
+                        continue
+                    }
+                    if (checkpoint.slotId in known) {
+                        existing++
+                        continue
+                    }
+                    if (engine.importCheckpoint(checkpoint)) {
+                        known.add(checkpoint.slotId)
+                        imported++
+                    } else {
+                        invalid++
+                    }
+                }
+                reply(
+                    result,
+                    mapOf(
+                        "imported" to imported,
+                        "existing" to existing,
+                        "invalid" to invalid,
+                    ),
+                )
+            }
+            "purgeCheckpoints" -> {
+                val owner = call.argument<String>("ownerAccountId")?.trim().orEmpty()
+                if (owner.isEmpty()) {
+                    result.error("bad_args", "ownerAccountId is required", null)
+                    return
+                }
+                // The native slot ledger is account-scoped (no AI attribution),
+                // so a per-AI revoke cannot narrow the purge: every pending
+                // checkpoint of the owner is dropped (safe over-purge; a
+                // revoked AI's parked work must never remain resumable). The
+                // aiProfileId argument is accepted for protocol symmetry.
+                AgentLocalSlotEngine(slotStore).purgeAccount(owner)
+                reply(result, null)
+            }
             else -> result.notImplemented()
         }
     }
+
+    private fun parseCheckpoint(raw: Any?, owner: String): AgentLocalSlot? {
+        val map = raw as? Map<*, *> ?: return null
+        val slotId = (map["slotId"] as? String)?.trim().orEmpty()
+        val accountId = (map["accountId"] as? String)?.trim().orEmpty()
+        if (slotId.isEmpty() || accountId.isEmpty() || accountId != owner) return null
+        val due = (map["dueAtMs"] as? Number)?.toLong() ?: return null
+        val validUntil = (map["validUntilMs"] as? Number)?.toLong() ?: return null
+        val state = (map["state"] as? String)?.uppercase()?.let { name ->
+            runCatching { AgentLocalSlotState.valueOf(name) }.getOrNull()
+        } ?: return null
+        val pending = (map["pendingReason"] as? String)?.takeIf { it.isNotBlank() }?.let { wire ->
+            AgentLocalSlotPendingReason.entries.firstOrNull { it.wire == wire }
+        }
+        val revision = (map["revision"] as? Number)?.toInt() ?: 1
+        val attemptCount = (map["attemptCount"] as? Number)?.toInt() ?: 0
+        return AgentLocalSlot(
+            slotId = slotId,
+            accountId = accountId,
+            sessionId = (map["sessionId"] as? String)?.trim()?.takeIf { it.isNotEmpty() },
+            dueAtMs = due,
+            validUntilMs = validUntil,
+            enabled = map["enabled"] != false,
+            revision = revision,
+            state = state,
+            pendingReason = pending,
+            attemptCount = attemptCount,
+            requiresResumeConfirmation = map["requiresResumeConfirmation"] == true,
+            // Execution leases/claims and resume confirmations are never
+            // accepted from a migration bundle.
+        )
+    }
+
+    private fun checkpointToMap(slot: AgentLocalSlot): Map<String, Any?> = mapOf(
+        "slotId" to slot.slotId,
+        "accountId" to slot.accountId,
+        "sessionId" to slot.sessionId,
+        "dueAtMs" to slot.dueAtMs,
+        "validUntilMs" to slot.validUntilMs,
+        "enabled" to slot.enabled,
+        "revision" to slot.revision,
+        "state" to slot.state.name.lowercase(),
+        "pendingReason" to slot.pendingReason?.wire,
+        "attemptCount" to slot.attemptCount,
+        "requiresResumeConfirmation" to slot.requiresResumeConfirmation,
+        // Never exported: claimedRevision / claimedRuntimeGeneration /
+        // leaseUntilMs / resumeConfirmed (execution rights, not progress).
+    )
 
     private fun parsePhase(raw: String?): OfficialPhase? {
         if (raw.isNullOrBlank()) return null

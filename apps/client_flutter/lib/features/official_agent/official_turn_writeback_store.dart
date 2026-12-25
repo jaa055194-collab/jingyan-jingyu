@@ -736,6 +736,48 @@ final class OfficialTurnWritebackStore {
     },
   };
 
+  /// R3/G7 PR1: clears writeback state on logout / revoke / delete.
+  ///
+  /// Removes outbox/ledger rows in ONE checkpoint write. With no argument the
+  /// whole store is cleared (the caller is already handling an identity
+  /// invalidation, so there is no host-bound delivery left to perform). With
+  /// [ownerAccountId] only that owner's rows are dropped; with [aiProfileId]
+  /// too, only that AI's rows are dropped.
+  ///
+  /// Idempotent (an already-empty selection makes no write) and always allowed
+  /// in local-only mode: clearing is a revocation, not a host writeback.
+  Future<int> clear({
+    String? ownerAccountId,
+    String? aiProfileId,
+  }) async {
+    final next = <String, OfficialTurnWritebackLedger>{
+      for (final entry in _ledgers.entries)
+        if (!_matchesWritebackScope(
+          entry.value,
+          ownerAccountId,
+          aiProfileId,
+        ))
+          entry.key: entry.value,
+    };
+    final removed = _ledgers.length - next.length;
+    if (removed == 0) return 0;
+    await _persistence.write(_document(next));
+    _ledgers
+      ..clear()
+      ..addAll(next);
+    return removed;
+  }
+
+  static bool _matchesWritebackScope(
+    OfficialTurnWritebackLedger ledger,
+    String? ownerAccountId,
+    String? aiProfileId,
+  ) {
+    if (ownerAccountId == null) return true;
+    if (ledger.ownerAccountId != ownerAccountId) return false;
+    return aiProfileId == null || ledger.aiProfileId == aiProfileId;
+  }
+
   /// Persists exactly one ledger in one section checkpoint; memory changes
   /// only after the write succeeded.
   Future<OfficialTurnWritebackLedger> save(

@@ -386,6 +386,67 @@ class AgentLocalSlotEngine(
         persist()
     }
 
+    // -------------------------------------------------------------------------
+    // R3/G7 PR1: device-migration checkpoints.
+    //
+    // A checkpoint carries only the slot's identity, occurrence window/revision
+    // and outcome state — never an execution lease (claim ownership) or a
+    // resume confirmation. Importing prepares every non-terminal occurrence as
+    // PENDING with execution_unknown and requires an explicit G5 confirmation;
+    // expired stays expired; an existing slot is never overwritten.
+    // -------------------------------------------------------------------------
+
+    /** All slots of [ownerAccountId], to be exported as migration checkpoints. */
+    fun checkpointSlots(ownerAccountId: String): List<AgentLocalSlot> =
+        rows.filter { it.accountId == ownerAccountId }
+
+    /**
+     * Import one migrated checkpoint (no execution lease / resume confirmation).
+     *
+     * - rejects blank/overlong ids and an occurrence window that already passed;
+     * - refuses to overwrite an existing slot id (an existing local slot is
+     *   authoritative; the migration must not reset its outcome);
+     * - only terminal `EXPIRED`/`CANCELLED` rows are carried as terminal
+     *   markers; every other state is stored as PENDING with
+     *   [AgentLocalSlotPendingReason.EXECUTION_UNKNOWN] and
+     *   `requiresResumeConfirmation = true`, so nothing auto-resumes and the
+     *   next hand-off needs the explicit G5 confirmation against a NEW running
+     *   runtime generation.
+     */
+    fun importCheckpoint(slot: AgentLocalSlot): Boolean {
+        val id = slot.slotId.trim()
+        val account = slot.accountId.trim()
+        if (id.isEmpty() || id.length > 256 || account.isEmpty() || account.length > 256) return false
+        if (slot.dueAtMs < 0L || slot.validUntilMs < slot.dueAtMs) return false
+        if (rows.any { it.slotId == id }) return false
+        val terminal = when (slot.state) {
+            AgentLocalSlotState.EXPIRED -> AgentLocalSlotState.EXPIRED
+            AgentLocalSlotState.CANCELLED -> AgentLocalSlotState.CANCELLED
+            else -> null
+        }
+        val next = slot.copy(
+            slotId = id,
+            accountId = account,
+            sessionId = slot.sessionId?.trim()?.takeIf { it.isNotEmpty() },
+            revision = slot.revision.coerceAtLeast(1),
+            state = terminal ?: AgentLocalSlotState.PENDING,
+            pendingReason = if (terminal == null) {
+                AgentLocalSlotPendingReason.EXECUTION_UNKNOWN
+            } else {
+                null
+            },
+            claimedRevision = null,
+            claimedRuntimeGeneration = null,
+            leaseUntilMs = null,
+            attemptCount = slot.attemptCount.coerceAtLeast(0),
+            requiresResumeConfirmation = terminal == null,
+            resumeConfirmed = null,
+        )
+        rows += next
+        persist()
+        return true
+    }
+
     /**
      * Explicit second confirmation for a parked occurrence. It is only issued
      * when the runtime is proven RUNNING for the same account, the authorization

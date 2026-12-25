@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/shell_view_model.dart';
 import '../../ui/ui.dart';
+import '../official_agent/official_agent_host.dart';
+import '../official_agent/official_local_agent_screen.dart';
 import 'insecure_http_consent.dart';
 import 'room_presets.dart';
 
@@ -13,8 +15,14 @@ class OnboardingScreen extends StatefulWidget {
     required this.model,
     this.initialStep = 0,
     this.onClose,
+    this.localAgentHostBuilder = OfficialAgentHost.create,
   });
   final ShellViewModel model;
+
+  /// R3/G7: host builder for the standalone local-only Agent page. Defaults to
+  /// the production factory; tests/evidence may inject a fake host instead.
+  final OfficialAgentHost? Function(ShellViewModel model)
+  localAgentHostBuilder;
 
   /// Character/room setup can be reopened later at step 1 while keeping the
   /// same screens; zero retains the initial connect step.
@@ -146,6 +154,21 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       loginFailed = false;
       step = 1;
     });
+  }
+
+  /// R3/G7: opens the standalone local-only Agent page (no host login).
+  Future<void> _openLocalAgent() async {
+    final host = widget.localAgentHostBuilder(widget.model);
+    if (host == null) {
+      // Honest absence only (e.g. a view-model that cannot run the runtime).
+      setState(() => validation = '本机 Agent 暂不可用，请稍后重试。');
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => OfficialLocalAgentScreen(host: host),
+      ),
+    );
   }
 
   @override
@@ -316,6 +339,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       onPressed: model.busy ? null : connect,
                       child: const Text('连接宿主'),
                     ),
+                    if (model.officialLocalOnly) ...<Widget>[
+                      const SizedBox(height: 20),
+                      // R3/G7: no signed-in account / no host config → local
+                      // standalone Agent page. Never requires host login.
+                      OutlinedButton.icon(
+                        key: const Key('onboarding-local-agent-entry'),
+                        onPressed: model.busy ? null : _openLocalAgent,
+                        icon: const Icon(Icons.smart_toy_outlined),
+                        label: const Text('本机 Agent（离线，无需登录）'),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '不连接宿主，直接在本机创建和运行 Agent；不导入历史、不写回消息。',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ],
                   if (step == 1) ...[
                     const Text('选择一个初始形象，之后可以在个人设置中调整。'),
