@@ -1,0 +1,6470 @@
+{
+  "page": "http://127.0.0.1:53333/web/index.html?demo=1&home=1&cell=ldk&assets=1&quality=high&adaptive=0&theme=light&w5=1",
+  "pkg": "C:\\Users\\hu888\\Documents\\deepseek-harness\\default-workspace\\superagent-state\\work\\verify-v1-fed016479f02\\repo\\packages\\jingyu_street3d_web",
+  "width": 540,
+  "height": 1200,
+  "deviceScaleFactor": 2,
+  "theme": "light",
+  "quality": "high",
+  "adaptive": false,
+  "scenario": "demo=1&home=1&cell=ldk&assets=1&w5=1 synthetic W5 host",
+  "steps": [
+    {
+      "step": "0-entered",
+      "state": {
+        "protocol": "1.9",
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "ldk",
+            "corridor",
+            "gallery",
+            "tea"
+          ],
+          "mode": "glb",
+          "currentCell": "ldk",
+          "doorsOpen": [
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 75
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -45
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -60
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": 0.5,
+            "z": 0.19999999999999996
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": 207,
+          "cells": [
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            }
+          ],
+          "objects": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": false,
+              "intensity": 0,
+              "emissive": 0.04,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": 2,
+                "z": -7.2,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 2,
+                "z": -7.2,
+                "y": 0
+              }
+            ]
+          }
+        },
+        "camera": {
+          "mode": "free",
+          "spaceId": null,
+          "target": [
+            0.5,
+            1.12,
+            0.19999999999999996
+          ],
+          "position": [
+            -2.76326423039508,
+            2.6399999999999997,
+            -1.7579585382370468
+          ],
+          "follow": true,
+          "followView": {
+            "az": -2.1112158270654806,
+            "elev": 0.38,
+            "radius": 5.400000000000001
+          }
+        },
+        "player": {
+          "street": {
+            "x": 0,
+            "z": 9,
+            "moving": false
+          },
+          "interior": {
+            "x": 0.5,
+            "z": 0.19999999999999996,
+            "moving": false,
+            "cell": "ldk"
+          },
+          "lastSeq": {
+            "street": -1,
+            "indoor": -1
+          },
+          "pendingInputs": 0,
+          "stick": {
+            "x": 0,
+            "y": 0,
+            "active": false,
+            "magnitude": 0
+          }
+        },
+        "hint": "开门 · 客厅—走廊门",
+        "selected": null,
+        "objects": [
+          {
+            "objectId": "light:ldk:ceiling",
+            "kind": "light",
+            "roomId": "ldk",
+            "revision": 1,
+            "state": "off",
+            "x": -2,
+            "z": -4.5,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": 4463.1,
+              "y": 86.2,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:LivingArmchair",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 1,
+            "state": "available",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": 0.9,
+            "z": -5.7,
+            "yaw": 0.25,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": -2781.9,
+              "y": 1462.4,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:DineChairS0",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "occupied",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": -5.3,
+            "z": -3.42,
+            "yaw": 0,
+            "mine": false,
+            "occupied": true,
+            "heldBySelf": false,
+            "screen": {
+              "x": 331,
+              "y": -951.3,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:PlantLivingNE",
+            "kind": "item",
+            "roomId": "ldk",
+            "revision": 1,
+            "state": "placed",
+            "heldBySelf": false,
+            "x": 2,
+            "z": -7.2,
+            "yaw": 0,
+            "mine": false,
+            "occupied": false,
+            "screen": {
+              "x": -3660.7,
+              "y": 1289.3,
+              "inView": false
+            }
+          }
+        ],
+        "actions": {
+          "pending": null,
+          "phase": "stable",
+          "pose": "idle",
+          "seatedObjectId": null,
+          "heldObjectId": null,
+          "landing": null,
+          "lastReceipt": null,
+          "ghost": null,
+          "interactionsEnabled": true,
+          "button": "互动",
+          "buttonDisabled": false,
+          "requestSerial": 0
+        },
+        "safePoint": {
+          "x": 10.5,
+          "z": -6,
+          "yaw": 0,
+          "roomId": "foyer",
+          "cellId": "foyer"
+        },
+        "interaction": {
+          "interactionsEnabled": true,
+          "button": "互动",
+          "buttonDisabled": false,
+          "selectedObject": null,
+          "ghost": null,
+          "visual": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": false,
+              "intensity": 0,
+              "emissive": 0.04,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": 2,
+                "z": -7.2,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 2,
+                "z": -7.2,
+                "y": 0
+              }
+            ]
+          }
+        }
+      },
+      "note": "入室静帧，未做任何动作"
+    },
+    {
+      "step": "1-light-on",
+      "state": {
+        "protocol": "1.9",
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "ldk",
+            "corridor",
+            "gallery",
+            "tea"
+          ],
+          "mode": "glb",
+          "currentCell": "ldk",
+          "doorsOpen": [
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 75
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -45
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -60
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": -2.8574929257125445,
+            "z": -5.014495755427526
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": 207,
+          "cells": [
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            }
+          ],
+          "objects": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": "light:ldk:ceiling",
+            "selectionVisible": true,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": false,
+                "x": 2,
+                "z": -7.2,
+                "y": 0
+              }
+            ]
+          }
+        },
+        "camera": {
+          "mode": "free",
+          "spaceId": null,
+          "target": [
+            -2.8574929257125445,
+            1.12,
+            -5.014495755427526
+          ],
+          "position": [
+            -6.120757156107624,
+            2.6399999999999997,
+            -6.972454293664573
+          ],
+          "follow": true,
+          "followView": {
+            "az": -2.1112158270654806,
+            "elev": 0.38,
+            "radius": 5.400000000000001
+          }
+        },
+        "player": {
+          "street": {
+            "x": 0,
+            "z": 9,
+            "moving": false
+          },
+          "interior": {
+            "x": -2.8574929257125445,
+            "z": -5.014495755427526,
+            "moving": false,
+            "cell": "ldk"
+          },
+          "lastSeq": {
+            "street": -1,
+            "indoor": 4
+          },
+          "pendingInputs": 0,
+          "stick": {
+            "x": 0,
+            "y": 0,
+            "active": false,
+            "magnitude": 0
+          }
+        },
+        "hint": "已开灯",
+        "selected": {
+          "kind": "object",
+          "id": "light:ldk:ceiling",
+          "label": "客厅的灯"
+        },
+        "objects": [
+          {
+            "objectId": "light:ldk:ceiling",
+            "kind": "light",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "on",
+            "x": -2,
+            "z": -4.5,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": 270,
+              "y": 199.9,
+              "inView": true
+            }
+          },
+          {
+            "objectId": "furn:LivingArmchair",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 1,
+            "state": "available",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": 0.9,
+            "z": -5.7,
+            "yaw": 0.25,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": -106.5,
+              "y": 514.1,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:DineChairS0",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "occupied",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": -5.3,
+            "z": -3.42,
+            "yaw": 0,
+            "mine": false,
+            "occupied": true,
+            "heldBySelf": false,
+            "screen": {
+              "x": 1143.8,
+              "y": 929.2,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:PlantLivingNE",
+            "kind": "item",
+            "roomId": "ldk",
+            "revision": 1,
+            "state": "placed",
+            "heldBySelf": false,
+            "x": 2,
+            "z": -7.2,
+            "yaw": 0,
+            "mine": false,
+            "occupied": false,
+            "screen": {
+              "x": -374.9,
+              "y": 479.8,
+              "inView": false
+            }
+          }
+        ],
+        "actions": {
+          "pending": null,
+          "phase": "settle",
+          "pose": "idle",
+          "seatedObjectId": null,
+          "heldObjectId": null,
+          "landing": null,
+          "lastReceipt": {
+            "requestId": "req-1",
+            "commandId": "w5-command-req-1",
+            "action": "light.toggle",
+            "objectId": "light:ldk:ceiling",
+            "status": "completed",
+            "objectRevision": 2,
+            "layoutVersion": 1,
+            "state": "on"
+          },
+          "ghost": null,
+          "interactionsEnabled": true,
+          "button": "关灯",
+          "buttonDisabled": false,
+          "requestSerial": 1
+        },
+        "safePoint": {
+          "x": 10.5,
+          "z": -6,
+          "yaw": 0,
+          "roomId": "foyer",
+          "cellId": "foyer"
+        },
+        "interaction": {
+          "interactionsEnabled": true,
+          "button": "关灯",
+          "buttonDisabled": false,
+          "selectedObject": "light:ldk:ceiling",
+          "ghost": null,
+          "visual": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": "light:ldk:ceiling",
+            "selectionVisible": true,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": false,
+                "x": 2,
+                "z": -7.2,
+                "y": 0
+              }
+            ]
+          }
+        }
+      },
+      "selectedByTap": true,
+      "buttonBefore": "开灯",
+      "receipt": {
+        "requestId": "req-1",
+        "commandId": "w5-command-req-1",
+        "action": "light.toggle",
+        "objectId": "light:ldk:ceiling",
+        "status": "completed",
+        "objectRevision": 2,
+        "layoutVersion": 1,
+        "state": "on"
+      }
+    },
+    {
+      "step": "2-seated",
+      "state": {
+        "protocol": "1.9",
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "ldk",
+            "corridor",
+            "gallery",
+            "tea"
+          ],
+          "mode": "glb",
+          "currentCell": "ldk",
+          "doorsOpen": [
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 75
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -45
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -60
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": 0.9,
+            "z": -5.7
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": 207,
+          "cells": [
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            }
+          ],
+          "objects": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": "furn:LivingArmchair",
+            "selectionVisible": true,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": false,
+                "x": 2,
+                "z": -7.2,
+                "y": 0
+              }
+            ]
+          }
+        },
+        "camera": {
+          "mode": "free",
+          "spaceId": null,
+          "target": [
+            0.8999999999999999,
+            1.12,
+            -5.699999999999999
+          ],
+          "position": [
+            -2.363264230395078,
+            2.6399999999999997,
+            -7.657958538237044
+          ],
+          "follow": true,
+          "followView": {
+            "az": -2.11121582706548,
+            "elev": 0.3800000000000002,
+            "radius": 5.4
+          }
+        },
+        "player": {
+          "street": {
+            "x": 0,
+            "z": 9,
+            "moving": false
+          },
+          "interior": {
+            "x": 0.9,
+            "z": -5.7,
+            "moving": false,
+            "cell": "ldk"
+          },
+          "lastSeq": {
+            "street": -1,
+            "indoor": 8
+          },
+          "pendingInputs": 0,
+          "stick": {
+            "x": 0,
+            "y": 0,
+            "active": false,
+            "magnitude": 0
+          }
+        },
+        "hint": "已坐下",
+        "selected": {
+          "kind": "object",
+          "id": "furn:LivingArmchair",
+          "label": "扶手椅"
+        },
+        "objects": [
+          {
+            "objectId": "light:ldk:ceiling",
+            "kind": "light",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "on",
+            "x": -2,
+            "z": -4.5,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": 1709.2,
+              "y": 221.8,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:LivingArmchair",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "occupied",
+            "occupiedBySelf": true,
+            "slotId": "0",
+            "x": 0.9,
+            "z": -5.7,
+            "yaw": 0.25,
+            "mine": true,
+            "occupied": true,
+            "heldBySelf": false,
+            "screen": {
+              "x": 270,
+              "y": 718.4,
+              "inView": true
+            }
+          },
+          {
+            "objectId": "furn:DineChairS0",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "occupied",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": -5.3,
+            "z": -3.42,
+            "yaw": 0,
+            "mine": false,
+            "occupied": true,
+            "heldBySelf": false,
+            "screen": {
+              "x": 11990.7,
+              "y": 5276.7,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:PlantLivingNE",
+            "kind": "item",
+            "roomId": "ldk",
+            "revision": 1,
+            "state": "placed",
+            "heldBySelf": false,
+            "x": 2,
+            "z": -7.2,
+            "yaw": 0,
+            "mine": false,
+            "occupied": false,
+            "screen": {
+              "x": -169.2,
+              "y": 659.1,
+              "inView": false
+            }
+          }
+        ],
+        "actions": {
+          "pending": null,
+          "phase": "stable",
+          "pose": "sit",
+          "seatedObjectId": "furn:LivingArmchair",
+          "heldObjectId": null,
+          "landing": {
+            "roomId": "ldk",
+            "x": 0.9,
+            "z": -5.7,
+            "yaw": 0.25
+          },
+          "lastReceipt": {
+            "requestId": "req-2",
+            "commandId": "w5-command-req-2",
+            "action": "seat.sit",
+            "objectId": "furn:LivingArmchair",
+            "status": "completed",
+            "objectRevision": 2,
+            "layoutVersion": 1,
+            "state": "occupied",
+            "claimId": "claim-1",
+            "landing": {
+              "roomId": "ldk",
+              "x": 0.9,
+              "z": -5.7,
+              "yaw": 0.25
+            }
+          },
+          "ghost": null,
+          "interactionsEnabled": true,
+          "button": "起身",
+          "buttonDisabled": false,
+          "requestSerial": 2
+        },
+        "safePoint": {
+          "x": 10.5,
+          "z": -6,
+          "yaw": 0,
+          "roomId": "foyer",
+          "cellId": "foyer"
+        },
+        "interaction": {
+          "interactionsEnabled": true,
+          "button": "起身",
+          "buttonDisabled": false,
+          "selectedObject": "furn:LivingArmchair",
+          "ghost": null,
+          "visual": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": "furn:LivingArmchair",
+            "selectionVisible": true,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": false,
+                "x": 2,
+                "z": -7.2,
+                "y": 0
+              }
+            ]
+          }
+        }
+      },
+      "selectedByTap": true,
+      "buttonBefore": "坐下",
+      "receipt": {
+        "requestId": "req-2",
+        "commandId": "w5-command-req-2",
+        "action": "seat.sit",
+        "objectId": "furn:LivingArmchair",
+        "status": "completed",
+        "objectRevision": 2,
+        "layoutVersion": 1,
+        "state": "occupied",
+        "claimId": "claim-1",
+        "landing": {
+          "roomId": "ldk",
+          "x": 0.9,
+          "z": -5.7,
+          "yaw": 0.25
+        }
+      }
+    },
+    {
+      "step": "2b-stood",
+      "state": {
+        "protocol": "1.9",
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "ldk",
+            "corridor",
+            "gallery",
+            "tea"
+          ],
+          "mode": "glb",
+          "currentCell": "ldk",
+          "doorsOpen": [
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 75
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -45
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -60
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": 0.9,
+            "z": -4.7
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": 207,
+          "cells": [
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            }
+          ],
+          "objects": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": "furn:LivingArmchair",
+            "selectionVisible": true,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": false,
+                "x": 2,
+                "z": -7.2,
+                "y": 0
+              }
+            ]
+          }
+        },
+        "camera": {
+          "mode": "free",
+          "spaceId": null,
+          "target": [
+            0.9,
+            1.12,
+            -4.7
+          ],
+          "position": [
+            -2.363264230395078,
+            2.6399999999999997,
+            -6.657958538237044
+          ],
+          "follow": true,
+          "followView": {
+            "az": -2.11121582706548,
+            "elev": 0.3800000000000002,
+            "radius": 5.4
+          }
+        },
+        "player": {
+          "street": {
+            "x": 0,
+            "z": 9,
+            "moving": false
+          },
+          "interior": {
+            "x": 0.9,
+            "z": -4.7,
+            "moving": false,
+            "cell": "ldk"
+          },
+          "lastSeq": {
+            "street": -1,
+            "indoor": 8
+          },
+          "pendingInputs": 0,
+          "stick": {
+            "x": 0,
+            "y": 0,
+            "active": false,
+            "magnitude": 0
+          }
+        },
+        "hint": "已起身",
+        "selected": {
+          "kind": "object",
+          "id": "furn:LivingArmchair",
+          "label": "扶手椅"
+        },
+        "objects": [
+          {
+            "objectId": "light:ldk:ceiling",
+            "kind": "light",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "on",
+            "x": -2,
+            "z": -4.5,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": 1557.7,
+              "y": 234.9,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:LivingArmchair",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 3,
+            "state": "available",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": 0.9,
+            "z": -5.7,
+            "yaw": 0.25,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": 36.4,
+              "y": 785.2,
+              "inView": true
+            }
+          },
+          {
+            "objectId": "furn:DineChairS0",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "occupied",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": -5.3,
+            "z": -3.42,
+            "yaw": 0,
+            "mine": false,
+            "occupied": true,
+            "heldBySelf": false,
+            "screen": {
+              "x": -205922,
+              "y": -107305.2,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:PlantLivingNE",
+            "kind": "item",
+            "roomId": "ldk",
+            "revision": 1,
+            "state": "placed",
+            "heldBySelf": false,
+            "x": 2,
+            "z": -7.2,
+            "yaw": 0,
+            "mine": false,
+            "occupied": false,
+            "screen": {
+              "x": -451.2,
+              "y": 717.2,
+              "inView": false
+            }
+          }
+        ],
+        "actions": {
+          "pending": null,
+          "phase": "stable",
+          "pose": "idle",
+          "seatedObjectId": null,
+          "heldObjectId": null,
+          "landing": {
+            "roomId": "ldk",
+            "x": 0.9,
+            "z": -4.7,
+            "yaw": 0
+          },
+          "lastReceipt": {
+            "requestId": "req-3",
+            "commandId": "w5-command-req-3",
+            "action": "seat.stand",
+            "objectId": "furn:LivingArmchair",
+            "status": "completed",
+            "objectRevision": 3,
+            "layoutVersion": 1,
+            "state": "available",
+            "landing": {
+              "roomId": "ldk",
+              "x": 0.9,
+              "z": -4.7,
+              "yaw": 0
+            }
+          },
+          "ghost": null,
+          "interactionsEnabled": true,
+          "button": "坐下",
+          "buttonDisabled": false,
+          "requestSerial": 3
+        },
+        "safePoint": {
+          "x": 10.5,
+          "z": -6,
+          "yaw": 0,
+          "roomId": "foyer",
+          "cellId": "foyer"
+        },
+        "interaction": {
+          "interactionsEnabled": true,
+          "button": "坐下",
+          "buttonDisabled": false,
+          "selectedObject": "furn:LivingArmchair",
+          "ghost": null,
+          "visual": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": "furn:LivingArmchair",
+            "selectionVisible": true,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": false,
+                "x": 2,
+                "z": -7.2,
+                "y": 0
+              }
+            ]
+          }
+        }
+      },
+      "buttonBefore": "起身",
+      "receipt": {
+        "requestId": "req-3",
+        "commandId": "w5-command-req-3",
+        "action": "seat.stand",
+        "objectId": "furn:LivingArmchair",
+        "status": "completed",
+        "objectRevision": 3,
+        "layoutVersion": 1,
+        "state": "available",
+        "landing": {
+          "roomId": "ldk",
+          "x": 0.9,
+          "z": -4.7,
+          "yaw": 0
+        }
+      }
+    },
+    {
+      "step": "3-seat-contention",
+      "state": {
+        "protocol": "1.9",
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "ldk",
+            "corridor",
+            "gallery",
+            "tea"
+          ],
+          "mode": "glb",
+          "currentCell": "ldk",
+          "doorsOpen": [
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 75
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -45
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -60
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": -6.157492925712544,
+            "z": -3.934495755427526
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": 207,
+          "cells": [
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            }
+          ],
+          "objects": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": "furn:DineChairS0",
+            "selectionVisible": true,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": false,
+                "x": 2,
+                "z": -7.2,
+                "y": 0
+              }
+            ]
+          }
+        },
+        "camera": {
+          "mode": "free",
+          "spaceId": null,
+          "target": [
+            -6.157492925712545,
+            1.1200000000000003,
+            -3.9344957554275264
+          ],
+          "position": [
+            -9.420757156107621,
+            2.6399999999999997,
+            -5.892454293664569
+          ],
+          "follow": true,
+          "followView": {
+            "az": -2.11121582706548,
+            "elev": 0.3800000000000003,
+            "radius": 5.400000000000001
+          }
+        },
+        "player": {
+          "street": {
+            "x": 0,
+            "z": 9,
+            "moving": false
+          },
+          "interior": {
+            "x": -6.157492925712544,
+            "z": -3.934495755427526,
+            "moving": false,
+            "cell": "ldk"
+          },
+          "lastSeq": {
+            "street": -1,
+            "indoor": 14
+          },
+          "pendingInputs": 0,
+          "stick": {
+            "x": 0,
+            "y": 0,
+            "active": false,
+            "magnitude": 0
+          }
+        },
+        "hint": "这个座位刚有人坐下",
+        "selected": {
+          "kind": "object",
+          "id": "furn:DineChairS0",
+          "label": "餐椅"
+        },
+        "objects": [
+          {
+            "objectId": "light:ldk:ceiling",
+            "kind": "light",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "on",
+            "x": -2,
+            "z": -4.5,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": -143.4,
+              "y": 195.1,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:LivingArmchair",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 3,
+            "state": "available",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": 0.9,
+            "z": -5.7,
+            "yaw": 0.25,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": -319.5,
+              "y": 437.4,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:DineChairS0",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "occupied",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": -5.3,
+            "z": -3.42,
+            "yaw": 0,
+            "mine": false,
+            "occupied": true,
+            "heldBySelf": false,
+            "screen": {
+              "x": 270,
+              "y": 628.8,
+              "inView": true
+            }
+          },
+          {
+            "objectId": "furn:PlantLivingNE",
+            "kind": "item",
+            "roomId": "ldk",
+            "revision": 1,
+            "state": "placed",
+            "heldBySelf": false,
+            "x": 2,
+            "z": -7.2,
+            "yaw": 0,
+            "mine": false,
+            "occupied": false,
+            "screen": {
+              "x": -524,
+              "y": 411.8,
+              "inView": false
+            }
+          }
+        ],
+        "actions": {
+          "pending": null,
+          "phase": "recover",
+          "pose": "idle",
+          "seatedObjectId": null,
+          "heldObjectId": null,
+          "landing": {
+            "roomId": "ldk",
+            "x": 0.9,
+            "z": -4.7,
+            "yaw": 0
+          },
+          "lastReceipt": {
+            "requestId": "req-4",
+            "commandId": "w5-command-req-4",
+            "action": "seat.sit",
+            "objectId": "furn:DineChairS0",
+            "status": "rejected",
+            "objectRevision": 2,
+            "layoutVersion": 1,
+            "reason": "seat_occupied",
+            "state": "occupied"
+          },
+          "ghost": null,
+          "interactionsEnabled": true,
+          "button": "坐下",
+          "buttonDisabled": false,
+          "requestSerial": 4
+        },
+        "safePoint": {
+          "x": 10.5,
+          "z": -6,
+          "yaw": 0,
+          "roomId": "foyer",
+          "cellId": "foyer"
+        },
+        "interaction": {
+          "interactionsEnabled": true,
+          "button": "坐下",
+          "buttonDisabled": false,
+          "selectedObject": "furn:DineChairS0",
+          "ghost": null,
+          "visual": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": "furn:DineChairS0",
+            "selectionVisible": true,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": false,
+                "x": 2,
+                "z": -7.2,
+                "y": 0
+              }
+            ]
+          }
+        }
+      },
+      "selectedByTap": true,
+      "buttonBefore": "坐下",
+      "receipt": {
+        "requestId": "req-4",
+        "commandId": "w5-command-req-4",
+        "action": "seat.sit",
+        "objectId": "furn:DineChairS0",
+        "status": "rejected",
+        "objectRevision": 2,
+        "layoutVersion": 1,
+        "reason": "seat_occupied",
+        "state": "occupied"
+      }
+    },
+    {
+      "step": "4-pickup",
+      "state": {
+        "protocol": "1.9",
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "ldk",
+            "corridor",
+            "gallery",
+            "tea"
+          ],
+          "mode": "glb",
+          "currentCell": "ldk",
+          "doorsOpen": [
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 75
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -45
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -60
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": -2,
+            "z": -4.5
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": 207,
+          "cells": [
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            }
+          ],
+          "objects": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": -2,
+                "z": -3.98,
+                "y": 0.6,
+                "visible": true
+              }
+            ],
+            "heldId": "furn:PlantLivingNE",
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": true,
+                "x": -2,
+                "z": -3.98,
+                "y": 0.6
+              }
+            ]
+          }
+        },
+        "camera": {
+          "mode": "free",
+          "spaceId": null,
+          "target": [
+            -2,
+            1.12,
+            -4.5
+          ],
+          "position": [
+            -5.263264230395077,
+            2.6399999999999997,
+            -6.457958538237044
+          ],
+          "follow": true,
+          "followView": {
+            "az": -2.11121582706548,
+            "elev": 0.3800000000000004,
+            "radius": 5.400000000000007
+          }
+        },
+        "player": {
+          "street": {
+            "x": 0,
+            "z": 9,
+            "moving": false
+          },
+          "interior": {
+            "x": -2,
+            "z": -4.5,
+            "moving": false,
+            "cell": "ldk"
+          },
+          "lastSeq": {
+            "street": -1,
+            "indoor": 21
+          },
+          "pendingInputs": 0,
+          "stick": {
+            "x": 0,
+            "y": 0,
+            "active": false,
+            "magnitude": 0
+          }
+        },
+        "hint": "已拿起，点地面选择落点",
+        "selected": null,
+        "objects": [
+          {
+            "objectId": "light:ldk:ceiling",
+            "kind": "light",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "on",
+            "x": -2,
+            "z": -4.5,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": 270,
+              "y": 203.8,
+              "inView": true
+            }
+          },
+          {
+            "objectId": "furn:LivingArmchair",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 3,
+            "state": "available",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": 0.9,
+            "z": -5.7,
+            "yaw": 0.25,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": -164.5,
+              "y": 564.8,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:DineChairS0",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "occupied",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": -5.3,
+            "z": -3.42,
+            "yaw": 0,
+            "mine": false,
+            "occupied": true,
+            "heldBySelf": false,
+            "screen": {
+              "x": 1513.9,
+              "y": 1244.5,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:PlantLivingNE",
+            "kind": "item",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "held",
+            "heldBySelf": true,
+            "x": 2,
+            "z": -7.2,
+            "yaw": 0,
+            "mine": true,
+            "occupied": false,
+            "screen": {
+              "x": -472.8,
+              "y": 524.6,
+              "inView": false
+            }
+          }
+        ],
+        "actions": {
+          "pending": null,
+          "phase": "stable",
+          "pose": "carry",
+          "seatedObjectId": null,
+          "heldObjectId": "furn:PlantLivingNE",
+          "landing": {
+            "roomId": "ldk",
+            "x": 0.9,
+            "z": -4.7,
+            "yaw": 0
+          },
+          "lastReceipt": {
+            "requestId": "req-5",
+            "commandId": "w5-command-req-5",
+            "action": "item.pick",
+            "objectId": "furn:PlantLivingNE",
+            "status": "completed",
+            "objectRevision": 2,
+            "layoutVersion": 1,
+            "state": "held",
+            "claimId": "claim-2"
+          },
+          "ghost": null,
+          "interactionsEnabled": true,
+          "button": "放下",
+          "buttonDisabled": false,
+          "requestSerial": 5
+        },
+        "safePoint": {
+          "x": 10.5,
+          "z": -6,
+          "yaw": 0,
+          "roomId": "foyer",
+          "cellId": "foyer"
+        },
+        "interaction": {
+          "interactionsEnabled": true,
+          "button": "放下",
+          "buttonDisabled": false,
+          "selectedObject": null,
+          "ghost": null,
+          "visual": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": -2,
+                "z": -3.98,
+                "y": 0.6,
+                "visible": true
+              }
+            ],
+            "heldId": "furn:PlantLivingNE",
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": true,
+                "x": -2,
+                "z": -3.98,
+                "y": 0.6
+              }
+            ]
+          }
+        }
+      },
+      "selectedByTap": true,
+      "buttonBefore": "拿起",
+      "receipt": {
+        "requestId": "req-5",
+        "commandId": "w5-command-req-5",
+        "action": "item.pick",
+        "objectId": "furn:PlantLivingNE",
+        "status": "completed",
+        "objectRevision": 2,
+        "layoutVersion": 1,
+        "state": "held",
+        "claimId": "claim-2"
+      },
+      "reframedAfterPick": true
+    },
+    {
+      "step": "5-invalid-place",
+      "state": {
+        "protocol": "1.9",
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "ldk",
+            "corridor",
+            "gallery",
+            "tea"
+          ],
+          "mode": "glb",
+          "currentCell": "ldk",
+          "doorsOpen": [
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 75
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -45
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -60
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": 2,
+            "z": -7
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": 207,
+          "cells": [
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            }
+          ],
+          "objects": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": 2,
+                "z": -6.48,
+                "y": 0.6,
+                "visible": true
+              }
+            ],
+            "heldId": "furn:PlantLivingNE",
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": {
+              "x": 3.2,
+              "z": -7.3,
+              "valid": false,
+              "visible": true
+            },
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": true,
+                "x": 2,
+                "z": -6.48,
+                "y": 0.6
+              }
+            ]
+          }
+        },
+        "camera": {
+          "mode": "free",
+          "spaceId": null,
+          "target": [
+            1.9999999999999998,
+            1.1199999999999999,
+            -7
+          ],
+          "position": [
+            0.7333333333333318,
+            2.468792556532999,
+            -7.76
+          ],
+          "follow": true,
+          "followView": {
+            "az": -2.11121582706548,
+            "elev": 0.3800000000000004,
+            "radius": 5.400000000000006
+          }
+        },
+        "player": {
+          "street": {
+            "x": 0,
+            "z": 9,
+            "moving": false
+          },
+          "interior": {
+            "x": 2,
+            "z": -7,
+            "moving": false,
+            "cell": "ldk"
+          },
+          "lastSeq": {
+            "street": -1,
+            "indoor": 23
+          },
+          "pendingInputs": 0,
+          "stick": {
+            "x": 0,
+            "y": 0,
+            "active": false,
+            "magnitude": 0
+          }
+        },
+        "hint": "这里放不下",
+        "selected": null,
+        "objects": [
+          {
+            "objectId": "light:ldk:ceiling",
+            "kind": "light",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "on",
+            "x": -2,
+            "z": -4.5,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": -7428.2,
+              "y": -73,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:LivingArmchair",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 3,
+            "state": "available",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": 0.9,
+            "z": -5.7,
+            "yaw": 0.25,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": 1081.3,
+              "y": 877.1,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:DineChairS0",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "occupied",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": -5.3,
+            "z": -3.42,
+            "yaw": 0,
+            "mine": false,
+            "occupied": true,
+            "heldBySelf": false,
+            "screen": {
+              "x": -7723.4,
+              "y": -3369,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:PlantLivingNE",
+            "kind": "item",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "held",
+            "heldBySelf": true,
+            "x": 2,
+            "z": -7.2,
+            "yaw": 0,
+            "mine": true,
+            "occupied": false,
+            "screen": {
+              "x": 187.2,
+              "y": 753.7,
+              "inView": true
+            }
+          }
+        ],
+        "actions": {
+          "pending": null,
+          "phase": "recover",
+          "pose": "carry",
+          "seatedObjectId": null,
+          "heldObjectId": "furn:PlantLivingNE",
+          "landing": {
+            "roomId": "ldk",
+            "x": 0.9,
+            "z": -4.7,
+            "yaw": 0
+          },
+          "lastReceipt": {
+            "requestId": "req-6",
+            "commandId": "w5-command-req-6",
+            "action": "item.place",
+            "objectId": "furn:PlantLivingNE",
+            "status": "rejected",
+            "objectRevision": 2,
+            "layoutVersion": 1,
+            "reason": "out_of_room",
+            "state": "held"
+          },
+          "ghost": {
+            "x": 3.2,
+            "z": -7.3,
+            "yaw": 0,
+            "valid": false,
+            "reason": "out_of_room",
+            "halfX": 0.294,
+            "halfZ": 0.317,
+            "expiresAt": 130358.69999998808,
+            "reject": true
+          },
+          "interactionsEnabled": true,
+          "button": "放下",
+          "buttonDisabled": false,
+          "requestSerial": 6
+        },
+        "safePoint": {
+          "x": 10.5,
+          "z": -6,
+          "yaw": 0,
+          "roomId": "foyer",
+          "cellId": "foyer"
+        },
+        "interaction": {
+          "interactionsEnabled": true,
+          "button": "放下",
+          "buttonDisabled": false,
+          "selectedObject": null,
+          "ghost": {
+            "x": 3.2,
+            "z": -7.3,
+            "yaw": 0,
+            "valid": false,
+            "reason": "out_of_room",
+            "halfX": 0.294,
+            "halfZ": 0.317,
+            "expiresAt": 130358.69999998808,
+            "reject": true
+          },
+          "visual": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": 2,
+                "z": -6.48,
+                "y": 0.6,
+                "visible": true
+              }
+            ],
+            "heldId": "furn:PlantLivingNE",
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": {
+              "x": 3.2,
+              "z": -7.3,
+              "valid": false,
+              "visible": true
+            },
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": true,
+                "x": 2,
+                "z": -6.48,
+                "y": 0.6
+              }
+            ]
+          }
+        }
+      },
+      "candidateInjected": true,
+      "buttonBefore": "放下",
+      "point": {
+        "x": 3.2,
+        "z": -7.3
+      },
+      "receipt": {
+        "requestId": "req-6",
+        "commandId": "w5-command-req-6",
+        "action": "item.place",
+        "objectId": "furn:PlantLivingNE",
+        "status": "rejected",
+        "objectRevision": 2,
+        "layoutVersion": 1,
+        "reason": "out_of_room",
+        "state": "held"
+      },
+      "note": "候选由诊断接口写入 ghost；宿主拒绝 out_of_room，随后 ghost 自动取消，物件仍在原权威位置"
+    },
+    {
+      "step": "5b-invalid-cancelled",
+      "state": {
+        "protocol": "1.9",
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "ldk",
+            "corridor",
+            "gallery",
+            "tea"
+          ],
+          "mode": "glb",
+          "currentCell": "ldk",
+          "doorsOpen": [
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 75
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -45
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -60
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": 2,
+            "z": -7
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": 207,
+          "cells": [
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            }
+          ],
+          "objects": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": 2,
+                "z": -6.48,
+                "y": 0.6,
+                "visible": true
+              }
+            ],
+            "heldId": "furn:PlantLivingNE",
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": true,
+                "x": 2,
+                "z": -6.48,
+                "y": 0.6
+              }
+            ]
+          }
+        },
+        "camera": {
+          "mode": "free",
+          "spaceId": null,
+          "target": [
+            1.9999999999999998,
+            1.1199999999999999,
+            -7
+          ],
+          "position": [
+            0.7333333333333318,
+            2.468792556532999,
+            -7.76
+          ],
+          "follow": true,
+          "followView": {
+            "az": -2.11121582706548,
+            "elev": 0.3800000000000004,
+            "radius": 5.400000000000006
+          }
+        },
+        "player": {
+          "street": {
+            "x": 0,
+            "z": 9,
+            "moving": false
+          },
+          "interior": {
+            "x": 2,
+            "z": -7,
+            "moving": false,
+            "cell": "ldk"
+          },
+          "lastSeq": {
+            "street": -1,
+            "indoor": 23
+          },
+          "pendingInputs": 0,
+          "stick": {
+            "x": 0,
+            "y": 0,
+            "active": false,
+            "magnitude": 0
+          }
+        },
+        "hint": "点地面选择落点",
+        "selected": null,
+        "objects": [
+          {
+            "objectId": "light:ldk:ceiling",
+            "kind": "light",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "on",
+            "x": -2,
+            "z": -4.5,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": -7428.2,
+              "y": -73,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:LivingArmchair",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 3,
+            "state": "available",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": 0.9,
+            "z": -5.7,
+            "yaw": 0.25,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": 1081.3,
+              "y": 877.1,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:DineChairS0",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "occupied",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": -5.3,
+            "z": -3.42,
+            "yaw": 0,
+            "mine": false,
+            "occupied": true,
+            "heldBySelf": false,
+            "screen": {
+              "x": -7723.4,
+              "y": -3369,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:PlantLivingNE",
+            "kind": "item",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "held",
+            "heldBySelf": true,
+            "x": 2,
+            "z": -7.2,
+            "yaw": 0,
+            "mine": true,
+            "occupied": false,
+            "screen": {
+              "x": 187.2,
+              "y": 753.7,
+              "inView": true
+            }
+          }
+        ],
+        "actions": {
+          "pending": null,
+          "phase": "stable",
+          "pose": "carry",
+          "seatedObjectId": null,
+          "heldObjectId": "furn:PlantLivingNE",
+          "landing": {
+            "roomId": "ldk",
+            "x": 0.9,
+            "z": -4.7,
+            "yaw": 0
+          },
+          "lastReceipt": {
+            "requestId": "req-6",
+            "commandId": "w5-command-req-6",
+            "action": "item.place",
+            "objectId": "furn:PlantLivingNE",
+            "status": "rejected",
+            "objectRevision": 2,
+            "layoutVersion": 1,
+            "reason": "out_of_room",
+            "state": "held"
+          },
+          "ghost": null,
+          "interactionsEnabled": true,
+          "button": "放下",
+          "buttonDisabled": false,
+          "requestSerial": 6
+        },
+        "safePoint": {
+          "x": 10.5,
+          "z": -6,
+          "yaw": 0,
+          "roomId": "foyer",
+          "cellId": "foyer"
+        },
+        "interaction": {
+          "interactionsEnabled": true,
+          "button": "放下",
+          "buttonDisabled": false,
+          "selectedObject": null,
+          "ghost": null,
+          "visual": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": 2,
+                "z": -6.48,
+                "y": 0.6,
+                "visible": true
+              }
+            ],
+            "heldId": "furn:PlantLivingNE",
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": true,
+                "x": 2,
+                "z": -6.48,
+                "y": 0.6
+              }
+            ]
+          }
+        }
+      },
+      "candidateInjected": true,
+      "receipt": {
+        "requestId": "req-6",
+        "commandId": "w5-command-req-6",
+        "action": "item.place",
+        "objectId": "furn:PlantLivingNE",
+        "status": "rejected",
+        "objectRevision": 2,
+        "layoutVersion": 1,
+        "reason": "out_of_room",
+        "state": "held"
+      },
+      "note": "ghost 已取消；持物态保留，物件仍未移动"
+    },
+    {
+      "step": "6-valid-place",
+      "state": {
+        "protocol": "1.9",
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "ldk",
+            "corridor",
+            "gallery",
+            "tea"
+          ],
+          "mode": "glb",
+          "currentCell": "ldk",
+          "doorsOpen": [
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 75
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -45
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -60
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": -3.2,
+            "z": -4.2
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": 207,
+          "cells": [
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            }
+          ],
+          "objects": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": -3.2,
+                "z": -4.2,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": true,
+                "x": -3.2,
+                "z": -4.2,
+                "y": 0
+              }
+            ]
+          }
+        },
+        "camera": {
+          "mode": "free",
+          "spaceId": null,
+          "target": [
+            -3.2,
+            1.12,
+            -4.2
+          ],
+          "position": [
+            -6.463264230395078,
+            2.6399999999999997,
+            -6.157958538237043
+          ],
+          "follow": true,
+          "followView": {
+            "az": -2.11121582706548,
+            "elev": 0.3800000000000004,
+            "radius": 5.400000000000007
+          }
+        },
+        "player": {
+          "street": {
+            "x": 0,
+            "z": 9,
+            "moving": false
+          },
+          "interior": {
+            "x": -3.2,
+            "z": -4.2,
+            "moving": false,
+            "cell": "ldk"
+          },
+          "lastSeq": {
+            "street": -1,
+            "indoor": 26
+          },
+          "pendingInputs": 0,
+          "stick": {
+            "x": 0,
+            "y": 0,
+            "active": false,
+            "magnitude": 0
+          }
+        },
+        "hint": "已放下",
+        "selected": null,
+        "objects": [
+          {
+            "objectId": "light:ldk:ceiling",
+            "kind": "light",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "on",
+            "x": -2,
+            "z": -4.5,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": 61.9,
+              "y": 200.3,
+              "inView": true
+            }
+          },
+          {
+            "objectId": "furn:LivingArmchair",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 3,
+            "state": "available",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": 0.9,
+            "z": -5.7,
+            "yaw": 0.25,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": -245.8,
+              "y": 519.7,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:DineChairS0",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "occupied",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": -5.3,
+            "z": -3.42,
+            "yaw": 0,
+            "mine": false,
+            "occupied": true,
+            "heldBySelf": false,
+            "screen": {
+              "x": 875.1,
+              "y": 958,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:PlantLivingNE",
+            "kind": "item",
+            "roomId": "ldk",
+            "revision": 3,
+            "state": "placed",
+            "heldBySelf": false,
+            "x": -3.2,
+            "z": -4.2,
+            "yaw": 0,
+            "mine": false,
+            "occupied": false,
+            "screen": {
+              "x": 270,
+              "y": 677,
+              "inView": true
+            }
+          }
+        ],
+        "actions": {
+          "pending": null,
+          "phase": "stable",
+          "pose": "idle",
+          "seatedObjectId": null,
+          "heldObjectId": null,
+          "landing": {
+            "roomId": "ldk",
+            "x": -3.2,
+            "z": -4.2,
+            "yaw": 0
+          },
+          "lastReceipt": {
+            "requestId": "req-7",
+            "commandId": "w5-command-req-7",
+            "action": "item.place",
+            "objectId": "furn:PlantLivingNE",
+            "status": "completed",
+            "objectRevision": 3,
+            "layoutVersion": 1,
+            "state": "placed",
+            "landing": {
+              "roomId": "ldk",
+              "x": -3.2,
+              "z": -4.2,
+              "yaw": 0
+            }
+          },
+          "ghost": null,
+          "interactionsEnabled": true,
+          "button": "互动",
+          "buttonDisabled": false,
+          "requestSerial": 7
+        },
+        "safePoint": {
+          "x": 10.5,
+          "z": -6,
+          "yaw": 0,
+          "roomId": "foyer",
+          "cellId": "foyer"
+        },
+        "interaction": {
+          "interactionsEnabled": true,
+          "button": "互动",
+          "buttonDisabled": false,
+          "selectedObject": null,
+          "ghost": null,
+          "visual": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": -3.2,
+                "z": -4.2,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": true,
+                "x": -3.2,
+                "z": -4.2,
+                "y": 0
+              }
+            ]
+          }
+        }
+      },
+      "candidateInjected": true,
+      "buttonBefore": "放下",
+      "point": {
+        "x": -3.2,
+        "z": -4.2
+      },
+      "receipt": {
+        "requestId": "req-7",
+        "commandId": "w5-command-req-7",
+        "action": "item.place",
+        "objectId": "furn:PlantLivingNE",
+        "status": "completed",
+        "objectRevision": 3,
+        "layoutVersion": 1,
+        "state": "placed",
+        "landing": {
+          "roomId": "ldk",
+          "x": -3.2,
+          "z": -4.2,
+          "yaw": 0
+        }
+      }
+    },
+    {
+      "step": "7-reload-restored",
+      "state": {
+        "protocol": "1.9",
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "ldk",
+            "corridor",
+            "gallery",
+            "tea"
+          ],
+          "mode": "glb",
+          "currentCell": "ldk",
+          "doorsOpen": [
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 75
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -45
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -60
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": 0.5,
+            "z": 0.19999999999999996
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": 207,
+          "cells": [
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            }
+          ],
+          "objects": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": -3.2,
+                "z": -4.2,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": true,
+                "x": -3.2,
+                "z": -4.2,
+                "y": 0
+              }
+            ]
+          }
+        },
+        "camera": {
+          "mode": "free",
+          "spaceId": null,
+          "target": [
+            0.5,
+            1.12,
+            0.19999999999999996
+          ],
+          "position": [
+            -2.76326423039508,
+            2.6399999999999997,
+            -1.7579585382370468
+          ],
+          "follow": true,
+          "followView": {
+            "az": -2.1112158270654806,
+            "elev": 0.38,
+            "radius": 5.400000000000001
+          }
+        },
+        "player": {
+          "street": {
+            "x": 0,
+            "z": 9,
+            "moving": false
+          },
+          "interior": {
+            "x": 0.5,
+            "z": 0.19999999999999996,
+            "moving": false,
+            "cell": "ldk"
+          },
+          "lastSeq": {
+            "street": -1,
+            "indoor": -1
+          },
+          "pendingInputs": 0,
+          "stick": {
+            "x": 0,
+            "y": 0,
+            "active": false,
+            "magnitude": 0
+          }
+        },
+        "hint": "开门 · 客厅—走廊门",
+        "selected": null,
+        "objects": [
+          {
+            "objectId": "light:ldk:ceiling",
+            "kind": "light",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "on",
+            "x": -2,
+            "z": -4.5,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": 4463.1,
+              "y": 86.2,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:LivingArmchair",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 3,
+            "state": "available",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": 0.9,
+            "z": -5.7,
+            "yaw": 0.25,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": -2781.9,
+              "y": 1462.4,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:DineChairS0",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "occupied",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": -5.3,
+            "z": -3.42,
+            "yaw": 0,
+            "mine": false,
+            "occupied": true,
+            "heldBySelf": false,
+            "screen": {
+              "x": 331,
+              "y": -951.3,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:PlantLivingNE",
+            "kind": "item",
+            "roomId": "ldk",
+            "revision": 3,
+            "state": "placed",
+            "heldBySelf": false,
+            "x": -3.2,
+            "z": -4.2,
+            "yaw": 0,
+            "mine": false,
+            "occupied": false,
+            "screen": {
+              "x": 2622.5,
+              "y": -2331.6,
+              "inView": false
+            }
+          }
+        ],
+        "actions": {
+          "pending": null,
+          "phase": "stable",
+          "pose": "idle",
+          "seatedObjectId": null,
+          "heldObjectId": null,
+          "landing": null,
+          "lastReceipt": null,
+          "ghost": null,
+          "interactionsEnabled": true,
+          "button": "互动",
+          "buttonDisabled": false,
+          "requestSerial": 0
+        },
+        "safePoint": {
+          "x": 10.5,
+          "z": -6,
+          "yaw": 0,
+          "roomId": "foyer",
+          "cellId": "foyer"
+        },
+        "interaction": {
+          "interactionsEnabled": true,
+          "button": "互动",
+          "buttonDisabled": false,
+          "selectedObject": null,
+          "ghost": null,
+          "visual": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": true,
+              "intensity": 6,
+              "emissive": 2.4,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": -3.2,
+                "z": -4.2,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 1,
+                "proxy": true,
+                "x": -3.2,
+                "z": -4.2,
+                "y": 0
+              }
+            ]
+          }
+        }
+      },
+      "note": "重载后由会话内合成宿主快照恢复灯/花盆位置/安全点；无旧动作"
+    },
+    {
+      "step": "8-restart-recovered",
+      "state": {
+        "protocol": "1.9",
+        "scene": "home",
+        "interior": {
+          "manifest": true,
+          "cells": [
+            "ldk",
+            "corridor",
+            "gallery",
+            "tea"
+          ],
+          "mode": "glb",
+          "currentCell": "ldk",
+          "doorsOpen": [
+            "case_gallery_ldk",
+            "case_tea_ldk",
+            "case_foyer_gallery",
+            "case_tea_foyer"
+          ],
+          "doors": [
+            {
+              "id": "entry",
+              "connects": [
+                "foyer",
+                "outside"
+              ],
+              "hinge": {
+                "x": 12.5,
+                "z": -6.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 1,
+              "openDeg": 75
+            },
+            {
+              "id": "ldk_corridor",
+              "connects": [
+                "ldk",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.04999999999999999,
+                "z": 1
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": 75
+            },
+            {
+              "id": "bed2",
+              "connects": [
+                "bed2",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -10.45,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -40
+            },
+            {
+              "id": "study",
+              "connects": [
+                "study",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -5.7,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -60
+            },
+            {
+              "id": "guestbath",
+              "connects": [
+                "guestbath",
+                "corridor"
+              ],
+              "hinge": {
+                "x": -1.9,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -45
+            },
+            {
+              "id": "laundry",
+              "connects": [
+                "laundry",
+                "corridor"
+              ],
+              "hinge": {
+                "x": 0.85,
+                "z": 2.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.8,
+              "openDeg": -60
+            },
+            {
+              "id": "master",
+              "connects": [
+                "master",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 5.3,
+                "z": 1.5
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 0.9,
+              "openDeg": -70
+            },
+            {
+              "id": "masterbath",
+              "connects": [
+                "master",
+                "masterbath"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 6.65
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 30
+            },
+            {
+              "id": "closet",
+              "connects": [
+                "master",
+                "closet"
+              ],
+              "hinge": {
+                "x": 9,
+                "z": 3.4
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 0.8,
+              "openDeg": 55
+            },
+            {
+              "id": "case_gallery_ldk",
+              "connects": [
+                "gallery",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": 0
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_ldk",
+              "connects": [
+                "tea",
+                "ldk"
+              ],
+              "hinge": {
+                "x": 2.5,
+                "z": -4.5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 3,
+              "openDeg": null
+            },
+            {
+              "id": "case_foyer_gallery",
+              "connects": [
+                "foyer",
+                "gallery"
+              ],
+              "hinge": {
+                "x": 9.5,
+                "z": -4
+              },
+              "dir": {
+                "x": 1,
+                "z": 0
+              },
+              "width": 2,
+              "openDeg": null
+            },
+            {
+              "id": "case_tea_foyer",
+              "connects": [
+                "tea",
+                "foyer"
+              ],
+              "hinge": {
+                "x": 8.5,
+                "z": -5
+              },
+              "dir": {
+                "x": 0,
+                "z": -1
+              },
+              "width": 2,
+              "openDeg": null
+            }
+          ],
+          "player": {
+            "x": 0.5,
+            "z": 0.19999999999999996
+          }
+        },
+        "graph": {
+          "mode": "glb",
+          "shell": 207,
+          "cells": [
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            },
+            {
+              "empty": false
+            }
+          ],
+          "objects": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": false,
+              "intensity": 0,
+              "emissive": 0.04,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": 2,
+                "z": -7.2,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 2,
+                "z": -7.2,
+                "y": 0
+              }
+            ]
+          }
+        },
+        "camera": {
+          "mode": "free",
+          "spaceId": null,
+          "target": [
+            0.5,
+            1.12,
+            0.19999999999999996
+          ],
+          "position": [
+            -2.76326423039508,
+            2.6399999999999997,
+            -1.7579585382370468
+          ],
+          "follow": true,
+          "followView": {
+            "az": -2.1112158270654806,
+            "elev": 0.38,
+            "radius": 5.400000000000001
+          }
+        },
+        "player": {
+          "street": {
+            "x": 0,
+            "z": 9,
+            "moving": false
+          },
+          "interior": {
+            "x": 0.5,
+            "z": 0.19999999999999996,
+            "moving": false,
+            "cell": "ldk"
+          },
+          "lastSeq": {
+            "street": -1,
+            "indoor": -1
+          },
+          "pendingInputs": 0,
+          "stick": {
+            "x": 0,
+            "y": 0,
+            "active": false,
+            "magnitude": 0
+          }
+        },
+        "hint": "开门 · 客厅—走廊门",
+        "selected": null,
+        "objects": [
+          {
+            "objectId": "light:ldk:ceiling",
+            "kind": "light",
+            "roomId": "ldk",
+            "revision": 1,
+            "state": "off",
+            "x": -2,
+            "z": -4.5,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": 4463.1,
+              "y": 86.2,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:LivingArmchair",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 1,
+            "state": "available",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": 0.9,
+            "z": -5.7,
+            "yaw": 0.25,
+            "mine": false,
+            "occupied": false,
+            "heldBySelf": false,
+            "screen": {
+              "x": -2781.9,
+              "y": 1462.4,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:DineChairS0",
+            "kind": "seat",
+            "roomId": "ldk",
+            "revision": 2,
+            "state": "occupied",
+            "occupiedBySelf": false,
+            "slotId": "0",
+            "x": -5.3,
+            "z": -3.42,
+            "yaw": 0,
+            "mine": false,
+            "occupied": true,
+            "heldBySelf": false,
+            "screen": {
+              "x": 331,
+              "y": -951.3,
+              "inView": false
+            }
+          },
+          {
+            "objectId": "furn:PlantLivingNE",
+            "kind": "item",
+            "roomId": "ldk",
+            "revision": 1,
+            "state": "placed",
+            "heldBySelf": false,
+            "x": 2,
+            "z": -7.2,
+            "yaw": 0,
+            "mine": false,
+            "occupied": false,
+            "screen": {
+              "x": -3660.7,
+              "y": 1289.3,
+              "inView": false
+            }
+          }
+        ],
+        "actions": {
+          "pending": null,
+          "phase": "stable",
+          "pose": "idle",
+          "seatedObjectId": null,
+          "heldObjectId": null,
+          "landing": null,
+          "lastReceipt": null,
+          "ghost": null,
+          "interactionsEnabled": true,
+          "button": "互动",
+          "buttonDisabled": false,
+          "requestSerial": 0
+        },
+        "safePoint": {
+          "x": 10.5,
+          "z": -6,
+          "yaw": 0,
+          "roomId": "foyer",
+          "cellId": "foyer"
+        },
+        "interaction": {
+          "interactionsEnabled": true,
+          "button": "互动",
+          "buttonDisabled": false,
+          "selectedObject": null,
+          "ghost": null,
+          "visual": {
+            "light": {
+              "objectId": "light:ldk:ceiling",
+              "x": -2,
+              "z": -4.5,
+              "on": false,
+              "intensity": 0,
+              "emissive": 0.04,
+              "color": 16766346
+            },
+            "proxies": [
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0,
+                "visible": true
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "x": 2,
+                "z": -7.2,
+                "y": 0,
+                "visible": true
+              }
+            ],
+            "heldId": null,
+            "selectedId": null,
+            "selectionVisible": false,
+            "ghost": null,
+            "objects": [
+              {
+                "objectId": "light:ldk:ceiling",
+                "kind": "light",
+                "realNodes": 0,
+                "proxy": true,
+                "x": -2,
+                "z": -4.5,
+                "y": 0
+              },
+              {
+                "objectId": "furn:LivingArmchair",
+                "kind": "seat",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 0.9,
+                "z": -5.7,
+                "y": 0
+              },
+              {
+                "objectId": "furn:DineChairS0",
+                "kind": "seat",
+                "realNodes": 1,
+                "proxy": false,
+                "x": -5.3,
+                "z": -3.42,
+                "y": 0
+              },
+              {
+                "objectId": "furn:PlantLivingNE",
+                "kind": "item",
+                "realNodes": 0,
+                "proxy": true,
+                "x": 2,
+                "z": -7.2,
+                "y": 0
+              }
+            ]
+          }
+        }
+      },
+      "note": "断线暂停后宿主重启 generation+1；清空旧座位/持物/动作并回到安全点"
+    }
+  ],
+  "consoleErrors": [],
+  "exceptions": [],
+  "baselineUnsupported": false,
+  "protocol": "1.9",
+  "summary": {
+    "entered": true,
+    "lightOn": true,
+    "seated": true,
+    "stood": true,
+    "contentionReason": true,
+    "contentionKeepsStanding": true,
+    "contentionText": true,
+    "picked": true,
+    "pickText": true,
+    "invalidReason": true,
+    "invalidGhostRed": true,
+    "invalidKeepsAuthority": true,
+    "invalidText": true,
+    "invalidGhostCancelled": true,
+    "validPlaced": true,
+    "validText": true,
+    "reloadRestoresObjects": true,
+    "reloadRestoresSafePoint": true,
+    "reloadClearsActions": true,
+    "restartResetsObjects": true,
+    "restartClearsActions": true,
+    "restartKeepsSafePoint": true,
+    "noConsoleErrors": true,
+    "noExceptions": true,
+    "actionsOk": true
+  },
+  "ok": true
+}

@@ -13,14 +13,11 @@ import java.io.ByteArrayOutputStream
  */
 internal class VoiceRecorder {
     companion object {
-        const val SAMPLE_RATE = 16000
-        const val MAX_DURATION_MS = 60000L
+        const val SAMPLE_RATE = VoiceWaveEncoder.SAMPLE_RATE
+        const val MAX_DURATION_MS = VoiceWaveEncoder.MAX_DURATION_MS
         private const val CHANNEL = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
         private const val READ_BUFFER_MS = 100
-        private const val WAV_HEADER_BYTES = 44
-        // 16 kHz * 60 s = 960 000 samples, kept as Int for array indexing.
-        private const val MAX_SAMPLES = SAMPLE_RATE * 60
     }
 
     private val lock = Any()
@@ -104,16 +101,14 @@ internal class VoiceRecorder {
         val data: ByteArray
         synchronized(lock) {
             worker = null
-            var samples = pcm.size() / 2
-            if (samples > MAX_SAMPLES) samples = MAX_SAMPLES
-            data = pcm.toByteArray().copyOf(samples * 2)
+            data = VoiceWaveEncoder.capToMaxDurationBytes(pcm.toByteArray())
             pcm.reset()
         }
         if (data.isEmpty()) return null
-        val durationMs = (data.size / 2) * 1000 / SAMPLE_RATE
+        val durationMs = VoiceWaveEncoder.durationMs(data).toInt()
         if (durationMs < 1) return null
         return mapOf(
-            "bytes" to wave(data),
+            "bytes" to VoiceWaveEncoder.encode(data),
             "durationMs" to durationMs,
             "sampleRate" to SAMPLE_RATE
         )
@@ -138,40 +133,4 @@ internal class VoiceRecorder {
         synchronized(lock) { pcm.reset() }
     }
 
-    private fun wave(pcm: ByteArray): ByteArray {
-        val out = ByteArray(WAV_HEADER_BYTES + pcm.size)
-        writeAscii(out, 0, "RIFF")
-        writeInt(out, 4, 36 + pcm.size)
-        writeAscii(out, 8, "WAVE")
-        writeAscii(out, 12, "fmt ")
-        writeInt(out, 16, 16)
-        writeShort(out, 20, 1) // PCM
-        writeShort(out, 22, 1) // mono
-        writeInt(out, 24, SAMPLE_RATE)
-        writeInt(out, 28, SAMPLE_RATE * 2) // byte rate
-        writeShort(out, 32, 2) // block align
-        writeShort(out, 34, 16) // bits per sample
-        writeAscii(out, 36, "data")
-        writeInt(out, 40, pcm.size)
-        pcm.copyInto(out, WAV_HEADER_BYTES)
-        return out
-    }
-
-    private fun writeAscii(out: ByteArray, offset: Int, value: String) {
-        for (index in value.indices) {
-            out[offset + index] = value[index].code.toByte()
-        }
-    }
-
-    private fun writeInt(out: ByteArray, offset: Int, value: Int) {
-        out[offset] = (value and 0xff).toByte()
-        out[offset + 1] = ((value ushr 8) and 0xff).toByte()
-        out[offset + 2] = ((value ushr 16) and 0xff).toByte()
-        out[offset + 3] = ((value ushr 24) and 0xff).toByte()
-    }
-
-    private fun writeShort(out: ByteArray, offset: Int, value: Int) {
-        out[offset] = (value and 0xff).toByte()
-        out[offset + 1] = ((value ushr 8) and 0xff).toByte()
-    }
 }
