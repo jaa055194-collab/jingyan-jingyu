@@ -10,6 +10,7 @@
 /// caller cannot accidentally advance a watermark outside the deletion.
 library;
 
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:jingyu_core/jingyu_core.dart';
@@ -294,7 +295,11 @@ Future<DeleteWatermarkReplayReport> replayDeleteWatermarks({
         );
       }
     }
-    Future<void> deleteFrom(String table, String where, List<Object?> args) async {
+    Future<void> deleteFrom(
+      String table,
+      String where,
+      List<Object?> args,
+    ) async {
       if (!existing.contains(table)) return;
       final before = await tx.query('SELECT COUNT(*) AS c FROM $table');
       final countBefore = (before.single['c']! as int);
@@ -328,6 +333,8 @@ Future<DeleteWatermarkReplayReport> replayDeleteWatermarks({
         for (final (table, column) in _memoryDerived) {
           await deleteFrom(table, '$column = ?', [id]);
         }
+        // PR-3A：长期记忆实体、来源、整理版本与检索日志同样先套墓碑。
+        await _purgeOrganismMemoryInTx(tx, existing, id, deleteFrom);
       }
     }
   });
@@ -336,6 +343,87 @@ Future<DeleteWatermarkReplayReport> replayDeleteWatermarks({
     tombstones: tombstoneRows.length,
     removedRows: removed,
   );
+}
+
+/// PR-3A：旧备份恢复时，按记忆 id 墓碑或来源墓碑清理长期记忆实体、来源、
+/// 检索日志与整理版本；旧备份里的派生内容不得因恢复而复活。
+Future<void> _purgeOrganismMemoryInTx(
+  Tx tx,
+  Set<String> existing,
+  String tombstoneId,
+  Future<void> Function(String table, String where, List<Object?> args)
+  deleteFrom,
+) async {
+  if (!existing.contains('organism_memories')) return;
+  final memoryIds = <String>{};
+  final sourceKeys = <String>{};
+  if (tombstoneId.startsWith('source:')) {
+    final rest = tombstoneId.substring('source:'.length);
+    final separator = rest.indexOf(':');
+    if (separator > 0) {
+      final domain = rest.substring(0, separator);
+      final stableId = rest.substring(separator + 1);
+      sourceKeys.add('$domain:$stableId');
+      final rows = await tx.query(
+        'SELECT DISTINCT memory_id FROM organism_memory_sources '
+        'WHERE source_domain=? AND stable_source_id=?',
+        [domain, stableId],
+      );
+      for (final row in rows) {
+        final id = row['memory_id'];
+        if (id is String) memoryIds.add(id);
+      }
+    }
+  } else {
+    memoryIds.add(tombstoneId);
+  }
+  for (final memoryId in memoryIds) {
+    // 先删来源（外键引用记忆），再删记忆本身；检索日志与整理版本最后清理。
+    await deleteFrom('organism_memory_sources', 'memory_id = ?', [memoryId]);
+    await deleteFrom('organism_memories', 'id = ?', [memoryId]);
+  }
+  if (existing.contains('organism_memory_retrieval_log')) {
+    final rows = await tx.query(
+      'SELECT id, injected_ids FROM organism_memory_retrieval_log',
+    );
+    for (final row in rows) {
+      final raw = row['injected_ids'] as String? ?? '[]';
+      Object? decoded;
+      try {
+        decoded = jsonDecode(raw);
+      } on FormatException {
+        decoded = null;
+      }
+      final ids = decoded is List
+          ? decoded.whereType<String>().toSet()
+          : const <String>{};
+      if (ids.any(memoryIds.contains)) {
+        await tx.execute(
+          'DELETE FROM organism_memory_retrieval_log WHERE id=?',
+          [row['id']],
+        );
+      }
+    }
+  }
+  if (existing.contains('organism_memory_consolidations')) {
+    final rows = await tx.query(
+      'SELECT id, claims_json, sources_json FROM organism_memory_consolidations',
+    );
+    for (final row in rows) {
+      final claims = row['claims_json'] as String? ?? '';
+      final sources = row['sources_json'] as String? ?? '';
+      final hitMemory = memoryIds.any(
+        (id) => claims.contains('"$id"') || sources.contains('"$id"'),
+      );
+      final hitSource = sourceKeys.any(sources.contains);
+      if (hitMemory || hitSource) {
+        await tx.execute(
+          'DELETE FROM organism_memory_consolidations WHERE id=?',
+          [row['id']],
+        );
+      }
+    }
+  }
 }
 
 /// Read-only tombstone lookup for callers that already hold a [Tx].
