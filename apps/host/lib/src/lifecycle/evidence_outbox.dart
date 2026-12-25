@@ -28,6 +28,11 @@ abstract final class EvidenceKind {
   static const String refreshTokenRevoked = 'refresh_token_revoked';
   static const String deliveryReceipt = 'delivery_receipt';
 
+  /// R3/G7 PR2：执行权租约代次推进/撤销（claim 建行 / switch / release /
+  /// revoke）。payload 只含 owner/ai/generation/state，不含 holder_id 或任何
+  /// 凭据；恢复重放据此把旧快照的租约推进到最新代次或只读，旧端永远无法复活。
+  static const String agentExecutionLease = 'agent_execution_lease';
+
   /// `delivery_receipt` 的 payload `kind` 取值。
   static const String receiptProactive = 'proactive';
   static const String receiptAgentWriteback = 'agent_writeback';
@@ -43,6 +48,7 @@ abstract final class EvidenceKind {
     deviceRevoked,
     refreshTokenRevoked,
     deliveryReceipt,
+    agentExecutionLease,
   };
 }
 
@@ -154,6 +160,16 @@ EvidencePayloadProblem? validateEvidenceEvent(String kind, String payloadJson) {
     case EvidenceKind.refreshTokenRevoked:
       if (!str('device_id')) {
         return const EvidencePayloadProblem('refresh_token_fields');
+      }
+      return null;
+    case EvidenceKind.agentExecutionLease:
+      // R3/G7 PR2：代次推进事件。恢复重放按 (owner_id, ai_id) 把快照租约
+      // 推进到该代次；state 决定是否落入只读屏障。
+      if (!str('owner_id') ||
+          !str('ai_id') ||
+          !intValue('generation') ||
+          !str('state')) {
+        return const EvidencePayloadProblem('execution_lease_fields');
       }
       return null;
     case EvidenceKind.deliveryReceipt:

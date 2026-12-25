@@ -66,3 +66,7 @@
 3. 页面层限制：受管 DOM 隐藏依赖页面包装器暴露 `data-settings-id/data-settings-entry`；`location.assign/window.open/整页刷新` 到受管路由需 native `OfficialWebRules.kt`/可信扩展兜底；fork 由 gate 生成 plan，fence/commit 由 mapping store/coordinator 侧执行；workspace 未配置已批准根（当前拒绝所有工作区路径，fail closed）。
 4. 迁移导出/恢复以服务 API（`OfficialMigrationFlow`）接入，无独立导出/恢复 UI 与文件选择；真实私有 DSH 归档导出/导入、E1 宿主适配与 native 私有驱动执行未验证（缺端口/失败均如实 `needs_rebuild`/`skipped`/`rejected`）。
 5. 真实账号登出/撤权/删除全链路、AI 级 revoke（native 检查点 owner-wide over-purge）、删除/本地档案持久化/真实设备行为未在真机验证。
+
+## G7 PR2：执行权租约与原子交接（宿主 + 客户端）
+
+PR2 实现与验证记录见 [`execution-handover.md`](execution-handover.md)：迁移 1334（执行权租约 / operationKey 台账 / 交接事件）、`AgentExecutionLease`（claim/renew/freeze/reconcile/switch/release/revoke + 断言）、领取与写回 fence、控制路由、E2 证据镜像与恢复屏障、客户端 `official_execution_lease.dart` 与 `OfficialHandoverGate` 服务端代次复验。七组阻断验收、三条件与未验证边界在该文件中逐条列明。

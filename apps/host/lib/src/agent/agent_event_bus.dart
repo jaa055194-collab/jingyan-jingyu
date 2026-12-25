@@ -6,6 +6,8 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
 import 'agent_broker.dart';
+import 'agent_execution_lease.dart';
+import 'agent_execution_routes.dart';
 import 'agent_owner_files.dart';
 import 'agent_owner_file_routes.dart';
 import 'agent_policy_routes.dart';
@@ -33,6 +35,7 @@ final class AgentEventBus {
     AgentScheduleStore? schedules,
     Database? database,
     Clock clock = const SystemClock(),
+    AgentExecutionLease? executionLease,
   }) : _runs = runs,
        _policies = policies,
        _ownerFiles = ownerFiles,
@@ -40,7 +43,8 @@ final class AgentEventBus {
        _authenticate = authenticate,
        _schedules = schedules,
        _database = database,
-       _clock = clock;
+       _clock = clock,
+       _executionLease = executionLease;
 
   final AgentRunControl _runs;
   final AgentPolicyStore _policies;
@@ -56,6 +60,10 @@ final class AgentEventBus {
   /// per-ID local projection. Null keeps the list endpoint on query-zone only.
   final Database? _database;
   final Clock _clock;
+
+  /// Null when the host assembled no execution-lease surface; the R3/G7 PR2
+  /// execution-right routes are then not mounted at all.
+  final AgentExecutionLease? _executionLease;
   final Completer<void> _closed = Completer<void>();
   bool _closing = false;
 
@@ -85,6 +93,14 @@ final class AgentEventBus {
         clock: _clock,
         authenticate: _authenticate,
         database: _database,
+      );
+    }
+    final executionLease = _executionLease;
+    if (executionLease != null) {
+      mountAgentExecutionRoutes(
+        router,
+        lease: executionLease,
+        authenticate: _authenticate,
       );
     }
     router.get(agentRunsRoute, (request) async {

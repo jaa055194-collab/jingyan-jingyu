@@ -44,3 +44,33 @@
 3. 页面层限制：受管 DOM 隐藏依赖页面包装器暴露 `data-settings-id/data-settings-entry`；`location.assign/window.open/整页刷新` 到受管路由需 native `OfficialWebRules.kt`/可信扩展兜底；fork 由 gate 生成 plan，fence/commit 由 mapping store/coordinator 侧执行；workspace 未配置已批准根（当前拒绝所有工作区路径，fail closed）。
 4. 迁移导出/恢复以服务 API（`OfficialMigrationFlow`）与 lifecycle API 接入，无独立导出/恢复 UI 与文件选择；真实私有 DSH 归档导出/导入、E1 宿主适配与 native 私有驱动执行未验证（缺端口/失败均如实 `needs_rebuild`/`skipped`/`rejected`）。
 5. 真实账号登出/撤权/删除全链路、AI 级 revoke（native 检查点 owner-wide over-purge）、删除/本地档案持久化/真实设备行为未在真机验证。
+
+---
+
+# R3/G7 PR2 验证记录（2026-12-25，基线 `main@d3615c9a`）
+
+所有结果为本分支实际执行；真实设备/真实换机/私有 DSH/真实遥测与积压日志网络行为未验证。
+
+## 宿主（真实 SQLite 文件库 + 固定时钟 + 计数执行器替身）
+
+| 套件 | 覆盖 | 结果 |
+|---|---|---|
+| `test/agent_execution_lease_test.dart` | 未配置放行；claim/幂等/异主/陈旧代次；双连接同时抢占仅一胜；freeze→reconcile→switch 顺序强制与乱序拒绝；未决副作用操作阻断 switch；回执命中 reconcile→succeeded；release/revoke 推进代次且旧端失效；跨账号/跨 AI 隔离；事件顺序；evidence_outbox 代次镜像且不含 holder | 12 passed |
+| `test/agent_execution_operations_test.dart` | operationKey 幂等预登记；终态不可覆盖；迟到回执 evidence-only；阻塞链（外调→回执丢失→reconcile unknown→按原键查证不重执行→迟到回执不复活 claim→旧端续租拒）；租约到期不证明未执行（unknown 阻断 switch，计数执行器=1） | 5 passed |
+| `test/agent_execution_routes_test.dart` | 路由 401；租约读取 bodyless/aiId 校验/owner 取 principal；claim→异主 403→switch 先冻结 409→freeze→reconcile→switch→旧端 renew 403；late-receipt evidence-only/未知操作 404；revoke 只读 | 5 passed |
+| `test/agent_execution_fence_test.dart` | 租约已冻结 → 定时 occurrence 跳过（0 run 行、0 模型调用）；租约由异端持有 → 跳过；active 且 `builtin-dsh` 持有 → 正常领取 | 3 passed |
+| `test/agent_scheduled_claim_test.dart`（既有回归） | 未配置租约时既有 claim 规则不变 | 2 passed |
+| 客户端回归 `official_task_recovery_handover_test.dart` + `official_migration_restore_test.dart` | G5 交接门与迁移恢复既有行为不变 | 32 passed |
+| `test/official_execution_lease_test.dart`（客户端新增） | 快照 JSON 往返与非法快照拒绝；未配置放行；冻结/只读/异主拒绝；代次双向不一致拒绝（交接 vs 旧快照恢复）；交接门服务端代次/只读复验；检查点 `executionLeaseGeneration` 往返与导入保留 | 13 passed |
+
+- 分析：`dart analyze --fatal-infos` 宿主与客户端 `lib test`（结果见 PR 描述/CI）。
+- 说明：`defaultMigrationPlan()` 含 1334；迁移顺序与 1333 无冲突（开工前复核 main 最大 1333）。
+- 未新增 E2 恢复端到端夹具；恢复屏障由 `restore_replay`/`restore_verify` 的租约推进与核对代码 + 证据 payload 校验覆盖，计入下方未验证边界。
+
+## PR2 未验证边界
+
+1. 真机、真实换机、双设备在线时序、真实远程宿主实例未验证。
+2. 私有 DSH 真实执行端口与客户端 Kotlin `AgentLocalSlots` 未接本租约代次；客户端 fence 在 Dart 交接门与宿主路由/服务层。
+3. 真实外部服务按 `operationKey` 查询与真实计费回执未接（计数执行器替身）；真实遥测与积压日志网络行为沿用未验证。
+4. 完整 E2 备份→交接→恢复演练未在本 PR 重跑真实 `age` 夹具；独立证据镜像/重放/核对逻辑有代码与 payload 校验测试。
+5. 租约为选择加入：仅被 claim/handover 建立过的 `(owner, ai)` 受严格 fence；未建行主人保持 PR2 之前行为。

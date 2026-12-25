@@ -28,6 +28,7 @@ import 'src/composition/life_modules.dart';
 import 'src/composition/migration_plan.dart';
 import 'src/composition/models_modules.dart';
 import 'src/references/content_ref_backfill.dart';
+import 'src/agent/agent_execution_lease.dart';
 import 'src/brain/owner_direct_history.dart';
 import 'src/composition/owner_about_me_context_adapter.dart';
 import 'src/composition/owner_direct_turns_module.dart';
@@ -86,6 +87,7 @@ export 'src/agent/agent_broker.dart';
 export 'src/agent/agent_event_bus.dart';
 export 'src/agent/agent_mcp_allowlist.dart';
 export 'src/agent/agent_module.dart';
+export 'src/agent/agent_execution_lease.dart';
 export 'src/agent/agent_policy_store.dart';
 export 'src/config.dart';
 export 'src/creative/capsules/time_capsule_service.dart';
@@ -331,11 +333,16 @@ List<HostModule> defaultModules(
         );
   // R3/G4b bound-private-chat write-back: canonical messages, reply pairing,
   // versioned artifact delivery and idempotent receipts share one transaction.
+  // R3/G7 PR2: the shared execution-right lease fences result submission too.
+  final executionLease = AgentExecutionLease(
+    database: platform.storage.database,
+  );
   final ownerDirectTurns = OwnerDirectTurnsService(
     database: platform.storage.database,
     messages: conversation.messages,
     attachments: conversation.attachments,
     references: conversation.references,
+    executionLease: executionLease,
   );
   // R3/D2 separate send-to-conversation approval + G4b-compatible delivery:
   // owner-only decisions bound to target/version/digest/auth revision, then an
@@ -347,6 +354,7 @@ List<HostModule> defaultModules(
     messages: conversation.messages,
     references: conversation.references,
     publisher: eventPublisher,
+    executionLease: executionLease,
   );
   final brain = composeBrain((
     storage: platform.storage,

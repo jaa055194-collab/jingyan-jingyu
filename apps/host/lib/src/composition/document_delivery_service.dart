@@ -23,6 +23,7 @@ import 'package:jingyu_document_pipeline/jingyu_document_pipeline.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../message_event_publisher.dart';
+import '../agent/agent_execution_lease.dart';
 import '../documents/document_persistence.dart';
 import '../messages/attachments.dart';
 import '../references/content_references.dart';
@@ -82,11 +83,15 @@ final class DocumentDeliveryService {
     required MessageTxAppender messages,
     required ContentReferenceService references,
     MessageEventPublisher? publisher,
+    AgentExecutionLease? executionLease,
+    String executionHolderId = 'builtin-dsh',
   }) : _database = database,
        _documents = documents,
        _attachments = attachments,
        _messages = messages,
        _references = references,
+       _executionLease = executionLease,
+       _executionHolderId = executionHolderId,
        _publisher = publisher;
 
   final Database _database;
@@ -95,6 +100,12 @@ final class DocumentDeliveryService {
   final MessageTxAppender _messages;
   final ContentReferenceService _references;
   final MessageEventPublisher? _publisher;
+
+  /// R3/G7 PR2 execution-right fence for writeback submissions. Null keeps the
+  /// pre-PR2 behaviour; when a lease is provisioned, result submission
+  /// re-checks holder + generation and fails closed.
+  final AgentExecutionLease? _executionLease;
+  final String _executionHolderId;
 
   Database get database => _database;
 
@@ -406,6 +417,24 @@ final class DocumentDeliveryService {
             grant.aiProfileId != preflight.grant.aiProfileId ||
             grant.aiAccountId != preflight.grant.aiAccountId) {
           throw const DocumentDeliveryFailure(FailureCode.notFound);
+        }
+        // R3/G7 PR2: a writeback is the "result submission" re-check point. A
+        // provisioned lease must still allow this holder; a frozen or stale
+        // lease refuses before any message or receipt is written.
+        if (_executionLease != null) {
+          try {
+            await _executionLease.assertWritebackAllowedInTx(
+              tx,
+              grant.ownerAccountId,
+              grant.aiProfileId,
+              _executionHolderId,
+            );
+          } on AgentExecutionLeaseDenied {
+            throw const DocumentDeliveryFailure(
+              FailureCode.conflict,
+              'execution_lease_stale',
+            );
+          }
         }
         final targetConversationId = preflight.targetConversationId;
         final liveKind = await _targetKindInTx(tx, grant, targetConversationId);

@@ -8,6 +8,7 @@ import '../agent/agent_app_tools.dart';
 import '../agent/agent_broker.dart';
 import '../agent/agent_core_supervisor.dart';
 import '../agent/agent_event_bus.dart';
+import '../agent/agent_execution_lease.dart';
 import '../agent/agent_mcp_allowlist.dart';
 import '../agent/agent_owner_files.dart';
 import '../agent/agent_mcp_tools.dart';
@@ -357,6 +358,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
     publisher: inputs.publisher,
     schedules: schedules,
     delivery: scheduledDelivery,
+    executionLease: AgentExecutionLease(database: inputs.storage.database),
   );
   final scheduler = AgentScheduler(
     schedules: schedules,
@@ -376,6 +378,7 @@ AgentComposition composeAgent(AgentInputs inputs) {
     schedules: schedules,
     database: inputs.storage.database,
     clock: inputs.clock,
+    executionLease: AgentExecutionLease(database: inputs.storage.database),
   );
   final module = AgentModule(
     broker: broker,

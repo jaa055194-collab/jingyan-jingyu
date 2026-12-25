@@ -19,6 +19,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_core/official_session.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
+import '../agent/agent_execution_lease.dart';
 import '../messages/attachments.dart';
 import '../references/content_references.dart';
 import '../storage/database.dart';
@@ -64,15 +65,25 @@ final class OwnerDirectTurnsService {
     required MessageTxAppender messages,
     required AttachmentService attachments,
     ContentReferenceService? references,
+    AgentExecutionLease? executionLease,
+    String executionHolderId = 'builtin-dsh',
   }) : _database = database,
        _messages = messages,
        _attachments = attachments,
-       _references = references;
+       _references = references,
+       _executionLease = executionLease,
+       _executionHolderId = executionHolderId;
 
   final Database _database;
   final MessageTxAppender _messages;
   final AttachmentService _attachments;
   final ContentReferenceService? _references;
+
+  /// R3/G7 PR2 execution-right fence for writeback submissions. Null keeps the
+  /// pre-PR2 behaviour; when a lease is provisioned, result submission
+  /// re-checks holder + generation and fails closed.
+  final AgentExecutionLease? _executionLease;
+  final String _executionHolderId;
 
   /// The HTTP module opens the same transactions through this handle.
   Database get database => _database;
@@ -261,6 +272,25 @@ final class OwnerDirectTurnsService {
     required Map<String, DeliveredAttachment> staged,
   }) async {
     final operations = _operationsFor(request);
+
+    // R3/G7 PR2: a writeback is the "result submission" re-check point. A
+    // provisioned lease must still allow this holder; a frozen or stale lease
+    // refuses before any receipt, message or version row is written.
+    if (_executionLease != null) {
+      try {
+        await _executionLease.assertWritebackAllowedInTx(
+          tx,
+          request.ownerAccountId,
+          request.aiProfileId,
+          _executionHolderId,
+        );
+      } on AgentExecutionLeaseDenied {
+        throw const OwnerDirectTurnFailure(
+          FailureCode.conflict,
+          'execution_lease_stale',
+        );
+      }
+    }
 
     // 1. Existing receipts: same key + same digest is a replay; a different
     // digest is a conflict. Nothing is written before every key is checked.
