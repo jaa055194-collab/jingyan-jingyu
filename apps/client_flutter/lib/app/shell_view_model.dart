@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../features/agent/agent_run_controller.dart';
 import '../features/chat/peer_identity.dart';
+import '../features/official_agent/official_runtime_mode.dart';
 import '../features/profile/profile_preferences.dart';
 import '../net/attachment_api.dart';
 import '../net/chat_pins_api.dart';
@@ -25,6 +26,20 @@ abstract class ShellViewModel extends ChangeNotifier {
 
   /// True when an authenticated host session is available.
   bool get authenticated => connectedAccountId != null;
+
+  /// R3/G7: which official runtime is active. The default keeps every
+  /// pre-existing view-model double host-bound, so host-bound behaviour is
+  /// unchanged; only the real runtime resolves a local-only mode.
+  OfficialRuntimeMode get officialRuntimeMode => OfficialRuntimeMode.hostBound;
+
+  /// R3/G7: true only when the official runtime runs on the stable synthetic
+  /// local owner (no signed-in account / no host config).
+  bool get officialLocalOnly => officialRuntimeMode.isLocalOnly;
+
+  /// R3/G7: the account that owns official-agent material, mappings, sessions
+  /// and runtime switches. Host-bound: the signed-in account. Local-only: the
+  /// stable synthetic `local_<...>` owner (never a host account).
+  String? get officialOwnerAccountId => connectedAccountId;
 
   /// True once the user chose to use chat before optional world setup.
   bool get chatEntered;

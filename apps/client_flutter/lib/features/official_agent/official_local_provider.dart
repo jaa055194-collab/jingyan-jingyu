@@ -340,7 +340,7 @@ final class OfficialLocalAgentService extends ChangeNotifier {
                : const _UnavailableLocalAgentSource()),
        _clock = clock,
        _timeClock = requestTimeClock ?? RequestTimeClock(clock: clock) {
-    _lastOwner = model.connectedAccountId;
+    _lastOwner = model.officialOwnerAccountId;
     _model.addListener(_onModelChanged);
   }
 
@@ -369,10 +369,12 @@ final class OfficialLocalAgentService extends ChangeNotifier {
   /// A safe, persona-free status for callers/tests; null when healthy.
   String? get lastError => _lastError;
 
-  /// The signed-in account currently driving the local material service. The
-  /// G3b session coordinator uses it to fence mappings of a previous owner
-  /// (account switch/logout) instead of offering their old targets.
-  String? get connectedOwnerAccountId => _model.connectedAccountId;
+  /// The effective owner currently driving the local material service: the
+  /// signed-in account in host-bound mode, or the stable synthetic local owner
+  /// in local-only mode. The G3b coordinator uses it to fence mappings of a
+  /// previous owner (account switch/logout) instead of offering their old
+  /// targets.
+  String? get connectedOwnerAccountId => _model.officialOwnerAccountId;
 
   /// Monotonic next generation of the local ledger (1 before the first bind).
   int get nextAuthGeneration => _store?.nextAuthGeneration ?? 1;
@@ -416,7 +418,7 @@ final class OfficialLocalAgentService extends ChangeNotifier {
       _store = await LocalAgentMaterialStore.load(_persistence);
       _initialized = true;
       _lastError = null;
-      _lastOwner ??= _model.connectedAccountId;
+      _lastOwner ??= _model.officialOwnerAccountId;
       _scheduleHydration();
     } catch (_) {
       // Fail closed: an unreadable archive must not be overwritten or faked.
@@ -455,7 +457,7 @@ final class OfficialLocalAgentService extends ChangeNotifier {
 
   void _onModelChanged() {
     if (_disposed) return;
-    final owner = _model.connectedAccountId;
+    final owner = _model.officialOwnerAccountId;
     if (owner != _lastOwner) {
       final previous = _lastOwner;
       _lastOwner = owner;
@@ -479,7 +481,9 @@ final class OfficialLocalAgentService extends ChangeNotifier {
   /// from staying current after a persona/grant/identity change).
   void _reconcileBindingEvidence() {
     final store = _store;
-    final owner = _model.connectedAccountId;
+    // R3/G7: local-only has no host direct-consent state; nothing to reconcile.
+    if (_model.officialLocalOnly) return;
+    final owner = _model.officialOwnerAccountId;
     if (_disposed || store == null || owner == null || owner.isEmpty) return;
     for (final binding in store.activeBindingsForOwner(owner)) {
       final ShellOwnAiDirectState direct;
@@ -577,7 +581,10 @@ final class OfficialLocalAgentService extends ChangeNotifier {
 
   void _scheduleHydration() {
     final store = _store;
-    final owner = _model.connectedAccountId;
+    // R3/G7: cache hydration adopts host persona caches for the host-bound
+    // owner only; local-only profiles come from the local archive itself.
+    if (_model.officialLocalOnly) return;
+    final owner = _model.officialOwnerAccountId;
     if (_disposed || store == null || owner == null || owner.isEmpty) return;
     for (final ai in _model.ownAiAccounts) {
       if (ai.disabled) continue;
@@ -600,7 +607,9 @@ final class OfficialLocalAgentService extends ChangeNotifier {
       final draft = await _source.readCachedPersona(ai.accountId);
       if (_disposed || draft == null) return;
       final store = _store;
-      if (store == null || _model.connectedAccountId != owner) return;
+      if (store == null || _model.officialLocalOnly || _model.officialOwnerAccountId != owner) {
+        return;
+      }
       // Never overwrite a profile created while the cache read was in flight.
       if (store.profile(owner, ai.accountId) != null) return;
       final ownName = ai.displayName.trim();
@@ -647,8 +656,10 @@ final class OfficialLocalAgentService extends ChangeNotifier {
     await initialize();
     final store = _store;
     if (_disposed || store == null) return null;
-    final signedIn = _model.connectedAccountId;
-    if (signedIn != null && signedIn != ownerAccountId) return null;
+    // R3/G7: the effective owner is the signed-in account (host-bound) or the
+    // synthetic local owner (local-only); writes for any other owner are refused.
+    final owner = _model.officialOwnerAccountId;
+    if (owner != null && owner != ownerAccountId) return null;
     if (authorization != null &&
         (authorization.ownerAccountId != ownerAccountId ||
             authorization.aiAccountId != aiAccountId)) {
@@ -692,8 +703,8 @@ final class OfficialLocalAgentService extends ChangeNotifier {
     await initialize();
     final store = _store;
     if (_disposed || store == null) return false;
-    final signedIn = _model.connectedAccountId;
-    if (signedIn != null && signedIn != authorization.ownerAccountId) {
+    final owner = _model.officialOwnerAccountId;
+    if (owner != null && owner != authorization.ownerAccountId) {
       return false;
     }
     final changed = store.setAuthorization(authorization, nowMs: _nowMs);
@@ -712,8 +723,8 @@ final class OfficialLocalAgentService extends ChangeNotifier {
     await initialize();
     final store = _store;
     if (_disposed || store == null) return null;
-    final signedIn = _model.connectedAccountId;
-    if (signedIn != null && signedIn != ownerAccountId) return null;
+    final owner = _model.officialOwnerAccountId;
+    if (owner != null && owner != ownerAccountId) return null;
     final existing = store.authorization(ownerAccountId, aiAccountId);
     if (existing != null && existing.grantEnabled == enabled) return existing;
     final next = existing == null
@@ -779,7 +790,9 @@ final class OfficialLocalAgentService extends ChangeNotifier {
   Future<bool> refreshOnline({String? aiAccountId}) async {
     await initialize();
     final store = _store;
-    final owner = _model.connectedAccountId;
+    // R3/G7: local-only performs zero host reads; refresh is a no-op.
+    if (_model.officialLocalOnly) return false;
+    final owner = _model.officialOwnerAccountId;
     if (_disposed || store == null || owner == null || owner.isEmpty) {
       return false;
     }
@@ -811,7 +824,10 @@ final class OfficialLocalAgentService extends ChangeNotifier {
         // reaches the caller, and the stored material is left untouched.
         continue;
       }
-      if (_disposed || _store == null || _model.connectedAccountId != owner) {
+      if (_disposed ||
+          _store == null ||
+          _model.officialLocalOnly ||
+          _model.officialOwnerAccountId != owner) {
         return any;
       }
       if (material == null) continue;
@@ -924,8 +940,14 @@ final class OfficialLocalAgentService extends ChangeNotifier {
       final owner = input.accountId;
       if (owner.isEmpty) return null;
       final model = input.model;
-      final connected = model.connectedAccountId;
-      if (connected != null && connected != owner) return null;
+      // R3/G7: local-only only resolves for the synthetic local owner; the
+      // host-bound path keeps its exact "signed-in account must match" rule.
+      if (model.officialLocalOnly) {
+        if (model.officialOwnerAccountId != owner) return null;
+      } else {
+        final connected = model.connectedAccountId;
+        if (connected != null && connected != owner) return null;
+      }
       final material = _resolveMaterial(
         ownerAccountId: owner,
         requestedAiAccountId: null,
@@ -980,7 +1002,7 @@ final class OfficialLocalAgentService extends ChangeNotifier {
   }) {
     try {
       if (_disposed) return null;
-      final owner = _model.connectedAccountId;
+      final owner = _model.officialOwnerAccountId;
       if (owner == null || owner.isEmpty) return null;
       final material = _resolveMaterial(
         ownerAccountId: owner,
@@ -1011,6 +1033,9 @@ final class OfficialLocalAgentService extends ChangeNotifier {
   }) {
     final store = _store;
     if (_disposed || store == null || ownerAccountId.isEmpty) return null;
+    // R3/G7: local-only selects from the local archive and never consults the
+    // host own-AI list / direct-consent state.
+    final bool localOnly = viewModel.officialLocalOnly;
 
     // A resolve for another owner implies the previous owner is gone: retire
     // every binding of the previous owner (account switch / logout).
@@ -1030,7 +1055,7 @@ final class OfficialLocalAgentService extends ChangeNotifier {
     // purge when the own-AI list is known (non-empty or explicitly loaded), so
     // a transient empty list during startup cannot revoke anything.
     final knownAis = viewModel.ownAiAccounts;
-    if (knownAis.isNotEmpty || viewModel.ownAiLoaded) {
+    if (!localOnly && (knownAis.isNotEmpty || viewModel.ownAiLoaded)) {
       final available = <String>{
         for (final ai in knownAis)
           if (!ai.disabled) ai.accountId,
@@ -1045,7 +1070,31 @@ final class OfficialLocalAgentService extends ChangeNotifier {
 
     final OfficialOwnAiChoice? choice;
     final ShellOwnedAi? selectedAi;
-    if (requestedAiAccountId != null) {
+    if (localOnly) {
+      // R3/G7: local-only has no host own-AI list; the local archive's profiles
+      // are the only selectable AIs (stable archive order). A requested AI must
+      // exist in the archive; nothing is fabricated.
+      final localProfiles = store.profilesFor(ownerAccountId);
+      if (localProfiles.isEmpty) return null;
+      LocalAgentProfile? chosen;
+      if (requestedAiAccountId != null) {
+        for (final profile in localProfiles) {
+          if (profile.aiAccountId == requestedAiAccountId) {
+            chosen = profile;
+            break;
+          }
+        }
+      } else {
+        chosen = localProfiles.first;
+      }
+      if (chosen == null) return null;
+      selectedAi = ShellOwnedAi(
+        accountId: chosen.aiAccountId,
+        displayName: chosen.aiDisplayName,
+        disabled: false,
+      );
+      choice = null;
+    } else if (requestedAiAccountId != null) {
       ShellOwnedAi? found;
       for (final ai in knownAis) {
         if (ai.accountId == requestedAiAccountId && !ai.disabled) {
@@ -1099,8 +1148,10 @@ final class OfficialLocalAgentService extends ChangeNotifier {
 
     // Merge live direct-consent state (authoritative when loaded) with the
     // stored last-known/local authorization. A mismatch or revocation fails
-    // closed for this AI only.
-    final direct = viewModel.ownAiDirectState(aiAccountId);
+    // closed for this AI only. Local-only has no host consent state at all.
+    final direct = localOnly
+        ? const ShellOwnAiDirectState()
+        : viewModel.ownAiDirectState(aiAccountId);
     var auth = store.authorization(ownerAccountId, aiAccountId);
     var mismatch = false;
     if (direct.phase == ShellOwnAiDirectPhase.ready) {

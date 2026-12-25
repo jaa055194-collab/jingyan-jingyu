@@ -184,7 +184,9 @@ class OfficialAgentController extends ChangeNotifier {
     controllerFactory,
   }) : _model = model,
        _runtime = runtime {
-    _account = model.connectedAccountId;
+    // R3/G7: host-bound uses the signed-in account; local-only uses the stable
+    // synthetic local owner, so the switch and page work without an account.
+    _account = model.officialOwnerAccountId;
     final factory = controllerFactory;
     _controller = factory != null
         ? factory(runtime, scheduler)
@@ -895,7 +897,9 @@ class OfficialAgentController extends ChangeNotifier {
 
   void _onModelChanged() {
     if (_disposed) return;
-    final String? next = _model.connectedAccountId;
+    // R3/G7: the effective owner (signed-in account, or synthetic local owner
+    // in local-only mode) is what invalidates the page and revokes material.
+    final String? next = _model.officialOwnerAccountId;
     if (next != _account) {
       _account = next;
       _clearEnableIntent();

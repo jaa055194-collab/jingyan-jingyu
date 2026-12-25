@@ -11,7 +11,7 @@ import 'official_task_recovery.dart';
 /// Missing channels surface as [OfficialRuntimeException] so the coordinator can
 /// degrade honestly (for example on tests or older native builds).
 class MethodChannelOfficialTaskRecoveryBridge
-    implements OfficialTaskRecoveryBridge {
+    implements OfficialTaskRecoveryBridge, OfficialTaskCheckpointPort {
   MethodChannelOfficialTaskRecoveryBridge({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel(channelName);
 
@@ -136,6 +136,54 @@ class MethodChannelOfficialTaskRecoveryBridge
   Future<void> setCompensationEnabled(bool enabled) async {
     await _invoke('setCompensationEnabled', <String, Object?>{
       'enabled': enabled,
+    });
+  }
+
+  /// R3/G7: migratable task checkpoints (no execution lease, no confirmation).
+  /// Native implementations that do not provide `exportCheckpoints` surface
+  /// [OfficialRuntimeException] so the caller treats the domain as skipped.
+  @override
+  Future<List<OfficialTaskCheckpoint>> exportTaskCheckpoints({
+    required String ownerAccountId,
+  }) async {
+    final raw = await _invoke('exportCheckpoints', <String, Object?>{
+      'ownerAccountId': ownerAccountId,
+    });
+    if (raw is! List) return const <OfficialTaskCheckpoint>[];
+    return <OfficialTaskCheckpoint>[
+      for (final item in raw) OfficialTaskCheckpoint.fromJson(item),
+    ];
+  }
+
+  @override
+  Future<int> importTaskCheckpoints({
+    required String ownerAccountId,
+    required String batchId,
+    required List<OfficialTaskCheckpoint> checkpoints,
+  }) async {
+    final raw = await _invoke('importCheckpoints', <String, Object?>{
+      'ownerAccountId': ownerAccountId,
+      'batchId': batchId,
+      'checkpoints': <Object?>[
+        for (final checkpoint in checkpoints) checkpoint.toJson(),
+      ],
+    });
+    if (raw is int && raw >= 0) return raw;
+    if (raw is Map && raw['imported'] is int) {
+      final imported = raw['imported']! as int;
+      return imported < 0 ? 0 : imported;
+    }
+    return checkpoints.length;
+  }
+
+  @override
+  Future<void> purgeTaskCheckpoints({
+    required String ownerAccountId,
+    String? aiProfileId,
+  }) async {
+    await _invoke('purgeCheckpoints', <String, Object?>{
+      'ownerAccountId': ownerAccountId,
+      'aiProfileId': aiProfileId ?? '',
     });
   }
 }

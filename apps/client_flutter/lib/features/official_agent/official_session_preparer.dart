@@ -1,3 +1,5 @@
+// ignore_for_file: prefer_initializing_formals
+
 /// R3/G3b History preparation coordinator ("Host 桥历史准备").
 ///
 /// Public responsibilities:
@@ -38,6 +40,7 @@ import 'package:jingyu_core/jingyu_core.dart'
 import 'package:jingyu_core/official_session.dart';
 
 import 'official_history_source.dart';
+import 'official_runtime_mode.dart';
 import 'official_session_driver.dart';
 
 /// Import stages persisted in the journal. Only [published] is terminal for a
@@ -474,9 +477,11 @@ final class OfficialSessionPreparer implements TurnExchange {
     String Function()? newImportBatchId,
     int Function()? nowMs,
     this.isCancelled,
+    bool Function()? isLocalOnly,
   }) : _newSessionId = newSessionId ?? _defaultSessionId,
        _newImportBatchId = newImportBatchId ?? _defaultImportBatchId,
-       _nowMs = nowMs ?? _systemNowMs;
+       _nowMs = nowMs ?? _systemNowMs,
+       _isLocalOnly = isLocalOnly;
 
   final OfficialHistorySource historySource;
   final OfficialSessionDriver driver;
@@ -491,6 +496,12 @@ final class OfficialSessionPreparer implements TurnExchange {
   final String Function() _newImportBatchId;
   final int Function() _nowMs;
   final bool Function()? isCancelled;
+
+  /// R3/G7 local-only guard: null/false keeps the host-bound behaviour. In
+  /// local-only mode the preparer ignores any host history snapshot, builds an
+  /// empty seed (empty protected system header, zero turns, boundary 0) and
+  /// never delegates write-back.
+  final bool Function()? _isLocalOnly;
 
   static int _counter = 0;
 
@@ -540,17 +551,32 @@ final class OfficialSessionPreparer implements TurnExchange {
         OfficialSessionPrepareReason.staleGeneration,
       );
     }
-    final snapshot = await historySource.loadOfficialHistory(
-      ownerAccountId: current.ownerAccountId,
-      aiProfileId: current.aiProfileId,
-      aiAccountId: current.aiAccountId,
-      knownConversationId: current.conversationId,
-    );
-    if (snapshot == null) {
-      throw const OfficialSessionPrepareException(
-        OfficialSessionPrepareReason.revoked,
-        detail: 'history source unavailable',
+    final OfficialHistorySourceSnapshot snapshot;
+    if (officialIsLocalOnly(_isLocalOnly)) {
+      // R3/G7: local-only has no host history. Never read the history source
+      // and never seed host turns; the caller must present the empty local
+      // watermark (cutoff 0 / revision 0) — a host-derived watermark is stale.
+      if (cutoff != 0 || revision != 0) {
+        throw const OfficialSessionPrepareException(
+          OfficialSessionPrepareReason.staleGeneration,
+          detail: 'local-only history is empty',
+        );
+      }
+      snapshot = _localSnapshotFor(current);
+    } else {
+      final loaded = await historySource.loadOfficialHistory(
+        ownerAccountId: current.ownerAccountId,
+        aiProfileId: current.aiProfileId,
+        aiAccountId: current.aiAccountId,
+        knownConversationId: current.conversationId,
       );
+      if (loaded == null) {
+        throw const OfficialSessionPrepareException(
+          OfficialSessionPrepareReason.revoked,
+          detail: 'history source unavailable',
+        );
+      }
+      snapshot = loaded;
     }
     final selection = snapshot.selection;
     if (selection.sourceCutoffSeq != cutoff ||
@@ -646,8 +672,18 @@ final class OfficialSessionPreparer implements TurnExchange {
   /// G4b owns write-back. When a delegate is injected (`turnWriteback`) the
   /// B1 `commitTurn` is forwarded to it unchanged; without one this stays an
   /// explicit unavailable result and never fakes a successful `TurnReceipt`.
+  ///
+  /// R3/G7: in local-only mode there is no host write-back. The call returns an
+  /// empty receipt (no messages/artifacts, no delegate call) so an independent
+  /// local turn never creates a host message, attachment, task or receipt.
   @override
   Future<TurnReceipt> commitTurn(TurnSource source, R3Json result) async {
+    if (officialIsLocalOnly(_isLocalOnly)) {
+      return const TurnReceipt(
+        messages: <String, String>{},
+        artifacts: <String, String>{},
+      );
+    }
     final delegate = turnWriteback;
     if (delegate == null) {
       throw const R3Error('unsupported_capability');
@@ -683,7 +719,13 @@ final class OfficialSessionPreparer implements TurnExchange {
     }
 
     _validateBinding(binding);
-    final selection = snapshot.selection;
+    // R3/G7: in local-only mode the caller's snapshot is never injected — even
+    // if a host history source somehow returned turns. Only the empty local
+    // snapshot (empty protected header, zero turns) is seeded.
+    final effectiveSnapshot = officialIsLocalOnly(_isLocalOnly)
+        ? _localSnapshotFor(binding)
+        : snapshot;
+    final selection = effectiveSnapshot.selection;
     _validateSelectionMatchesBinding(binding, selection);
     if (sessionId.trim().isEmpty) {
       throw const OfficialSessionPrepareException(
@@ -708,9 +750,9 @@ final class OfficialSessionPreparer implements TurnExchange {
     final batchId = (importBatchId == null || importBatchId.trim().isEmpty)
         ? _newImportBatchId()
         : importBatchId;
-    final displayName = snapshot.aiDisplayName.trim().isEmpty
+    final displayName = effectiveSnapshot.aiDisplayName.trim().isEmpty
         ? binding.aiDisplayName
-        : snapshot.aiDisplayName;
+        : effectiveSnapshot.aiDisplayName;
     final OfficialHistorySeed seed;
     try {
       final metadata = OfficialHistorySeedMetadata(
@@ -1245,6 +1287,17 @@ final class OfficialSessionPreparer implements TurnExchange {
       );
     }
   }
+
+  /// Empty local-only snapshot derived only from the active binding identity.
+  /// Conversation id = the binding's local conversation or the stable
+  /// `local-conversation-<aiProfile>` id; no host history is read.
+  OfficialHistorySourceSnapshot _localSnapshotFor(AgentPresetBinding binding) =>
+      officialEmptyLocalHistorySnapshot(
+        ownerAccountId: binding.ownerAccountId,
+        aiProfileId: binding.aiProfileId,
+        aiAccountId: binding.aiAccountId,
+        conversationId: binding.conversationId,
+      );
 
   void _validateBinding(AgentPresetBinding binding) {
     if (binding.presetId != 'jingyu-persona' ||

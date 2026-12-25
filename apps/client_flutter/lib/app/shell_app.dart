@@ -25,16 +25,10 @@ import '../features/onboarding/onboarding_screen.dart';
 import '../features/splash/splash_video_screen.dart';
 import '../features/plugins/plugin_controller.dart';
 import '../features/plugins/plugin_slot_view.dart';
-import '../features/official_agent/official_agent_material_sync.dart';
-import '../features/official_agent/official_history_source.dart';
-import '../features/official_agent/official_local_material.dart'
-    show InMemoryLocalAgentMaterialPersistence, LocalAgentMaterialPersistence;
 import '../features/official_agent/official_local_provider.dart';
-import '../features/official_agent/official_session_mapping.dart';
-import '../features/official_agent/official_session_preparer.dart';
 import '../features/official_agent/official_session_sync.dart';
 import '../features/official_agent/official_turn_writeback_coordinator.dart';
-import '../features/official_agent/official_turn_writeback_store.dart';
+import '../features/official_agent/official_agent_host.dart';
 import '../features/official_agent/official_web_entry.dart';
 import '../features/chat/chat_pane.dart';
 import '../features/ai_hub/ai_hub_screen.dart';
@@ -301,6 +295,11 @@ class _ShellHomeState extends State<_ShellHome> {
   /// exactly as before with an honest "unsupported" settings row.
   OfficialAgentController? _officialAgent;
 
+  /// Shared official-agent host (controller + material/session/writeback
+  /// coordinators, settings policy and identity gate). Owned by this state
+  /// only when it created the host; an injected controller is caller-owned.
+  OfficialAgentHost? _officialAgentHost;
+
   /// G3a local material service that backs the real binding provider. Owned
   /// together with [_officialAgent] when the shell creates both.
   OfficialLocalAgentService? _officialLocalAgentService;
@@ -335,112 +334,16 @@ class _ShellHomeState extends State<_ShellHome> {
     if (agent == null &&
         model is ClientRuntime &&
         model.pluginControllerReady) {
-      final runtime = officialWebRuntimeFor(model);
-      if (runtime != null) {
-        localService = OfficialLocalAgentService(
-          model: model,
-          persistence: _localAgentPersistenceFor(model),
-        );
-        // Runtime binding delivery shares the G1 client: material goes only
-        // over `jingyu/official_runtime` (bindAgentMaterial/revokeAgentBinding)
-        // and never through logs, settings or the status stream.
-        final bindingSync = OfficialAgentBindingSync(
-          service: localService,
-          runtime: model.officialRuntime,
-        );
-        // G3b: PR1 history source/preparer + PR2 mapping coordinator. The
-        // persistent mapping store is loaded lazily inside the coordinator;
-        // an unreadable archive fails closed (no old session is resolved).
-        final historySource = RuntimeOfficialHistorySource(model);
-        final sessionDriver = model.officialRuntime.sessionDriver;
-        // G4b: durable write-back ledger + host transport + committed-turn
-        // driver. Both coordinators share ONE memoized mapping-store loader so
-        // a write-back checkpoint is immediately visible to the next
-        // prepare/reuse decision. Without a private driver the default
-        // UnavailableOfficialTurnDriver fails honestly; G2 page state is never
-        // treated as a committed turn.
-        Future<OfficialSessionMappingStore>? mappingStoreFuture;
-        Future<OfficialSessionMappingStore> loadMappingStore() =>
-            mappingStoreFuture ??= OfficialSessionMappingStore.load(
-              ClientPersistenceOfficialSessionMappingPersistence(
-                model.shell.persistence,
-              ),
-            );
-        Future<OfficialTurnWritebackStore>? writebackStoreFuture;
-        Future<OfficialTurnWritebackStore> loadWritebackStore() =>
-            writebackStoreFuture ??= OfficialTurnWritebackStore.load(
-              ClientPersistenceOfficialTurnWritebackPersistence(
-                model.shell.persistence,
-              ),
-            );
-        final turnWriteback = OfficialTurnWritebackCoordinator(
-          localAgent: localService,
-          turnDriver: model.officialRuntime.turnDriver,
-          transport: HostOfficialTurnTransport(
-            connectionProvider: () => model.connection,
-          ),
-          storeLoader: loadWritebackStore,
-          mappingStoreLoader: loadMappingStore,
-        );
-        writebackCoordinator = turnWriteback;
-        late final OfficialSessionPreparer sessionPreparer;
-        OfficialSessionCoordinator? coordinatorRef;
-        sessionPreparer = OfficialSessionPreparer(
-          historySource: historySource,
-          driver: sessionDriver,
-          journalStore: ClientPersistenceOfficialSessionJournalStore(
-            model.shell.persistence,
-          ),
-          turnWriteback: turnWriteback,
-          onPublished: (receipt, seed, journal) async {
-            final coordinator = coordinatorRef;
-            if (coordinator != null) {
-              await coordinator.onPublished(receipt, seed, journal);
-            }
-          },
-        );
-        coordinatorRef = OfficialSessionCoordinator(
-          localAgent: localService,
-          historySource: historySource,
-          preparer: sessionPreparer,
-          driver: sessionDriver,
-          storeLoader: loadMappingStore,
-          publishBinding: (expectation) async {
-            final receipt = await bindingSync.publishForExpectation(
-              expectation,
-            );
-            return receipt?.accepted ?? false;
-          },
-          modelListenable: model,
-        );
-        sessionCoordinator = coordinatorRef;
-        agent = OfficialAgentController(
-          model: model,
-          runtime: runtime,
-          bindingProvider: localService.resolve,
-          bindingListenable: Listenable.merge(<Listenable>[
-            localService,
-            coordinatorRef,
-          ]),
-          bindingPublisher: (expectation, sessionId) async {
-            final receipt = await bindingSync.publishForExpectation(
-              expectation,
-            );
-            return receipt?.accepted ?? false;
-          },
-          bindingRevoker: (next) => bindingSync.revokeIfChanged(next),
-          sessionTargetProvider: coordinatorRef.currentTarget,
-          sessionTargetResolver: coordinatorRef.resolveTarget,
-          // R3/G5: enabling with unfinished work asks resume vs. a fresh
-          // generation. The second explicit confirmation only stores a
-          // single-use permit; it never enables DSH by itself.
-          resumeAdvisor: OfficialResumeAdvisor(
-            offer: () => model.agentTaskRecovery.gate.offer,
-            present: () => model.agentTaskRecovery.gate.present(),
-            accept: () => model.confirmAgentResume(),
-            decline: () => model.declineAgentResume(),
-          ),
-        );
+      // R3/G7: share the exact same host construction as the standalone local
+      // page. This includes local-only zero-history/zero-writeback plus the
+      // settings allowlist and runtime identity gate for host-bound pages.
+      final host = OfficialAgentHost.create(model);
+      if (host != null) {
+        _officialAgentHost = host;
+        agent = host.controller;
+        localService = host.localAgentService;
+        sessionCoordinator = host.sessionCoordinator;
+        writebackCoordinator = host.writebackCoordinator;
         _ownsOfficialAgent = true;
       }
     }
@@ -449,24 +352,16 @@ class _ShellHomeState extends State<_ShellHome> {
       _officialSessionCoordinator = sessionCoordinator;
       _officialTurnWritebackCoordinator = writebackCoordinator;
       _officialAgent = agent;
-      if (localService != null) unawaited(localService.initialize());
       agent.addListener(_onOfficialAgentChanged);
-      unawaited(agent.initialize());
-    }
-  }
-
-  /// Account-scoped encrypted persistence for the local agent archive. The
-  /// shell is ready by the time the home state mounts; if it is not, start
-  /// with an honest in-memory archive instead of crashing the shell.
-  static LocalAgentMaterialPersistence _localAgentPersistenceFor(
-    ClientRuntime runtime,
-  ) {
-    try {
-      return ClientPersistenceLocalAgentMaterialPersistence(
-        runtime.shell.persistence,
-      );
-    } catch (_) {
-      return InMemoryLocalAgentMaterialPersistence();
+      final host = _officialAgentHost;
+      if (host != null) {
+        // Host initialization already initializes the local material service
+        // and the controller (including the model-status snapshot).
+        unawaited(host.initialize());
+      } else {
+        if (localService != null) unawaited(localService.initialize());
+        unawaited(agent.initialize());
+      }
     }
   }
 
@@ -500,13 +395,21 @@ class _ShellHomeState extends State<_ShellHome> {
     final OfficialTurnWritebackCoordinator? writebackCoordinator =
         _officialTurnWritebackCoordinator;
     _officialTurnWritebackCoordinator = null;
+    final OfficialAgentHost? host = _officialAgentHost;
+    _officialAgentHost = null;
     if (agent != null) {
       agent.removeListener(_onOfficialAgentChanged);
-      if (_ownsOfficialAgent) agent.dispose();
+      // A created host owns the controller and disposes it below; an injected
+      // controller is caller-owned and never disposed here.
+      if (_ownsOfficialAgent && host == null) agent.dispose();
     }
-    writebackCoordinator?.dispose();
-    sessionCoordinator?.dispose();
-    if (localService != null) localService.dispose();
+    if (host != null) {
+      host.dispose();
+    } else {
+      writebackCoordinator?.dispose();
+      sessionCoordinator?.dispose();
+      if (localService != null) localService.dispose();
+    }
     super.dispose();
   }
 

@@ -633,6 +633,177 @@ final class OfficialWebGoSessionState extends OfficialWebPageMessage {
   final String? sessionId;
 }
 
+/// R3/G7 official settings allowlist message (`JingyuOfficialWebState` channel,
+/// kind `settingsApplied` / `settingsBlocked`), posted by the injected
+/// policy script in `OfficialWebScripts.settingsPolicyScript`.
+///
+/// `settingsApplied` reports that the allowlist rules are installed (or
+/// re-applied after a page reload); it is page evidence only and never grants
+/// or denies anything. `settingsBlocked` reports a managed/unknown `/settings/...`
+/// navigation or a managed settings entry interaction that the page rules
+/// refused. The controller re-checks [OfficialUiExpectation.requestId] /
+/// `pageGeneration` exactly like the existing bridge kinds, so a late report
+/// from an older page can never settle the current one.
+final class OfficialWebSettingsPolicyMessage extends OfficialWebPageMessage {
+  const OfficialWebSettingsPolicyMessage({
+    required this.blocked,
+    this.route,
+    this.entryId,
+    this.reason,
+    this.requestId,
+    this.pageGeneration,
+  });
+
+  /// True for a refused navigation/entry, false for an install/re-apply report.
+  final bool blocked;
+
+  /// Normalized `/settings/...` route of the refusal; null on an install report.
+  final String? route;
+
+  /// Managed entry id the page refused (`data-settings-id`); null when unset.
+  final String? entryId;
+
+  /// Safe machine code (`install`, `reapply`, `pushState`, `replaceState`,
+  /// `popstate`, `initial`, `click`, `apply`, or a page-provided reason); never
+  /// page content.
+  final String? reason;
+
+  /// Current request id echoed from `window.__jingyuPage`; the controller
+  /// drops a report whose id does not match the current request.
+  final String? requestId;
+
+  /// Current page generation echoed from `window.__jingyuPage`; same staleness
+  /// rule as `requestId`.
+  final int? pageGeneration;
+}
+
+/// A `/settings/...` navigation request posted by the official page / trusted
+/// extension on the `JingyuOfficialWebState` channel (kind `settingsNavigate`).
+/// The controller evaluates the allowlist; a managed/unknown route is refused
+/// and recorded, never forwarded.
+final class OfficialWebSettingsNavigateRequest extends OfficialWebPageMessage {
+  const OfficialWebSettingsNavigateRequest({
+    required this.route,
+    this.requestId,
+    this.pageGeneration,
+  });
+
+  final String route;
+  final String? requestId;
+  final int? pageGeneration;
+}
+
+/// An identity-guard request posted by the official page on the
+/// `JingyuOfficialWebState` channel (kind `identityGuard`).
+///
+/// The controller re-runs the R3/G7 identity gate for every request; the
+/// result is posted back with the same `guardId` so a late answer can never
+/// settle an older request. This is a *request* type only: page evidence still
+/// goes through `state` / `capabilities` / `openResult`.
+final class OfficialWebIdentityGuardRequest extends OfficialWebPageMessage {
+  const OfficialWebIdentityGuardRequest({
+    required this.guardId,
+    required this.operation,
+    this.sessionId,
+    this.sessionGeneration,
+    this.query,
+    this.candidateSessionIds = const <String>[],
+    this.approved = false,
+    this.newSessionId,
+    this.newConversationId,
+    this.inheritedTier = 'none',
+    this.requestedTier = 'none',
+    this.path,
+    this.requestId,
+    this.pageGeneration,
+  });
+
+  /// Caller-chosen correlation id echoed in the result.
+  final String guardId;
+
+  /// `sidebar` | `recent` | `search` | `export` | `fork` | `subtask` | `workspace`.
+  final String operation;
+  final String? sessionId;
+  final int? sessionGeneration;
+  final String? query;
+  final List<String> candidateSessionIds;
+  final bool approved;
+  final String? newSessionId;
+  final String? newConversationId;
+  final String inheritedTier;
+  final String requestedTier;
+  final String? path;
+  final String? requestId;
+  final int? pageGeneration;
+}
+
+/// Result of an identity-guard evaluation, posted back on the same channel
+/// (kind `identityGuardResult`) and also kept on [OfficialWebState].
+final class OfficialWebGuardResult {
+  const OfficialWebGuardResult({
+    required this.guardId,
+    required this.operation,
+    required this.allowed,
+    required this.code,
+    this.recovery = const <String>[],
+    this.payload,
+    this.requestId,
+    this.pageGeneration,
+  });
+
+  final String guardId;
+  final String operation;
+  final bool allowed;
+
+  /// Stable code: `allowed` or the gate's denial wire value
+  /// (`no_active_identity`, `stale_generation`, `revoked`, …).
+  final String code;
+  final List<String> recovery;
+
+  /// Operation-specific payload (e.g. session ids for lists, fork plan for
+  /// fork, normalized path + approved root for workspace). Never message text.
+  final Map<String, Object?>? payload;
+  final String? requestId;
+  final int? pageGeneration;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'kind': 'identityGuardResult',
+    'guardId': guardId,
+    'operation': operation,
+    'allowed': allowed,
+    'code': code,
+    'recovery': <Object?>[for (final item in recovery) item],
+    if (payload != null) 'payload': payload,
+    if (requestId != null) 'requestId': requestId,
+    if (pageGeneration != null) 'pageGeneration': pageGeneration,
+  };
+}
+
+/// A structured settings-policy event kept on the shell state (for the entry
+/// and tests). No page content is recorded.
+final class OfficialWebPolicyEvent {
+  const OfficialWebPolicyEvent({
+    required this.kind,
+    this.route,
+    this.entryId,
+    this.reason,
+  });
+
+  /// `applied` (the page rules installed/re-applied) or `blocked` (a managed
+  /// entry/route was refused and recorded).
+  final String kind;
+  final String? route;
+  final String? entryId;
+  final String? reason;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'kind': kind,
+    if (route != null) 'route': route,
+    if (entryId != null) 'entryId': entryId,
+    if (reason != null) 'reason': reason,
+  };
+}
+
 /// Decodes one raw JS channel message. Malformed messages are returned as
 /// `null` instead of being trusted.
 OfficialWebPageMessage? decodeOfficialWebMessage(String channel, String raw) {
@@ -641,6 +812,124 @@ OfficialWebPageMessage? decodeOfficialWebMessage(String channel, String raw) {
   final map = _stringKeyedMap(decoded, channel);
   switch (channel) {
     case 'JingyuOfficialWebState':
+      final kind = map['kind'];
+      if (kind == 'settingsApplied' || kind == 'settingsBlocked') {
+        String? text(String key) {
+          final value = map[key];
+          if (value == null) return null;
+          if (value is! String) return null;
+          final trimmed = value.trim();
+          return trimmed.isEmpty ? null : trimmed;
+        }
+
+        final rawRoute = map['route'];
+        if (rawRoute != null && rawRoute is! String) return null;
+        final rawEntry = map['entryId'];
+        if (rawEntry != null && rawEntry is! String) return null;
+        final rawReason = map['reason'];
+        if (rawReason != null && rawReason is! String) return null;
+        final rawRequest = map['requestId'];
+        if (rawRequest != null && rawRequest is! String) return null;
+        final page = map['pageGeneration'];
+        if (page != null && page is! int) return null;
+        return OfficialWebSettingsPolicyMessage(
+          blocked: kind == 'settingsBlocked',
+          route: text('route'),
+          entryId: text('entryId'),
+          reason: text('reason'),
+          requestId: text('requestId'),
+          pageGeneration: page is int ? page : null,
+        );
+      }
+      if (kind == 'settingsNavigate') {
+        final route = map['route'];
+        if (route is! String || route.trim().isEmpty) return null;
+        final rid = map['requestId'];
+        if (rid != null && (rid is! String || rid.trim().isEmpty)) return null;
+        final page = map['pageGeneration'];
+        if (page != null && page is! int) return null;
+        return OfficialWebSettingsNavigateRequest(
+          route: route.trim(),
+          requestId: rid is String ? rid.trim() : null,
+          pageGeneration: page as int?,
+        );
+      }
+      if (kind == 'identityGuard') {
+        String? text(String key) {
+          final value = map[key];
+          if (value == null) return null;
+          if (value is! String) return null;
+          final trimmed = value.trim();
+          return trimmed.isEmpty ? null : trimmed;
+        }
+
+        // Strict decode: every known field must be null or exactly its type.
+        // A wrong-typed field makes the whole request untrusted (null) rather
+        // than silently dropping the value.
+        for (final String key in <String>[
+          'guardId',
+          'operation',
+          'sessionId',
+          'query',
+          'newSessionId',
+          'newConversationId',
+          'inheritedTier',
+          'requestedTier',
+          'path',
+          'requestId',
+        ]) {
+          final value = map[key];
+          if (value != null && value is! String) return null;
+        }
+        for (final String key in <String>['sessionGeneration', 'pageGeneration']) {
+          final value = map[key];
+          if (value != null && value is! int) return null;
+        }
+        final approved = map['approved'];
+        if (approved != null && approved is! bool) return null;
+        final rawCandidates = map['candidateSessionIds'];
+        if (rawCandidates != null && rawCandidates is! List) return null;
+
+        final guardId = text('guardId');
+        final operation = text('operation');
+        if (guardId == null || operation == null) return null;
+        if (!<String>{
+          'sidebar',
+          'recent',
+          'search',
+          'export',
+          'fork',
+          'subtask',
+          'workspace',
+        }.contains(operation)) {
+          return null;
+        }
+        final sessionGeneration = map['sessionGeneration'];
+        final pageGeneration = map['pageGeneration'];
+        final candidates = <String>[];
+        if (rawCandidates != null) {
+          for (final item in rawCandidates as List) {
+            if (item is! String) return null;
+            if (item.trim().isNotEmpty) candidates.add(item.trim());
+          }
+        }
+        return OfficialWebIdentityGuardRequest(
+          guardId: guardId,
+          operation: operation,
+          sessionId: text('sessionId'),
+          sessionGeneration: sessionGeneration is int ? sessionGeneration : null,
+          query: text('query'),
+          candidateSessionIds: candidates,
+          approved: approved == true,
+          newSessionId: text('newSessionId'),
+          newConversationId: text('newConversationId'),
+          inheritedTier: text('inheritedTier') ?? 'none',
+          requestedTier: text('requestedTier') ?? 'none',
+          path: text('path'),
+          requestId: text('requestId'),
+          pageGeneration: pageGeneration is int ? pageGeneration : null,
+        );
+      }
       return OfficialWebBridgeMessage(map);
     case 'DshAppOpen':
       final ok = map['ok'];

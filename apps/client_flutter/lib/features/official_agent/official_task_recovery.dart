@@ -311,6 +311,18 @@ class OfficialResumeGate {
     return true;
   }
 
+  /// Immediately invalidates the current offer and any confirmation state on
+  /// logout / revoke / delete. The same generation can never be offered again;
+  /// a late confirmation is refused because the offer is gone and its key is
+  /// consumed. A normal close does NOT call this (progress stays resumable).
+  void invalidate() {
+    final offer = _offer;
+    if (offer != null) {
+      _consumed.add(_key(offer.accountId, offer.generation, offer.reference));
+    }
+    _clear();
+  }
+
   void _clear() {
     _offer = null;
     _presented = false;
@@ -591,6 +603,20 @@ class OfficialTaskRecoveryCoordinator {
     } catch (_) {
       // Older native builds have no local slot ledger.
     }
+  }
+
+  /// R3/G7: logout / revoke / delete must invalidate resume immediately.
+  ///
+  /// Drops any permit granted but not yet consumed, consumes the current
+  /// offer (so the same generation is never offered again), and withdraws
+  /// every task row. It never starts or changes the runtime switch and never
+  /// touches saved progress (normal close keeps progress; only identity
+  /// invalidation calls this).
+  Future<void> invalidateIdentity() async {
+    _pendingResumePermit = null;
+    gate.invalidate();
+    onOfferChanged?.call(null);
+    await _withdrawAllTaskRows();
   }
 
   OfficialRuntimeStatus? get lastStatus => _lastStatus;
@@ -931,4 +957,508 @@ bool isTaskTapPayload(Object? payload) {
   if (payload is! Map) return false;
   final kind = payload['targetKind'];
   return kind == 'task_run' || kind == 'task_schedule';
+}
+
+// ---------------------------------------------------------------------------
+// R3/G7 PR1: device-migration task checkpoints + G5 handover continuation.
+//
+// A checkpoint carries only what is needed to re-establish on-device progress
+// on another device: slot id, account, optional AI profile, original session
+// id, due/valid window, occurrence revision, outcome state, generation and
+// attempt count. It deliberately EXCLUDES execution leases / claim ownership
+// and any resume confirmation (claimedRevision, claimedRuntimeGeneration,
+// leaseUntilMs, resumeConfirmed): those are execution rights and are never
+// migrated. After import every non-terminal checkpoint is PENDING with
+// `execution_unknown` and requires an explicit G5 confirmation; expired stays
+// expired; nothing resumes automatically.
+// ---------------------------------------------------------------------------
+
+/// Wire states accepted for a migrated task checkpoint (mirrors
+/// `AgentLocalSlotState` in `AgentLocalSlots.kt`).
+abstract final class OfficialTaskCheckpointStates {
+  static const scheduled = 'scheduled';
+  static const claimed = 'claimed';
+  static const pending = 'pending';
+  static const expired = 'expired';
+  static const cancelled = 'cancelled';
+  static const dispatched = 'dispatched';
+
+  static const all = <String>{
+    scheduled,
+    claimed,
+    pending,
+    expired,
+    cancelled,
+    dispatched,
+  };
+}
+
+/// Pending reasons accepted on a migrated checkpoint (mirrors
+/// `AgentLocalSlotPendingReason`), plus the migration marker. Imported
+/// checkpoints always use [executionUnknown] so no runtime trusts an old
+/// outcome.
+abstract final class OfficialTaskCheckpointPendingReasons {
+  static const dshClosed = 'dsh_closed';
+  static const awaitingUserConfirmation = 'awaiting_user_confirmation';
+  static const runtimeNotReady = 'runtime_not_ready';
+  static const executionUnknown = 'execution_unknown';
+  static const pendingVerification = 'pending_verification';
+  static const accountMismatch = 'account_mismatch';
+  static const runtimeUnavailable = 'runtime_unavailable';
+
+  static const all = <String>{
+    dshClosed,
+    awaitingUserConfirmation,
+    runtimeNotReady,
+    executionUnknown,
+    pendingVerification,
+    accountMismatch,
+    runtimeUnavailable,
+  };
+}
+
+/// One migratable on-device task checkpoint (no execution lease, no resume
+/// confirmation). Pure Dart, strict JSON.
+final class OfficialTaskCheckpoint {
+  const OfficialTaskCheckpoint({
+    required this.slotId,
+    required this.accountId,
+    this.aiProfileId,
+    this.sessionId,
+    required this.dueAtMs,
+    required this.validUntilMs,
+    this.revision = 1,
+    this.state = OfficialTaskCheckpointStates.scheduled,
+    this.pendingReason,
+    this.requiresResumeConfirmation = false,
+    this.attemptCount = 0,
+    this.generation,
+    this.updatedAtMs = 0,
+  });
+
+  final String slotId;
+  final String accountId;
+  final String? aiProfileId;
+  final String? sessionId;
+  final int dueAtMs;
+  final int validUntilMs;
+  final int revision;
+  final String state;
+  final String? pendingReason;
+  final bool requiresResumeConfirmation;
+  final int attemptCount;
+
+  /// Runtime generation the checkpoint was observed under (offered as the
+  /// resume reference generation; a NEW generation must run before any resume).
+  final int? generation;
+  final int updatedAtMs;
+
+  bool isExpiredAt(int nowMs) => nowMs >= validUntilMs;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'slotId': slotId,
+    'accountId': accountId,
+    if (aiProfileId != null) 'aiProfileId': aiProfileId,
+    if (sessionId != null) 'sessionId': sessionId,
+    'dueAtMs': dueAtMs,
+    'validUntilMs': validUntilMs,
+    'revision': revision,
+    'state': state,
+    if (pendingReason != null) 'pendingReason': pendingReason,
+    'requiresResumeConfirmation': requiresResumeConfirmation,
+    'attemptCount': attemptCount,
+    if (generation != null) 'generation': generation,
+    'updatedAtMs': updatedAtMs,
+  };
+
+  factory OfficialTaskCheckpoint.fromJson(Object? raw) {
+    final json = _taskJson(raw, 'checkpoint');
+    final state = json['state'];
+    if (state is! String || !OfficialTaskCheckpointStates.all.contains(state)) {
+      throw const FormatException('invalid_field: checkpoint.state');
+    }
+    final pending = json['pendingReason'];
+    if (pending != null &&
+        (pending is! String ||
+            !OfficialTaskCheckpointPendingReasons.all.contains(pending))) {
+      throw const FormatException('invalid_field: checkpoint.pendingReason');
+    }
+    final slotId = json['slotId'];
+    final accountId = json['accountId'];
+    if (slotId is! String || slotId.trim().isEmpty || slotId.length > 256) {
+      throw const FormatException('invalid_field: checkpoint.slotId');
+    }
+    if (accountId is! String ||
+        accountId.trim().isEmpty ||
+        accountId.length > 256) {
+      throw const FormatException('invalid_field: checkpoint.accountId');
+    }
+    final aiProfileId = json['aiProfileId'];
+    if (aiProfileId != null &&
+        (aiProfileId is! String ||
+            aiProfileId.trim().isEmpty ||
+            aiProfileId.length > 256)) {
+      throw const FormatException('invalid_field: checkpoint.aiProfileId');
+    }
+    final sessionId = json['sessionId'];
+    if (sessionId != null &&
+        (sessionId is! String ||
+            sessionId.trim().isEmpty ||
+            sessionId.length > 256)) {
+      throw const FormatException('invalid_field: checkpoint.sessionId');
+    }
+    final dueAt = json['dueAtMs'];
+    final validUntil = json['validUntilMs'];
+    final revision = json['revision'];
+    final attemptCount = json['attemptCount'];
+    final generation = json['generation'];
+    final updatedAt = json['updatedAtMs'] ?? 0;
+    if (dueAt is! int || dueAt < 0 ||
+        validUntil is! int || validUntil < 0 ||
+        revision is! int || revision < 1 ||
+        attemptCount is! int || attemptCount < 0 ||
+        (generation != null && (generation is! int || generation < 0)) ||
+        (updatedAt is! int || updatedAt < 0)) {
+      throw const FormatException('invalid_field: checkpoint.range');
+    }
+    final requires = json['requiresResumeConfirmation'];
+    if (requires is! bool) {
+      throw const FormatException(
+        'invalid_field: checkpoint.requiresResumeConfirmation',
+      );
+    }
+    return OfficialTaskCheckpoint(
+      slotId: slotId,
+      accountId: accountId,
+      aiProfileId: aiProfileId as String?,
+      sessionId: sessionId as String?,
+      dueAtMs: dueAt,
+      validUntilMs: validUntil,
+      revision: revision,
+      state: state,
+      pendingReason: pending as String?,
+      requiresResumeConfirmation: requires,
+      attemptCount: attemptCount,
+      generation: generation as int?,
+      updatedAtMs: updatedAt,
+    );
+  }
+}
+
+/// Result of preparing migrated checkpoints for the target device.
+final class OfficialTaskCheckpointImport {
+  const OfficialTaskCheckpointImport({
+    required this.checkpoints,
+    required this.pending,
+    required this.expired,
+    required this.cancelled,
+    required this.droppedOtherAccount,
+    required this.skippedExisting,
+  });
+
+  /// Checkpoints to persist on the target: pending (execution_unknown) or
+  /// terminal expired/cancelled markers. Never carries an execution lease or a
+  /// resume confirmation.
+  final List<OfficialTaskCheckpoint> checkpoints;
+  final int pending;
+  final int expired;
+  final int cancelled;
+  final int droppedOtherAccount;
+  final int skippedExisting;
+}
+
+/// G5 continuation for migrated checkpoints.
+///
+/// Every non-terminal checkpoint becomes `pending` +
+/// [OfficialTaskCheckpointPendingReasons.executionUnknown] and requires an
+/// explicit user confirmation. A window that already expired stays expired
+/// (never resumed). Checkpoints of another account and slots that already
+/// exist on the target are not imported (an existing target slot is never
+/// overwritten or merged).
+OfficialTaskCheckpointImport officialPrepareTaskCheckpointsForImport({
+  required List<OfficialTaskCheckpoint> source,
+  required String sourceAccountId,
+  required String targetAccountId,
+  required int nowMs,
+  Set<String> existingSlotIds = const <String>{},
+}) {
+  if (sourceAccountId.trim().isEmpty || targetAccountId.trim().isEmpty) {
+    throw const FormatException('invalid_field: checkpoint.account');
+  }
+  final out = <OfficialTaskCheckpoint>[];
+  var pending = 0;
+  var expired = 0;
+  var cancelled = 0;
+  var dropped = 0;
+  var skipped = 0;
+  for (final checkpoint in source) {
+    if (checkpoint.accountId != sourceAccountId) {
+      dropped++;
+      continue;
+    }
+    if (existingSlotIds.contains(checkpoint.slotId)) {
+      skipped++;
+      continue;
+    }
+    final expiredNow =
+        checkpoint.state == OfficialTaskCheckpointStates.expired ||
+        checkpoint.isExpiredAt(nowMs);
+    if (checkpoint.state == OfficialTaskCheckpointStates.cancelled) {
+      out.add(
+        OfficialTaskCheckpoint(
+          slotId: checkpoint.slotId,
+          accountId: targetAccountId,
+          aiProfileId: checkpoint.aiProfileId,
+          sessionId: checkpoint.sessionId,
+          dueAtMs: checkpoint.dueAtMs,
+          validUntilMs: checkpoint.validUntilMs,
+          revision: checkpoint.revision,
+          state: OfficialTaskCheckpointStates.cancelled,
+          requiresResumeConfirmation: false,
+          attemptCount: checkpoint.attemptCount,
+          generation: checkpoint.generation,
+          updatedAtMs: nowMs,
+        ),
+      );
+      cancelled++;
+      continue;
+    }
+    if (expiredNow) {
+      out.add(
+        OfficialTaskCheckpoint(
+          slotId: checkpoint.slotId,
+          accountId: targetAccountId,
+          aiProfileId: checkpoint.aiProfileId,
+          sessionId: checkpoint.sessionId,
+          dueAtMs: checkpoint.dueAtMs,
+          validUntilMs: checkpoint.validUntilMs,
+          revision: checkpoint.revision,
+          state: OfficialTaskCheckpointStates.expired,
+          requiresResumeConfirmation: false,
+          attemptCount: checkpoint.attemptCount,
+          generation: checkpoint.generation,
+          updatedAtMs: nowMs,
+        ),
+      );
+      expired++;
+      continue;
+    }
+    out.add(
+      OfficialTaskCheckpoint(
+        slotId: checkpoint.slotId,
+        accountId: targetAccountId,
+        aiProfileId: checkpoint.aiProfileId,
+        sessionId: checkpoint.sessionId,
+        dueAtMs: checkpoint.dueAtMs,
+        validUntilMs: checkpoint.validUntilMs,
+        revision: checkpoint.revision,
+        state: OfficialTaskCheckpointStates.pending,
+        pendingReason: OfficialTaskCheckpointPendingReasons.executionUnknown,
+        requiresResumeConfirmation: true,
+        attemptCount: checkpoint.attemptCount,
+        generation: checkpoint.generation,
+        updatedAtMs: nowMs,
+      ),
+    );
+    pending++;
+  }
+  return OfficialTaskCheckpointImport(
+    checkpoints: List<OfficialTaskCheckpoint>.unmodifiable(out),
+    pending: pending,
+    expired: expired,
+    cancelled: cancelled,
+    droppedOtherAccount: dropped,
+    skippedExisting: skipped,
+  );
+}
+
+/// Why a G5 handover resume may not proceed (stable rejection reasons).
+enum OfficialHandoverRejection {
+  noPermit,
+  notPending,
+  accountChanged,
+  authorizationInvalid,
+  slotMismatch,
+  revisionChanged,
+  sessionMismatch,
+  runtimeNotRunning,
+  generationNotAdvanced,
+  expired,
+}
+
+/// Result of evaluating a G5 handover resume for one confirmed checkpoint.
+final class OfficialHandoverDecision {
+  const OfficialHandoverDecision.granted()
+    : granted = true,
+      rejection = null;
+
+  const OfficialHandoverDecision.rejected(this.rejection) : granted = false;
+
+  final bool granted;
+  final OfficialHandoverRejection? rejection;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'granted': granted,
+    if (rejection != null) 'rejection': rejection!.name,
+  };
+}
+
+/// G7 handover rules on top of the existing G5 double confirmation.
+///
+/// No auto-resume: without an explicit [OfficialResumePermit] produced by
+/// [OfficialResumeGate.confirmResume] the decision is always rejected. A
+/// permit may only be consumed once a NEW runtime generation is proven
+/// `RUNNING`; the account, authorization, slot, revision, session and expiry
+/// are re-checked at that moment. Expired windows stay expired.
+abstract final class OfficialHandoverGate {
+  /// The single resumable reference for the current account among migrated
+  /// checkpoints: pending only, requires explicit confirmation, not expired,
+  /// same account. Expired/cancelled/other-account rows are never offered.
+  static OfficialResumeReference? resumableReference({
+    required List<OfficialTaskCheckpoint> checkpoints,
+    required String? signedInAccountId,
+    required int nowMs,
+    required bool authorizationValid,
+  }) {
+    final account = signedInAccountId;
+    if (account == null || account.isEmpty) return null;
+    final candidates = <OfficialTaskCheckpoint>[
+      for (final checkpoint in checkpoints)
+        if (checkpoint.accountId == account &&
+            checkpoint.state == OfficialTaskCheckpointStates.pending &&
+            checkpoint.requiresResumeConfirmation &&
+            !checkpoint.isExpiredAt(nowMs) &&
+            (checkpoint.slotId.isNotEmpty ||
+                (checkpoint.sessionId ?? '').isNotEmpty))
+          checkpoint,
+    ];
+    if (candidates.isEmpty) return null;
+    candidates.sort((a, b) {
+      final byDue = a.dueAtMs.compareTo(b.dueAtMs);
+      return byDue != 0 ? byDue : a.slotId.compareTo(b.slotId);
+    });
+    final chosen = candidates.first;
+    return OfficialResumeReference(
+      sessionId: chosen.sessionId,
+      slotId: chosen.slotId,
+      revision: chosen.revision,
+      authorizationValid: authorizationValid,
+      generation: chosen.generation,
+    );
+  }
+
+  /// Validates the second confirmation against the real runtime status right
+  /// before native confirmation. Returns granted only when:
+  ///  * a permit exists (explicit user confirmation happened);
+  ///  * the checkpoint is still pending and not expired;
+  ///  * account, authorization, slot id, revision and session all still match
+  ///    (the slot's real revision at hand-over time is [currentSlotRevision];
+  ///    a missing slot is a mismatch, not a pass);
+  ///  * the runtime is `RUNNING` for the same account and the active
+  ///    generation is a NEW one (not the permit's offer generation).
+  static OfficialHandoverDecision evaluatePermit({
+    required OfficialResumePermit? permit,
+    required OfficialTaskCheckpoint? checkpoint,
+    required OfficialRuntimeStatus? status,
+    required String? signedInAccountId,
+    required bool authorizationValid,
+    required int nowMs,
+    required int? currentSlotRevision,
+  }) {
+    if (permit == null) {
+      return const OfficialHandoverDecision.rejected(
+        OfficialHandoverRejection.noPermit,
+      );
+    }
+    if (checkpoint == null ||
+        checkpoint.state != OfficialTaskCheckpointStates.pending ||
+        !checkpoint.requiresResumeConfirmation) {
+      return const OfficialHandoverDecision.rejected(
+        OfficialHandoverRejection.notPending,
+      );
+    }
+    if (signedInAccountId == null ||
+        signedInAccountId != permit.accountId ||
+        checkpoint.accountId != permit.accountId) {
+      return const OfficialHandoverDecision.rejected(
+        OfficialHandoverRejection.accountChanged,
+      );
+    }
+    if (!authorizationValid) {
+      return const OfficialHandoverDecision.rejected(
+        OfficialHandoverRejection.authorizationInvalid,
+      );
+    }
+    if (checkpoint.isExpiredAt(nowMs)) {
+      return const OfficialHandoverDecision.rejected(
+        OfficialHandoverRejection.expired,
+      );
+    }
+    if (permit.slotId != checkpoint.slotId ||
+        checkpoint.slotId.isEmpty ||
+        currentSlotRevision == null) {
+      return const OfficialHandoverDecision.rejected(
+        OfficialHandoverRejection.slotMismatch,
+      );
+    }
+    if (permit.revision != checkpoint.revision ||
+        currentSlotRevision != checkpoint.revision) {
+      return const OfficialHandoverDecision.rejected(
+        OfficialHandoverRejection.revisionChanged,
+      );
+    }
+    if (permit.sessionId != (checkpoint.sessionId ?? '')) {
+      return const OfficialHandoverDecision.rejected(
+        OfficialHandoverRejection.sessionMismatch,
+      );
+    }
+    if (status == null ||
+        status.account != permit.accountId ||
+        !status.desiredEnabled ||
+        status.phase != OfficialRuntimePhase.running ||
+        status.activeGeneration == null) {
+      return const OfficialHandoverDecision.rejected(
+        OfficialHandoverRejection.runtimeNotRunning,
+      );
+    }
+    if (status.activeGeneration == permit.fromGeneration) {
+      return const OfficialHandoverDecision.rejected(
+        OfficialHandoverRejection.generationNotAdvanced,
+      );
+    }
+    return const OfficialHandoverDecision.granted();
+  }
+}
+
+/// Platform port for migrating on-device task checkpoints. Separate from
+/// [OfficialTaskRecoveryBridge] so existing bridge fakes stay source
+/// compatible; the method-channel bridge implements both.
+abstract interface class OfficialTaskCheckpointPort {
+  Future<List<OfficialTaskCheckpoint>> exportTaskCheckpoints({
+    required String ownerAccountId,
+  });
+
+  /// Idempotent by [batchId]: importing the same batch again must not duplicate
+  /// or overwrite existing slots. Returns the number of slots written.
+  Future<int> importTaskCheckpoints({
+    required String ownerAccountId,
+    required String batchId,
+    required List<OfficialTaskCheckpoint> checkpoints,
+  });
+
+  /// Logout / revoke / delete: drop checkpoints (optionally per AI profile).
+  Future<void> purgeTaskCheckpoints({
+    required String ownerAccountId,
+    String? aiProfileId,
+  });
+}
+
+Map<String, Object?> _taskJson(Object? raw, String what) {
+  if (raw is! Map) throw FormatException('invalid_field: $what');
+  final out = <String, Object?>{};
+  for (final entry in raw.entries) {
+    if (entry.key is! String) throw FormatException('invalid_field: $what');
+    out[entry.key as String] = entry.value;
+  }
+  return out;
 }
