@@ -966,12 +966,12 @@ void main() {
     expect(await legacy.schemaVersion(), 1329);
     await legacy.close();
 
-    // 升级：首次打开即应用 1330/1331/1332/1333/1334 并回填。
+    // 升级：首次打开即应用 1330/1331/1332/1333/1334/1335 并回填。
     var upgraded = await SqliteDatabase.open(
       path,
       migrations: defaultMigrationPlan(),
     );
-    expect(await upgraded.schemaVersion(), 1334);
+    expect(await upgraded.schemaVersion(), 1335);
     final row = (await upgraded.query(
       'SELECT revision, schedule_generation, starts_at, ends_at '
       'FROM companion_commitments WHERE id = ?',
@@ -1040,13 +1040,13 @@ void main() {
     expect(migratedView['title'], '旧库里的约定');
     await upgraded.close();
 
-    // 再次启动：1330/1331/1332/1333/1334 已记录，不重跑；回填不会重复、代次链完好。
+    // 再次启动：1330/1331/1332/1333/1334/1335 已记录，不重跑；回填不会重复、代次链完好。
     final reopened = await SqliteDatabase.open(
       path,
       migrations: defaultMigrationPlan(),
     );
     addTearDown(reopened.close);
-    expect(await reopened.schemaVersion(), 1334);
+    expect(await reopened.schemaVersion(), 1335);
     expect(
       await reopened.query(
         'SELECT version FROM schema_migrations WHERE version = 1330',
