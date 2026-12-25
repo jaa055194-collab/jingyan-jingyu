@@ -228,11 +228,76 @@ void main() {
     }
   });
 
-  test('history counts against the input cap without truncation', () async {
-    final tight = build(maxInputBytes: 64);
-    final result = await ask(history: twoTurns, withFacade: tight);
-    expect(result.failureOrNull?.code, FailureCode.invalidArgument);
-    expect(calls, 0);
+  test(
+    'history is dropped whole-item under the cap; the reply still completes',
+    () async {
+      // P0 (system + raw p0 JSON + input) fits; history is optional P2 and is
+      // dropped whole — never truncated, never a failed turn.
+      final tight = build(maxInputBytes: 64);
+      final result = await ask(history: twoTurns, withFacade: tight);
+      expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+      expect(calls, 1);
+      expect(
+        received.map((turn) => turn.role).toList(),
+        ['system', 'user'],
+      );
+      expect(received.last.content, '你好');
+    },
+  );
+
+  test(
+    'P0 itself over the cap is an explicit input-overlimit with zero calls',
+    () async {
+      const prefix = 'System.\n\nSaved persona (JSON):\n';
+      final p0Bytes =
+          utf8.encode(prefix).length +
+          utf8.encode('{"p0":{"name":"Nora"}}').length +
+          utf8.encode('你好').length;
+      final tight = build(maxInputBytes: p0Bytes - 1);
+      final result = await ask(history: twoTurns, withFacade: tight);
+      expect(result.failureOrNull?.code, FailureCode.invalidArgument);
+      expect(result.failureOrNull?.details['reason'], 'prompt_input_over_limit');
+      expect(calls, 0);
+    },
+  );
+
+  test('whole pairs only: the newest fitting pair survives, older ones drop',
+      () async {
+    final older = <ChatTurn>[
+      const ChatTurn(role: 'user', content: '更早的一问'),
+      const ChatTurn(role: 'assistant', content: '更早的一答'),
+    ];
+    final newer = <ChatTurn>[...twoTurns];
+    // Oldest → newest in the input; only the newest pair must fit.
+    final pairs = <ChatTurn>[...older, ...newer];
+    final prefixBytes = utf8.encode('System.\n\nSaved persona (JSON):\n').length;
+    final p0Bytes =
+        prefixBytes +
+        utf8.encode('{"p0":{"name":"Nora"}}').length +
+        utf8.encode('你好').length;
+    final tight = build(
+      maxInputBytes:
+          p0Bytes +
+          newer.fold<int>(0, (s, t) => s + utf8.encode(t.content).length),
+    );
+    final result = await ask(history: pairs, withFacade: tight);
+    expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+    // The tighter P2 budget dropped the persona style/mood entries whole, kept
+    // the newest history pair whole and dropped the older pair whole.
+    expect(
+      received.map((turn) => turn.content).toList(),
+      [
+        'System.\n\nSaved persona (JSON):\n{"p0":{"name":"Nora"}}',
+        ...newer.map((t) => t.content),
+        '你好',
+      ],
+    );
+    expect(received.map((turn) => turn.role).toList(), [
+      'system',
+      'user',
+      'assistant',
+      'user',
+    ]);
   });
 
   test('streaming path injects the same turns', () async {

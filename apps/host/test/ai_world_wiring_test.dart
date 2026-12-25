@@ -244,6 +244,32 @@ VALUES (?,?,?,0,0,?,0,0)''',
     expect(unknown['当前心情'], '专注');
     expect((await persona.current(ai)).value.version, 1);
   });
+
+  test('persona P2 投影：没有新鲜生活事实仍注入当前合法房间', () async {
+    final opened = await OwnerAiDirectConsent(
+      database: db,
+      clock: clock,
+    ).open(ownerId: _owner, aiProfileId: _profile, expectedRevision: 0);
+    expect(opened.isOk, isTrue, reason: '${opened.failureOrNull}');
+    final lifeSwitch = OrganismCommitmentSwitch.parse(
+      'pilot:$_owner:$_profile',
+    );
+    final sync = LifePersonaSync(
+      database: db,
+      cipher: cipher,
+      clock: clock,
+      config: lifeSwitch,
+    )..attachWorldSnapshotPort(port);
+
+    // Deliberately no LifeEngine tick and no organism life rows. A missing
+    // optional mood/energy projection must not erase the independent room fact.
+    final projected = await sync.projectedShortTerm(
+      ownerId: _owner,
+      aiProfileId: _profile,
+    );
+
+    expect(projected, const <String, String>{'当前所在': '卧室'});
+  });
 }
 
 WorldSnapshot _buildSnapshot({String? selfRoomId = 'room-2'}) => WorldSnapshot(

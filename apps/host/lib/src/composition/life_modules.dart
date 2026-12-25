@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../ai/context/activity_evidence.dart';
+import '../ai/context/attention_decision.dart';
 import '../ai/context/request_time_snapshot.dart';
 import '../ai/context/short_term_p2.dart';
 import '../ai/life/life_module.dart';
@@ -19,6 +21,7 @@ import '../ai/life/proactive_life_context.dart';
 import '../ai/organism/commitment_followup_service.dart';
 import '../ai/organism/life_fact_events.dart';
 import '../ai/organism/organism_commitment_switch.dart';
+import '../ai/organism/world_action_projection.dart';
 import '../messages/sqlite_message_store.dart';
 import '../models/model_runtime.dart';
 import '../social/owner_ai_direct_consent.dart';
@@ -45,6 +48,15 @@ typedef LifeInputs = ({
 
   /// PR-2B 短期 P2 投影接线槽位（模型/回复链路先于本模块构造）。
   ShortTermP2Slot? shortTermP2,
+
+  /// PR-2C-3：世界动作证据端口（当前权威活动状态/阶段/时间窗）与世界动作账本
+  /// 投影。由组合根注入；null 时「当前动作」省略，房间/在场者/生活事实不受影响。
+  ActivityEvidencePort? activityEvidence,
+  WorldActionProjection? worldActions,
+
+  /// PR-2C-3：只读注意力决定账本，供调度器消费 continue/defer/abandon/unknown
+  /// 选择（含依据引用与版本）；null 时调度器不读取、行为不变。
+  AttentionDecisionJournal? attentionDecisions,
 });
 
 typedef LifeComposition = ({
@@ -64,6 +76,7 @@ LifeComposition composeLife(LifeInputs inputs) {
           cipher: storage.cipher,
           clock: clock,
           chat: runtime.chat,
+          attentionDecisions: inputs.attentionDecisions,
         );
   final lifePresence = LifePresenceBridge(
     database: storage.database,
@@ -102,7 +115,9 @@ LifeComposition composeLife(LifeInputs inputs) {
     clock: clock,
     config: lifeSwitch,
     events: lifeFacts.events,
-  );
+  )
+    ..attachActivityEvidence(inputs.activityEvidence)
+    ..attachWorldActionProjection(inputs.worldActions);
   // 短期 P2 读取端口接线：结构化提示与 raw-JSON 回退共用同一投影。
   inputs.shortTermP2?.reader = lifePersonaSync.projectedShortTerm;
   final proactiveHistory = ProactiveHistoryStore(

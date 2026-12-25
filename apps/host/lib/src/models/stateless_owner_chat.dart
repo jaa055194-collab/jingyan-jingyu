@@ -44,6 +44,43 @@ typedef StatelessStreamChatPort = Future<Result<ChatCompletion>> Function({
   required void Function(String delta) onDelta,
 });
 
+/// How the stored persona enters the prompt (PR-2C-3).
+enum PersonaPromptMode {
+  /// Legacy raw-JSON fallback: `system\n\nSaved persona (JSON):\n{...}`.
+  /// Stale dynamic P2 keys are filtered and the card is trimmed whole-item.
+  rawJson,
+
+  /// Structured v2.1 prefix: engine rules → persona card → one short sample
+  /// group → (details) with the same priority table as the raw fallback.
+  assembled,
+}
+
+/// One optional extra system-prompt block with its own priority (for example
+/// the ephemeral domain card). It is always droppable context, never P0.
+final class SystemPromptBlock {
+  const SystemPromptBlock({
+    required this.id,
+    required this.text,
+    this.priority = PromptPriority.p2,
+  });
+
+  /// Unique id within one request.
+  final String id;
+  final String text;
+  final PromptPriority priority;
+}
+
+/// Presence key for a currently-ongoing activity in the short-term projection.
+const String currentActionPresenceKey = '当前动作';
+
+/// Fixed let-yield rule rendered whenever a validated `当前动作` fact exists.
+/// The instruction never enters as a "fact" value: the short-term projection
+/// only carries the fact, and this host-owned rule is appended separately.
+const String currentActionReplyRuleHeader = '【当前活动回应规则】';
+const String currentActionReplyRule =
+    '主人来消息时先完整回应主人；回复提交后再依据真实进度决定继续、暂缓或放弃当前活动；'
+    '不得虚构进度，回复不因活动被抢占。';
+
 /// Bounded stateless owner text capability, NOT consent or a live ACL boundary.
 ///
 /// Trusted callers authenticate the owner, resolve the canonical direct ID and
@@ -64,6 +101,7 @@ final class StatelessOwnerChat {
     required StatelessChatPort chat,
     StatelessStreamChatPort? streamChat,
     ShortTermP2Slot? shortTermP2,
+    PersonaPromptAssembler promptAssembler = const PersonaPromptAssembler(),
     this.maxInputBytes = 4096,
     this.maxOutputBytes = 8192,
     this.maxEncodedRequestBytes = 8192,
@@ -73,7 +111,8 @@ final class StatelessOwnerChat {
        _clock = clock,
        _chat = chat,
        _streamChatPort = streamChat,
-       _shortTermP2 = shortTermP2;
+       _shortTermP2 = shortTermP2,
+       _promptAssembler = promptAssembler;
 
   factory StatelessOwnerChat.fromRuntime({
     required Database db,
@@ -106,6 +145,9 @@ final class StatelessOwnerChat {
 
   /// PR-2B：短期 P2 投影读取端口；null 时动态键仅被滤除（不注入投影）。
   final ShortTermP2Slot? _shortTermP2;
+
+  /// 结构化人格前缀的格式（assembled 模式；raw 回退不用）。
+  final PersonaPromptAssembler _promptAssembler;
   final RequestContextAssembler _contextAssembler = RequestContextAssembler();
   int _portCalls = 0;
 
@@ -147,6 +189,9 @@ final class StatelessOwnerChat {
     RequestTimeSnapshot? timeSnapshot,
     RequestChannel timeChannel = RequestChannel.direct,
     List<DateTime?>? historyTimes,
+    PersonaPromptMode personaPromptMode = PersonaPromptMode.rawJson,
+    List<SystemPromptBlock>? extraSystemBlocks,
+    void Function(PromptPacking packing)? onPacked,
   }) async {
     final prepared = await _prepare(
       ownerId: ownerId,
@@ -171,6 +216,9 @@ final class StatelessOwnerChat {
       timeSnapshot: timeSnapshot,
       timeChannel: timeChannel,
       historyTimes: historyTimes,
+      personaPromptMode: personaPromptMode,
+      extraSystemBlocks: extraSystemBlocks,
+      onPacked: onPacked,
     );
     if (prepared case Err<_PreparedChat>(:final failure)) return Err(failure);
     final value = prepared.value;
@@ -221,6 +269,9 @@ final class StatelessOwnerChat {
     RequestTimeSnapshot? timeSnapshot,
     RequestChannel timeChannel = RequestChannel.direct,
     List<DateTime?>? historyTimes,
+    PersonaPromptMode personaPromptMode = PersonaPromptMode.rawJson,
+    List<SystemPromptBlock>? extraSystemBlocks,
+    void Function(PromptPacking packing)? onPacked,
   }) async {
     final prepared = await _prepare(
       ownerId: ownerId,
@@ -245,6 +296,9 @@ final class StatelessOwnerChat {
       timeSnapshot: timeSnapshot,
       timeChannel: timeChannel,
       historyTimes: historyTimes,
+      personaPromptMode: personaPromptMode,
+      extraSystemBlocks: extraSystemBlocks,
+      onPacked: onPacked,
     );
     if (prepared case Err<_PreparedChat>(:final failure)) return Err(failure);
     final value = prepared.value;
@@ -320,6 +374,9 @@ final class StatelessOwnerChat {
     required RequestTimeSnapshot? timeSnapshot,
     required RequestChannel timeChannel,
     required List<DateTime?>? historyTimes,
+    required PersonaPromptMode personaPromptMode,
+    required List<SystemPromptBlock>? extraSystemBlocks,
+    required void Function(PromptPacking packing)? onPacked,
   }) async {
     Result<_PreparedChat> invalid() => err(
       FailureCode.invalidArgument,
@@ -349,15 +406,20 @@ final class StatelessOwnerChat {
             ) &&
             values.fold<int>(0, (sum, value) => sum + utf8.encode(value).length) <=
                 1024);
+    // Optional independently authorized segments (reply preferences, saved
+    // notes, auto memory, about-me) require a live handoff admission. The
+    // admission itself is always allowed, even with no optional segment: the
+    // owner-reply observer uses it on EVERY dispatch so authorization/source
+    // freshness is revalidated after packing and before the provider call.
     // History is optional context and must never change the admission pairing:
     // a history problem can only mean "send without history", never "do not
     // send". The caller fences history before the call and again before
     // publishing.
-    if (((preferenceChoices == null &&
-                memoryNotes == null &&
-                autoMemoryEntries == null &&
-                aboutMeSummary == null) !=
-            (dispatchAdmission == null)) ||
+    if (((preferenceChoices != null ||
+                memoryNotes != null ||
+                autoMemoryEntries != null ||
+                aboutMeSummary != null) &&
+            dispatchAdmission == null) ||
         preferenceChoices?.isEmpty == true ||
         !boundedSegments(memoryNotes) ||
         !boundedSegments(autoMemoryEntries) ||
@@ -380,11 +442,6 @@ final class StatelessOwnerChat {
         input.trim().isEmpty ||
         !_wellFormed(system) ||
         !_wellFormed(input)) {
-      return invalid();
-    }
-    // Avoid querying persona for already over-limit caller text. No truncation.
-    if (utf8.encode(system).length + utf8.encode(input).length >
-        maxInputBytes) {
       return invalid();
     }
     final persona = await SqlitePersonaService.forOwner(
@@ -420,26 +477,6 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
         return err(FailureCode.internal, 'Invalid stored persona text');
       }
     }
-    // PR-2B：旧卡动态 P2 键（当前心情/能量/近期关注话题/当前所在）永远不进提示；
-    // 唯一的动态状态来源是 organism 账本重放的短期投影。未知键省略，其它偏好保留。
-    var p2ForPrompt = filterStoredDynamicP2(layers.p2);
-    final shortTermPort = _shortTermP2;
-    if (includeStoredPersona && shortTermPort != null) {
-      final shortTerm = await shortTermPort.read(
-        ownerId: ownerId,
-        aiProfileId: ai.value,
-      );
-      p2ForPrompt = applyShortTermP2(layers.p2, shortTerm);
-    }
-    final personaJson = <String, Object?>{
-      'p0': layers.p0,
-      'p1': layers.p1,
-      'p2': p2ForPrompt,
-      if (layers.v2 != null) 'v2': layers.v2!.toJson(),
-    };
-    final combined = includeStoredPersona
-        ? '$system\n\nSaved persona (JSON):\n${jsonEncode(personaJson)}'
-        : system;
     // Shape and role are fixed by the trusted host, never by the HTTP caller.
     // Keep the current owner message separate and last; do not label the style
     // preferences as system instructions or carry any provenance/identity IDs.
@@ -518,101 +555,317 @@ WHERE d.id=? AND ((d.account_low=h.id AND d.account_high=a.id)
         return invalid();
       }
     }
-    // R3/T1: when the trusted caller supplies a request-time snapshot, the
-    // stable prefix (`combined`) is measured for prefix-cache reuse, history
-    // turns get compact time labels and one dynamic time/authorization tail is
-    // placed after history/evidence and immediately before the live input.
-    // Without a snapshot the request stays byte-identical to the legacy shape.
-    RequestContextAssembly? timeContext;
-    if (timeSnapshot != null) {
-      if (timeSnapshot.scope != conversationId) return invalid();
-      final historyTurns = history ?? const <ChatTurn>[];
+    // R3/T1: with a request-time snapshot the packed history turns get compact
+    // time labels and one dynamic time/authorization tail sits after
+    // history/evidence and immediately before the live input. Without a
+    // snapshot the request stays byte-identical to the legacy shape.
+    final snapshot = timeSnapshot;
+    final historyTurns = history ?? const <ChatTurn>[];
+    String? dynamicTail;
+    if (snapshot != null) {
+      if (snapshot.scope != conversationId) return invalid();
       if (historyTimes != null && historyTimes.length != historyTurns.length) {
         return invalid();
       }
-      final timedHistory = <TimedHistoryTurn>[
-        for (var i = 0; i < historyTurns.length; i++)
-          TimedHistoryTurn(
-            role: historyTurns[i].role,
-            content: historyTurns[i].content,
-            atUtc: historyTimes?[i],
-          ),
-      ];
-      try {
-        timeContext = _contextAssembler.assemble(
-          RequestContextInput(
-            snapshot: timeSnapshot,
-            channel: timeChannel,
-            stablePrefix: combined,
-            history: timedHistory,
-            modelKey: '$expectedProviderId/$expectedModel',
-          ),
-        );
-      } catch (_) {
+      dynamicTail = renderRequestTimeTail(snapshot, channel: timeChannel);
+    }
+    final pairCount = historyTurns.length ~/ 2;
+
+    // PR-2C-3: one persona candidate plan for both read paths. Stale dynamic P2
+    // keys never come back; the short-term projection is the only dynamic source
+    // and counts as P1 current legal facts (presence/room/action/occupants).
+    final usePersona =
+        includeStoredPersona || personaPromptMode == PersonaPromptMode.assembled;
+    var p2ForPrompt = filterStoredDynamicP2(layers.p2);
+    var hasCurrentAction = false;
+    final shortTermPort = _shortTermP2;
+    if (usePersona && shortTermPort != null) {
+      final shortTerm = await shortTermPort.read(
+        ownerId: ownerId,
+        aiProfileId: ai.value,
+      );
+      p2ForPrompt = applyShortTermP2(layers.p2, shortTerm);
+      hasCurrentAction =
+          (shortTerm[currentActionPresenceKey] ?? '').trim().isNotEmpty;
+    }
+    final PersonaPromptPlan? personaPlan;
+    if (personaPromptMode == PersonaPromptMode.assembled) {
+      personaPlan = buildAssembledPersonaPrompt(
+        engineRules: system,
+        p0: layers.p0,
+        p1: layers.p1,
+        p2: p2ForPrompt,
+        v2: layers.v2,
+        format: _promptAssembler.format,
+      );
+    } else if (includeStoredPersona) {
+      personaPlan = buildRawPersonaPrompt(
+        p0: layers.p0,
+        p1: layers.p1,
+        p2: p2ForPrompt,
+        v2: layers.v2,
+      );
+    } else {
+      personaPlan = null;
+    }
+    final blocks = extraSystemBlocks ?? const <SystemPromptBlock>[];
+    final blockIds = <String>{};
+    for (final block in blocks) {
+      if (block.id.isEmpty ||
+          !blockIds.add(block.id) ||
+          block.text.trim().isEmpty ||
+          !_wellFormed(block.text) ||
+          block.priority == PromptPriority.p0) {
+        // Extra blocks are always optional context; none may become mandatory.
         return invalid();
       }
     }
-    final turns = List<ChatTurn>.unmodifiable([
-      ChatTurn(role: 'system', content: combined),
-      if (style != null) ChatTurn(role: 'user', content: style),
-      if (memory != null) ChatTurn(role: 'user', content: memory),
-      if (autoMemory != null) ChatTurn(role: 'user', content: autoMemory),
-      if (aboutMe != null) ChatTurn(role: 'user', content: aboutMe),
-      if (predictionSlip != null)
-        ChatTurn(role: 'user', content: predictionSlip),
-      // Recent complete turns are real user/assistant turns: untrusted data, in
-      // their own roles, after every per-turn context segment and immediately
-      // before the live owner input. With a snapshot they carry compact time.
-      if (timeContext == null) ...?history,
-      if (timeContext != null)
-        for (final turn in timeContext.history)
-          ChatTurn(role: turn.role, content: turn.content),
-      // Verified recall evidence is an independent untrusted user segment with
-      // its own handles: after the recent turns and immediately before the live
-      // owner input. Null keeps the request byte-identical.
-      if (recallEvidence != null)
-        ChatTurn(role: 'user', content: recallEvidence),
-      // Verified image descriptions are an independent untrusted user segment
-      // with their own handles, right after the recall evidence and still
-      // before the live owner input. Null keeps the request byte-identical.
-      if (imageEvidence != null)
-        ChatTurn(role: 'user', content: imageEvidence),
-      // R3/T1 dynamic tail: fixed clock + authorization evidence. It changes
-      // per request and therefore sits after the stable prefix and history.
-      if (timeContext != null)
-        ChatTurn(role: 'user', content: timeContext.dynamicTail),
-      ChatTurn(role: 'user', content: input),
-    ]);
-    final totalBytes = turns.fold<int>(
-      0,
-      (sum, turn) => sum + utf8.encode(turn.content).length,
-    );
-    if (totalBytes > maxInputBytes) {
-      return invalid();
+    final recallSegmentBase = recallEvidence == null
+        ? null
+        : Map<String, Object?>.from(jsonDecode(recallEvidence) as Map);
+    final imageSegmentBase = imageEvidence == null
+        ? null
+        : Map<String, Object?>.from(jsonDecode(imageEvidence) as Map);
+    final recallItems = recallSegmentBase == null
+        ? const <Object?>[]
+        : (recallSegmentBase['items']! as List).cast<Object?>();
+    final imageItems = imageSegmentBase == null
+        ? const <Object?>[]
+        : (imageSegmentBase['items']! as List).cast<Object?>();
+    final recallAbsence = recallSegmentBase != null && recallItems.isEmpty;
+    final imageWhole = imageSegmentBase != null && imageItems.isEmpty;
+
+    final candidates = <PromptCandidate>[];
+    void candidate(String id, PromptPriority priority) =>
+        candidates.add(PromptCandidate(id: id, priority: priority));
+    void planCandidates(PromptPriority priority) {
+      final plan = personaPlan;
+      if (plan == null) return;
+      candidates.addAll(plan.candidates.where((c) => c.priority == priority));
     }
-    // The encoded cap bounds the caller-controlled message payload. The adapter
-    // owns the fixed `stream`/`stream_options` fields, so buffered and streamed
-    // calls share one byte cap.
-    final payload = jsonEncode({
-      'model': expectedModel,
-      'messages': [
-        for (final turn in turns) {'role': turn.role, 'content': turn.content},
-      ],
-      'stream': false,
-      'max_tokens': maxTokens,
-    });
-    if (utf8.encode(payload).length > maxEncodedRequestBytes) return invalid();
-    return Ok(
-      _PreparedChat(
-        turns: turns,
-        context: TrustedChatContext(
-          initiator: AccountId.parse(ownerId),
-          conversationKind: ChatConversationKind.private,
-          scopeKey: conversationId,
-          dispatchAdmission: dispatchAdmission,
-        ),
+
+    // P0: user original words + engine rules + identity core + boundaries.
+    planCandidates(PromptPriority.p0);
+    // P1: this-turn hard constraints and direct basis, then current legal facts.
+    if (style != null) candidate('pref.style', PromptPriority.p1);
+    if (dynamicTail != null) candidate('time.tail', PromptPriority.p1);
+    if (predictionSlip != null) candidate('turn.slip', PromptPriority.p1);
+    planCandidates(PromptPriority.p1);
+    if (hasCurrentAction) {
+      // Let-yield rule for a validated ongoing activity: reply to the owner
+      // first, then re-read real progress; never invent progress. P1 so it is
+      // kept ahead of persona preferences/samples/history.
+      candidate('presence.currentActionRule', PromptPriority.p1);
+    }
+    if (recallAbsence) candidate('recall.absence', PromptPriority.p1);
+    for (var i = 0; i < imageItems.length; i++) {
+      candidate('image.item.$i', PromptPriority.p1);
+    }
+    for (final block in blocks) {
+      if (block.priority == PromptPriority.p1) {
+        candidate('block.${block.id}', PromptPriority.p1);
+      }
+    }
+    // P2: one short sample group + persona preferences first, then saved
+    // background, relevant history (newest first), ranked recall and blocks.
+    planCandidates(PromptPriority.p2);
+    if (memory != null) candidate('memory.notes', PromptPriority.p2);
+    if (autoMemory != null) candidate('auto.memory', PromptPriority.p2);
+    if (aboutMe != null) candidate('about.me', PromptPriority.p2);
+    for (var i = pairCount - 1; i >= 0; i--) {
+      candidate('history.pair.$i', PromptPriority.p2);
+    }
+    for (var i = 0; i < recallItems.length; i++) {
+      candidate('recall.item.$i', PromptPriority.p2);
+    }
+    if (imageWhole) candidate('image.segment', PromptPriority.p2);
+    for (final block in blocks) {
+      if (block.priority == PromptPriority.p2) {
+        candidate('block.${block.id}', PromptPriority.p2);
+      }
+    }
+    // P3: irrelevant life details/repeats/extra samples drop first.
+    planCandidates(PromptPriority.p3);
+    for (final block in blocks) {
+      if (block.priority == PromptPriority.p3) {
+        candidate('block.${block.id}', PromptPriority.p3);
+      }
+    }
+
+    List<PromptTurn> render(Set<String> selected) {
+      final plan = personaPlan;
+      final systemBuffer = StringBuffer();
+      if (plan is AssembledPersonaPromptPlan) {
+        systemBuffer.write(plan.render(selected));
+      } else if (plan is RawPersonaPromptPlan) {
+        systemBuffer.write(
+          '$system\n\nSaved persona (JSON):\n'
+          '${jsonEncode(plan.renderJson(selected))}',
+        );
+      } else {
+        systemBuffer.write(system);
+      }
+      for (final block in blocks) {
+        if (selected.contains('block.${block.id}')) {
+          systemBuffer
+            ..write('\n\n')
+            ..write(block.text);
+        }
+      }
+      if (hasCurrentAction &&
+          selected.contains('presence.currentActionRule')) {
+        systemBuffer
+          ..write('\n\n')
+          ..write(currentActionReplyRuleHeader)
+          ..write('\n')
+          ..write(currentActionReplyRule);
+      }
+      final turns = <PromptTurn>[
+        PromptTurn(role: 'system', content: systemBuffer.toString()),
+      ];
+      void user(String id, String? content) {
+        if (content != null && selected.contains(id)) {
+          turns.add(PromptTurn(role: 'user', content: content));
+        }
+      }
+
+      user('pref.style', style);
+      user('memory.notes', memory);
+      user('auto.memory', autoMemory);
+      user('about.me', aboutMe);
+      user('turn.slip', predictionSlip);
+      // Recent complete turns stay whole pairs, oldest → newest, in their own
+      // roles; with a snapshot they carry compact time labels.
+      for (var i = 0; i < pairCount; i++) {
+        if (!selected.contains('history.pair.$i')) continue;
+        for (var side = 0; side < 2; side++) {
+          final index = i * 2 + side;
+          final turn = historyTurns[index];
+          final content = snapshot == null
+              ? turn.content
+              : '${compactHistoryTime(historyTimes?[index], snapshot)} '
+                    '${turn.content}';
+          turns.add(PromptTurn(role: turn.role, content: content));
+        }
+      }
+      final recallBase = recallSegmentBase;
+      if (recallBase != null) {
+        if (recallAbsence) {
+          user('recall.absence', recallEvidence);
+        } else {
+          final chosen = <Object?>[
+            for (var i = 0; i < recallItems.length; i++)
+              if (selected.contains('recall.item.$i')) recallItems[i],
+          ];
+          final segment = _subsetEvidenceSegment(
+            recallBase,
+            recallItems.length,
+            chosen,
+          );
+          if (segment != null) {
+            turns.add(PromptTurn(role: 'user', content: segment));
+          }
+        }
+      }
+      final imageBase = imageSegmentBase;
+      if (imageBase != null) {
+        if (imageWhole) {
+          user('image.segment', imageEvidence);
+        } else {
+          final chosen = <Object?>[
+            for (var i = 0; i < imageItems.length; i++)
+              if (selected.contains('image.item.$i')) imageItems[i],
+          ];
+          final segment = _subsetEvidenceSegment(
+            imageBase,
+            imageItems.length,
+            chosen,
+          );
+          if (segment != null) {
+            turns.add(PromptTurn(role: 'user', content: segment));
+          }
+        }
+      }
+      user('time.tail', dynamicTail);
+      // The live owner text is always complete and always last.
+      turns.add(PromptTurn(role: 'user', content: input));
+      return turns;
+    }
+
+    final packed = packPromptBudget(
+      candidates: candidates,
+      render: render,
+      limits: PromptBudgetLimits(
+        maxInputBytes: maxInputBytes,
+        maxEncodedRequestBytes: maxEncodedRequestBytes,
+        model: expectedModel,
+        maxTokens: maxTokens,
       ),
     );
+    switch (packed) {
+      case PromptOverBudget(:final overlimit):
+        // P0 (user original words + necessary rules + identity/boundaries) does
+        // not fit: explicit input-overlimit reason and ZERO model calls. Never
+        // silently send a request that lost the user's question.
+        return err(
+          FailureCode.invalidArgument,
+          'Prompt input over limit (${overlimit.reason.name}); '
+          'no model call made',
+          overlimit.toDetails(),
+        );
+      case PromptPacked(:final packing):
+        final packedTurns = packing.turns;
+        // Final caps are re-validated on the real request, never inferred.
+        if (promptInputBytes(packedTurns) > maxInputBytes ||
+            encodedChatRequestBytes(
+                  model: expectedModel,
+                  turns: packedTurns,
+                  maxTokens: maxTokens,
+                ) >
+                maxEncodedRequestBytes) {
+          return err(FailureCode.internal, 'Prompt packing invariant violated');
+        }
+        // R3/T1: measure the FINAL stable prefix for prefix-cache reuse; the
+        // packed history/tail come from the same snapshot and functions.
+        if (snapshot != null) {
+          final timedHistory = <TimedHistoryTurn>[
+            for (var i = 0; i < historyTurns.length; i++)
+              TimedHistoryTurn(
+                role: historyTurns[i].role,
+                content: historyTurns[i].content,
+                atUtc: historyTimes?[i],
+              ),
+          ];
+          try {
+            _contextAssembler.assemble(
+              RequestContextInput(
+                snapshot: snapshot,
+                channel: timeChannel,
+                stablePrefix: packedTurns.first.content,
+                history: timedHistory,
+                modelKey: '$expectedProviderId/$expectedModel',
+              ),
+            );
+          } catch (_) {
+            return invalid();
+          }
+        }
+        onPacked?.call(packing);
+        return Ok(
+          _PreparedChat(
+            turns: List<ChatTurn>.unmodifiable([
+              for (final turn in packedTurns)
+                ChatTurn(role: turn.role, content: turn.content),
+            ]),
+            context: TrustedChatContext(
+              initiator: AccountId.parse(ownerId),
+              conversationKind: ChatConversationKind.private,
+              scopeKey: conversationId,
+              dispatchAdmission: dispatchAdmission,
+            ),
+          ),
+        );
+    }
   }
 }
 
@@ -668,6 +921,24 @@ bool _validImageEvidence(String? segment) {
   } on FormatException {
     return false;
   }
+}
+
+/// Re-encodes an already validated untrusted evidence segment (recall/image)
+/// with a subset of its items. Whole items only: the JSON text itself is never
+/// truncated, and the `truncated` flag is set when anything was dropped.
+/// `null` means no item fits (or the defensive 2048-byte validator cap would be
+/// exceeded), so the optional segment is dropped instead of blocking the reply.
+String? _subsetEvidenceSegment(
+  Map<String, Object?> base,
+  int originalCount,
+  List<Object?> chosen,
+) {
+  if (chosen.isEmpty) return null;
+  final map = <String, Object?>{...base, 'items': chosen};
+  if (chosen.length < originalCount) map['truncated'] = true;
+  final text = jsonEncode(map);
+  if (utf8.encode(text).length > 2048) return null;
+  return text;
 }
 
 /// Dart UTF8 encoding otherwise silently replaces lone UTF16 surrogates.

@@ -1,6 +1,8 @@
 /// v2.1 §9.5/E6 AI 世界状态：快照构建器 / 室内星型图 / 决策 schema / 上下文段。
 library;
 
+import 'dart:convert';
+
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/ai/world/ai_world_decision.dart';
 import 'package:jingyu_host/src/ai/world/world_context.dart';
@@ -122,8 +124,8 @@ void main() {
           WorldSnapshotLimits.maxFurniturePerRoom);
       expect(snapshot.rooms.first.truncatedFurniture, 5);
       expect(snapshot.unknown.any((u) => u['field'] == 'home.rooms'), isTrue);
-      expect(buildWorldContext(snapshot).length,
-          lessThanOrEqualTo(worldContextMaxChars));
+      expect(utf8.encode(buildWorldContext(snapshot)).length,
+          lessThanOrEqualTo(worldContextMaxBytes));
     });
   });
 
@@ -246,10 +248,10 @@ void main() {
       expect(text, contains('派生'));
       expect(text, contains('意向'));
       expect(text, contains('措辞纪律'));
-      expect(text.length, lessThanOrEqualTo(worldContextMaxChars));
+      expect(utf8.encode(text).length, lessThanOrEqualTo(worldContextMaxBytes));
     });
 
-    test('超长快照截断后仍保留措辞纪律尾部', () {
+    test('超长快照整行取舍后仍保留措辞纪律尾部', () {
       final manyRooms = [
         for (var i = 0; i < WorldSnapshotLimits.maxRooms; i++)
           RoomLayout(
@@ -269,8 +271,56 @@ void main() {
         asOf: DateTime.utc(2026, 12, 11),
       ));
       final text = buildWorldContext(big);
-      expect(text.length, lessThanOrEqualTo(worldContextMaxChars));
+      expect(utf8.encode(text).length, lessThanOrEqualTo(worldContextMaxBytes));
       expect(text, contains('措辞纪律'));
+      // Whole lines only: every kept line starts with a known label; no line
+      // is cut mid-way by the byte budget.
+      const prefixes = <String>[
+        '【世界快照',
+        '事实：',
+        '派生：',
+        '意向',
+        '动作只读投影',
+        '动作证据：',
+        '未知',
+        '措辞纪律',
+      ];
+      for (final line in text.trimRight().split('\n')) {
+        expect(
+          prefixes.any(line.startsWith),
+          isTrue,
+          reason: line,
+        );
+      }
+    });
+
+    test('emoji/中文多字节按 UTF-8 字节预算整行取舍，不切坏码点', () {
+      final snapshot = buildWorldSnapshot(WorldSnapshotInput(
+        selfRecord: _record('ai_1', cellId: 'room-1'),
+        layout: _layout(1, [
+          RoomLayout(
+            roomId: 'room-1',
+            name: '花房🌸很长的房间名' * 8,
+            furniture: [
+              for (var i = 0; i < WorldSnapshotLimits.maxFurniturePerRoom; i++)
+                FurniturePlacement(itemId: 'item-🌸-$i', assetId: 'asset'),
+            ],
+          ),
+        ]),
+        occupants: [_record('owner_🌸')],
+        visits: const <VisitSession>[],
+        asOf: DateTime.utc(2026, 12, 11),
+        roles: const {'owner_🌸': 'owner'},
+        activity: '养花🌸',
+      ));
+      final text = buildWorldContext(snapshot);
+      final bytes = utf8.encode(text).length;
+      expect(bytes, lessThanOrEqualTo(worldContextMaxBytes));
+      // Decoding back succeeds: no half surrogate / broken multi-byte sequence.
+      expect(utf8.decode(utf8.encode(text)), text);
+      expect(text, contains('措辞纪律'));
+      expect(text, contains('事实：你现在在空间'));
+      expect(text, contains('养花🌸'));
     });
   });
 

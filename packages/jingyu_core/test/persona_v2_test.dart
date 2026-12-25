@@ -314,9 +314,8 @@ void main() {
       expect(text.contains('【示例对话】'), isFalse);
     });
 
-    test('超预算先整段裁示例对话，再裁生活细节，不逐条截断', () {
+    test('PR-2C-3：预算到 P2 时保留一组短样例，整项裁生活细节与额外样例', () {
       const engine = 'RULES';
-      // 先给一个放得下（去掉示例对话后）的预算。
       final cardWithShortSamples = PersonaCardV2.fromJson({
         ...fullV2(),
         'voice': {
@@ -325,28 +324,125 @@ void main() {
           ],
         },
       });
-      final fullWithCard = const PersonaPromptAssembler().assemble(
+      final plan = buildAssembledPersonaPrompt(
+        engineRules: engine,
+        p0: layers['p0']!,
+        p1: layers['p1']!,
+        p2: layers['p2']!,
+        v2: cardWithShortSamples,
+      );
+      Set<String> ids(Iterable<PromptPriority> priorities) => <String>{
+        for (final candidate in plan.candidates)
+          if (priorities.contains(candidate.priority)) candidate.id,
+      };
+      final assembler = const PersonaPromptAssembler();
+      // All P0..P2 content fits exactly (reserved sample is considered first
+      // inside P2): one short sample group is retained and every P3 item
+      // (extra samples, life details) is dropped whole — never truncated.
+      final p2Budget = utf8.encode(
+        plan.render(ids(const {
+          PromptPriority.p0,
+          PromptPriority.p1,
+          PromptPriority.p2,
+        })),
+      ).length;
+      final bounded = assembler.assembleBounded(
         engineRules: engine,
         layers: layers,
         v2: cardWithShortSamples,
+        maxBytes: p2Budget,
       );
-      final withoutSamples = const PersonaPromptAssembler().assembleBounded(
+      expect(bounded.samplesIncluded, isTrue);
+      expect(bounded.text, contains('u0'));
+      expect(bounded.text, contains('a0'));
+      expect(bounded.text, isNot(contains('u1')));
+      expect(bounded.text, isNot(contains('养多肉（株）')));
+      expect(utf8.encode(bounded.text).length, p2Budget);
+      // Extreme degradation: even the reserved sample no longer fits. P0
+      // (identity + boundaries) stays complete; smaller P2 preferences may
+      // still fit; no engineRules-only fallback ever happens.
+      final sample0Budget = utf8.encode(
+        plan.render({
+          ...ids(const {PromptPriority.p0}),
+          'persona.voice.sample.0',
+        }),
+      ).length;
+      final minimal = assembler.assembleBounded(
         engineRules: engine,
         layers: layers,
         v2: cardWithShortSamples,
-        maxBytes: utf8.encode(fullWithCard).length - 1,
+        maxBytes: sample0Budget - 1,
       );
-      expect(withoutSamples.samplesIncluded, isFalse);
-      expect(withoutSamples.text.contains('养多肉（株）'), isTrue);
-      final tiny = const PersonaPromptAssembler().assembleBounded(
+      expect(minimal.samplesIncluded, isFalse);
+      expect(minimal.text, contains('Nora'));
+      expect(minimal.text.contains('【示例对话】'), isFalse);
+      expect(minimal.text, contains('warm'));
+      expect(utf8.encode(minimal.text).length, lessThan(sample0Budget));
+    });
+
+    test('PR-2C-3：P0 完整保留；P0 超限明确抛出，不再只剩 engineRules', () {
+      const engine = 'RULES';
+      final plan = buildAssembledPersonaPrompt(
+        engineRules: engine,
+        p0: layers['p0']!,
+        p1: layers['p1']!,
+        p2: layers['p2']!,
+        v2: v2,
+      );
+      final p0Bytes = utf8
+          .encode(
+            plan.render(<String>{
+              for (final candidate in plan.candidates)
+                if (candidate.priority == PromptPriority.p0) candidate.id,
+            }),
+          )
+          .length;
+      final p0Only = const PersonaPromptAssembler().assembleBounded(
         engineRules: engine,
         layers: layers,
         v2: v2,
-        maxBytes: utf8.encode(engine).length + 40,
+        maxBytes: p0Bytes,
       );
-      expect(tiny.samplesIncluded, isFalse);
-      expect(tiny.text.contains('Nora') || tiny.text.startsWith(engine), isTrue);
-      expect(tiny.text.contains('【示例对话】'), isFalse);
+      expect(p0Only.text, contains('Nora'));
+      expect(p0Only.text, contains('作为一个 AI'));
+      expect(p0Only.text, isNot(contains('warm')));
+      expect(p0Only.text, isNot(contains('calm')));
+      expect(p0Only.samplesIncluded, isFalse);
+      expect(
+        () => const PersonaPromptAssembler().assembleBounded(
+          engineRules: engine,
+          layers: layers,
+          v2: v2,
+          maxBytes: p0Bytes - 1,
+        ),
+        throwsA(isA<PromptBudgetExceeded>()),
+      );
+      expect(
+        () => const PersonaPromptAssembler().assembleBounded(
+          engineRules: engine,
+          layers: layers,
+          v2: v2,
+          maxBytes: 0,
+        ),
+        throwsA(isA<PromptBudgetExceeded>()),
+      );
+    });
+
+    test('PR-2C-3：预算充足时与 assemble 输出逐字节一致', () {
+      const engine = 'RULES';
+      final full = const PersonaPromptAssembler().assemble(
+        engineRules: engine,
+        layers: layers,
+        v2: v2,
+      );
+      final bounded = const PersonaPromptAssembler().assembleBounded(
+        engineRules: engine,
+        layers: layers,
+        v2: v2,
+        maxBytes: utf8.encode(full).length,
+      );
+      expect(bounded.text, full);
+      expect(bounded.samplesIncluded, isTrue);
       expect(() => const PersonaPromptAssembler().assemble(
         engineRules: '  ',
         layers: layers,

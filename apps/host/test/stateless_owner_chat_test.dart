@@ -4,6 +4,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/ai/persona/persona_migrations.dart';
 import 'package:jingyu_host/src/ai/persona/persona_service.dart';
+import 'package:jingyu_host/src/ai/context/short_term_p2.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
 import 'package:jingyu_host/src/models/model_gateway.dart';
 import 'package:jingyu_host/src/models/openai_chat_adapter.dart';
@@ -183,39 +184,45 @@ void main() {
   );
 
   test(
-    'UTF8 cap includes system and whole persisted persona, exact boundary accepted',
+    'UTF8 cap keeps P0 exact-boundary and trims optional persona items (PR-2C-3)',
     () async {
-      const saved =
-          '{"p0":{"name":"Nora"},"p1":{"style":"warm"},"p2":{"mood":"calm"}}';
-      final bytes =
-          utf8.encode('System.\n\nSaved persona (JSON):\n').length +
-          utf8.encode(saved).length +
+      // P0 = system prefix + raw p0 JSON + live input; p1/p2 are optional P2.
+      const savedP0 = '{"p0":{"name":"Nora"}}';
+      const prefix = 'System.\n\nSaved persona (JSON):\n';
+      final p0Bytes =
+          utf8.encode(prefix).length +
+          utf8.encode(savedP0).length +
           utf8.encode('你😀').length;
-      facade = compose(inputCap: bytes);
-      expect((await ask(input: '你😀')).isOk, isTrue);
-      expect(calls, 1);
-      facade = compose(inputCap: bytes - 1);
-      expect(
-        (await ask(input: '你😀')).failureOrNull?.code,
-        FailureCode.invalidArgument,
-      );
-      expect(calls, 1); // never truncate or call provider on overflow
+      facade = compose(inputCap: p0Bytes);
+      final exact = await ask(input: '你😀');
+      expect(exact.isOk, isTrue, reason: exact.failureOrNull?.message);
+      expect(received.first.content, '$prefix$savedP0');
+      facade = compose(inputCap: p0Bytes - 1);
+      final over = await ask(input: '你😀');
+      expect(over.failureOrNull?.code, FailureCode.invalidArgument);
+      expect(over.failureOrNull?.details['reason'], 'prompt_input_over_limit');
+      expect(calls, 1); // P0 over limit: explicit reason, zero provider calls
     },
   );
 
   test(
-    'JSON escaped payload has its own byte cap, exact boundary accepted',
+    'JSON escaped payload has its own byte cap: exact, trim persona, P0 overlimit',
     () async {
-      const combined =
+      const fullCombined =
           'System.\n\nSaved persona (JSON):\n'
           '{"p0":{"name":"Nora"},"p1":{"style":"warm"},"p2":{"mood":"calm"}}';
+      const trimmedCombined =
+          'System.\n\nSaved persona (JSON):\n'
+          '{"p0":{"name":"Nora"},"p1":{"style":"warm"}}';
+      const p0OnlyCombined =
+          'System.\n\nSaved persona (JSON):\n{"p0":{"name":"Nora"}}';
       final input = '"\\\n' * 20;
-      final bytes = utf8
+      int encodedOf(String system) => utf8
           .encode(
             jsonEncode({
               'model': 'pinned-model',
               'messages': [
-                {'role': 'system', 'content': combined},
+                {'role': 'system', 'content': system},
                 {'role': 'user', 'content': input},
               ],
               'stream': false,
@@ -223,19 +230,29 @@ void main() {
             }),
           )
           .length;
-      facade = compose(encodedCap: bytes);
-      expect((await ask(input: input)).isOk, isTrue);
-      facade = compose(encodedCap: bytes - 1);
-      expect(
-        (await ask(input: input)).failureOrNull?.code,
-        FailureCode.invalidArgument,
-      );
-      expect(calls, 1);
+      // Exact encoded boundary: the whole card still fits byte-identically.
+      facade = compose(encodedCap: encodedOf(fullCombined));
+      final full = await ask(input: input);
+      expect(full.isOk, isTrue, reason: full.failureOrNull?.message);
+      expect(received.first.content, fullCombined);
+      // One byte short: the p2 entry is trimmed whole, p0/p1 stay complete,
+      // and the call still succeeds.
+      facade = compose(encodedCap: encodedOf(fullCombined) - 1);
+      final trimmed = await ask(input: input);
+      expect(trimmed.isOk, isTrue, reason: trimmed.failureOrNull?.message);
+      expect(received.first.content, trimmedCombined);
+      // Below the P0-only encoded size: explicit input-overlimit, no call.
+      facade = compose(encodedCap: encodedOf(p0OnlyCombined) - 1);
+      final over = await ask(input: input);
+      expect(over.failureOrNull?.code, FailureCode.invalidArgument);
+      expect(over.failureOrNull?.details['reason'], 'prompt_input_over_limit');
+      expect(over.failureOrNull?.details['cause'], 'encodedRequestBytes');
+      expect(calls, 2); // full + trimmed succeeded; the over-limit made 0 calls
     },
   );
 
   test(
-    'oversized persona alone is rejected without trimming or provider call',
+    'P0 itself over the budget is rejected with an explicit overlimit reason',
     () async {
       await persona.edit(
         ai,
@@ -243,8 +260,118 @@ void main() {
         expectedVersion: 1,
         reason: 'large persisted persona',
       );
-      expect((await ask()).failureOrNull?.code, FailureCode.invalidArgument);
+      final result = await ask();
+      expect(result.failureOrNull?.code, FailureCode.invalidArgument);
+      expect(result.failureOrNull?.details['reason'], 'prompt_input_over_limit');
+      expect(result.failureOrNull?.details['cause'], 'inputBytes');
       expect(calls, 0);
+    },
+  );
+
+  test(
+    '4095/4096/4097 UTF-8 bytes and emoji persona values hit the exact boundary',
+    () async {
+      // P0 = prefix + raw p0 JSON + '你好'. Emoji (4 bytes) mixed with ASCII
+      // pins P0 to exactly 4096 UTF-8 bytes.
+      const prefix = 'System.\n\nSaved persona (JSON):\n';
+      final name = '${'😀' * 1010}a';
+      final p0Total =
+          utf8.encode(prefix).length +
+          utf8.encode('{"p0":{"name":"$name"}}').length +
+          utf8.encode('你好').length;
+      expect(p0Total, 4096);
+      await persona.edit(
+        ai,
+        PersonaDiff(p0: {'name': name}),
+        expectedVersion: 1,
+        reason: 'synthetic boundary persona',
+      );
+      facade = compose(inputCap: p0Total - 1);
+      final small = await ask();
+      expect(small.failureOrNull?.code, FailureCode.invalidArgument);
+      expect(small.failureOrNull?.details['reason'], 'prompt_input_over_limit');
+      facade = compose(inputCap: p0Total);
+      expect((await ask()).isOk, isTrue);
+      facade = compose(inputCap: p0Total + 1);
+      expect((await ask(requestId: 'r2')).isOk, isTrue);
+    },
+  );
+
+  test(
+    'long legacy persona card is trimmed whole-item instead of rejected',
+    () async {
+      // p2 is persona preference (P2): a huge stale entry is dropped whole so
+      // the reply still goes out with p0/p1 complete. (Persona values cap at
+      // 2000 codepoints, so 1500 chars = 4500 UTF-8 bytes is synthetic-large.)
+      final edited = await persona.edit(
+        ai,
+        PersonaDiff(
+          p2: {'mood': '长' * 1500, 'hobby': '养多肉'},
+        ),
+        expectedVersion: 1,
+        reason: 'synthetic oversized p2',
+      );
+      expect(edited.isOk, isTrue, reason: '${edited.failureOrNull}');
+      final result = await ask();
+      expect(result.isOk, isTrue, reason: result.failureOrNull?.message);
+      expect(calls, 1);
+      final system = received.first.content;
+      expect(system, contains('"p0":{"name":"Nora"}'));
+      expect(system, contains('"p1":{"style":"warm"}'));
+      expect(system, contains('养多肉'));
+      expect(system, isNot(contains('长' * 100)));
+      expect(system.endsWith('{"p0":{"name":"Nora"},"p1":{"style":"warm"},"p2":{"hobby":"养多肉"}}'), isTrue);
+    },
+  );
+
+  test(
+    'stale dynamic P2 keys never re-enter the raw fallback; projection wins',
+    () async {
+      final slot = ShortTermP2Slot()
+        ..reader =
+            ({required ownerId, required aiProfileId}) async =>
+                <String, String>{'当前心情': '专注', '当前所在': '书房'};
+      await persona.edit(
+        ai,
+        PersonaDiff(p2: {'当前心情': '陈旧心情', 'mood': 'calm'}),
+        expectedVersion: 1,
+        reason: 'legacy dynamic p2',
+      );
+      facade = StatelessOwnerChat(
+        db: db,
+        cipher: cipher,
+        clock: clock,
+        shortTermP2: slot,
+        chat:
+            ({
+              required ownerId,
+              required ai,
+              required turns,
+              required requestId,
+              required layer,
+              required context,
+              maxTokens,
+              expectedProviderId,
+              expectedModel,
+            }) async {
+              calls++;
+              received = turns;
+              return Ok(
+                ChatCompletion(
+                  text: '答复',
+                  inputTokens: 2,
+                  outputTokens: 3,
+                  totalTokens: 5,
+                ),
+              );
+            },
+      );
+      expect((await ask()).isOk, isTrue);
+      final system = received.first.content;
+      expect(system, isNot(contains('陈旧心情')));
+      expect(system, contains('专注'));
+      expect(system, contains('当前所在'));
+      expect(system, contains('mood'));
     },
   );
 
