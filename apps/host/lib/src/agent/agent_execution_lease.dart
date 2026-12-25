@@ -896,7 +896,7 @@ final class AgentExecutionLease {
         "UPDATE agent_execution_operations SET state='executing', "
         'evidence_json=?, updated_at_ms=? WHERE operation_key=?',
         [
-          jsonEncode([...prior, if (evidence != null) evidence]),
+          jsonEncode([...prior, ?evidence]),
           now,
           operationKey,
         ],
@@ -930,7 +930,7 @@ final class AgentExecutionLease {
         'updated_at_ms=? WHERE operation_key=?',
         [
           state,
-          jsonEncode([...existing.evidence, if (evidence != null) evidence]),
+          jsonEncode([...existing.evidence, ?evidence]),
           now,
           operationKey,
         ],
