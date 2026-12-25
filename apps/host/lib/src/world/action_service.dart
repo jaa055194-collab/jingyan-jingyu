@@ -7,6 +7,7 @@ library;
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../ai/context/world_action_events.dart';
 import 'action_machine.dart';
 import 'doors.dart';
 import 'interact_service.dart';
@@ -20,12 +21,15 @@ final class WorldActionService implements AiLifeActionService {
     required this.doors,
     required this.clock,
     WorldInteractService? interact,
+    this.worldActionEventRecorder,
   }) : _interact = interact;
 
   final PresenceService presence;
   final SpaceLayoutStore layouts;
   final DoorRegistry doors;
   final Clock clock;
+  final WorldActionEventHook? worldActionEventRecorder;
+  final Map<String, int> _recordedEventSeq = <String, int>{};
 
   /// R3/W5（GPT 增量①）：生活活动与实体槽位共用同一 `WorldInteractService`/claim
   /// 账本（当前接入 study 读书 → StudyChair；其它活动列后续）。
@@ -118,6 +122,7 @@ final class WorldActionService implements AiLifeActionService {
       submitted.value,
       force: true,
     );
+    await _recordMachineEvents(machine, intent.residentId);
     return const Ok<void>(null);
   }
 
@@ -138,6 +143,7 @@ final class WorldActionService implements AiLifeActionService {
       spaceId,
       (key) => key.startsWith('$spaceId/$residentId/'),
     );
+    await _recordMachineEvents(machine, residentId);
   }
 
   /// 宿主 250ms tick：推进所有空间的动作状态机，并把有变化的动作位置写入
@@ -158,6 +164,9 @@ final class WorldActionService implements AiLifeActionService {
         }
       }
       await _reconcileSeatClaims(spaceId, machine, now);
+      for (final residentId in affected) {
+        await _recordMachineEvents(machine, residentId);
+      }
     }
   }
 
@@ -226,6 +235,55 @@ final class WorldActionService implements AiLifeActionService {
         reason: 'activity_done',
       );
       // 释放幂等：无论是否 still active，都清掉本地键。
+    }
+  }
+
+  /// 按状态机事件序号做差量登记；历史中的 replaced/failed 也不会被新动作遮蔽。
+  Future<void> _recordMachineEvents(
+    WorldActionMachine machine,
+    String residentId,
+  ) async {
+    final recorder = worldActionEventRecorder;
+    if (recorder == null) return;
+    final snapshots = <String, WorldActionSnapshot>{
+      for (final snapshot in machine.historyFor(residentId))
+        snapshot.actionId: snapshot,
+    };
+    final current = machine.snapshotFor(residentId);
+    if (current != null) snapshots[current.actionId] = current;
+    for (final snapshot in snapshots.values) {
+      var previousSeq = _recordedEventSeq[snapshot.actionId] ?? 0;
+      for (final event in snapshot.events) {
+        if (event.seq <= previousSeq) continue;
+        previousSeq = event.seq;
+        final state = switch (event.kind) {
+          WorldActionEventKind.reserved => WorldActionEvidenceState.planned,
+          WorldActionEventKind.actionStarted =>
+            WorldActionEvidenceState.inProgress,
+          WorldActionEventKind.completed => WorldActionEvidenceState.completed,
+          WorldActionEventKind.failed ||
+          WorldActionEventKind.cancelled ||
+          WorldActionEventKind.replaced ||
+          WorldActionEventKind.skipped => WorldActionEvidenceState.failed,
+          _ => null,
+        };
+        if (state == null) continue;
+        final eventReason = event.detail['reason'];
+        final reason = eventReason is String ? eventReason : snapshot.reasonCode;
+        await recorder(
+          WorldActionEvidenceEvent.action(
+            actionId: snapshot.actionId,
+            actorId: snapshot.residentId,
+            state: state,
+            occurredAt: event.at,
+            payload: <String, Object?>{
+              'activity': snapshot.activity,
+              'reason': ?reason,
+            },
+          ),
+        );
+      }
+      _recordedEventSeq[snapshot.actionId] = previousSeq;
     }
   }
 

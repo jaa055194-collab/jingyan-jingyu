@@ -221,6 +221,7 @@ List<HostModule> defaultModules(
     imageStamper: imageStamperSlot,
     pushGateways: pushGateways,
     pushExecutorInterval: pushExecutorInterval,
+    organismWorldProjection: config.organismWorldProjection,
   ));
   final models = composeModels(
     (

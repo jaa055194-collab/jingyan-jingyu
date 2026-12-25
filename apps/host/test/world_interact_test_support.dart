@@ -4,6 +4,7 @@ library;
 
 
 import 'package:jingyu_core/jingyu_core.dart';
+import 'package:jingyu_host/src/ai/context/world_action_events.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_host/src/world/interact_service.dart';
@@ -95,6 +96,9 @@ class InteractSqliteWorld {
     String path, {
     FakeClock? clock,
     VisitGreetingPort? greetingPort,
+    WorldActionEventHook? worldActionEventRecorder,
+    WorldActionEventInTxHook? worldActionEventRecorderInTx,
+    WorldActionRecoveryHook? worldActionRecoveryRecorder,
   }) async {
     final db = await SqliteDatabase.open(
       path,
@@ -117,6 +121,7 @@ class InteractSqliteWorld {
       layouts: layouts,
       doors: doors,
       store: SqliteJourneyStore(database: db),
+      worldActionEventRecorder: worldActionEventRecorder,
     );
     final module = WorldModule(
       layouts: layouts,
@@ -129,6 +134,9 @@ class InteractSqliteWorld {
       database: db,
       greetingPort: greetingPort,
       clock: fakeClock,
+      worldActionEventRecorder: worldActionEventRecorder,
+      worldActionEventRecorderInTx: worldActionEventRecorderInTx,
+      worldActionRecoveryRecorder: worldActionRecoveryRecorder,
     );
     final services = HostServices();
     await module.configure(services);

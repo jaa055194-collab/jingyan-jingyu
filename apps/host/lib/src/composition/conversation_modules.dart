@@ -18,6 +18,9 @@ import '../messages/reactions.dart';
 import '../messages/scheduled.dart';
 import '../messages/search.dart';
 import '../messages/sqlite_message_store.dart';
+import '../ai/organism/organism_commitment_switch.dart';
+import '../ai/organism/world_action_projection.dart';
+import '../ai/organism/world_fact_events.dart';
 import '../models/image_generation_friend_grants.dart';
 import '../moments/moments_module.dart';
 import '../moments/moments_service.dart';
@@ -69,6 +72,9 @@ typedef ConversationInputs = ({
   ImageSourceStamperSlot? imageStamper,
   PushGatewayRegistry? pushGateways,
   Duration? pushExecutorInterval,
+
+  /// PR-2C-2 世界动作开关原值（`JINGYU_ORGANISM_WORLD_PROJECTION`）。
+  String? organismWorldProjection,
 });
 
 typedef ConversationComposition = ({
@@ -85,6 +91,7 @@ typedef ConversationComposition = ({
   SqlitePresenceService presence,
   WorldJourneyService journeys,
   WorldActionService actionService,
+  WorldActionProjection worldActionProjection,
   MessagesModule messagesModule,
   AttachmentsModule attachmentsModule,
   SocialModule socialModule,
@@ -357,12 +364,36 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
   // （objects/claims/commands）与行程持久化（world_journeys）。
   final worldRuntime = SqliteSpaceRuntimeStore(database: storage.database);
   final worldInteractStore = SqliteInteractStore(database: storage.database);
+  // PR-2C-2：独立世界域开关；生活域开启不自动授予世界域采集权限。
+  final worldSwitch = OrganismCommitmentSwitch.parse(
+    inputs.organismWorldProjection,
+  );
+  final worldFacts = WorldFactEventRecorder(
+    database: storage.database,
+    clock: clock,
+    config: worldSwitch,
+    grantActiveInTx:
+        (tx, {required String ownerId, required String aiProfileId}) async =>
+            await OwnerAiDirectConsent.resolveForAiInTx(
+              tx,
+              ownerAccountId: ownerId,
+              aiProfileId: aiProfileId,
+            ) !=
+            null,
+  );
+  final worldProjection = WorldActionProjection(
+    database: storage.database,
+    clock: clock,
+    config: worldSwitch,
+    events: worldFacts.events,
+  );
   final journeys = WorldJourneyService(
     presence: presence,
     clock: clock,
     layouts: worldLayoutsWithDefault,
     doors: worldDoors,
     store: SqliteJourneyStore(database: storage.database),
+    worldActionEventRecorder: worldFacts.recordEvent,
   );
   // R3/W4：宿主动作服务与 WorldModule、生活心跳共享同一 presence/布局/门仓库，
   // 是 AI 家中动作位置的唯一写入者。
@@ -371,6 +402,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     layouts: worldLayoutsWithDefault,
     doors: worldDoors,
     clock: clock,
+    worldActionEventRecorder: worldFacts.recordEvent,
   );
   // Latency P0: run post-ACK indexing and the accepted-message fanout from a
   // durable host-local queue instead of inside the send response.
@@ -526,6 +558,7 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
     presence: presence,
     journeys: journeys,
     actionService: actionService,
+    worldActionProjection: worldProjection,
     messagesModule: messagesModule,
     attachmentsModule: AttachmentsModule(
       attachments: attachments,
@@ -576,6 +609,11 @@ ConversationComposition composeConversation(ConversationInputs inputs) {
       // 在单 SQLite 事务内完成。
       database: storage.database,
       clock: clock,
+      // W5 回执可在 TTL/重启清理后以同 commandId 重试：同修订同稳定载荷按幂等
+      // 回执处理；同键改载荷仍由该入口拒绝并回滚业务事务。
+      worldActionEventRecorder: worldFacts.recordEventIfAbsent,
+      worldActionEventRecorderInTx: worldFacts.recordEventIfAbsentInTx,
+      worldActionRecoveryRecorder: worldFacts.reconcileNonTerminalInTx,
     ),
     // v2.1 E8：VRM 好友可见资产库（字节在 dataDir/vrm，media/ 之外；独立模块）。
     vrmModule: vrm,
