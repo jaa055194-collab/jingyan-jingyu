@@ -16,6 +16,7 @@ import '../storage/message_append_port.dart';
 import '../storage/database.dart';
 import '../storage/sqlite_audit_log.dart';
 import 'agent_approval_tier.dart';
+import 'agent_execution_lease.dart';
 import 'agent_policy_store.dart';
 import 'agent_schedules.dart';
 import 'agent_scheduled_delivery.dart';
@@ -295,6 +296,8 @@ final class AgentBroker implements AgentRunControl {
     this.publisher,
     this.approvalTtl = const Duration(minutes: 2),
     RequestTimeClock? requestTimeClock,
+    AgentExecutionLease? executionLease,
+    this.executionHolderId = 'builtin-dsh',
   }) : _database = database,
        _cipher = cipher,
        _clock = clock,
@@ -304,7 +307,8 @@ final class AgentBroker implements AgentRunControl {
        _sessionFactory = sessionFactory,
        _fallback = fallback,
        _schedules = schedules,
-       _delivery = delivery {
+       _delivery = delivery,
+       _executionLease = executionLease {
     if (approvalTtl <= Duration.zero) {
       throw ArgumentError('Approval TTL must be positive');
     }
@@ -329,6 +333,14 @@ final class AgentBroker implements AgentRunControl {
   /// that assembles no delivery port still fails an armed delivery visibly
   /// instead of dropping the answer.
   final AgentScheduledAnswerDelivery? _delivery;
+
+  /// R3/G7 PR2 execution-right lease. Null keeps the pre-PR2 behaviour; when a
+  /// lease is provisioned for an (owner, ai), every run claim re-checks the
+  /// holder + generation and fails closed on a stale or frozen lease.
+  final AgentExecutionLease? _executionLease;
+
+  /// The holder id this broker claims under (the built-in DSH host side).
+  final String executionHolderId;
   final MessageEventPublisher? publisher;
   final Duration approvalTtl;
   final Random _random = Random.secure();
@@ -542,8 +554,26 @@ final class AgentBroker implements AgentRunControl {
     }
     final busy = _active.isNotEmpty || queuedCount > 0;
     final active = _ActiveRun(id, incoming, source, policy, now);
+    var executionLeaseLost = false;
     try {
       await _database.transaction((tx) async {
+        // R3/G7 PR2: the claim re-checks the execution right in the same
+        // transaction that writes the run row. A frozen or stale lease (the
+        // right moved to another side) refuses this claim with zero writes.
+        final lease = _executionLease;
+        if (lease != null) {
+          try {
+            await lease.assertExecutableInTx(
+              tx,
+              source.ownerAccountId,
+              source.aiProfileId,
+              executionHolderId,
+            );
+          } on AgentExecutionLeaseDenied {
+            executionLeaseLost = true;
+            return;
+          }
+        }
         final seqRows = await tx.query(
           'SELECT COALESCE(MAX(queue_seq),0)+1 AS next FROM agent_runs',
         );
@@ -613,6 +643,12 @@ INSERT INTO agent_runs(
         [incoming.messageId],
       );
       return (duplicate.isNotEmpty, null);
+    }
+    if (executionLeaseLost) {
+      // The execution right moved away (frozen / stale generation / other
+      // holder): this claim never happened, no run row was written and the
+      // message stays unhandled by the agent (fail closed, no fallback run).
+      return (false, null);
     }
     _notifications.add(id);
     if (busy) return (true, null);
@@ -874,6 +910,24 @@ INSERT INTO agent_runs(
         if (generation != run.scheduleGeneration) {
           claimLost = 'schedule_rescheduled';
           return;
+        }
+        // Execution-right fence (R3/G7 PR2): when a lease is provisioned for
+        // this (owner, ai), the claim re-checks holder + generation in the
+        // same transaction that writes the run row. A frozen or stale lease
+        // refuses with zero writes, like every other claimLost above.
+        final lease = _executionLease;
+        if (lease != null) {
+          try {
+            await lease.assertExecutableInTx(
+              tx,
+              source.ownerAccountId,
+              source.aiProfileId,
+              executionHolderId,
+            );
+          } on AgentExecutionLeaseDenied {
+            claimLost = 'execution_lease_stale';
+            return;
+          }
         }
         final seqRows = await tx.query(
           'SELECT COALESCE(MAX(queue_seq),0)+1 AS next FROM agent_runs',
@@ -1344,6 +1398,24 @@ INSERT INTO agent_runs(
         scheduleId: scheduleId,
       );
       return;
+    }
+    // Execution-right fence (R3/G7 PR2): a queued run must still hold the
+    // right when it actually starts. A frozen or stale lease fails closed
+    // before any model call; the queued run is failed, never silently started.
+    final lease = _executionLease;
+    if (lease != null) {
+      try {
+        await lease.assertExecutable(ownerId, aiId, executionHolderId);
+      } on AgentExecutionLeaseDenied {
+        await _failQueued(
+          id,
+          ownerId,
+          'execution_lease_stale',
+          now,
+          scheduleId: scheduleId,
+        );
+        return;
+      }
     }
     final AiId ai;
     try {

@@ -1336,6 +1336,52 @@ final class RestoreVerifyService implements BackupVerifyPort {
           'evidence_outbox_short',
           'count=$afterSnapshot events=${events.length}',
         );
+
+        // R3/G7 PR2 恢复屏障核对：快照里的执行权租约不得比独立证据更"新"
+        // （旧快照恢复后旧端不能续租/领取/提交）。证据里出现过 read_only 的
+        // 租约，恢复库里必须仍是 read_only。
+        if (has('agent_execution_leases')) {
+          final leaseRows = db.select(
+            'SELECT owner_id, ai_id, generation, state '
+            'FROM agent_execution_leases',
+          );
+          final evidenceByPair = <String, (int, String)>{};
+          for (final event in events) {
+            if (event.kind != EvidenceKind.agentExecutionLease) continue;
+            final payload = event.payload;
+            final key =
+                '${payload['owner_id']}|${payload['ai_id']}';
+            final generation = payload['generation'] as int? ?? 0;
+            final state = payload['state'] as String? ?? 'active';
+            final current = evidenceByPair[key];
+            final maxGeneration =
+                current == null
+                ? generation
+                : (generation > current.$1 ? generation : current.$1);
+            final stateNow = state == 'read_only'
+                ? 'read_only'
+                : (current?.$2 ?? state);
+            evidenceByPair[key] = (maxGeneration, stateNow);
+          }
+          for (final row in leaseRows) {
+            final key = '${row['owner_id']}|${row['ai_id']}';
+            final evidence = evidenceByPair[key];
+            if (evidence == null) continue;
+            final restoredGeneration = row['generation'] as int;
+            check(
+              restoredGeneration >= evidence.$1,
+              'execution_lease_not_aligned',
+              'pair=$key restored=$restoredGeneration evidence=${evidence.$1}',
+            );
+            if (evidence.$2 == 'read_only') {
+              check(
+                row['state'] == 'read_only',
+                'execution_lease_not_readonly',
+                'pair=$key state=${row['state']}',
+              );
+            }
+          }
+        }
       } else {
         check(false, 'evidence_outbox_missing');
       }

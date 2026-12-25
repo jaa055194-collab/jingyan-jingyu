@@ -1034,6 +1034,7 @@ final class OfficialTaskCheckpoint {
     this.attemptCount = 0,
     this.generation,
     this.updatedAtMs = 0,
+    this.executionLeaseGeneration,
   });
 
   final String slotId;
@@ -1053,6 +1054,13 @@ final class OfficialTaskCheckpoint {
   final int? generation;
   final int updatedAtMs;
 
+  /// R3/G7 PR2: server execution-lease generation this checkpoint was claimed
+  /// under. Null when the lease was not provisioned for this (owner, ai) — the
+  /// pre-PR2 behaviour. The handover gate refuses a resume when the server's
+  /// current generation differs: after a handover or a restore barrier the old
+  /// claim can never resume, whatever the runtime generation says.
+  final int? executionLeaseGeneration;
+
   bool isExpiredAt(int nowMs) => nowMs >= validUntilMs;
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -1069,6 +1077,8 @@ final class OfficialTaskCheckpoint {
     'attemptCount': attemptCount,
     if (generation != null) 'generation': generation,
     'updatedAtMs': updatedAtMs,
+    if (executionLeaseGeneration != null)
+      'executionLeaseGeneration': executionLeaseGeneration,
   };
 
   factory OfficialTaskCheckpoint.fromJson(Object? raw) {
@@ -1113,11 +1123,14 @@ final class OfficialTaskCheckpoint {
     final attemptCount = json['attemptCount'];
     final generation = json['generation'];
     final updatedAt = json['updatedAtMs'] ?? 0;
+    final executionLeaseGeneration = json['executionLeaseGeneration'];
     if (dueAt is! int || dueAt < 0 ||
         validUntil is! int || validUntil < 0 ||
         revision is! int || revision < 1 ||
         attemptCount is! int || attemptCount < 0 ||
         (generation != null && (generation is! int || generation < 0)) ||
+        (executionLeaseGeneration != null &&
+            (executionLeaseGeneration is! int || executionLeaseGeneration < 1)) ||
         (updatedAt is! int || updatedAt < 0)) {
       throw const FormatException('invalid_field: checkpoint.range');
     }
@@ -1141,6 +1154,7 @@ final class OfficialTaskCheckpoint {
       attemptCount: attemptCount,
       generation: generation as int?,
       updatedAtMs: updatedAt,
+      executionLeaseGeneration: executionLeaseGeneration as int?,
     );
   }
 }
@@ -1218,6 +1232,7 @@ OfficialTaskCheckpointImport officialPrepareTaskCheckpointsForImport({
           attemptCount: checkpoint.attemptCount,
           generation: checkpoint.generation,
           updatedAtMs: nowMs,
+          executionLeaseGeneration: checkpoint.executionLeaseGeneration,
         ),
       );
       cancelled++;
@@ -1238,6 +1253,7 @@ OfficialTaskCheckpointImport officialPrepareTaskCheckpointsForImport({
           attemptCount: checkpoint.attemptCount,
           generation: checkpoint.generation,
           updatedAtMs: nowMs,
+          executionLeaseGeneration: checkpoint.executionLeaseGeneration,
         ),
       );
       expired++;
@@ -1258,6 +1274,7 @@ OfficialTaskCheckpointImport officialPrepareTaskCheckpointsForImport({
         attemptCount: checkpoint.attemptCount,
         generation: checkpoint.generation,
         updatedAtMs: nowMs,
+        executionLeaseGeneration: checkpoint.executionLeaseGeneration,
       ),
     );
     pending++;
@@ -1284,6 +1301,11 @@ enum OfficialHandoverRejection {
   runtimeNotRunning,
   generationNotAdvanced,
   expired,
+
+  /// R3/G7 PR2: the server execution lease moved on (handover, revoke or a
+  /// restore barrier). The recorded claim can never resume, whatever the
+  /// runtime generation says.
+  executionLeaseStale,
 }
 
 /// Result of evaluating a G5 handover resume for one confirmed checkpoint.
@@ -1364,6 +1386,8 @@ abstract final class OfficialHandoverGate {
     required bool authorizationValid,
     required int nowMs,
     required int? currentSlotRevision,
+    int? serverExecutionLeaseGeneration,
+    String? serverExecutionLeaseState,
   }) {
     if (permit == null) {
       return const OfficialHandoverDecision.rejected(
@@ -1424,6 +1448,25 @@ abstract final class OfficialHandoverGate {
     if (status.activeGeneration == permit.fromGeneration) {
       return const OfficialHandoverDecision.rejected(
         OfficialHandoverRejection.generationNotAdvanced,
+      );
+    }
+    // R3/G7 PR2 execution-lease fence. The rule is fail-closed in *both*
+    // directions whenever both sides are known: a lower server generation is a
+    // restore from an older snapshot (the recorded claim is not in that
+    // history), a higher one is a handover to another side. A read-only lease
+    // never resumes. Unknown (null) keeps the pre-PR2 behaviour.
+    final leaseGeneration = checkpoint.executionLeaseGeneration;
+    if (serverExecutionLeaseGeneration != null && leaseGeneration != null) {
+      if (serverExecutionLeaseGeneration != leaseGeneration) {
+        return const OfficialHandoverDecision.rejected(
+          OfficialHandoverRejection.executionLeaseStale,
+        );
+      }
+    }
+    if (serverExecutionLeaseState != null &&
+        serverExecutionLeaseState == 'read_only') {
+      return const OfficialHandoverDecision.rejected(
+        OfficialHandoverRejection.executionLeaseStale,
       );
     }
     return const OfficialHandoverDecision.granted();

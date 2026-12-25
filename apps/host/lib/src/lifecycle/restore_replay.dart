@@ -61,6 +61,7 @@ final class RestoreReplayCounts {
     required this.outboxMaterialized,
     required this.checkpointSeq,
     required this.vrmOwnersCleared,
+    this.executionLeaseAdvances = 0,
   });
 
   final int watermarks;
@@ -78,6 +79,9 @@ final class RestoreReplayCounts {
   final int checkpointSeq;
   final int vrmOwnersCleared;
 
+  /// R3/G7 PR2：重放过的执行权租约推进/撤销行数（证据重放屏障）。
+  final int executionLeaseAdvances;
+
   Map<String, Object?> toJson() => {
     'watermarks': watermarks,
     'tombstones': tombstones,
@@ -93,6 +97,7 @@ final class RestoreReplayCounts {
     'outboxMaterialized': outboxMaterialized,
     'checkpointSeq': checkpointSeq,
     'vrmOwnersCleared': vrmOwnersCleared,
+    'executionLeaseAdvances': executionLeaseAdvances,
   };
 
   @override
@@ -226,6 +231,7 @@ final class RestoreEvidenceReplay {
       var revokedTokens = 0;
       var receiptsInserted = 0;
       var deliveryTombstones = 0;
+      var leaseAdvances = 0;
 
       await db.transaction((tx) async {
         Future<bool> has(String table) async {
@@ -399,6 +405,35 @@ final class RestoreEvidenceReplay {
                 );
               }
 
+            case EvidenceKind.agentExecutionLease:
+              // R3/G7 PR2 恢复屏障：租约代次推进/撤销重放。旧快照里的租约
+              // 行被推进到证据里的最新代次；`read_only` 直接落到恢复库。
+              // holder 一律清空 —— 新端必须重新 claim，旧端的 (holder,
+              // generation) 从此在任何恢复库中都无法续租、领取或提交。
+              if (await has('agent_execution_leases')) {
+                leaseAdvances += await tx.execute(
+                  '''
+INSERT INTO agent_execution_leases
+  (owner_id, ai_id, holder_kind, holder_id, generation, state, updated_at_ms)
+VALUES (?, ?, 'none', NULL, ?, ?, ?)
+ON CONFLICT(owner_id, ai_id) DO UPDATE SET
+  holder_kind = 'none',
+  holder_id = NULL,
+  generation = MAX(agent_execution_leases.generation, excluded.generation),
+  state = CASE WHEN excluded.state = 'read_only'
+               THEN 'read_only' ELSE agent_execution_leases.state END,
+  updated_at_ms = excluded.updated_at_ms
+''',
+                  [
+                    payload['owner_id'] as String,
+                    payload['ai_id'] as String,
+                    payload['generation'] as int,
+                    payload['state'] as String,
+                    payload['at'] as int? ?? nowMs,
+                  ],
+                );
+              }
+
             case EvidenceKind.deliveryReceipt:
               final receiptKind = payload['kind'];
               if (receiptKind == EvidenceKind.receiptProactive) {
@@ -503,6 +538,7 @@ final class RestoreEvidenceReplay {
         outboxMaterialized: outboxMaterialized,
         checkpointSeq: checkpointSeq,
         vrmOwnersCleared: vrmOwnersCleared,
+        executionLeaseAdvances: leaseAdvances,
       );
     } finally {
       await db.close();
