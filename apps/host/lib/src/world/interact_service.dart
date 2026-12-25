@@ -25,6 +25,7 @@ import 'dart:convert';
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../ai/context/world_action_events.dart';
 import 'default_layout.dart';
 import 'interact_actions.dart';
 import 'interact_landing.dart';
@@ -179,6 +180,8 @@ class WorldInteractService {
     this.receiptTtl = WorldInteractDefaults.receiptTtl,
     this.releasedClaimRetention = WorldInteractDefaults.releasedClaimRetention,
     this.minCommandInterval = Duration.zero,
+    this.worldActionEventRecorder,
+    this.worldActionEventRecorderInTx,
   }) : policy = policy ?? const DefaultVisitAccessPolicy(),
        manifest = manifest ?? InteriorManifest.canonical,
        catalog = catalog ?? WorldInteractCatalog.canonical {
@@ -198,6 +201,10 @@ class WorldInteractService {
   final Duration receiptTtl;
   final Duration releasedClaimRetention;
   final Duration minCommandInterval;
+
+  /// PR-2C-2 中立世界回执出口；SQLite 事务内/事务外分别注入。
+  final WorldActionEventHook? worldActionEventRecorder;
+  final WorldActionEventInTxHook? worldActionEventRecorderInTx;
 
   /// 事件出口（模块装配时设置）；为 null 时只落审计。
   InteractEventSink? onEvent;
@@ -543,6 +550,32 @@ class WorldInteractService {
     final actorRoomId = record == null ? null : _actorRoom(record);
 
     final now = clock.now().toUtc();
+    WorldActionEvidenceEvent worldEvent(String state, {String? reason}) =>
+        WorldActionEvidenceEvent.interact(
+          actorId: actor.id,
+          deviceKey: actor.deviceKey,
+          commandId: commandId,
+          state: state,
+          occurredAt: now,
+          causeId: actionId == null ? null : WorldActionStableId.action(actionId),
+          payload: <String, Object?>{
+            'interaction': action,
+            'objectId': objectId,
+            'reason': ?reason,
+          },
+        );
+    Future<void> recordWorldEventInTx(InteractTx tx, String state) async {
+      final recorder = worldActionEventRecorderInTx;
+      if (recorder == null || tx is! WorldActionEventTx) return;
+      await recorder(tx as WorldActionEventTx, worldEvent(state));
+    }
+
+    Future<void> recordWorldEvent(String state, {String? reason}) async {
+      final recorder = worldActionEventRecorder;
+      if (recorder == null) return;
+      await recorder(worldEvent(state, reason: reason));
+    }
+
     // 限频（默认关闭；可配置）。
     if (minCommandInterval > Duration.zero) {
       final last = _lastCommandAt[actor.id];
@@ -588,6 +621,9 @@ class WorldInteractService {
             );
           }
         }
+
+        // PR-2C-2：重复回执在上方已返回；新命令先持久登记计划证据。
+        await recordWorldEventInTx(tx, WorldActionEvidenceState.planned);
 
         // 1.5) 争抢前先清过期租约（GPT A3）：同事务内释放并把对象恢复回空闲/安全位，
         // 避免过期占用者挡住新请求（租约 6s 失效；tick 也会清扫）。
@@ -678,6 +714,17 @@ class WorldInteractService {
               createdAt: now,
               expiresAt: now.add(receiptTtl),
             ),
+          );
+          // 坐/起还需提交后的 presence.move；此时只能证明命令已开始。
+          // 灯光、拿放等无后置依赖的操作可在同一业务事务内权威完成。
+          final requiresPresence =
+              action == WorldInteractAction.seatSit ||
+              action == WorldInteractAction.seatStand;
+          await recordWorldEventInTx(
+            tx,
+            requiresPresence
+                ? WorldActionEvidenceState.inProgress
+                : WorldActionEvidenceState.completed,
           );
         }
 
@@ -1151,6 +1198,13 @@ class WorldInteractService {
         }
       });
     } on _CmdError catch (error) {
+      if (!error.outcome.isOk) {
+        final reason = error.outcome.json['reason'];
+        await recordWorldEvent(
+          WorldActionEvidenceState.failed,
+          reason: reason is String ? reason : 'command_rejected',
+        );
+      }
       return error.outcome;
     }
 
@@ -1168,9 +1222,17 @@ class WorldInteractService {
         yaw: presencePlan.yaw,
       );
       if (moved.isErr) {
-        await _compensate(committed);
+        final compensated = await _compensate(committed);
+        await recordWorldEvent(
+          compensated
+              ? WorldActionEvidenceState.failed
+              : WorldActionEvidenceState.resultUnknown,
+          reason: compensated ? 'presence_failed' : 'compensation_unknown',
+        );
         return _error(503, 'unavailable', null);
       }
+      // 只有必要的后置 presence 步骤成功，回执覆盖的具体事实才权威完成。
+      await recordWorldEvent(WorldActionEvidenceState.completed);
     }
 
     if (minCommandInterval > Duration.zero) {
@@ -1219,7 +1281,7 @@ class WorldInteractService {
   /// presence 写失败后的补偿事务：撤销本次对象/claim 状态并删除回执。
   ///
   /// 尽力而为：补偿本身失败时由 tick 对账/租约到期兜底释放，仍向调用方返回失败。
-  Future<void> _compensate(_CommandCommit commit) async {
+  Future<bool> _compensate(_CommandCommit commit) async {
     final now = clock.now().toUtc();
     try {
       await store.transaction((tx) async {
@@ -1308,8 +1370,10 @@ class WorldInteractService {
           );
         }
       });
+      return true;
     } catch (_) {
       // 补偿失败：tick 对账/租约到期会兜底释放，绝不吞掉原错误。
+      return false;
     }
   }
 

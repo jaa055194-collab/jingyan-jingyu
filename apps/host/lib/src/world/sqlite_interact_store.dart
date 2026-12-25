@@ -6,6 +6,7 @@
 /// * `world_command_receipts`：命令幂等回执（PK account_id,device_id,command_id）。
 library;
 
+import '../ai/context/world_action_events.dart';
 import '../storage/database.dart';
 import 'interact_store.dart';
 
@@ -225,9 +226,19 @@ class SqliteInteractStore implements InteractStore {
   }
 }
 
-class _SqliteInteractTx implements InteractTx {
+class _SqliteInteractTx implements InteractTx, WorldActionEventTx {
   _SqliteInteractTx(this.tx);
   final Tx tx;
+
+  @override
+  Future<List<Map<String, Object?>>> query(
+    String sql, [
+    List<Object?> args = const <Object?>[],
+  ]) => tx.query(sql, args);
+
+  @override
+  Future<int> execute(String sql, [List<Object?> args = const <Object?>[]]) =>
+      tx.execute(sql, args);
 
   static String _iso(DateTime time) => SqliteInteractStore._iso(time);
 

@@ -28,6 +28,7 @@ import 'dart:math' as math;
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../ai/context/world_action_events.dart';
 import '../storage/database.dart';
 import 'database_visit_access_policy.dart';
 import 'interact_actions.dart';
@@ -130,6 +131,7 @@ class WorldRecoveryService {
     required this.clock,
     VisitAccessPolicy? policy,
     InteriorManifest? manifest,
+    this.worldActionRecoveryRecorder,
   }) : policy = policy,
        manifest = manifest ?? InteriorManifest.canonical {
     catalog = InteractableCatalog(manifest: this.manifest);
@@ -144,6 +146,7 @@ class WorldRecoveryService {
   /// 注入的访问策略（模块共享；null 时回退 DB 策略）。
   final VisitAccessPolicy? policy;
   final InteriorManifest manifest;
+  final WorldActionRecoveryHook? worldActionRecoveryRecorder;
   late final InteractableCatalog catalog;
   late final InteractLanding landing;
 
@@ -548,7 +551,9 @@ class WorldRecoveryService {
         objectRows.isNotEmpty ||
         claimSpaces.isNotEmpty ||
         activeJourneyRows.isNotEmpty;
-    if (!hadAnyState && candidateSpaces.isEmpty) {
+    if (!hadAnyState &&
+        candidateSpaces.isEmpty &&
+        worldActionRecoveryRecorder == null) {
       lastOutcome = const RecoveryOutcome.none();
       return lastOutcome!;
     }
@@ -626,6 +631,12 @@ class WorldRecoveryService {
       }
       // 5) 命令回执清空（旧结果不可在重启后重放）。
       await tx.execute('DELETE FROM world_command_receipts');
+      // PR-2C-2：W4 纯内存动作及 W3/W5 在途证据统一核对为 unknown；
+      // 已 failed/completed 的操作由 recorder 跳过，绝不倒退。
+      await worldActionRecoveryRecorder?.call(
+        WorldActionEventTxAdapter(tx),
+        now,
+      );
       // 6) presence 统一落安全点/最后合法点。
       for (final plan in presencePlans) {
         await tx.execute(

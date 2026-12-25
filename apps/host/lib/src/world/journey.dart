@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:jingyu_core/jingyu_core.dart';
 
+import '../ai/context/world_action_events.dart';
 import 'doors.dart';
 import 'indoor_graph.dart';
 import 'indoor_rules.dart';
@@ -111,6 +112,7 @@ final class _JourneyState {
   bool active = true;
   bool arrivalAttempted = false;
   Duration activeTime = Duration.zero;
+  String? failureReason;
 
   String get kindWire => switch (kind) {
     _JourneyKind.visit => 'visit',
@@ -144,6 +146,7 @@ final class WorldJourneyService implements AiLifeJourneyService {
     this.store,
     this.aiRoomMoveEnabled = true,
     this.aiVisitEnabled = false,
+    this.worldActionEventRecorder,
   }) : _layouts = layouts;
 
   final PresenceService presence;
@@ -152,6 +155,7 @@ final class WorldJourneyService implements AiLifeJourneyService {
 
   /// R3/W5 行程持久化（可选；null 保持旧的纯内存行为）。
   final JourneyStore? store;
+  final WorldActionEventHook? worldActionEventRecorder;
 
   /// 当前注入的布局存储（只读诊断；生产装配与 WorldModule 共享同一实例）。
   SpaceLayoutStore? get layoutStore => _layouts;
@@ -448,6 +452,8 @@ final class WorldJourneyService implements AiLifeJourneyService {
       return Err(moved.failureOrNull!);
     }
     await _persist(state);
+    await _recordJourney(state, WorldActionEvidenceState.planned);
+    await _recordJourney(state, WorldActionEvidenceState.inProgress);
     return Ok(state.snapshot());
   }
 
@@ -477,16 +483,28 @@ final class WorldJourneyService implements AiLifeJourneyService {
             // 事件（不静默），不做原路返回以免造成 cellId 悬空。
             state.status = JourneyStatus.timedOut;
             state.active = false;
+            state.failureReason = 'timed_out';
             state.updatedAt = clock.now().toUtc();
             await _persist(state);
+            await _recordJourney(
+              state,
+              WorldActionEvidenceState.failed,
+              reason: 'timed_out',
+            );
             continue;
           }
           state.direction = -1;
           state.status = state.kind == _JourneyKind.stroll
               ? JourneyStatus.returning
               : JourneyStatus.timedOut;
+          state.failureReason = 'timed_out';
           state.updatedAt = clock.now().toUtc();
           await _persist(state);
+          await _recordJourney(
+            state,
+            WorldActionEvidenceState.failed,
+            reason: 'timed_out',
+          );
           continue;
         }
         await _advance(state);
@@ -558,6 +576,9 @@ final class WorldJourneyService implements AiLifeJourneyService {
         state.status = JourneyStatus.completed;
       }
       await _persist(state);
+      if (state.kind == _JourneyKind.stroll && state.failureReason == null) {
+        await _recordJourney(state, WorldActionEvidenceState.completed);
+      }
       return;
     }
     if (state.kind == _JourneyKind.roomMove) {
@@ -565,6 +586,19 @@ final class WorldJourneyService implements AiLifeJourneyService {
       state.status = JourneyStatus.completed;
       state.active = false;
       await _persist(state);
+      final confirmed = await presence.record(state.residentId);
+      final arrived = confirmed.isOk &&
+          confirmed.value.spaceId == state.homeSpaceId &&
+          confirmed.value.location == VisitLocation.indoor &&
+          confirmed.value.cellId == state.destinationRoomId;
+      await _recordJourney(
+        state,
+        arrived
+            ? WorldActionEvidenceState.completed
+            : WorldActionEvidenceState.resultUnknown,
+        reason: arrived ? null : 'arrival_unconfirmed',
+        actualRoomId: arrived ? state.destinationRoomId : null,
+      );
       return;
     }
     if (state.kind == _JourneyKind.stroll) {
@@ -595,8 +629,16 @@ final class WorldJourneyService implements AiLifeJourneyService {
       // Keep the denied state visible while walking the same path backwards.
       state.status = JourneyStatus.denied;
       state.direction = -1;
+      state.failureReason = 'visit_denied';
     }
     await _persist(state);
+    await _recordJourney(
+      state,
+      visit.isOk
+          ? WorldActionEvidenceState.completed
+          : WorldActionEvidenceState.failed,
+      reason: visit.isOk ? null : 'visit_denied',
+    );
   }
 
   /// 运行中的 roomMove 因前方门被关闭且无替代路径：停在当前位置并终止行程
@@ -604,6 +646,7 @@ final class WorldJourneyService implements AiLifeJourneyService {
   Future<void> _stopRoomMoveForClosedDoor(_JourneyState state) async {
     state.active = false;
     state.status = JourneyStatus.denied;
+    state.failureReason = 'door_closed';
     state.updatedAt = clock.now().toUtc();
     try {
       await presence.recordWalkDenied(
@@ -615,6 +658,11 @@ final class WorldJourneyService implements AiLifeJourneyService {
       // 审计失败不恢复行程：绝不因日志问题穿门。
     }
     await _persist(state);
+    await _recordJourney(
+      state,
+      WorldActionEvidenceState.failed,
+      reason: 'door_closed',
+    );
   }
 
   /// 本步 [state.distance, nextDistance] 将穿越的铰链门若当前不可通行，返回其
@@ -727,11 +775,41 @@ final class WorldJourneyService implements AiLifeJourneyService {
       }
       state.active = false;
       state.status = JourneyStatus.denied;
+      state.failureReason = reason;
       state.updatedAt = clock.now().toUtc();
       await _persist(state);
+      await _recordJourney(
+        state,
+        WorldActionEvidenceState.failed,
+        reason: reason,
+      );
       cancelled += 1;
     }
     return cancelled;
+  }
+
+  Future<void> _recordJourney(
+    _JourneyState state,
+    String evidenceState, {
+    String? reason,
+    String? actualRoomId,
+  }) async {
+    final recorder = worldActionEventRecorder;
+    if (recorder == null) return;
+    await recorder(
+      WorldActionEvidenceEvent.journey(
+        journeyId: state.journeyId,
+        actorId: state.residentId,
+        state: evidenceState,
+        occurredAt: state.updatedAt,
+        payload: <String, Object?>{
+          'journeyKind': state.kindWire,
+          'targetRoomId': ?state.destinationRoomId,
+          'reason': ?reason,
+          'actualRoomId': ?actualRoomId,
+        },
+      ),
+    );
   }
 
   /// R3/W5：把当前行程状态写入 `world_journeys`（可选；写失败不影响内存行程推进，

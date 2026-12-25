@@ -12,6 +12,7 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../world_snapshot_port.dart';
+import '../ai/context/world_action_events.dart';
 import '../storage/database.dart';
 import 'action_service.dart';
 import 'avatars.dart';
@@ -50,6 +51,9 @@ class WorldModule extends HostModule {
     VisitAccessPolicy? policy,
     Database? database,
     VisitGreetingPort? greetingPort,
+    WorldActionEventHook? worldActionEventRecorder,
+    WorldActionEventInTxHook? worldActionEventRecorderInTx,
+    WorldActionRecoveryHook? worldActionRecoveryRecorder,
     this.clock = const SystemClock(),
   }) : _layouts = layouts ?? InMemorySpaceLayoutStore(clock: clock),
        _presence = presence ?? InMemoryPresenceService(clock: clock),
@@ -65,6 +69,7 @@ class WorldModule extends HostModule {
           clock: clock,
           layouts: _layouts,
           doors: _doors,
+          worldActionEventRecorder: worldActionEventRecorder,
         );
     // 装配共享权威门仓库：roomMove A* 与 walk 权威都按同一门状态判定（注入的
     // 实例若已自带门仓库则保留，否则补上本模块的权威仓库）。
@@ -85,6 +90,8 @@ class WorldModule extends HostModule {
       store: _interactStore,
       clock: clock,
       policy: _policy,
+      worldActionEventRecorder: worldActionEventRecorder,
+      worldActionEventRecorderInTx: worldActionEventRecorderInTx,
     );
     _sync = sync ??
         WorldSyncService(
@@ -129,6 +136,7 @@ class WorldModule extends HostModule {
           doors: _doors,
           clock: clock,
           interact: _interact,
+          worldActionEventRecorder: worldActionEventRecorder,
         );
     // R3/W5（GPT 增量①）：把共享交互账本注入 W4 动作服务（读书 → StudyChair）。
     actions?.attachInteract(_interact);
@@ -145,6 +153,7 @@ class WorldModule extends HostModule {
       runtime: _runtime,
       clock: clock,
       policy: _policy,
+      worldActionRecoveryRecorder: worldActionRecoveryRecorder,
     );
     // R3/W5 FR-37：接待问候门控（每 visitId 至多一条、持久去重、投递前复核撤权；
     // 实际发送/预算/静默窗/日上限由注入的 [VisitGreetingPort] 提供，未接线时不发送）。

@@ -24,7 +24,12 @@ class HostConfig {
     this.agentMcpAllowlistPath,
     this.organismCommitmentProjection,
     this.organismLifeProjection,
+    this.organismWorldProjection,
   });
+
+  /// PR-2C-2 世界动作投影开关原值（`JINGYU_ORGANISM_WORLD_PROJECTION`）。
+  /// 与生活域/约定域独立；缺失、非法或实例不匹配均按 off。
+  final String? organismWorldProjection;
 
   /// PR-2B 生活域短期投影开关原值（`JINGYU_ORGANISM_LIFE_PROJECTION`）。
   ///
@@ -139,6 +144,7 @@ class HostConfig {
       organismCommitmentProjection:
           env['JINGYU_ORGANISM_COMMITMENT_PROJECTION'],
       organismLifeProjection: env['JINGYU_ORGANISM_LIFE_PROJECTION'],
+      organismWorldProjection: env['JINGYU_ORGANISM_WORLD_PROJECTION'],
     );
   }
 }
