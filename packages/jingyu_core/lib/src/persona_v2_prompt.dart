@@ -11,7 +11,9 @@ library;
 
 import 'dart:convert';
 
+import 'persona_prompt_plan.dart';
 import 'persona_v2.dart';
+import 'prompt_budget.dart';
 
 /// 可替换的提示区块标签。默认中文标签，调用方可整体替换。
 final class PersonaPromptFormat {
@@ -128,43 +130,54 @@ final class PersonaPromptAssembler {
     return buffer.toString().trimRight();
   }
 
-  /// 在 [maxBytes]（UTF-8 字节）内拼装：整段超预算时先整段裁掉示例对话，
-  /// 再整段裁掉生活/主动/回不回细节，最后只保留引擎规则与人格三层。
-  /// 不逐条截断；引擎规则本身超预算时由调用方退回原 system 文本。
+  /// 在 [maxBytes]（UTF-8 字节）内按 PR-2C-3 统一优先级拼装：P0（引擎规则 +
+  /// 人格 p0 身份/边界 + `voice.avoid`）必须完整；先给一组最短示例对话留位，
+  /// 再装人格偏好，生活细节与额外示例整项裁掉，绝不逐字截断。
+  ///
+  /// 旧的“只剩 engineRules”回退已移除：身份核心不能再被静默丢弃。P0 本身就
+  /// 超过 [maxBytes] 时抛 [PromptBudgetExceeded]，由调用方明确报输入超限并保证
+  /// 零模型调用（共享装包器 `packPromptBudget` 的同一规则）。
   PersonaPrompt assembleBounded({
     required String engineRules,
     required Map<String, Map<String, String>> layers,
     PersonaCardV2? v2,
     required int maxBytes,
   }) {
+    final plan = buildAssembledPersonaPrompt(
+      engineRules: engineRules,
+      p0: layers['p0'] ?? const <String, String>{},
+      p1: layers['p1'] ?? const <String, String>{},
+      p2: layers['p2'] ?? const <String, String>{},
+      v2: v2,
+      format: format,
+    );
     if (maxBytes <= 0) {
-      return PersonaPrompt(text: engineRules.trim(), samplesIncluded: false);
+      final p0 = <String>{
+        for (final candidate in plan.candidates)
+          if (candidate.priority == PromptPriority.p0) candidate.id,
+      };
+      final required = utf8.encode(plan.render(p0)).length;
+      throw PromptBudgetExceeded(requiredBytes: required, maxBytes: maxBytes);
     }
-    final full = assemble(engineRules: engineRules, layers: layers, v2: v2);
-    if (_utf8(full) <= maxBytes) {
-      return PersonaPrompt(text: full, samplesIncluded: true);
-    }
-    final withoutSamples = _assemble(
-      engineRules: engineRules,
-      layers: layers,
-      v2: v2,
-      includeSamples: false,
-      includeDetails: true,
+    final result = packPromptBudget(
+      candidates: plan.candidates,
+      render: (selected) => <PromptTurn>[
+        PromptTurn(role: 'system', content: plan.render(selected)),
+      ],
+      limits: PromptBudgetLimits(maxInputBytes: maxBytes),
     );
-    if (_utf8(withoutSamples) <= maxBytes) {
-      return PersonaPrompt(text: withoutSamples, samplesIncluded: false);
+    switch (result) {
+      case PromptPacked(:final packing):
+        return PersonaPrompt(
+          text: packing.turns.single.content,
+          samplesIncluded: plan.samplesIncluded(packing.selectedIds),
+        );
+      case PromptOverBudget(:final overlimit):
+        throw PromptBudgetExceeded(
+          requiredBytes: overlimit.requiredInputBytes,
+          maxBytes: maxBytes,
+        );
     }
-    final minimal = _assemble(
-      engineRules: engineRules,
-      layers: layers,
-      v2: v2,
-      includeSamples: false,
-      includeDetails: false,
-    );
-    if (_utf8(minimal) <= maxBytes) {
-      return PersonaPrompt(text: minimal, samplesIncluded: false);
-    }
-    return PersonaPrompt(text: engineRules.trim(), samplesIncluded: false);
   }
 
   void _writeVoice(StringBuffer buffer, PersonaVoiceV2? voice) {
@@ -254,7 +267,4 @@ final class PersonaPromptAssembler {
     }
   }
 
-  int _utf8(String text) => text.isEmpty ? 0 : _encoder.encode(text).length;
 }
-
-const _encoder = Utf8Codec();

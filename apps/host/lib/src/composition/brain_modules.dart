@@ -3,6 +3,7 @@ import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../message_event_publisher.dart';
 import '../agent/agent_broker.dart';
+import '../ai/context/attention_decision.dart';
 import '../ai/context/request_time_snapshot.dart';
 import '../ai/context/short_term_p2.dart';
 import '../ai/memory/owner_auto_memory.dart';
@@ -73,6 +74,9 @@ typedef BrainInputs = ({
   AgentBroker? agentBroker,
   AgentPlainReplyFallbackSlot? agentFallback,
   ShortTermP2Slot? shortTermP2,
+
+  /// PR-2C-3：可选最小注意力闭环（只读捕获 + 提交后决定记录）。null 保持旧路径。
+  OwnerReplyAttentionHook? attention,
 
   /// Shared local Kurolace runtime (same instance as the agent semantic memory).
   /// Null (or a missing model) keeps the semantic channels off and falls back to
@@ -337,6 +341,7 @@ BrainComposition composeBrain(BrainInputs inputs) {
     // an immutable UTC/IANA/interval/cutoff/authorization snapshot once.
     requestTimeClock: RequestTimeClock(clock: clock),
     shortTermP2: inputs.shortTermP2,
+    attention: inputs.attention,
   );
   inputs.agentFallback?.delegate = ownerReplies.onAcceptedPlain;
   final commitPost = groupAiCommitPost(

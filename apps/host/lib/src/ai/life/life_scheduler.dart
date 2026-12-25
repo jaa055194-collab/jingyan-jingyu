@@ -10,6 +10,7 @@ import '../../models/model_gateway.dart';
 import '../../models/openai_chat_adapter.dart';
 import '../../storage/cipher.dart';
 import '../../storage/database.dart';
+import '../context/attention_decision.dart';
 import '../world/world_context.dart';
 import 'life_engine.dart';
 import 'life_plan.dart';
@@ -104,6 +105,7 @@ final class LifeScheduler {
     this.remainingThresholdMinute = 12 * 60,
     this.maxPlanTokens = 1500,
     this.maxDetailTokens = 220,
+    this.attentionDecisions,
   });
 
   final Database database;
@@ -115,7 +117,40 @@ final class LifeScheduler {
   final int remainingThresholdMinute;
   final int maxPlanTokens;
   final int maxDetailTokens;
+
+  /// PR-2C-3：只读注意力决定账本。调度侧只能消费「允许保持既有活动」/
+  /// 「不得重启」结论；本类没有任何根据决定启动或恢复活动的路径。
+  final AttentionDecisionJournal? attentionDecisions;
   final Random _random = Random.secure();
+
+  /// 读取一次已记录的注意力决定（不执行动作）。无有效归属/接线时返回 null。
+  Future<AttentionDecision?> attentionDecisionFor(
+    String owner,
+    AiId ai,
+    String triggerId,
+  ) async {
+    final journal = attentionDecisions;
+    if (journal == null || !await _owned(owner, ai)) return null;
+    return journal.find(ownerId: owner, aiProfileId: ai.value, triggerId: triggerId);
+  }
+
+  /// 调度消费口径：原样保留记录的 continue/defer/abandon/unknown、进度与依据
+  /// 引用；只有 `continue` 且观察到真实进度才 `canContinueExisting`。任何结果
+  /// 都不得触发启动或重启活动（本类没有此类路径）。
+  Future<AttentionSchedulingResult?> attentionSchedulingForActivity(
+    String owner,
+    AiId ai,
+    String actionId,
+  ) async {
+    final journal = attentionDecisions;
+    if (journal == null || !await _owned(owner, ai)) return null;
+    final decision = await journal.latestForActivity(
+      ownerId: owner,
+      aiProfileId: ai.value,
+      actionId: actionId,
+    );
+    return decision == null ? null : AttentionSchedulingResult(decision);
+  }
 
   WorldSnapshotPort? _worldSnapshots;
 

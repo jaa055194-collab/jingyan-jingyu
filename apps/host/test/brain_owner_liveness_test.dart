@@ -320,20 +320,47 @@ void main() {
     expect(receivedTurns.first.content, isNot(contains('参考领域卡组')));
   });
 
-  test('domain-card context overflow retries once without the card', () async {
-    failInvalidArgumentFirst = true;
-    final source = await send('可以聊聊火锅吗？');
-    await compose(liveness()).onAccepted(source);
-    expect(calls, 2);
-    expect(dispatchedSystems, hasLength(2));
-    expect(dispatchedSystems.first, contains('参考领域卡组'));
-    // Second dispatch dropped the ephemeral card; the reply still lands once.
-    expect(dispatchedSystems.last, isNot(contains('参考领域卡组')));
-    final messagesRows = await rows();
-    expect(messagesRows.last.body, containsPair('text', 'Synthetic answer'));
-    final attempt = await attemptOf(source);
-    expect(attempt!.status, OwnerReplyAttemptStatus.completed);
-  });
+  test(
+    'oversized optional context is trimmed whole in one dispatch, no retry',
+    () async {
+      // PR-2C-3: persona preferences (P2) are packed before the ephemeral
+      // domain card (last P2 candidate). When they fill the 4096-byte budget
+      // the card is dropped whole and the reply still completes on the FIRST
+      // dispatch — the old invalidArgument retry ladder is gone.
+      final persona = SqlitePersonaService.forOwner(
+        ownerId: 'owner',
+        actorAccountId: 'owner',
+        database: db,
+        cipher: cipher,
+        clock: clock,
+      );
+      final current = (await persona.current(AiId.parse('profile'))).value;
+      expect(
+        (await persona.edit(
+          AiId.parse('profile'),
+          PersonaDiff(p1: <String, String>{
+            for (var i = 0; i < 8; i++)
+              '偏好$i': '很长的偏好内容' * 40,
+          }),
+          expectedVersion: current.version,
+          reason: 'synthetic oversized preferences',
+        )).isOk,
+        isTrue,
+      );
+      final source = await send('可以聊聊火锅吗？');
+      await compose(liveness()).onAccepted(source);
+      expect(calls, 1);
+      expect(dispatchedSystems, hasLength(1));
+      expect(dispatchedSystems.first, isNot(contains('参考领域卡组')));
+      // P0 stays complete and earlier P2 preferences survive whole.
+      expect(dispatchedSystems.first, contains('Nora'));
+      expect(dispatchedSystems.first, contains('偏好0'));
+      final messagesRows = await rows();
+      expect(messagesRows.last.body, containsPair('text', 'Synthetic answer'));
+      final attempt = await attemptOf(source);
+      expect(attempt!.status, OwnerReplyAttemptStatus.completed);
+    },
+  );
 
   test('curated greeting stays authoritative when a liveness adapter is present',
       () async {

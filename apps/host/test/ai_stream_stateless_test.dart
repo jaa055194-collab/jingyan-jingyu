@@ -208,20 +208,25 @@ void main() {
     expect(receivedMax, 32);
   });
 
-  test('input caps reject before the streaming port is called', () async {
-    final bytes =
-        utf8.encode('System.\n\nSaved persona (JSON):\n').length +
-        utf8.encode('{"p0":{"name":"Nora"},"p1":{"style":"warm"},"p2":{"mood":"calm"}}').length +
+  test('streaming caps trim optional persona; P0 overlimit never streams', () async {
+    const savedP0 = '{"p0":{"name":"Nora"}}';
+    const prefix = 'System.\n\nSaved persona (JSON):\n';
+    final p0Bytes =
+        utf8.encode(prefix).length +
+        utf8.encode(savedP0).length +
         utf8.encode('你😀').length;
-    facade = compose(inputCap: bytes - 1);
+    facade = compose(inputCap: p0Bytes - 1);
     expect(
       (await ask(input: '你😀', onDelta: (_) {})).failureOrNull?.code,
       FailureCode.invalidArgument,
     );
     expect(streamCalls, 0);
-    facade = compose(inputCap: bytes);
+    facade = compose(inputCap: p0Bytes);
     expect((await ask(input: '你😀', onDelta: (_) {})).isOk, isTrue);
     expect(streamCalls, 1);
+    // Optional p1/p2 persona items are trimmed whole; p0 stays complete and
+    // both paths share exactly the same packing rules.
+    expect(received.first.content, '$prefix$savedP0');
     facade = compose(tokenCap: 10);
     expect(
       (await ask(maxTokens: 11, onDelta: (_) {})).failureOrNull?.code,

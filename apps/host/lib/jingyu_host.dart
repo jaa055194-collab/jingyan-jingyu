@@ -14,6 +14,7 @@ import 'src/agent/agent_event_bus.dart';
 import 'src/agent/agent_mcp_allowlist.dart';
 import 'src/security/guarded_http.dart';
 import 'src/composition/agent_modules.dart';
+import 'src/composition/attention_modules.dart';
 import 'src/composition/brain_modules.dart';
 import 'src/composition/companion_modules.dart';
 import 'src/composition/conversation_modules.dart';
@@ -223,6 +224,14 @@ List<HostModule> defaultModules(
     pushExecutorInterval: pushExecutorInterval,
     organismWorldProjection: config.organismWorldProjection,
   ));
+  // PR-2C-3：注意力闭环与在场证据由组合根统一装配（世界动作服务 + 账本投影 +
+  // 既有 organism_events 决定账本；零迁移、零活动启动/恢复接口）。
+  final attention = composeAttention((
+    database: platform.storage.database,
+    clock: clock,
+    actions: conversation.actionService,
+    projection: conversation.worldActionProjection,
+  ));
   final models = composeModels(
     (
       workerExecutable: config.modelWorkerExecutable,
@@ -364,6 +373,7 @@ List<HostModule> defaultModules(
     agentBroker: agent.broker,
     agentFallback: agent.fallbackSlot,
     shortTermP2: shortTermP2,
+    attention: attention.loop,
     // Shared local Kurolace runtime: ordinary S2 recall now runs the same
     // local-only semantic channels as the agent path (missing model => lexical).
     kurolaceRuntime: kurolaceRuntime,
@@ -382,6 +392,9 @@ List<HostModule> defaultModules(
     organismCommitmentProjection: config.organismCommitmentProjection,
     organismLifeProjection: config.organismLifeProjection,
     shortTermP2: shortTermP2,
+    activityEvidence: attention.evidence,
+    worldActions: conversation.worldActionProjection,
+    attentionDecisions: attention.journal,
   ));
   final creative = composeCreative((
     storage: platform.storage,
