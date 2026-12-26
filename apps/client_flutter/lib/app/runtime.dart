@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart'
     show MissingPluginException, PlatformException;
 import 'package:material_ui/material_ui.dart';
@@ -24,9 +23,6 @@ import '../data/plugin_market_repository.dart';
 import '../data/plugin_state_store.dart';
 import '../data/plugin_trust_store.dart';
 import '../data/vault_blob_store.dart';
-import '../features/agent/agent_api_client.dart';
-import '../features/agent/agent_chat_run_controller.dart';
-import '../features/agent/agent_run_controller.dart';
 import '../features/chat/peer_identity.dart';
 import '../features/moments/moments_offline.dart';
 import '../features/official_agent/official_agent_lifecycle.dart';
@@ -159,6 +155,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     }
     return _publicVrm;
   }
+
   bool _dataRootReady = false;
 
   /// Android stores device-local account/guest/settings state in the existing
@@ -272,14 +269,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   final _ownAiDirect = <String, ShellOwnAiDirectState>{};
   Object _ownAiDirectEpoch = Object();
 
-  /// The Agent run attached to the owner's currently visible private AI chat.
-  /// It is owned here because the transport, the session identity and the
-  /// ownership proof all live here; the shell only receives it while that exact
-  /// chat is on screen.
-  AgentChatRunController? _agentChatRun;
-  String? _agentChatRunConversation;
-  Object? _agentChatRunSession;
-  HostConnection? _agentChatRunConnection;
   static int _nextVoiceRequestId = 0;
   bool _androidNative = false;
   bool _androidVoicePlayback = false;
@@ -363,78 +352,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   void _invalidateOwnAiDirect() {
     _ownAiDirectEpoch = Object();
     _ownAiDirect.clear();
-    // A refreshed ownership snapshot, lock, logout or account switch can change
-    // which private chat (if any) belongs to this owner. The run attachment
-    // must not outlive that proof.
-    _releaseAgentChatRun();
-  }
-
-  void _releaseAgentChatRun() {
-    final controller = _agentChatRun;
-    _agentChatRun = null;
-    _agentChatRunConversation = null;
-    _agentChatRunSession = null;
-    _agentChatRunConnection = null;
-    if (controller != null) {
-      // The old chat panel can still be mounted until this rebuild finishes.
-      // Dispose after the frame so its listener detaches from a live notifier.
-      SchedulerBinding.instance.addPostFrameCallback(
-        (_) => controller.dispose(),
-      );
-    }
-  }
-
-  /// Whether this session may attach a host run to [conversationId]: it must be
-  /// the unlocked, online owner's canonical private chat with one of the owner's
-  /// enabled AI accounts.
-  bool _agentChatEligible(String conversationId) =>
-      _controllersReady &&
-      authenticated &&
-      !_sessionRejected &&
-      !locked &&
-      !_switching &&
-      _online &&
-      conversationId.isNotEmpty &&
-      stickyAiForConversation(conversationId) != null;
-
-  @override
-  AgentRunController? agentRunFor(
-    String conversationId, {
-    required bool active,
-  }) {
-    final session = connection;
-    final epoch = ownAiSessionContext;
-    if (!active ||
-        session == null ||
-        epoch == null ||
-        !_agentChatEligible(conversationId)) {
-      _releaseAgentChatRun();
-      return null;
-    }
-    final existing = _agentChatRun;
-    if (existing != null &&
-        _agentChatRunConversation == conversationId &&
-        identical(_agentChatRunSession, epoch) &&
-        identical(_agentChatRunConnection, session)) {
-      return existing;
-    }
-    _releaseAgentChatRun();
-    late final AgentChatRunController controller;
-    controller = AgentChatRunController(
-      api: AgentApiClient(session),
-      conversationId: conversationId,
-      sessionValid: () =>
-          identical(_agentChatRun, controller) &&
-          identical(connection, session) &&
-          identical(ownAiSessionContext, epoch) &&
-          _agentChatEligible(conversationId),
-    );
-    _agentChatRun = controller;
-    _agentChatRunConversation = conversationId;
-    _agentChatRunSession = epoch;
-    _agentChatRunConnection = session;
-    controller.start();
-    return controller;
   }
 
   OfficialRuntimeClient? _officialRuntime;
@@ -459,8 +376,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
 
   @override
   bool get officialLocalOnly =>
-      _officialModeUnavailable ||
-      (_officialModeStore?.isLocalOnly ?? false);
+      _officialModeUnavailable || (_officialModeStore?.isLocalOnly ?? false);
 
   @override
   String? get officialOwnerAccountId {
@@ -553,7 +469,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   Future<void> _invalidateOfficialOwner(
     String? owner, {
     required ClientPersistence persistence,
-    OfficialAgentIdentityOperation operation = OfficialAgentIdentityOperation.logout,
+    OfficialAgentIdentityOperation operation =
+        OfficialAgentIdentityOperation.logout,
   }) async {
     if (owner == null || owner.isEmpty) return;
     try {
@@ -1578,9 +1495,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           case 'voicePlaybackFinished':
             _finishNativeVoice(arguments['requestId'], arguments['failed']);
           case 'notificationConversation':
-            final target = NotificationTapTarget.fromPlatformPayload(
-              arguments,
-            );
+            final target = NotificationTapTarget.fromPlatformPayload(arguments);
             if (target != null) {
               _pendingNotificationTarget = target;
               unawaited(_applyPendingNotificationTarget());
@@ -3419,9 +3334,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// Returns false when the session cannot open it right now (locked, signed
   /// out, switching), or [conversationId] is empty / not a valid conversation
   /// id / not in the conversation list; nothing is selected or marked read.
-  Future<bool> openSearchConversation({
-    required String conversationId,
-  }) async {
+  Future<bool> openSearchConversation({required String conversationId}) async {
     if (_disposed ||
         !_controllersReady ||
         !authenticated ||
@@ -3492,7 +3405,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// Publishes a conversation-only open request (no locate target) and ends
   /// any active locate: a deliberate conversation open is a genuinely new
   /// request, so no previous read ceiling/phase may survive it.
-  void _publishConversationOpen(String conversationId, {String messageId = ''}) {
+  void _publishConversationOpen(
+    String conversationId, {
+    String messageId = '',
+  }) {
     _clearLocate();
     final revision = ++_notificationOpenRevision;
     _notificationOpenRequest = NotificationOpenRequest(
@@ -5516,9 +5432,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     try {
       final contacts = await FriendsApi(sessionConnection).list();
       if (!_canSync(generation, epoch)) return;
-      await publicVrm?.reconcileFriends(contacts
-          .where((row) => row.state == FriendState.friends)
-          .map((row) => row.accountId));
+      await publicVrm?.reconcileFriends(
+        contacts
+            .where((row) => row.state == FriendState.friends)
+            .map((row) => row.accountId),
+      );
       for (final FriendContact row in contacts) {
         final String name = normalizePeerName(row.displayName);
         if (name.isNotEmpty && next[row.accountId] != name) {
@@ -5787,7 +5705,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       if (!published) await prepared?.transport?.close();
       _switching = false;
     }
-    if (priorOfficialOwner != null && priorOfficialOwner != officialOwnerAccountId) {
+    if (priorOfficialOwner != null &&
+        priorOfficialOwner != officialOwnerAccountId) {
       await _invalidateOfficialOwner(
         priorOfficialOwner,
         persistence: priorOfficialPersistence,
@@ -7660,9 +7579,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     await _applyNotificationDecision(decision);
   }
 
-  Future<void> _applyNotificationDecision(
-    NotificationDecision decision,
-  ) async {
+  Future<void> _applyNotificationDecision(NotificationDecision decision) async {
     final effect = decision.effect;
     if (effect == null) return;
     await _applyNotificationEffect(effect);
@@ -7727,7 +7644,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     // Older native build: fall back to the S1 boolean method and treat true
     // as the (comparatively weaker) display evidence it always meant.
     try {
-      final shown = await native.invoke<bool>('showMessageNotification', payload);
+      final shown = await native.invoke<bool>(
+        'showMessageNotification',
+        payload,
+      );
       if (shown == true) {
         await _recordDisplayedReceipt(intent);
       }
@@ -7821,7 +7741,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
 
   /// R3/N1 已读联动：读上界（本机真实阅读或跨设备账号已读）推进后清掉被覆盖
   /// 的通知行，并让之后到达的被覆盖消息保持抑制。
-  Future<void> _applyNotificationRead(String conversationId, int readSeq) async {
+  Future<void> _applyNotificationRead(
+    String conversationId,
+    int readSeq,
+  ) async {
     if (readSeq < 1) return;
     final cancels = _notificationCenter.onRead(conversationId, readSeq);
     for (final cancel in cancels) {
@@ -8131,7 +8054,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         messageId.isEmpty) {
       return;
     }
-    if (intent.dedupeKey != pushMessageIntentKey(account, conversationId, seq)) {
+    if (intent.dedupeKey !=
+        pushMessageIntentKey(account, conversationId, seq)) {
       return;
     }
     try {

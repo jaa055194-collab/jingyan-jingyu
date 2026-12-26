@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ui/ui.dart';
 import 'agent_api_client.dart';
+import 'agent_retirement_banner.dart';
 import 'agent_run_detail_screen.dart';
 import 'agent_run_history_ui.dart';
 import 'agent_run_models.dart';
@@ -11,7 +12,7 @@ import 'agent_run_models.dart';
 /// Owner-scoped, newest-first Agent run history.
 ///
 /// This surface is read-only: every row comes from the host's bounded metadata
-/// list, and the detail route re-reads that single run through the same client.
+/// list, and the detail route displays only that retained metadata row.
 /// A failed read never falls back to a cached or fabricated row.
 final class AgentRunHistoryScreen extends StatefulWidget {
   const AgentRunHistoryScreen({
@@ -85,12 +86,9 @@ final class _AgentRunHistoryScreenState extends State<AgentRunHistoryScreen> {
   }
 
   void _open(AgentRunSummary run) {
-    final api = widget.api;
     unawaited(
       Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => AgentRunDetailScreen(run: run, api: api),
-        ),
+        MaterialPageRoute<void>(builder: (_) => AgentRunDetailScreen(run: run)),
       ),
     );
   }
@@ -116,6 +114,8 @@ final class _AgentRunHistoryScreenState extends State<AgentRunHistoryScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          const AgentRetirementBanner(),
+          const SizedBox(height: JySpace.lg),
           if (_loading && !_loaded)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
@@ -190,7 +190,7 @@ final class _AgentRunHistoryScreenState extends State<AgentRunHistoryScreen> {
         Text('还没有 Agent 运行记录', style: theme.textTheme.titleSmall),
         const SizedBox(height: 4),
         Text(
-          '开启完整 Agent 后在私聊中发起的运行会出现在这里。',
+          '宿主 Agent 退役前的运行记录会显示在这里。',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodySmall?.copyWith(color: palette.text3),
         ),

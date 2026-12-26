@@ -5,6 +5,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
 import 'package:jingyu_host/src/ai/persona/persona_migrations.dart';
 import 'package:jingyu_host/src/ai/persona/persona_service.dart';
+import 'package:jingyu_host/src/agent_history/agent_history_migrations.dart';
 import 'package:jingyu_host/src/ai/prediction/reply_decision.dart';
 import 'package:jingyu_host/src/ai/prediction/reply_prediction.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_reply_observer.dart';
@@ -12,7 +13,6 @@ import 'package:jingyu_host/src/brain/owner_reply_attempts.dart';
 import 'package:jingyu_host/src/brain/owner_reply_attempts_migration.dart';
 import 'package:jingyu_host/src/brain/owner_ai_direct_source_migration.dart';
 import 'package:jingyu_host/message_event_publisher.dart';
-import 'package:jingyu_host/src/messages/message_store.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
 import 'package:jingyu_host/src/models/ai_identity.dart';
@@ -28,6 +28,7 @@ import 'package:jingyu_host/src/social/owner_ai_direct_migration.dart';
 import 'package:jingyu_host/src/social/private_conversation_migration.dart';
 import 'package:jingyu_host/src/social/social_migrations.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
+import 'package:jingyu_host/src/storage/message_append_port.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -96,6 +97,7 @@ void main() {
     Map<String, Object?>? body,
     MessageKind kind = MessageKind.text,
     bool stamp = true,
+    String? origin,
   }) async {
     final scope = conversation ?? direct;
     final id = 'human_${await messages.headSeq(scope)}';
@@ -107,6 +109,7 @@ void main() {
         clientMsgId: id,
         kind: kind,
         body: body ?? {'text': text},
+        origin: origin,
       )).value.message;
       final grant = await OwnerAiDirectConsent.resolveInTx(
         tx,
@@ -162,6 +165,9 @@ void main() {
         bindingMigration,
         ownerAiProfileInvalidationMigration,
         ...personaMigrations,
+        ...agentMigrations,
+        agentWritebackMigration,
+        agentScheduleGenerationMigration,
       ],
     );
     cipher = AesGcmColumnCipher(List.generate(32, (i) => i));
@@ -1086,6 +1092,85 @@ void main() {
       (publisher.messages.single['body'] as Map<String, Object?>)['source'],
       's1',
     );
+  });
+
+  test('old Agent answer history suppresses a duplicate ordinary reply', () async {
+    final source = await send();
+    await db.execute(
+      'INSERT INTO agent_runs(id,owner_id,ai_id,ai_account_id,conversation_id,'
+      'source_message_id,status,policy_revision,tools_executed,created_at,updated_at) '
+      "VALUES('old-run','owner','profile','ai',?,?,'completed',1,0,?,?)",
+      [
+        direct,
+        source.messageId,
+        source.sentAt.toUtc().toIso8601String(),
+        source.sentAt.toUtc().toIso8601String(),
+      ],
+    );
+    await compose().onAccepted(source);
+    expect(calls, 0);
+    expect(await rows(), hasLength(1));
+    expect(await attempt(source), isNull);
+  });
+
+  test('DSH writeback receipt suppresses a duplicate ordinary reply', () async {
+    final source = await send();
+    await db.execute(
+      'INSERT INTO agent_writeback_receipts(operation_key,owner_id,ai_id,'
+      'conversation_id,part,turn_key,stable_source_id,session_id,'
+      'session_generation,auth_generation,digest,message_id,message_seq,created_at) '
+      "VALUES('old-receipt','owner','profile',?,'answer','turn','stable',"
+      "'session',1,0,'digest',?,?,?)",
+      [
+        direct,
+        source.messageId,
+        source.seq,
+        source.sentAt.toUtc().toIso8601String(),
+      ],
+    );
+    await compose().onAccepted(source);
+    expect(calls, 0);
+    expect(await rows(), hasLength(1));
+    expect(await attempt(source), isNull);
+  });
+
+  test('agent origin and writeback body markers never start ordinary replies', () async {
+    final origin = await send(origin: MessageOrigin.agent);
+    await db.execute(
+      'INSERT INTO message_dispatch_jobs(message_id,operation,revision,'
+      'destination,origin,conversation_id,state,attempts,next_attempt_at,created_at) '
+      "VALUES(?,'append',0,'push','agent',?,'done',0,?,?)",
+      [
+        origin.messageId,
+        direct,
+        origin.sentAt.toUtc().toIso8601String(),
+        origin.sentAt.toUtc().toIso8601String(),
+      ],
+    );
+    await compose().onAccepted(origin);
+    final body = await send(
+      body: {'text': '为什么这样？', 'source': 'agent'},
+    );
+    await compose().onAccepted(body);
+    final receipt = await send(
+      body: {'text': '为什么这样？', 'writebackKey': 'turn-1'},
+    );
+    await compose().onAccepted(receipt);
+    expect(calls, 0);
+    expect(await rows(), hasLength(3));
+    expect(await attempt(origin), isNull);
+    expect(await attempt(body), isNull);
+    expect(await attempt(receipt), isNull);
+  });
+
+  test('fresh owner text still replies exactly once after retirement', () async {
+    final source = await send();
+    final observer = compose();
+    await observer.onAccepted(source);
+    await observer.onAccepted(source);
+    expect(calls, 1);
+    expect(await rows(), hasLength(2));
+    expect((await attempt(source))?.status, OwnerReplyAttemptStatus.completed);
   });
 }
 

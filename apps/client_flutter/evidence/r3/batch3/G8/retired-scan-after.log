@@ -1,0 +1,8 @@
+## client old Agent polling/SSE scan (after G8)
+(no matches for Timer.periodic 5s, agent-runs events SSE, AgentChatRunController, AgentRunController, AgentRunTimeline, AgentApprovalCard under apps/client_flutter/lib)
+
+## host old Agent execution scan (after G8)
+(no matches for AgentBroker, AgentScheduler, AgentEventBus, AgentCoreSupervisor, AgentModelProxy, agent_scheduler.dart, agent_broker.dart, agent_event_bus.dart under apps/host/lib)
+
+## retained G7 execution surface
+apps/host/lib/src/agent_execution/agent_execution_module.dart mounts /api/v1/agent-execution/lease|operations independently; it is not the retired Agent runtime.

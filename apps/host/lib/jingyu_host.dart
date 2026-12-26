@@ -10,9 +10,6 @@ import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'src/accounts/accounts_store.dart';
 import 'src/accounts/db_authenticator.dart';
 import 'src/accounts/password_hasher.dart';
-import 'src/agent/agent_event_bus.dart';
-import 'src/agent/agent_mcp_allowlist.dart';
-import 'src/security/guarded_http.dart';
 import 'src/composition/agent_modules.dart';
 import 'src/composition/attention_modules.dart';
 import 'src/composition/brain_modules.dart';
@@ -28,7 +25,6 @@ import 'src/composition/life_modules.dart';
 import 'src/composition/migration_plan.dart';
 import 'src/composition/models_modules.dart';
 import 'src/references/content_ref_backfill.dart';
-import 'src/agent/agent_execution_lease.dart';
 import 'src/brain/owner_direct_history.dart';
 import 'src/composition/owner_about_me_context_adapter.dart';
 import 'src/composition/owner_direct_turns_module.dart';
@@ -83,12 +79,15 @@ export 'src/push/push_gateway.dart';
 export 'src/push/push_migrations.dart';
 export 'src/push/push_module.dart';
 export 'src/push/push_service.dart';
-export 'src/agent/agent_broker.dart';
-export 'src/agent/agent_event_bus.dart';
-export 'src/agent/agent_mcp_allowlist.dart';
-export 'src/agent/agent_module.dart';
-export 'src/agent/agent_execution_lease.dart';
-export 'src/agent/agent_policy_store.dart';
+export 'src/agent_execution/agent_execution_lease.dart';
+export 'src/agent_execution/agent_execution_module.dart';
+export 'src/agent_history/agent_history_models.dart';
+export 'src/agent_history/agent_history_module.dart';
+export 'src/agent_history/agent_history_service.dart';
+export 'src/agent_history/agent_usage_report.dart';
+export 'src/owner_files/agent_owner_file_routes.dart';
+export 'src/owner_files/agent_owner_files.dart';
+export 'src/owner_files/owner_files_module.dart';
 export 'src/config.dart';
 export 'src/creative/capsules/time_capsule_service.dart';
 export 'src/creative/capsules/time_capsules_module.dart';
@@ -160,7 +159,6 @@ class Host {
     this.auth, {
     this.voiceStreams,
     this.streams,
-    this.agentEvents,
   });
 
   final Registry registry;
@@ -173,11 +171,7 @@ class Host {
   /// 普通消息与 AI 回复增量的实时事件流（`Routes.stream`）承载层。
   final StreamHub? streams;
 
-  /// Complete-agent run SSE/event surface; null when the agent module absent.
-  final AgentEventBus? agentEvents;
-
   Future<List<Object>> shutdown() async {
-    await agentEvents?.close();
     await streams?.close();
     return registry.shutdown();
   }
@@ -190,7 +184,6 @@ List<HostModule> defaultModules(
   Clock clock, {
   DoubaoVoiceVendorConfig? voiceVendor,
   MessageEventPublisher? eventPublisher,
-  AgentMcpAllowlist agentMcpAllowlist = const AgentMcpAllowlist.empty(),
   PushGatewayRegistry? pushGateways,
   Duration? pushExecutorInterval,
   PasswordHasher? passwordHasher,
@@ -283,23 +276,9 @@ List<HostModule> defaultModules(
   final agent = composeAgent((
     storage: platform.storage,
     clock: clock,
-    dataDir: config.dataDir,
     auth: platform.auth,
-    messages: conversation.messages,
-    direct: conversation.direct,
-    conversations: conversation.conversations,
-    membership: conversation.membership,
-    search: conversation.search,
-    favorites: conversation.favorites,
-    scheduled: conversation.scheduled,
-    moments: conversation.moments,
     attachments: conversation.attachments,
     references: conversation.references,
-    publisher: eventPublisher,
-    workerExecutable: config.modelWorkerExecutable,
-    workerPath: config.modelWorkerPath,
-    mcpAllowlist: agentMcpAllowlist,
-    mcpHttp: GuardedHttpTransport().request,
     kurolaceRuntime: kurolaceRuntime,
   ));
   final companion = composeCompanion((
@@ -334,9 +313,7 @@ List<HostModule> defaultModules(
   // R3/G4b bound-private-chat write-back: canonical messages, reply pairing,
   // versioned artifact delivery and idempotent receipts share one transaction.
   // R3/G7 PR2: the shared execution-right lease fences result submission too.
-  final executionLease = AgentExecutionLease(
-    database: platform.storage.database,
-  );
+  final executionLease = agent.executionLease;
   final ownerDirectTurns = OwnerDirectTurnsService(
     database: platform.storage.database,
     messages: conversation.messages,
@@ -378,8 +355,6 @@ List<HostModule> defaultModules(
     imageVision: imageVision.service,
     stickyObserver: companion.stickyObserver,
     publisher: eventPublisher,
-    agentBroker: agent.broker,
-    agentFallback: agent.fallbackSlot,
     shortTermP2: shortTermP2,
     attention: attention.loop,
     // Shared local Kurolace runtime: ordinary S2 recall now runs the same
@@ -450,9 +425,10 @@ List<HostModule> defaultModules(
     ReferenceUpgradeModule(backfill: conversation.referenceBackfill),
     conversation.worldModule,
     models.modelsModule,
-    // P1 complete-agent control plane. Its policy is default-off; when on,
-    // broker owns owner-AI private runs before the legacy observer.
-    agent.module,
+    // R3/G8: server-Agent execution is retired. owner_files stays normal
+    // business, history/usage is read-only, and G7 lease/operation routes are
+    // mounted independently with no broker, scheduler or recovery.
+    ...agent.modules,
     MemoryRecallMaintenanceModule(agent.recallMaintenance),
     voice.voiceModule,
     voice.voiceSessionsModule,
@@ -562,7 +538,6 @@ Future<Host> buildHost({
         clock,
         voiceVendor: voiceVendor,
         eventPublisher: publisherSlot,
-        agentMcpAllowlist: await config.loadAgentMcpAllowlist(),
         environment: environment,
       );
   for (final module in list) {
@@ -626,7 +601,6 @@ Future<Host> buildHost({
     auth,
     voiceStreams: voiceStreams,
     streams: streams,
-    agentEvents: registry.services.maybeGet<AgentEventBus>(),
   );
 }
 

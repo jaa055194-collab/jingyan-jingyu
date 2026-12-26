@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
-import 'package:jingyu_host/src/agent/agent_owner_files.dart';
+import 'package:jingyu_host/src/owner_files/agent_owner_files.dart';
 import 'package:jingyu_host/src/audit/audit_log.dart';
 import 'package:jingyu_host/src/composition/agent_owner_file_ports.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';

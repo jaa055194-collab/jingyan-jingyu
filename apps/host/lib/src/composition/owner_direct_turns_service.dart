@@ -19,7 +19,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_core/official_session.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
-import '../agent/agent_execution_lease.dart';
+import '../agent_execution/agent_execution_lease.dart';
 import '../messages/attachments.dart';
 import '../references/content_references.dart';
 import '../storage/database.dart';

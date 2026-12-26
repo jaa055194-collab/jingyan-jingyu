@@ -64,6 +64,5 @@ Future<void> main() async {
     host.pipeline,
     voiceStreams: host.voiceStreams,
     streams: host.streams,
-    agentEvents: host.agentEvents,
   );
 }

@@ -3,9 +3,8 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:jingyu_core/jingyu_core.dart';
-import 'package:jingyu_host/src/agent/agent_owner_file_routes.dart';
-import 'package:jingyu_host/src/agent/agent_owner_files.dart';
-import 'package:jingyu_host/src/agent/agent_policy_store.dart';
+import 'package:jingyu_host/src/owner_files/agent_owner_file_routes.dart';
+import 'package:jingyu_host/src/owner_files/agent_owner_files.dart';
 import 'package:jingyu_host/src/composition/agent_owner_file_ports.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
 import 'package:jingyu_host/src/lifecycle/departure.dart';
@@ -417,20 +416,10 @@ void main() {
     expect(again.failureOrNull?.code, FailureCode.rateLimited);
   });
 
-  test('owner-file saving is default-on but stays out of v1 projections', () {
-    final policy = AgentPolicy.defaults();
-    expect(
-      policy.capabilityEnabled(AgentCapability.appWriteOwnerFiles),
-      isTrue,
-    );
-    expect((policy.toWireJson()['capabilities']! as Map), hasLength(12));
-    expect(
-      (policy.toExtendedWireJson()['capabilities']! as Map),
-      hasLength(21),
-    );
-    final write = policy.toWriteWireJson()['capabilities']! as Map;
-    expect(write, hasLength(24));
-    expect(write['appWriteOwnerFiles'], isNull);
+  test('owner-file saving stays available after server-Agent retirement', () {
+    final policy = const AgentOwnerFilePolicy();
+    expect(policy.maxOwnerFiles, 100);
+    expect(policy.maxOwnerBytes, 64 * 1024 * 1024);
   });
 }
 

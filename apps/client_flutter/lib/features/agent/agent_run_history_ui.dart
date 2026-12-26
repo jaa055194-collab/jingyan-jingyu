@@ -8,8 +8,7 @@ enum AgentRunStatusTone { quiet, active, attention, failure }
 
 /// Owner-facing presentation of one [AgentRunStatus].
 ///
-/// The labels match the live timeline's wording so a run reads the same in the
-/// chat surface and in the history list.
+/// The historical status wording remains stable; no live timeline is attached.
 final class AgentRunStatusView {
   const AgentRunStatusView({
     required this.label,

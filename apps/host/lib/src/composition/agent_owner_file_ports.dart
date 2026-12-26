@@ -1,4 +1,4 @@
-import '../agent/agent_owner_files.dart';
+import '../owner_files/agent_owner_files.dart';
 import '../messages/attachments.dart';
 
 AgentOwnerFileAttachmentPort agentOwnerFileAttachmentPort(

@@ -28,8 +28,6 @@ import 'chat_file_download_card.dart';
 import '../plugins/plugin_controller.dart';
 import '../plugins/plugin_message_card.dart';
 import '../plugins/plugin_slot_view.dart';
-import '../agent/agent_run_controller.dart';
-import '../agent/agent_run_timeline.dart';
 import 'image_generation_workbench.dart';
 import 'chat_image_preview.dart';
 import 'chat_mood_strip.dart';
@@ -700,18 +698,10 @@ class ChatPane extends StatefulWidget {
     this.onOpenVoiceCall,
     this.onOpenVoiceRoom,
     this.plugins,
-    this.agentRun,
-    this.agentModeEnabled,
   });
   final ShellViewModel model;
   final PluginController? plugins;
 
-  /// Complete-Agent run projection. Null keeps the existing chat byte-stable.
-  /// [agentModeEnabled] must already prove that the conversation is the owner's
-  /// canonical private AI chat and that L0/L1 allow it; group chats are blocked
-  /// again here as a final UI boundary.
-  final AgentRunController? agentRun;
-  final bool Function(String conversationId)? agentModeEnabled;
   final VoidCallback? onBack;
   final int openRevision;
 
@@ -1002,9 +992,7 @@ class _ChatPaneState extends State<ChatPane> {
         return;
       }
       messages = widget.model.messages;
-      index = messages.indexWhere(
-        (message) => message.id == request.messageId,
-      );
+      index = messages.indexWhere((message) => message.id == request.messageId);
       if (!loaded || index < 0) {
         _failLocate(request);
         return;
@@ -1855,7 +1843,6 @@ class _ChatPaneState extends State<ChatPane> {
     final isGroup = model.conversations.any(
       (item) => item.id == conversationId && item.kind == 'group',
     );
-    final agentRun = widget.agentRun;
     final stickyBinding = isGroup
         ? null
         : widget.stickyBinding ?? _runtimeStickyBinding(model, conversationId);
@@ -2078,22 +2065,6 @@ class _ChatPaneState extends State<ChatPane> {
             revision: _stickyBannerRevision + widget.openRevision,
             visible: widget.visible,
           ),
-        // The run panel exists only while a host run is attached to this exact
-        // owner chat. Until then it takes no space at all, so a chat with no run
-        // keeps the baseline layout; once attached it shares the pane with the
-        // messages instead of overflowing them.
-        if (agentRun != null &&
-            !isGroup &&
-            widget.agentModeEnabled?.call(conversationId) == true)
-          ListenableBuilder(
-            listenable: agentRun,
-            builder: (context, _) => agentRun.hasRun
-                ? Flexible(
-                    flex: 2,
-                    child: AgentRunTimeline(controller: agentRun),
-                  )
-                : const SizedBox.shrink(),
-          ),
         if (showVoice && model.assistantVoiceNotice != null)
           Padding(
             key: const Key('assistant-voice-notice'),
@@ -2173,18 +2144,14 @@ class _ChatPaneState extends State<ChatPane> {
                     if (_locatedMessageId == message.id) {
                       row = Container(
                         key: Key('message-locate-${message.id}'),
-                        color: JyPalette.of(
-                          context,
-                        ).signal.withValues(alpha: 0.12),
+                        color: JyPalette.of(context).signal
+                            .withValues(alpha: 0.12),
                         child: row,
                       );
                     }
                     if (_locateTargetId == message.id) {
                       row = KeyedSubtree(
-                        key: _locateKeys.putIfAbsent(
-                          message.id,
-                          GlobalKey.new,
-                        ),
+                        key: _locateKeys.putIfAbsent(message.id, GlobalKey.new),
                         child: row,
                       );
                     }
@@ -2217,9 +2184,8 @@ class _ChatPaneState extends State<ChatPane> {
                   child: Text(
                     '目标消息可能已被撤回或删除；已保留当前阅读位置，回到最新消息后才继续推进已读。',
                     key: const Key('message-locate-unavailable-detail'),
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: JyPalette.of(context).text3,
-                    ),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: JyPalette.of(context).text3),
                   ),
                 ),
               ],

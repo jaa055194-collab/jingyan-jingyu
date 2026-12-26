@@ -126,8 +126,9 @@ Future<void> _pump(WidgetTester tester, Widget home) async {
 }
 
 void main() {
-  testWidgets('visibility shows switches, byte usage and honest gaps',
-      (tester) async {
+  testWidgets('visibility shows switches, byte usage and honest gaps', (
+    tester,
+  ) async {
     final connection = _FakeConnection();
     addTearDown(connection.close);
     await _pump(
@@ -140,7 +141,10 @@ void main() {
     );
 
     expect(find.byKey(const Key('visibility-body')), findsOneWidget);
-    expect(find.byKey(const Key('visibility-switch-direct_chat')), findsOneWidget);
+    expect(
+      find.byKey(const Key('visibility-switch-direct_chat')),
+      findsOneWidget,
+    );
     expect(find.byKey(const Key('visibility-switch-recall')), findsOneWidget);
     expect(find.textContaining('未接入'), findsWidgets);
     expect(find.byKey(const Key('visibility-unanswered')), findsOneWidget);
@@ -153,8 +157,9 @@ void main() {
     expect(connection.calls.every((call) => call.method == 'GET'), isTrue);
   });
 
-  testWidgets('visibility stays unbound or failed without cached content',
-      (tester) async {
+  testWidgets('visibility stays unbound or failed without cached content', (
+    tester,
+  ) async {
     final connection = _FakeConnection()..failReads = true;
     addTearDown(connection.close);
     await _pump(
@@ -173,8 +178,9 @@ void main() {
     expect(find.byKey(const Key('visibility-unbound')), findsOneWidget);
   });
 
-  testWidgets('schedules list reads only and toggles through the host route',
-      (tester) async {
+  testWidgets('retired schedules list reads only and has no enable toggle', (
+    tester,
+  ) async {
     final connection = _FakeConnection();
     addTearDown(connection.close);
     await _pump(
@@ -186,53 +192,34 @@ void main() {
       ),
     );
 
+    expect(find.byKey(const Key('agent-retirement-banner')), findsOneWidget);
     expect(find.byKey(const Key('agent-schedules-body')), findsOneWidget);
     expect(find.byKey(const Key('agent-schedules-item-s-1')), findsOneWidget);
-    expect(find.textContaining('定时投递按各自计划执行'), findsOneWidget);
+    expect(find.textContaining('不会暂停、恢复或重新执行'), findsOneWidget);
+    expect(find.byKey(const Key('agent-schedules-toggle-s-1')), findsNothing);
     expect(find.textContaining('未回复计数'), findsNothing);
     expect(connection.calls.every((call) => call.method == 'GET'), isTrue);
-
-    await tester.tap(find.byKey(const Key('agent-schedules-toggle-s-1')));
-    await tester.pumpAndSettle();
-    expect(connection.calls.any((call) => call.method == 'POST'), isTrue);
   });
 
-  testWidgets('a failing toggle keeps the page read-only and says so',
-      (tester) async {
-    final connection = _FakeConnection()..failWrites = true;
-    addTearDown(connection.close);
-    await _pump(
-      tester,
-      AgentSchedulesScreen(
-        api: AgentSchedulesApi(connection),
-        aiAccountId: 'ai-1',
-      ),
-    );
-    await tester.tap(find.byKey(const Key('agent-schedules-toggle-s-1')));
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const Key('agent-schedules-write-unavailable')),
-      findsOneWidget,
-    );
-  });
+  testWidgets(
+    'the recall layer shows the real state and where to switch it off',
+    (tester) async {
+      final connection = _FakeConnection()..recallGranted = true;
+      addTearDown(connection.close);
+      await _pump(
+        tester,
+        VisibilityScreen(
+          api: OwnerVisibilityApi(connection),
+          aiAccountId: 'ai-1',
+          aiDisplayName: '小鲸',
+        ),
+      );
 
-  testWidgets('the recall layer shows the real state and where to switch it off',
-      (tester) async {
-    final connection = _FakeConnection()..recallGranted = true;
-    addTearDown(connection.close);
-    await _pump(
-      tester,
-      VisibilityScreen(
-        api: OwnerVisibilityApi(connection),
-        aiAccountId: 'ai-1',
-        aiDisplayName: '小鲸',
-      ),
-    );
-
-    expect(find.byKey(const Key('visibility-switch-recall')), findsOneWidget);
-    expect(find.textContaining('召回：已生效'), findsOneWidget);
-    expect(find.textContaining('AI 设置 → 召回授权'), findsOneWidget);
-  });
+      expect(find.byKey(const Key('visibility-switch-recall')), findsOneWidget);
+      expect(find.textContaining('召回：已生效'), findsOneWidget);
+      expect(find.textContaining('AI 设置 → 召回授权'), findsOneWidget);
+    },
+  );
 
   testWidgets('a locked or switched session clears both pages', (tester) async {
     final connection = _FakeConnection();

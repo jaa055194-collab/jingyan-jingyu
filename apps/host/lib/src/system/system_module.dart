@@ -47,6 +47,7 @@ class SystemModule extends HostModule {
         'hostVersion': config.hostVersion,
         'protocolVersion': protocolVersion,
         'modules': List<String>.unmodifiable(moduleNames().toList()..sort()),
+        'agentExecution': 'retired',
       }),
       access: Access.public,
     );

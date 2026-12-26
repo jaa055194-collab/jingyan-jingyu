@@ -111,7 +111,9 @@ final class OwnerVisibilityApi {
   }
 
   Future<VisibilityHealth> health(String aiId) async =>
-      VisibilityHealth.fromJson(await _get(_path(Routes.aiVisibilityHealth, aiId)));
+      VisibilityHealth.fromJson(
+        await _get(_path(Routes.aiVisibilityHealth, aiId)),
+      );
 
   Future<Map<String, Object?>> _get(String path) async {
     try {
@@ -229,8 +231,7 @@ final class AgentScheduleItem {
   }
 }
 
-/// Client for the existing owner-scoped schedule control plane. Listing is a
-/// GET; pausing and resuming reuse the host's explicit `enabled` route.
+/// Read-only client for schedules retained after host-Agent retirement.
 final class AgentSchedulesApi {
   const AgentSchedulesApi(this.connection);
   final HostConnection connection;
@@ -247,15 +248,6 @@ final class AgentSchedulesApi {
     if (rows is! List) throw const FormatException('定时任务响应无效');
     return List<AgentScheduleItem>.unmodifiable(
       rows.map(AgentScheduleItem.fromJson),
-    );
-  }
-
-  Future<void> setEnabled(String scheduleId, bool enabled) async {
-    await connection.request(
-      'POST',
-      '$listPath/${Uri.encodeComponent(scheduleId)}/enabled',
-      body: {'enabled': enabled},
-      retryAuthentication: false,
     );
   }
 }

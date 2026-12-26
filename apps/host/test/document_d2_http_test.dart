@@ -151,11 +151,13 @@ void main() {
       ),
       references: references,
     );
-    final policies = host.registry.services.get<AgentPolicyStore>();
     pipeline = DocumentPipeline(
       persistence: persistence,
       tempArea: HostDocumentTempArea(rootDir: '${data.path}/document-temp'),
-      admission: HostDocumentAdmission(database: db, policies: policies),
+      admission: HostDocumentAdmission(
+        database: db,
+        authorize: (_) async => true,
+      ),
       clock: clock,
     );
     final admin = (await host.auth.bootstrapAdmin(
@@ -227,17 +229,6 @@ void main() {
     );
     expect(opened.code, 200, reason: '${opened.json}');
     conversation = (opened.json! as Map)['conversationId'] as String;
-    final armed = await policies.write(
-      ownerId: owner.value,
-      ai: AiId.parse(_profile),
-      expectedRevision: 0,
-      policy: AgentPolicy.defaults().copyWith(
-        enabled: true,
-        scenarios: const {AgentScenario.privateChat: true},
-        capabilities: const {AgentCapability.appWriteDocuments: true},
-      ),
-    );
-    expect(armed.isOk, isTrue, reason: '${armed.failureOrNull}');
   });
 
   tearDownAll(() async {

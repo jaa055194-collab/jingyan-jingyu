@@ -34,7 +34,6 @@ import '../../app/shell_view_model.dart';
 import '../../net/owner_ai_direct_api.dart';
 import '../../net/owner_ai_readiness_api.dart';
 import '../../net/owner_recall_authorization_api.dart';
-import '../agent/agent_api_client.dart';
 import 'official_local_material.dart';
 import 'official_web_entry.dart';
 import 'official_web_models.dart';
@@ -117,7 +116,7 @@ final class _UnavailableLocalAgentSource implements LocalAgentSource {
 }
 
 /// Runtime-backed source: cached persona from the encrypted `chat` vault
-/// record; host persona/consent/recall/policy through the existing read APIs.
+/// record; host persona/consent/recall through the existing read APIs.
 ///
 /// Every host call rechecks that the same authenticated, unlocked, online
 /// session and owner are still current; no persona text or host error is ever
@@ -226,24 +225,13 @@ final class ClientRuntimeLocalAgentSource implements LocalAgentSource {
       bool? recallEnabled;
       int? recallRevision;
       try {
-        final recall = await OwnerRecallAuthorizationApi(
-          session,
-        ).read(identity.profileId);
+        final recall = await OwnerRecallAuthorizationApi(session)
+            .read(identity.profileId);
         if (!current()) return null;
         recallEnabled = recall.enabled;
         recallRevision = recall.revision;
       } catch (_) {
         // Recall authorization stays unknown.
-      }
-      int? policyRevision;
-      try {
-        final policy = await AgentApiClient(
-          session,
-        ).getPolicy(identity.profileId);
-        if (!current()) return null;
-        policyRevision = policy.revision;
-      } catch (_) {
-        // Agent policy revision stays unknown.
       }
       return LocalAgentHostMaterial(
         aiProfileId: identity.profileId,
@@ -254,7 +242,6 @@ final class ClientRuntimeLocalAgentSource implements LocalAgentSource {
         conversationId: conversationId,
         recallEnabled: recallEnabled,
         recallRevision: recallRevision,
-        agentPolicyRevision: policyRevision,
       );
     } catch (_) {
       // No host error text (which could be transport detail) reaches the UI.
@@ -607,7 +594,9 @@ final class OfficialLocalAgentService extends ChangeNotifier {
       final draft = await _source.readCachedPersona(ai.accountId);
       if (_disposed || draft == null) return;
       final store = _store;
-      if (store == null || _model.officialLocalOnly || _model.officialOwnerAccountId != owner) {
+      if (store == null ||
+          _model.officialLocalOnly ||
+          _model.officialOwnerAccountId != owner) {
         return;
       }
       // Never overwrite a profile created while the cache read was in flight.
@@ -756,10 +745,7 @@ final class OfficialLocalAgentService extends ChangeNotifier {
       nowMs: _nowMs,
     );
     for (final profile in store.profilesFor(ownerAccountId)) {
-      final existing = store.authorization(
-        ownerAccountId,
-        profile.aiAccountId,
-      );
+      final existing = store.authorization(ownerAccountId, profile.aiAccountId);
       final next = existing == null
           ? LocalAgentAuthorization.local(
               ownerAccountId: ownerAccountId,
@@ -781,8 +767,8 @@ final class OfficialLocalAgentService extends ChangeNotifier {
 
   /// Explicit online refresh (no automatic polling). For each enabled own AI
   /// (or the single [aiAccountId]): reads the host identity/persona, live
-  /// direct consent, recall authorization and agent-policy revision, updates
-  /// the local archive (changing evidence → new generation on the next
+  /// direct consent and recall authorization. Retained policy revisions are
+  /// historical evidence only. Updates the local archive (changing evidence → new generation on the next
   /// resolve) and re-resolves the selected AI.
   ///
   /// Returns whether any material was read and applied. Failures stay local
@@ -884,10 +870,10 @@ final class OfficialLocalAgentService extends ChangeNotifier {
         modelScope: existing?.modelScope,
       );
       if (profile != existing) {
-        changed =
-            store.upsertProfile(profile, nowMs: _nowMs) || changed;
+        changed = store.upsertProfile(profile, nowMs: _nowMs) || changed;
       }
-    } else if (existing != null && existing.aiProfileId != material.aiProfileId) {
+    } else if (existing != null &&
+        existing.aiProfileId != material.aiProfileId) {
       changed =
           store.upsertProfile(
             existing.copyWith(aiProfileId: material.aiProfileId),
@@ -906,10 +892,8 @@ final class OfficialLocalAgentService extends ChangeNotifier {
         grantEnabled: material.grantEnabled!,
         grantRevision: material.grantRevision!,
         conversationId: material.conversationId,
-        recallEnabled:
-            material.recallEnabled ?? stored?.recallEnabled ?? false,
-        recallRevision:
-            material.recallRevision ?? stored?.recallRevision ?? 0,
+        recallEnabled: material.recallEnabled ?? stored?.recallEnabled ?? false,
+        recallRevision: material.recallRevision ?? stored?.recallRevision ?? 0,
         agentPolicyRevision:
             material.agentPolicyRevision ?? stored?.agentPolicyRevision ?? 0,
       );
@@ -955,8 +939,7 @@ final class OfficialLocalAgentService extends ChangeNotifier {
       );
       if (material == null) return null;
       final status = input.runtimeStatus;
-      final runtimeGeneration =
-          status != null && status.account == owner
+      final runtimeGeneration = status != null && status.account == owner
           ? status.activeGeneration
           : null;
       final profile = material.profile;
@@ -1161,8 +1144,7 @@ final class OfficialLocalAgentService extends ChangeNotifier {
         mismatch = true;
       } else {
         final hostProfileId = direct.profileId?.trim() ?? '';
-        if (hostProfileId.isNotEmpty &&
-            hostProfileId != profile.aiProfileId) {
+        if (hostProfileId.isNotEmpty && hostProfileId != profile.aiProfileId) {
           if (profile.hasLocalProfileId) {
             // The host profile id is authoritative: adopt it (an identity
             // change that retires the old local-id binding and allocates a new
@@ -1176,7 +1158,8 @@ final class OfficialLocalAgentService extends ChangeNotifier {
       }
       if (!mismatch) {
         final rawConversation = direct.conversationId?.trim();
-        final conversationId = rawConversation != null && rawConversation.isNotEmpty
+        final conversationId =
+            rawConversation != null && rawConversation.isNotEmpty
             ? rawConversation
             : (enabled! ? null : auth?.conversationId);
         final candidate = LocalAgentAuthorization(

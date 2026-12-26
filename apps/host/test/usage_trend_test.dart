@@ -596,6 +596,44 @@ void main() {
     },
   );
 
+  test('mixed agent ledger rows do not affect ordinary trend buckets', () async {
+    await configure();
+    await row('ordinary', '2026-11-15');
+    await row(
+      'retired-agent-settled',
+      '2026-11-15',
+      layer: 'agent',
+      input: '40',
+      output: '30',
+      total: '70',
+    );
+    await row(
+      'retired-agent-pending',
+      '2020-01-01',
+      layer: 'agent',
+      pending: true,
+    );
+    await row(
+      'other-owner-agent',
+      '2026-11-15',
+      owner: ids['other']!.value,
+      layer: 'agent',
+      total: '200',
+      input: '100',
+      output: '100',
+    );
+    final result = json(await read());
+    expect(days(result).last['recordedTokens'], '5');
+    expect(days(result).last['byLayer'], {
+      'b0Life': '0',
+      'b1FastBrain': '0',
+      'b2DeepChat': '5',
+      'b3Proactive': '0',
+      'b4Maintenance': '0',
+    });
+    expect(result['sourceUsageUnknown'], isFalse);
+  });
+
   test(
     'corrupt selected counters or categories fail safely without partial trend',
     () async {

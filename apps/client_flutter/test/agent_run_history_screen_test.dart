@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:client_flutter/app/app_theme.dart';
 import 'package:client_flutter/features/agent/agent_api_client.dart';
-import 'package:client_flutter/features/agent/agent_policy.dart';
 import 'package:client_flutter/features/agent/agent_run_detail_screen.dart';
 import 'package:client_flutter/features/agent/agent_run_history_screen.dart';
 import 'package:client_flutter/features/agent/agent_run_models.dart';
@@ -13,7 +12,6 @@ import 'package:material_ui/material_ui.dart';
 /// A read-only history fake. `pending` holds the list request open so the
 /// loading state is observable; `error` fails it; `rows` answers it.
 final class _FakeHistoryApi implements AgentRunHistoryApi {
-  final stream = StreamController<AgentRunEvent>.broadcast();
   final calls = <(int, String?)>[];
   Completer<List<AgentRunSummary>>? pending;
   Object? error;
@@ -37,38 +35,6 @@ final class _FakeHistoryApi implements AgentRunHistoryApi {
   Future<AgentRunState> getRun(String runId) async =>
       state ??
       AgentRunState(runId: runId, status: AgentRunStatus.completed, lastSeq: 0);
-
-  @override
-  Stream<AgentRunEvent> events(String runId, {required int after}) =>
-      stream.stream;
-
-  @override
-  Future<void> resolveApproval(
-    String runId,
-    String approvalId,
-    AgentApprovalDecision decision,
-  ) async {}
-
-  @override
-  Future<void> cancelRun(String runId) async {}
-
-  @override
-  Future<void> steer(String runId, String text) async {}
-}
-
-final class _FakePolicyApi implements AgentPolicyApi {
-  _FakePolicyApi(this.snapshot);
-
-  final AgentPolicySnapshot snapshot;
-
-  @override
-  Future<AgentPolicySnapshot> getPolicy(String aiId) async => snapshot;
-
-  @override
-  Future<AgentPolicySnapshot> putPolicy(
-    String aiId,
-    AgentPolicy policy,
-  ) async => snapshot;
 }
 
 AgentRunSummary _run({
@@ -285,15 +251,9 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('reuses the live timeline for a run that is still active', (
+  testWidgets('an active historical run stays metadata-only and read-only', (
     tester,
   ) async {
-    final api = _FakeHistoryApi()
-      ..state = AgentRunState(
-        runId: 'run-1',
-        status: AgentRunStatus.running,
-        lastSeq: 0,
-      );
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -303,36 +263,26 @@ void main() {
         theme: buildAppTheme(Brightness.light),
         home: AgentRunDetailScreen(
           run: _run(runId: 'run-1', status: AgentRunStatus.running),
-          api: api,
         ),
       ),
     );
     await tester.pump();
-    await tester.pump();
 
-    expect(find.byKey(const Key('agent-run-timeline')), findsOneWidget);
-    expect(find.byKey(const Key('agent-run-detail-note')), findsNothing);
-    expect(find.byKey(const Key('agent-run-cancel')), findsOneWidget);
-
-    await tester.pumpWidget(const SizedBox.shrink());
+    expect(find.byKey(const Key('agent-retirement-banner')), findsOneWidget);
+    expect(find.byKey(const Key('agent-run-timeline')), findsNothing);
+    expect(find.byKey(const Key('agent-run-detail-note')), findsOneWidget);
+    expect(find.byKey(const Key('agent-run-cancel')), findsNothing);
+    expect(find.byKey(const Key('agent-run-steering-input')), findsNothing);
   });
 
   testWidgets('the switch center entry is gated on a host connection', (
     tester,
   ) async {
-    final policy = _FakePolicyApi(
-      AgentPolicySnapshot(
-        aiId: 'ai-1',
-        revision: 1,
-        policy: AgentPolicy.initial(),
-      ),
-    );
     Future<void> pumpCenter(AgentRunHistoryApi? historyApi) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: buildAppTheme(Brightness.light),
           home: AgentSwitchCenterScreen(
-            api: policy,
             historyApi: historyApi,
             profiles: const [AgentAiOption(id: 'ai-1', label: '小鲸')],
           ),

@@ -1,15 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/status_panel.dart';
-import '../../net/host_connection.dart';
+import '../agent/agent_retirement_banner.dart';
 import '../../net/owner_visibility_api.dart';
 import '../../ui/ui.dart';
 import 'companion_common.dart';
 
-/// Agent 定时任务最小客户端页。
+/// Read-only schedules retained after host-Agent retirement.
 ///
-/// 列表只读（GET）；暂停/恢复复用宿主既有的 `enabled` 写接口，宿主不可用时
-/// 页面保持只读并说明。定时投递按各自计划执行，不挂钩未回复计数；通知文案保持中性。
+/// Session invalidation still clears the visible rows. No schedule write,
+/// execution, polling, or automatic retry is attached to this screen.
 class AgentSchedulesScreen extends StatefulWidget {
   const AgentSchedulesScreen({
     super.key,
@@ -34,8 +34,6 @@ class _AgentSchedulesScreenState extends State<AgentSchedulesScreen> {
   List<AgentScheduleItem>? _items;
   bool _loading = false;
   bool _failed = false;
-  bool _busy = false;
-  bool _writeUnavailable = false;
   bool _sessionInvalid = false;
   late final Object? _openingContext;
   late final Listenable? _sessionChanges;
@@ -76,7 +74,11 @@ class _AgentSchedulesScreenState extends State<AgentSchedulesScreen> {
   Future<void> _load() async {
     final api = widget.api;
     final aiId = widget.aiAccountId;
-    if (api == null || aiId == null || !mounted || _loading || !_sessionMatches) {
+    if (api == null ||
+        aiId == null ||
+        !mounted ||
+        _loading ||
+        !_sessionMatches) {
       return;
     }
     setState(() {
@@ -101,29 +103,6 @@ class _AgentSchedulesScreenState extends State<AgentSchedulesScreen> {
     }
   }
 
-  Future<void> _toggle(AgentScheduleItem item) async {
-    final api = widget.api;
-    if (api == null || _busy || !_sessionMatches) return;
-    setState(() => _busy = true);
-    try {
-      await api.setEnabled(item.scheduleId, !item.enabled);
-      final items = await api.list(widget.aiAccountId!);
-      if (!mounted || !_sessionMatches) return;
-      setState(() {
-        _items = items;
-        _writeUnavailable = false;
-      });
-    } on HostRequestException {
-      if (!mounted || !_sessionMatches) return;
-      setState(() => _writeUnavailable = true);
-    } catch (_) {
-      if (!mounted || !_sessionMatches) return;
-      setState(() => _writeUnavailable = true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final bound = widget.api != null && widget.aiAccountId != null;
@@ -131,8 +110,8 @@ class _AgentSchedulesScreenState extends State<AgentSchedulesScreen> {
       appBar: AppBar(
         title: Text(
           widget.aiDisplayName == null
-              ? 'Agent 定时任务'
-              : 'Agent 定时任务 · ${widget.aiDisplayName}',
+              ? 'Agent 定时任务历史'
+              : 'Agent 定时任务历史 · ${widget.aiDisplayName}',
         ),
         actions: [
           IconButton(
@@ -146,14 +125,22 @@ class _AgentSchedulesScreenState extends State<AgentSchedulesScreen> {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: JySpace.md),
-          child: !_sessionMatches
-              ? CompanionStatusPanel(
-                  panelKey: const Key('agent-schedules-session-invalid'),
-                  icon: Icons.lock_outline_rounded,
-                  title: '内容已清除',
-                  detail: '登录、锁定或账号已变化；请重新打开页面。',
-                )
-              : _body(context, bound),
+          child: Column(
+            children: [
+              const AgentRetirementBanner(),
+              const SizedBox(height: JySpace.md),
+              Expanded(
+                child: !_sessionMatches
+                    ? CompanionStatusPanel(
+                        panelKey: const Key('agent-schedules-session-invalid'),
+                        icon: Icons.lock_outline_rounded,
+                        title: '内容已清除',
+                        detail: '登录、锁定或账号已变化；请重新打开页面。',
+                      )
+                    : _body(context, bound),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -199,14 +186,9 @@ class _AgentSchedulesScreenState extends State<AgentSchedulesScreen> {
       padding: EdgeInsets.zero,
       children: [
         const CompanionHint(
-          '定时投递按各自计划执行；跳过原因逐条列出。'
+          '这里仅展示宿主 Agent 退役前的计划记录；不会暂停、恢复或重新执行。'
           '本页不做本机缓存，切换 AI、账号或锁屏即清空。',
         ),
-        if (_writeUnavailable)
-          const Text(
-            '暂停/恢复未接入：宿主写接口暂不可用，本页保持只读。',
-            key: Key('agent-schedules-write-unavailable'),
-          ),
         JySlab(
           key: const Key('agent-schedules-list'),
           child: Column(
@@ -231,7 +213,8 @@ class _AgentSchedulesScreenState extends State<AgentSchedulesScreen> {
                         ),
                         // R3/T3：逐 scheduleId 展示各自的下次计划与跳过原因，
                         // 宿主没给时不显示推断值。
-                        if (item.nextDueLocal != null || item.nextDueUtc != null)
+                        if (item.nextDueLocal != null ||
+                            item.nextDueUtc != null)
                           Text(
                             '下次计划：${item.nextDueLocal ?? '宿主未给本地时刻'}'
                             '${item.nextDueUtc == null ? '' : '（UTC ${item.nextDueUtc!.toIso8601String()}）'}',
@@ -240,7 +223,9 @@ class _AgentSchedulesScreenState extends State<AgentSchedulesScreen> {
                         if (item.pendingState != null)
                           Text(
                             '待处理状态：${_pendingLabel(item.pendingState!)}',
-                            key: Key('agent-schedules-pending-${item.scheduleId}'),
+                            key: Key(
+                              'agent-schedules-pending-${item.scheduleId}',
+                            ),
                           ),
                         if (item.lastSkipReason != null)
                           Text(
@@ -248,11 +233,6 @@ class _AgentSchedulesScreenState extends State<AgentSchedulesScreen> {
                             key: Key('agent-schedules-skip-${item.scheduleId}'),
                           ),
                       ],
-                    ),
-                    trailing: TextButton(
-                      key: Key('agent-schedules-toggle-${item.scheduleId}'),
-                      onPressed: _busy ? null : () => _toggle(item),
-                      child: Text(item.enabled ? '暂停' : '恢复'),
                     ),
                   ),
             ],

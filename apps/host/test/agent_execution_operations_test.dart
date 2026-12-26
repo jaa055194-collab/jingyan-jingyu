@@ -10,7 +10,7 @@
 //   重复写回；恢复旧快照后已撤销执行权不得复活。
 import 'dart:io';
 
-import 'package:jingyu_host/src/agent/agent_execution_lease.dart';
+import 'package:jingyu_host/src/agent_execution/agent_execution_lease.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:test/test.dart';

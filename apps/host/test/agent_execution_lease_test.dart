@@ -10,7 +10,7 @@
 // * 撤销/交接写进 evidence_outbox（1333 表存在时），供恢复核对。
 import 'dart:io';
 
-import 'package:jingyu_host/src/agent/agent_execution_lease.dart';
+import 'package:jingyu_host/src/agent_execution/agent_execution_lease.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:test/test.dart';

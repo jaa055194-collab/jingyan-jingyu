@@ -1,8 +1,6 @@
 import 'dart:async';
 
 import 'package:client_flutter/app/app_theme.dart';
-import 'package:client_flutter/features/agent/agent_api_client.dart';
-import 'package:client_flutter/features/agent/agent_policy.dart';
 import 'package:client_flutter/features/agent/agent_switch_center_screen.dart';
 import 'package:client_flutter/features/agent/agent_usage.dart';
 import 'package:client_flutter/features/agent/agent_usage_screen.dart';
@@ -138,20 +136,6 @@ final class _FakeUsageApi implements AgentUsageApi {
   }
 }
 
-final class _FakePolicyApi implements AgentPolicyApi {
-  @override
-  Future<AgentPolicySnapshot> getPolicy(String aiId) async =>
-      AgentPolicySnapshot(
-        aiId: aiId,
-        revision: 1,
-        policy: AgentPolicy.initial(),
-      );
-
-  @override
-  Future<AgentPolicySnapshot> putPolicy(String aiId, AgentPolicy policy) async =>
-      AgentPolicySnapshot(aiId: aiId, revision: 2, policy: policy);
-}
-
 Future<void> _pumpUsage(
   WidgetTester tester,
   AgentUsageApi? api, {
@@ -220,8 +204,10 @@ void main() {
   });
 
   testWidgets('an unparseable answer never renders numbers', (tester) async {
-    final api = _FakeUsageApi((days, aiId) async =>
-        throw const FormatException('Agent usage response invalid'));
+    final api = _FakeUsageApi(
+      (days, aiId) async =>
+          throw const FormatException('Agent usage response invalid'),
+    );
 
     await _pumpUsage(tester, api);
     await tester.pump();
@@ -235,8 +221,14 @@ void main() {
     tester,
   ) async {
     final api = _FakeUsageApi(
-      (days, aiId) async => _report(days: days, requests: 0, input: '0',
-          output: '0', costMicros: 0, emptyDays: days),
+      (days, aiId) async => _report(
+        days: days,
+        requests: 0,
+        input: '0',
+        output: '0',
+        costMicros: 0,
+        emptyDays: days,
+      ),
     );
 
     await _pumpUsage(tester, api);
@@ -290,11 +282,8 @@ void main() {
     tester,
   ) async {
     final api = _FakeUsageApi(
-      (days, aiId) async => _report(
-        days: days,
-        unknownUsageRequests: 1,
-        unsettledCostRows: 2,
-      ),
+      (days, aiId) async =>
+          _report(days: days, unknownUsageRequests: 1, unsettledCostRows: 2),
     );
 
     await _pumpUsage(tester, api);
@@ -359,13 +348,14 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final api = _FakeUsageApi((days, aiId) async => _report(days: days, aiId: aiId));
+    final api = _FakeUsageApi(
+      (days, aiId) async => _report(days: days, aiId: aiId),
+    );
 
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(Brightness.light),
         home: AgentSwitchCenterScreen(
-          api: _FakePolicyApi(),
           usageApi: api,
           profiles: const [AgentAiOption(id: 'ai-1', label: '小鲸')],
         ),
@@ -398,7 +388,6 @@ void main() {
       MaterialApp(
         theme: buildAppTheme(Brightness.light),
         home: const AgentSwitchCenterScreen(
-          api: null,
           profiles: [AgentAiOption(id: 'ai-1', label: '小鲸')],
         ),
       ),

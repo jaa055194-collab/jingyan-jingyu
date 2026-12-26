@@ -86,6 +86,7 @@ FROM usage_ledger WHERE owner_id=? AND ai_id=?
     try {
       for (final row in rows) {
         final layer = row['layer'];
+        if (layer == 'agent') continue;
         final capability = row['capability'];
         if (!layers.containsKey(layer) ||
             !capabilities.containsKey(capability)) {

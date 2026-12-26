@@ -51,8 +51,9 @@ WHERE d.access_hash=? AND d.id=? AND d.account_id=? AND d.access_expires>?
 SELECT layer,capability,input_tokens,output_tokens,total_tokens,source_usage_unknown
 FROM usage_ledger
 ''');
-      final layers = {
+      final layers = <String, BigInt>{
         for (final layer in BudgetLayer.values) layer.name: BigInt.zero,
+        'agent': BigInt.zero,
       };
       final capabilities = {
         for (final cap in ProviderCapability.values) cap.name: BigInt.zero,

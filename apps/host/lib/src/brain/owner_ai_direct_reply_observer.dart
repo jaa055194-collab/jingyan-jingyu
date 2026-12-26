@@ -5,7 +5,6 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../message_event_publisher.dart';
-import '../agent/agent_broker.dart';
 import '../ai/context/attention_decision.dart';
 import '../ai/context/request_time_snapshot.dart';
 import '../ai/context/request_time_sources.dart';
@@ -64,7 +63,6 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
     this.replyDecision,
     this.mergeWaiter,
     this.publisher,
-    this.agentBroker,
     this.requestTimeClock,
     this.shortTermP2,
     this.attention,
@@ -136,11 +134,6 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
   /// Null keeps the legacy buffered reply path and publishes nothing.
   final MessageEventPublisher? publisher;
 
-  /// Optional complete-agent control plane. When its policy accepts a private
-  /// run the broker owns this message; null or an off policy keeps the exact
-  /// legacy reply path unchanged.
-  final AgentBroker? agentBroker;
-
   /// PR-2B：短期 P2 投影读取端口（与 raw-JSON 回退共用同一实例与过滤规则）。
   /// null 时旧卡动态键仅被滤除，不注入投影值。
   final ShortTermP2Slot? shortTermP2;
@@ -158,23 +151,11 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
 
   @override
   Future<void> onAccepted(StoredMessage incoming) async {
-    if (agentBroker != null && await agentBroker!.handleAccepted(incoming)) {
-      return;
-    }
-    await _onAccepted(incoming, allowAgent: false);
+    if (_hasRetiredAgentBodyMarker(incoming)) return;
+    await _onAccepted(incoming);
   }
 
-  /// Broker fallback: explicitly bypass the agent switch and retain the legacy
-  /// rules, model binding, freshness fences and encrypted append transaction.
-  Future<void> onAcceptedPlain(StoredMessage incoming, String notice) async {
-    await _onAccepted(incoming, allowAgent: false, fallbackNotice: notice);
-  }
-
-  Future<void> _onAccepted(
-    StoredMessage incoming, {
-    bool allowAgent = true,
-    String? fallbackNotice,
-  }) async {
+  Future<void> _onAccepted(StoredMessage incoming) async {
     OwnerReplyAttemptClaim? claim;
     // Per-invocation preview state. The observer instance is shared, so these
     // must never live on the instance.
@@ -251,6 +232,15 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
         if (batch == null) return;
       }
       final source = await database.transaction((tx) async {
+        // R3/G8: the retired server-Agent and DSH writeback lanes own their
+        // historical answers forever. Replayed rows must not fall through to a
+        // second ordinary reply, even when no OwnerReplyAttemptClaim exists.
+        if (await _isRetiredAgentMessage(tx, incoming)) return null;
+        if (batch != null) {
+          for (final message in batch) {
+            if (await _isRetiredAgentMessage(tx, message)) return null;
+          }
+        }
         final loaded = await _load(tx, incoming);
         if (loaded == null) return null;
         final (grant, text) = loaded;
@@ -1040,9 +1030,7 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
           clientMsgId: claim!.requestId,
           kind: MessageKind.text,
           body: {
-            'text': fallbackNotice == null
-                ? output
-                : '$fallbackNotice\n\n$output',
+            'text': output,
             'source': useS1 ? 's1' : 's2',
             'activityRefs': <String>[],
           },
@@ -1183,6 +1171,48 @@ final class OwnerAiDirectReplyObserver implements AcceptedMessageObserver {
     return String.fromCharCodes(
       runes.take(SkippedMessagesStore.maxExcerptCodePoints),
     );
+  }
+
+  bool _hasRetiredAgentBodyMarker(StoredMessage incoming) {
+    final body = incoming.body;
+    return body['source'] == 'agent' || body.containsKey('writebackKey');
+  }
+
+  /// Reads only durable evidence; it never claims, recovers or mutates an old
+  /// run. Minimal custom stores without the historical Agent tables have no
+  /// such evidence and keep the ordinary reply path unchanged.
+  Future<bool> _isRetiredAgentMessage(Tx tx, StoredMessage incoming) async {
+    if (_hasRetiredAgentBodyMarker(incoming)) return true;
+    final tables = await tx.query(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
+      "('message_dispatch_jobs','agent_runs','agent_writeback_receipts')",
+    );
+    final names = {for (final row in tables) row['name']};
+    if (names.contains('message_dispatch_jobs')) {
+      // MessageOrigin is not a column on `messages`; the durable dispatch
+      // ledger records the origin of each accepted append.
+      final jobs = await tx.query(
+        'SELECT 1 FROM message_dispatch_jobs WHERE message_id=? AND origin=? '
+        'LIMIT 1',
+        [incoming.messageId, MessageOrigin.agent],
+      );
+      if (jobs.isNotEmpty) return true;
+    }
+    if (names.contains('agent_runs')) {
+      final runs = await tx.query(
+        'SELECT 1 FROM agent_runs WHERE source_message_id=? LIMIT 1',
+        [incoming.messageId],
+      );
+      if (runs.isNotEmpty) return true;
+    }
+    if (names.contains('agent_writeback_receipts')) {
+      final receipts = await tx.query(
+        'SELECT 1 FROM agent_writeback_receipts WHERE message_id=? LIMIT 1',
+        [incoming.messageId],
+      );
+      if (receipts.isNotEmpty) return true;
+    }
+    return false;
   }
 
   Future<(OwnerAiDirectGrant, String)?> _load(
