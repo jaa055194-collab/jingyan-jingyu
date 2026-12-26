@@ -1,6 +1,6 @@
 # R3/G8 S4：宿主 Agent 执行层退役
 
-- **基线**：`main@0ece5c12de4535aee9976d45a303a44be2157e9c`（#503/#504 人格 PR-3A/3B、#505 V1 合入后的最新 main）。
+- **基线**：开工时 `main@0ece5c12de4535aee9976d45a303a44be2157e9c`（#503/#504 人格 PR-3A/3B、#505 V1 合入后）。G8 完成前 main 又合入人格/有机体 PR-3C/PR-4A（`a3ed42c601e407283f71daa0bb9da2f935c8eedb`）；本分支已 merge `origin/main`，性能基线按 `a3ed42c6` 重测，`0ece5c12` 样本保留。
 - **开工批准**：GPT大人 2026-12-26 04:40 批准按 12-24 S4 裁决单 PR 开工；要求同步最新 main、记录实际 SHA 与退役前性能基线；D2 共享文件服务先解耦；G7 执行权租约/交接保留并独立验证；旧队列冻结归档、旧审批失效、迟到结果仅幂等对账；历史表/用量/回执/owner_files 保留只读；用量兼容 `layer='agent'`；补测升级、重复启动、旧客户端、迟到回执与旧备份恢复；普通聊天历史消息零重复回复、新消息正常；S4 后重跑 V1 关键回归与性能对照；真机/双机/真实模型/私有 DSH/厂商通道缺环境项标「未验证」；CI 全绿、阻断验收通过、前后对照证据齐备后由 dsh 普通 merge commit 合入。
 - **范围**：本 PR 只退役宿主 Agent 执行面与对应客户端控制面；普通聊天、人格、记忆、情绪、主动关心、生活心跳、普通定时消息、群聊/同步/附件/在线 3D、已批准的本机工具写回与 D2 文档投递全部保留。
 
@@ -45,8 +45,8 @@
 ## 4. 性能与资源对照
 
 - 探针：`apps/host/tool/g8_resource_probe.dart`（合成 200 条消息；35 s idle 覆盖旧 30 s Agent 调度窗口；200 次生产 `SqliteMessageStore.since`（每次 50 行）+ 20 次 append；G7 租约 50 次读 + 10 次完整 handover 单独统计）。
-- 原始数据：`apps/client_flutter/evidence/r3/batch3/G8/baseline/resource-baseline.json` 与 `after/resource-after.json`（首轮），以及连续同负载复跑 `baseline/resource-baseline-2.json` 与 `after/resource-after-2.json`（同机、同构建配置、同数据量、同负载、同观察时长）。
-- 指标：CPU 秒、RSS、SQLite/WAL 字节、Agent 表行数、module 列表、聊天读 P50/P95/P99、G7 租约流量。连续复跑中 After 的 idle CPU/RSS 基线更低，但 chat P95/CPU 在该次样本更高；首轮与连续复跑的延迟方向相反，说明本机其他工单/Node 负载足以淹没差异。**本 PR 不声明聊天延迟或整体性能改善**，性能结论须在安静机器按同口径重复；确定性结论是旧 Agent module/周期执行面已移除、Agent 表行数与 SQLite/WAL 增长不变、G7 流量单独统计且相同。
+- 原始数据：`baseline/resource-baseline-3.json` 与 `after/resource-after-3.json`（合并后 `a3ed42c6` 基线连续同负载样本），以及 `baseline/resource-baseline.json`/`after/resource-after.json`、`baseline/resource-baseline-2.json`/`after/resource-after-2.json`（`0ece5c12` 样本）。
+- 指标：CPU 秒、RSS、SQLite/WAL 字节、Agent 表行数、module 列表、聊天读 P50/P95/P99、G7 租约流量。合并后正式样本（baseline3→after3）：idle RSS 约 1.03 GB→0.55 GB（三次样本一致），idle CPU 0.844→1.266 s、chat P95 14.248→17.489 ms、chat CPU 1.609→1.641 s；`0ece5c12` 样本延迟方向随机。**本 PR 只声明 RSS 基线明显更低这一重复观察，不声明聊天延迟或 CPU 改善**；性能结论须在安静机器按同口径重复。确定性结论是旧 Agent module/周期执行面已移除、Agent 表行数与 SQLite/WAL 增长基本相同、G7 流量单独统计且相同。
 - 旧客户端 5 s 轮询：baseline `g8_client_poll_probe_test.dart` 16 s 实测 4 次 list 请求；after 控制器删除、静态扫描无 5 s 轮询/Agent SSE（`retired-scan-after.log`），旧 Agent 周期请求归零；G7 租约流量单独统计。
 - 限制：探针 chat P95 是生产 `SqliteMessageStore.since`，非 HTTP 往返；`agentPeriodicHttpRequests=0` 为探针构造，不代表旧客户端真实流量，客户端轮询由 baseline poll 探针单独实测。真实设备/真实模型/私有 DSH 未验证。
 
