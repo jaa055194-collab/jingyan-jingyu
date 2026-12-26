@@ -5,8 +5,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
-import 'package:jingyu_host/src/agent/agent_execution_lease.dart';
-import 'package:jingyu_host/src/agent/agent_execution_routes.dart';
+import 'package:jingyu_host/src/agent_execution/agent_execution_lease.dart';
+import 'package:jingyu_host/src/agent_execution/agent_execution_routes.dart';
 import 'package:jingyu_host/src/agent_execution/agent_execution_module.dart';
 import 'package:jingyu_host/src/agent_history/agent_history_module.dart';
 import 'package:jingyu_host/src/agent_history/agent_usage_report.dart';

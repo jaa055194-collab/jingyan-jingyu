@@ -79,7 +79,7 @@ export 'src/push/push_gateway.dart';
 export 'src/push/push_migrations.dart';
 export 'src/push/push_module.dart';
 export 'src/push/push_service.dart';
-export 'src/agent/agent_execution_lease.dart';
+export 'src/agent_execution/agent_execution_lease.dart';
 export 'src/agent_execution/agent_execution_module.dart';
 export 'src/agent_history/agent_history_models.dart';
 export 'src/agent_history/agent_history_module.dart';

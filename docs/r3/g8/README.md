@@ -26,7 +26,7 @@
 |---|---|---|
 | owner_files / D2 | `src/owner_files/*` + `OwnerFilesModule` | 正常业务读写、附件端口与配额；D2 文档投递不变 |
 | 旧 Agent 历史 | `src/agent_history/*` + `AgentHistoryModule` | 只读 `GET /api/v1/agent-runs[?limit&aiId]`、`GET /api/v1/agent-runs/{runId}`、`GET /api/v1/agent-usage`、`GET /api/v1/agent-schedules`；owner/AI 归属校验；旧控制/审批/策略/SSE/写 schedule 全部 `410 host_agent_retired` |
-| G7 执行权 | `src/agent_execution/*` + `AgentExecutionModule` | `/api/v1/agent-execution/lease|operations` 独立保留；迟到回执 evidence-only |
+| G7 执行权 | `src/agent_execution/*`（module + lease/routes/migrations） | `/api/v1/agent-execution/lease|operations` 独立保留；迟到回执 evidence-only |
 | 迁移 | `src/agent_history/agent_history_migrations.dart` | 1300–1307、1314、1319 等历史表/索引迁移保留；零新迁移、不删表、不回滚 |
 | 文档准入 | `HostDocumentAdmission` 中性 `DocumentAuthorization` 回调 + owner_files 配额 | 不再依赖 AgentPolicyStore；D2 共享文件服务已解耦 |
 | 用量 | `usage_summary`/`usage_trend` 跳过 `layer='agent'`；`admin_usage_reader` 保留 agent 分类 | 普通 B0–B4 读不被 Agent 行破坏；Agent 历史用量独立授权读 |

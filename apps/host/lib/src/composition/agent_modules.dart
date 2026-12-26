@@ -1,7 +1,7 @@
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
-import '../agent/agent_execution_lease.dart';
+import '../agent_execution/agent_execution_lease.dart';
 import '../agent_execution/agent_execution_module.dart';
 import '../agent_history/agent_history_module.dart';
 import '../agent_history/agent_usage_report.dart';
@@ -12,7 +12,7 @@ import '../ai/memory/memory_recall_indexer.dart';
 import '../ai/memory/memory_recall_maintenance.dart';
 import '../documents/document_persistence.dart';
 import '../messages/attachments.dart';
-import '../owner_files/agent_owner_file_ports.dart';
+import 'agent_owner_file_ports.dart';
 import '../owner_files/agent_owner_files.dart';
 import '../owner_files/owner_files_module.dart';
 import '../references/content_references.dart';

@@ -23,7 +23,7 @@ import 'package:jingyu_document_pipeline/jingyu_document_pipeline.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../message_event_publisher.dart';
-import '../agent/agent_execution_lease.dart';
+import '../agent_execution/agent_execution_lease.dart';
 import '../documents/document_persistence.dart';
 import '../messages/attachments.dart';
 import '../references/content_references.dart';

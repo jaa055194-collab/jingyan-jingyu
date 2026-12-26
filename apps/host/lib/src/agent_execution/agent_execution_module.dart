@@ -12,8 +12,8 @@ library;
 
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
-import '../agent/agent_execution_lease.dart';
-import '../agent/agent_execution_routes.dart';
+import 'agent_execution_lease.dart';
+import 'agent_execution_routes.dart';
 
 final class AgentExecutionModule extends HostModule {
   AgentExecutionModule({

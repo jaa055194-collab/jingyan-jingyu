@@ -6,8 +6,8 @@
 // freeze → reconcile → switch is enforced by the service behind the routes.
 import 'dart:io';
 
-import 'package:jingyu_host/src/agent/agent_execution_lease.dart';
-import 'package:jingyu_host/src/agent/agent_execution_routes.dart';
+import 'package:jingyu_host/src/agent_execution/agent_execution_lease.dart';
+import 'package:jingyu_host/src/agent_execution/agent_execution_routes.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
