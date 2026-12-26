@@ -207,6 +207,7 @@ void main() {
         'b2DeepChat': '0',
         'b3Proactive': '0',
         'b4Maintenance': '0',
+        'agent': '0',
       });
       expect(
         (result['byCapability'] as Map).keys.toSet(),
@@ -295,6 +296,23 @@ void main() {
       expect(json(await read()), settled);
     },
   );
+  test('agent is a separate recorded admin category including pending rows', () async {
+    await row('ordinary');
+    await row(
+      'retired-agent',
+      layer: 'agent',
+      input: '4',
+      output: '3',
+      total: '7',
+    );
+    await row('retired-agent-pending', layer: 'agent', unknown: true);
+    final result = json(await read());
+    expect(result['recordedTokens'], '12');
+    expect((result['byLayer'] as Map)['b2DeepChat'], '5');
+    expect((result['byLayer'] as Map)['agent'], '7');
+    expect(result['sourceUsageUnknown'], isTrue);
+  });
+
   test(
     'malformed retained counter or category fails closed without partial aggregate',
     () async {

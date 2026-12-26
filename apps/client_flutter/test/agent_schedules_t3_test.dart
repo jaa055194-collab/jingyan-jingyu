@@ -76,7 +76,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('agent-retirement-banner')), findsOneWidget);
+    expect(find.text('宿主 Agent 已退役，由本机 DSH 执行；历史仅只读'), findsOneWidget);
     expect(find.byKey(const Key('agent-schedules-item-s-1')), findsOneWidget);
+    expect(find.byKey(const Key('agent-schedules-toggle-s-1')), findsNothing);
+    expect(find.byKey(const Key('agent-schedules-toggle-s-2')), findsNothing);
     expect(find.byKey(const Key('agent-schedules-next-s-1')), findsOneWidget);
     expect(
       find.text('下次计划：2026-12-20 08:00（UTC 2026-12-20T00:00:00.000Z）'),

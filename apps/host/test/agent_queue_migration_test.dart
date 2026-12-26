@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:jingyu_host/src/accounts/accounts_migrations.dart';
-import 'package:jingyu_host/src/agent/agent_migrations.dart';
+import 'package:jingyu_host/src/agent_history/agent_history_migrations.dart';
 import 'package:jingyu_host/src/messages/messages_migrations.dart';
 import 'package:jingyu_host/src/storage/migrations.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';

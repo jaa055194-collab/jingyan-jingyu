@@ -635,7 +635,6 @@ class SettingsScreen extends StatelessWidget {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => AgentSwitchCenterScreen(
-          api: client,
           historyApi: client,
           usageApi: client,
           profiles: [
@@ -984,11 +983,9 @@ class SettingsScreen extends StatelessWidget {
                             ),
                             dense: true,
                             visualDensity: VisualDensity.compact,
-                            leading: const JyIconTile(
-                              icon: Icons.admin_panel_settings_outlined,
-                            ),
-                            title: const Text('Agent 开关中心'),
-                            subtitle: const Text('按 AI 管理场景、能力、工具授权、预算与审计'),
+                            leading: const JyIconTile(icon: Icons.history),
+                            title: const Text('Agent 历史与用量'),
+                            subtitle: const Text('查看宿主 Agent 退役前的运行历史与用量'),
                             trailing: const Icon(Icons.chevron_right),
                             onTap: () => _openAgentSwitchCenter(context),
                           ),

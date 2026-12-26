@@ -17,28 +17,25 @@ import 'package:jingyu_host/message_event_publisher.dart';
 import 'package:jingyu_host/src/accounts/accounts_sql_store.dart';
 import 'package:jingyu_host/src/accounts/db_authenticator.dart';
 import 'package:jingyu_host/src/accounts/password_hasher.dart';
-import 'package:jingyu_host/src/agent/agent_broker.dart';
-import 'package:jingyu_host/src/agent/agent_event_bus.dart';
 import 'package:jingyu_host/src/agent/agent_execution_lease.dart';
 import 'package:jingyu_host/src/agent/agent_execution_routes.dart';
-import 'package:jingyu_host/src/agent/agent_owner_file_routes.dart';
-import 'package:jingyu_host/src/agent/agent_owner_files.dart';
-import 'package:jingyu_host/src/agent/agent_policy_store.dart';
-import 'package:jingyu_host/src/agent/agent_schedule_routes.dart';
-import 'package:jingyu_host/src/agent/agent_schedules.dart';
-import 'package:jingyu_host/src/agent/agent_usage_report.dart';
-import 'package:jingyu_host/src/composition/agent_owner_file_ports.dart';
+import 'package:jingyu_host/src/agent_execution/agent_execution_module.dart';
+import 'package:jingyu_host/src/agent_history/agent_history_module.dart';
+import 'package:jingyu_host/src/agent_history/agent_usage_report.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
 import 'package:jingyu_host/src/messages/attachments.dart';
 import 'package:jingyu_host/src/messages/attachments_module.dart';
 import 'package:jingyu_host/src/messages/messages_module.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
+import 'package:jingyu_host/src/owner_files/agent_owner_file_ports.dart';
+import 'package:jingyu_host/src/owner_files/agent_owner_file_routes.dart';
+import 'package:jingyu_host/src/owner_files/agent_owner_files.dart';
+import 'package:jingyu_host/src/owner_files/owner_files_module.dart';
 import 'package:jingyu_host/src/references/content_references.dart';
 import 'package:jingyu_host/src/social/combined_membership.dart';
 import 'package:jingyu_host/src/social/conversation_service.dart';
 import 'package:jingyu_host/src/social/private_conversations.dart';
 import 'package:jingyu_host/src/storage/cipher.dart';
-import 'package:jingyu_host/src/storage/sqlite_audit_log.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -85,9 +82,6 @@ void main() {
   late AgentOwnerFileService ownerFiles;
   late SqliteAgentUsageReport usage;
   late AgentExecutionLease executionLease;
-  late SqliteAgentScheduleStore schedules;
-  late AgentBroker broker;
-  late AgentEventBus eventBus;
   late Pipeline pipeline;
   late _RecordingReads reads;
   late AccountId accountA;
@@ -215,27 +209,33 @@ void main() {
     );
   }
 
-  Future<AgentSchedule> createSchedule(String owner, String profile) async {
-    final created = await schedules.create(
-      ownerId: owner,
-      draft: AgentScheduleDraft(
-        ai: AiId.parse(profile),
-        prompt: '$bodyMarker schedule prompt',
-        dueAt: clock.now().add(const Duration(hours: 1)),
-        recurrence: AgentScheduleRecurrence.daily,
-        allowedToolIds: const ['list_conversations'],
-        caps: const AgentScheduleCaps(
-          maxSteps: 2,
-          maxToolCalls: 2,
-          maxDurationSeconds: 60,
-          maxTokens: 1024,
-          maxCostMicros: 10000,
-        ),
-      ),
-    );
-    expect(created.isOk, isTrue, reason: '${created.failureOrNull}');
-    return created.value;
-  }
+  Future<void> insertSchedule({
+    required String id,
+    required String owner,
+    required String ai,
+    required String prompt,
+  }) => database.execute(
+    'INSERT INTO agent_schedules(id,owner_id,ai_id,schema_version,prompt,'
+    'due_at,recurrence,enabled,allowed_tool_ids,budget_caps,created_at,updated_at) '
+    "VALUES(?,?,?,1,?,?,'daily',0,?,?,?,?)",
+    [
+      id,
+      owner,
+      ai,
+      cipher.encrypt(prompt, aad: 'agent_schedule:$id'),
+      clock.now().toUtc().add(const Duration(hours: 1)).toIso8601String(),
+      jsonEncode(['list_conversations']),
+      jsonEncode({
+        'maxSteps': 2,
+        'maxToolCalls': 2,
+        'maxDurationSeconds': 60,
+        'maxTokens': 1024,
+        'maxCostMicros': 10000,
+      }),
+      clock.now().toUtc().toIso8601String(),
+      clock.now().toUtc().toIso8601String(),
+    ],
+  );
 
   Future<HostResponse> api(
     String token,
@@ -394,46 +394,26 @@ void main() {
       attachments: agentOwnerFileAttachmentPort(attachments),
       references: references,
     );
-    final policyStore = SqliteAgentPolicyStore(
-      database: database,
-      cipher: cipher,
-      clock: clock,
-    );
     usage = SqliteAgentUsageReport(database: database, clock: clock);
     executionLease = AgentExecutionLease(
       database: database,
       clock: () => clock.now().millisecondsSinceEpoch,
     );
-    schedules = SqliteAgentScheduleStore(
+    final router = Router();
+    OwnerFilesModule(
+      service: ownerFiles,
+      authenticate: authenticate,
+    ).mount(router);
+    AgentHistoryModule(
       database: database,
       cipher: cipher,
-      clock: clock,
-      audit: SqliteAuditLog(database),
-    );
-    broker = AgentBroker(
-      database: database,
-      cipher: cipher,
-      clock: clock,
-      policyStore: policyStore,
-      messages: messages,
-      sessionFactory: (launch) =>
-          throw StateError('F03 fixtures never start a model session'),
-      fallback: (message, notice) async {},
-      executionLease: executionLease,
-    );
-    eventBus = AgentEventBus(
-      runs: broker,
-      policies: policyStore,
-      ownerFiles: ownerFiles,
       usage: usage,
       authenticate: authenticate,
-      schedules: schedules,
-      database: database,
-      clock: clock,
-      executionLease: executionLease,
-    );
-    final router = Router();
-    eventBus.mount(router);
+    ).mount(router);
+    AgentExecutionModule(
+      lease: executionLease,
+      authenticate: authenticate,
+    ).mount(router);
     messagesModule.mount(router);
     attachmentsModule.mount(router);
     pipeline = Pipeline(
@@ -503,13 +483,30 @@ void main() {
       total: '11',
       costMicros: 500,
     );
-    scheduleA1 = (await createSchedule(accountA.value, aiProfileA1)).id;
-    scheduleA2 = (await createSchedule(accountA.value, aiProfileA2)).id;
-    scheduleB = (await createSchedule(accountB.value, aiProfileB)).id;
+    scheduleA1 = 'schedule-a1';
+    scheduleA2 = 'schedule-a2';
+    scheduleB = 'schedule-b';
+    await insertSchedule(
+      id: scheduleA1,
+      owner: accountA.value,
+      ai: aiProfileA1,
+      prompt: '$bodyMarker schedule A1',
+    );
+    await insertSchedule(
+      id: scheduleA2,
+      owner: accountA.value,
+      ai: aiProfileA2,
+      prompt: '$bodyMarker schedule A2',
+    );
+    await insertSchedule(
+      id: scheduleB,
+      owner: accountB.value,
+      ai: aiProfileB,
+      prompt: '$bodyMarker schedule B',
+    );
   });
 
   tearDown(() async {
-    await eventBus.close();
     await database.close();
     cipher.dispose();
     if (await directory.exists()) await directory.delete(recursive: true);
@@ -550,13 +547,23 @@ void main() {
         (await api(tokenB1, 'GET', '/api/v1/agent-runs/$runA1')).status,
         404,
       );
+      // The event stream is retired for every owner: 410, never a cross-owner
+      // read and never a live subscription.
       expect(
-        (await broker.events(id: runA1, ownerId: accountB.value)).isErr,
-        isTrue,
+        (await api(tokenB1, 'GET', '/api/v1/agent-runs/$runA1/events')).status,
+        410,
       );
-      final ownEvents = await broker.events(id: runA1, ownerId: accountA.value);
-      expect(ownEvents.isOk, isTrue);
-      expect(ownEvents.value.single.payload['delta'], '$bodyMarker run-a1');
+      expect(
+        (await api(tokenA1, 'GET', '/api/v1/agent-runs/$runA1/events')).status,
+        410,
+      );
+      final ownDetail = await api(
+        tokenA1,
+        'GET',
+        '/api/v1/agent-runs/$runA1',
+      );
+      expect(ownDetail.status, 200, reason: '${ownDetail.json}');
+      expect(jsonEncode(ownDetail.json), isNot(contains(bodyMarker)));
 
       Future<Map<String, Object?>> usageFor(String token, {String? ai}) async {
         final response = await api(
@@ -764,14 +771,13 @@ void main() {
         '/api/v1/agent-schedules/$scheduleA1/enabled',
         body: {'enabled': true},
       );
-      expect(foreignMutate.status, 404);
-      expect(
-        (await schedules.read(
-          ownerId: accountA.value,
-          id: scheduleA1,
-        )).value.enabled,
-        isFalse,
+      expect(foreignMutate.status, 410);
+      expect(foreignMutate.json, {'error': 'host_agent_retired'});
+      final storedSchedule = await database.query(
+        'SELECT enabled FROM agent_schedules WHERE id=?',
+        [scheduleA1],
       );
+      expect(storedSchedule.single['enabled'], 0);
     },
   );
 

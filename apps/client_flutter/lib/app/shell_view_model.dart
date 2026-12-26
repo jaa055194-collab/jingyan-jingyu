@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../features/agent/agent_run_controller.dart';
 import '../features/chat/peer_identity.dart';
 import '../features/official_agent/official_runtime_mode.dart';
 import '../features/profile/profile_preferences.dart';
@@ -174,17 +173,6 @@ abstract class ShellViewModel extends ChangeNotifier {
   /// default resolves nothing, so older view-model doubles stay source-
   /// compatible and never fabricate a canonical chat.
   String? stickyAiForConversation(String conversationId) => null;
-
-  /// The owner-private chat's Agent run attachment, or null when the current
-  /// conversation is not the unlocked owner's canonical AI direct chat.
-  ///
-  /// [active] is the shell's real visibility: false releases the attachment and
-  /// stops discovery/streaming. The default returns null so a view-model double
-  /// never claims a host run it cannot read.
-  AgentRunController? agentRunFor(
-    String conversationId, {
-    required bool active,
-  }) => null;
 
   /// CR-04 mood weather client for the canonical owner↔own-AI chat. Present
   /// only while the runtime's session is authenticated, online, unlocked and

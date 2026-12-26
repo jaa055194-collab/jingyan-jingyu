@@ -4,26 +4,15 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter_agent_harness/flutter_agent_harness.dart'
-    hide AgentCapability, Err, Ok, Result, SqliteDatabase;
 import 'package:jingyu_core/jingyu_core.dart';
-import 'package:jingyu_host/src/agent/agent_broker.dart';
-import 'package:jingyu_host/src/agent/agent_owner_files.dart';
-import 'package:jingyu_host/src/agent/agent_policy_store.dart';
-import 'package:jingyu_host/src/ai/memory/memory_store.dart';
-import 'package:jingyu_host/src/ai/memory/owner_memory_authorization.dart';
 import 'package:jingyu_host/src/audit/audit_log.dart';
-import 'package:jingyu_host/src/composition/agent_owner_file_ports.dart';
-import 'package:jingyu_host/src/composition/agent_read_tools.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
 import 'package:jingyu_host/src/lifecycle/export.dart';
 import 'package:jingyu_host/src/lifecycle/owner_data_export_source.dart';
 import 'package:jingyu_host/src/messages/attachments.dart';
 import 'package:jingyu_host/src/messages/attachments_module.dart';
 import 'package:jingyu_host/src/messages/blind_index.dart';
-import 'package:jingyu_host/src/messages/favorites.dart';
 import 'package:jingyu_host/src/messages/messages_module.dart';
-import 'package:jingyu_host/src/messages/scheduled.dart';
 import 'package:jingyu_host/src/messages/search.dart';
 import 'package:jingyu_host/src/messages/sqlite_message_store.dart';
 import 'package:jingyu_host/src/moments/moments_service.dart';
@@ -58,7 +47,6 @@ void main() {
   late MessagesModule messagesModule;
   late GroupFilesService groupFiles;
   late Pipeline pipeline;
-  late AgentReadTools agentReadTools;
   late ExportService exportService;
 
   const alice = 'acct-alice';
@@ -257,85 +245,6 @@ void main() {
     await seedGroup(groupA);
     await seedGroup(groupB);
 
-    final ownerFiles = AgentOwnerFileService(
-      database: database,
-      cipher: cipher,
-      clock: clock,
-      attachments: agentOwnerFileAttachmentPort(attachments),
-      references: references,
-    );
-    final ports = (
-      database: database,
-      cipher: cipher,
-      messages: messages,
-      search: search,
-      favorites: FavoritesService(
-        database: database,
-        cipher: cipher,
-        clock: clock,
-      ),
-      scheduled: ScheduledMessageService(
-        database: database,
-        cipher: cipher,
-        store: messages,
-        historyAccess: membership.firstVisibleSeqInTransaction,
-        clock: clock,
-      ),
-      moments: moments,
-      membership: membership,
-      memory: MemoryStore(
-        database: database,
-        cipher: cipher,
-        clock: clock,
-        authorizer: const OwnerPrivateMemoryAuthorization(),
-      ),
-      // Not called by this test; all unrelated read-tool ports above are real.
-      recall:
-          ({
-            required String ownerAccountId,
-            required String aiProfileId,
-            required String aiAccountId,
-            required String conversationId,
-            required String query,
-            required int limit,
-          }) async => throw StateError('memory recall is outside A-04'),
-      ownerFiles: ownerFiles,
-    );
-    final policy = AgentPolicy.defaults().copyWith(
-      enabled: true,
-      scenarios: const {AgentScenario.privateChat: true},
-      capabilities: {
-        AgentCapability.shell: false,
-        AgentCapability.fileRead: false,
-        AgentCapability.fileWrite: false,
-        for (final bit in additiveAgentCapabilities) bit: true,
-        AgentCapability.memoryRead: true,
-        AgentCapability.appWriteOwnerFiles: true,
-      },
-    );
-    agentReadTools = AgentReadTools(
-      launch: AgentRunLaunch(
-        id: 'run-a04',
-        ownerId: alice,
-        ai: AiId.parse('profile-a04'),
-        aiAccountId: 'ai-a04',
-        conversationId: groupA,
-        sourceMessageId: 'source-a04',
-        text: 'A-04 acceptance',
-        policy: policy,
-        startedAt: clock.now(),
-        hooks: AgentRunHooks(
-          emit: (type, payload) async {},
-          requestApproval: (prompt) async => AgentApprovalDecision.once,
-          readPolicy: () async => policy,
-          isSessionAllowed: (toolName) => false,
-          isCancellationRequested: () => false,
-        ),
-      ),
-      ports: ports,
-      clock: clock,
-      audit: audit,
-    );
     exportService = ExportService(
       source: OwnerDataExportSource(
         chat: const _EmptyExportSource(),
@@ -469,18 +378,6 @@ void main() {
     field,
   );
 
-  Future<Map<String, Object?>> agentCall(
-    String name,
-    Map<String, dynamic> arguments,
-  ) async {
-    final result = await agentReadTools
-        .tools()
-        .singleWhere((tool) => tool.name == name)
-        .execute(arguments, null, null);
-    final text = (result.content.single as TextContent).text;
-    return (jsonDecode(text) as Map).cast<String, Object?>();
-  }
-
   Future<List<int>> aiRead(String account, String refId) async {
     final adapter = ContentRefVisibleContent(
       references,
@@ -560,17 +457,9 @@ void main() {
       );
       final allRefs = {messageRefA, fileRefA, messageRefB};
 
-      // AgentReadTools.read_file is deliberately owner_files-only; production
-      // has no generic conversation-attachment read_file tool. We exercise its
-      // real search_messages path and assert read_file cannot leak either
-      // conversation object. The actual AI reference read is the production
+      // R3/G8 retired the host Agent read tools. The remaining surfaces are the
+      // owner-facing list/search/download/export plus the production
       // principal-bound ContentRefVisibleContent adapter below.
-      for (final attachmentId in [attachmentA, attachmentB]) {
-        await expectLater(
-          agentCall('read_file', {'attachmentId': attachmentId}),
-          throwsStateError,
-        );
-      }
       expect((await request('GET', carol, Routes.myAttachments)).status, 200);
       expect(await myReferenceIds(carol), isEmpty);
       expect(
@@ -602,14 +491,6 @@ void main() {
         expect(
           await searchIds(alice, type: 'file', field: 'attachmentId'),
           fileHits,
-        );
-        final agentHits = await agentCall('search_messages', {'query': marker});
-        expect(
-          (agentHits['hits']! as List)
-              .cast<Map<String, Object?>>()
-              .map((hit) => hit['messageId'])
-              .toSet(),
-          messageHits,
         );
         for (final refId in allRefs) {
           final response = await request(

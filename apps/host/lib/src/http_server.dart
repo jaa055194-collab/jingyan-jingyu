@@ -7,7 +7,6 @@ import 'dart:io';
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
 
 import 'app_update/app_release_response.dart';
-import 'agent/agent_event_bus.dart';
 import 'stream/stream_hub.dart';
 import 'voice/voice_stream.dart';
 
@@ -27,16 +26,8 @@ Future<void> serve(
   Pipeline pipeline, {
   VoiceStreamServer? voiceStreams,
   StreamHub? streams,
-  AgentEventBus? agentEvents,
 }) async {
   await for (final request in server) {
-    if (agentEvents != null &&
-        agentEvents.matchesSse(request.method, request.uri.path)) {
-      // Each Agent SSE connection is independent. Closing it never cancels
-      // the broker-owned run.
-      agentEvents.handleSse(request);
-      continue;
-    }
     if (voiceStreams != null &&
         WebSocketTransformer.isUpgradeRequest(request) &&
         voiceStreams.hub.matches(request.method, request.uri.path)) {

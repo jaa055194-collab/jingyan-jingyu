@@ -1,5 +1,5 @@
 import '../accounts/accounts_migrations.dart';
-import '../agent/agent_migrations.dart';
+import '../agent_history/agent_history_migrations.dart';
 import '../agent/agent_execution_migrations.dart';
 import '../ai/companion/companion_commitment_reschedule_migration.dart';
 import '../ai/companion/companion_migrations.dart';

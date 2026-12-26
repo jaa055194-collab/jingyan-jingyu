@@ -2,7 +2,7 @@ import 'package:jingyu_core/jingyu_core.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import '../../message_event_publisher.dart';
-import '../agent/agent_broker.dart';
+
 import '../ai/context/attention_decision.dart';
 import '../ai/context/request_time_snapshot.dart';
 import '../ai/context/short_term_p2.dart';
@@ -48,7 +48,6 @@ import '../models/usage_meter.dart';
 import '../social/group_ai_policy.dart';
 import '../storage/database.dart';
 import 'composition_inputs.dart';
-import 'agent_modules.dart';
 import 'memory_recall_adapter.dart';
 import 'image_vision_context_adapter.dart';
 
@@ -71,8 +70,6 @@ typedef BrainInputs = ({
   ImageVisionService? imageVision,
   StickyNoteObserver stickyObserver,
   MessageEventPublisher? publisher,
-  AgentBroker? agentBroker,
-  AgentPlainReplyFallbackSlot? agentFallback,
   ShortTermP2Slot? shortTermP2,
 
   /// PR-2C-3：可选最小注意力闭环（只读捕获 + 提交后决定记录）。null 保持旧路径。
@@ -336,14 +333,12 @@ BrainComposition composeBrain(BrainInputs inputs) {
     replyDecision: replyDecision,
     chat: inputs.statelessChat,
     publisher: inputs.publisher,
-    agentBroker: inputs.agentBroker,
     // R3/T1: one shared request clock for direct replies. Each request captures
     // an immutable UTC/IANA/interval/cutoff/authorization snapshot once.
     requestTimeClock: RequestTimeClock(clock: clock),
     shortTermP2: inputs.shortTermP2,
     attention: inputs.attention,
   );
-  inputs.agentFallback?.delegate = ownerReplies.onAcceptedPlain;
   final commitPost = groupAiCommitPost(
     database: storage.database,
     clock: clock,

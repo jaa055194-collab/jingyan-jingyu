@@ -6,9 +6,6 @@ library;
 
 import 'dart:io';
 
-import 'agent/agent_mcp_allowlist.dart';
-import 'security/url_guard.dart';
-
 /// 宿主配置。
 class HostConfig {
   const HostConfig({
@@ -21,7 +18,6 @@ class HostConfig {
     this.hostAccountId,
     this.hostDeviceId,
     this.appReleaseDir,
-    this.agentMcpAllowlistPath,
     this.organismCommitmentProjection,
     this.organismLifeProjection,
     this.organismWorldProjection,
@@ -42,12 +38,6 @@ class HostConfig {
   /// 这里只原样保存：`off`（缺省/缺失/非法）| `shadow` | `pilot:<ownerId>:<aiProfileId>`，
   /// 解析与"非法/实例不匹配一律按关闭"在 `OrganismCommitmentSwitch.parse`。
   final String? organismCommitmentProjection;
-
-  /// Operator-owned absolute file. Assembly awaits DNS validation once.
-  final String? agentMcpAllowlistPath;
-
-  Future<AgentMcpAllowlist> loadAgentMcpAllowlist({UrlGuard? urlGuard}) =>
-      AgentMcpAllowlist.load(path: agentMcpAllowlistPath, urlGuard: urlGuard);
 
   /// 监听地址。部署时改为 LAN/tailnet 地址；不得监听公网（FR-10）。
   final String bindAddress;
@@ -140,7 +130,6 @@ class HostConfig {
       hostAccountId: env['JINGYU_HOST_ACCOUNT_ID'],
       hostDeviceId: env['JINGYU_HOST_DEVICE_ID'],
       appReleaseDir: env['JINGYU_APP_RELEASE_DIR'],
-      agentMcpAllowlistPath: env['JINGYU_AGENT_MCP_ALLOWLIST'],
       organismCommitmentProjection:
           env['JINGYU_ORGANISM_COMMITMENT_PROJECTION'],
       organismLifeProjection: env['JINGYU_ORGANISM_LIFE_PROJECTION'],

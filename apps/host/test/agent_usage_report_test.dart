@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:jingyu_core/jingyu_core.dart';
-import 'package:jingyu_host/src/agent/agent_usage_report.dart';
+import 'package:jingyu_host/src/agent_history/agent_usage_report.dart';
 import 'package:jingyu_host/src/composition/migration_plan.dart';
 import 'package:jingyu_host/src/storage/sqlite_database.dart';
 import 'package:test/test.dart';

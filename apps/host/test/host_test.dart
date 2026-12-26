@@ -173,7 +173,13 @@ void main() {
       expect(res.status, 200);
       expect(res.json, isA<Map<String, Object?>>());
       final metadata = res.json as Map<String, Object?>;
-      expect(metadata.keys, {'hostVersion', 'protocolVersion', 'modules'});
+      expect(metadata.keys, {
+        'hostVersion',
+        'protocolVersion',
+        'modules',
+        'agentExecution',
+      });
+      expect(metadata['agentExecution'], 'retired');
       expect(metadata['hostVersion'], '0.1.0');
       expect(metadata['protocolVersion'], protocolVersion);
       expect(metadata['modules'], isA<List<Object?>>());
@@ -252,7 +258,9 @@ void main() {
         'reference_upgrade',
         'world',
         'models',
-        'agent',
+        'owner_files',
+        'agent_history',
+        'agent_execution',
         'memory_recall_maintenance',
         'voice',
         'voice_sessions',

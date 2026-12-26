@@ -556,6 +556,37 @@ void main() {
     },
   );
 
+  test('mixed agent ledger rows are excluded from ordinary usage', () async {
+    await configure();
+    await ledger('ordinary', input: '3', output: '2', total: '5');
+    await ledger(
+      'retired-agent-settled',
+      layer: 'agent',
+      input: '40',
+      output: '30',
+      total: '70',
+    );
+    await ledger('retired-agent-pending', layer: 'agent', unknown: true);
+    await ledger(
+      'other-owner-agent',
+      owner: ids['other']!.value,
+      layer: 'agent',
+      input: '100',
+      output: '100',
+      total: '200',
+    );
+    final result = json(await read());
+    expect(result['recordedTokens'], '5');
+    expect(result['byLayer'], {
+      'b0Life': '0',
+      'b1FastBrain': '0',
+      'b2DeepChat': '5',
+      'b3Proactive': '0',
+      'b4Maintenance': '0',
+    });
+    expect((result['sourceUsageUnknown'] as Map)['chat'], isFalse);
+  });
+
   test(
     'corrupt stored counters and enum values fail closed without partial output',
     () async {
