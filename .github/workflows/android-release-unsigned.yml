@@ -1,0 +1,132 @@
+name: android-release-unsigned
+
+# Explicit UNSIGNED release-artifact verification (owner directive: no signing).
+# Manual dispatch only — never runs on v* tags and never publishes a GitHub
+# Release or a tag. Artifacts have signingConfig=null (unsigned, non-installable
+# on Android) and are uploaded ONLY for build/ABI/license/SHA-256 verification.
+# The protected signed release path (.github/workflows/android-release.yml,
+# audit A-05) is unchanged and still fails closed without its keystore secrets.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-unsigned-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unsigned-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      JINGYU_UNSIGNED_RELEASE: "true"
+      # Single source of truth for release targets: used by every build and by
+      # the final ABI coverage gate.
+      RELEASE_TARGET_PLATFORMS: android-arm,android-arm64,android-x64
+    steps:
+      # Pin note: identical audited action pins to android-release.yml.
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter 3.50.0
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+          cache-key: flutter-3.50.0
+
+      - name: Resolve locked Flutter dependencies
+        working-directory: apps/client_flutter
+        run: flutter pub get --enforce-lockfile
+
+      # Wrapper is gitignored; Flutter injects it during --config-only without
+      # building any APK. Must also run with JINGYU_UNSIGNED_RELEASE=true so the
+      # configuration-time preReleaseBuild dependency stays unsigned.
+      - name: Generate Gradle wrapper without building APK
+        working-directory: apps/client_flutter
+        run: flutter build apk --release --config-only
+
+      - name: Verify debug-only CI gate and unsigned release config
+        working-directory: apps/client_flutter/android
+        run: |
+          ./gradlew :app:verifyDebugSigning :app:verifyUnsignedRelease --no-daemon
+
+      - name: Build unsigned Play app bundle
+        working-directory: apps/client_flutter
+        run: flutter build appbundle --release --target-platform "$RELEASE_TARGET_PLATFORMS"
+
+      - name: Build unsigned universal APK
+        working-directory: apps/client_flutter
+        run: flutter build apk --release --target-platform "$RELEASE_TARGET_PLATFORMS"
+
+      - name: Build unsigned ABI-split APKs
+        working-directory: apps/client_flutter
+        run: flutter build apk --release --split-per-abi --target-platform "$RELEASE_TARGET_PLATFORMS"
+
+      - name: Verify unsigned set, ABI coverage, licenses and SHA256SUMS
+        env:
+          APK_DIR: apps/client_flutter/build/app/outputs/flutter-apk
+          AAB_FILE: apps/client_flutter/build/app/outputs/bundle/release/app-release.aab
+          UNSIGNED_DIR: unsigned-release
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "::error::ANDROID_HOME/ANDROID_SDK_ROOT is not set"
+            exit 1
+          fi
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -x "$APKSIGNER"
+          # Independent cross-check outside the Python verifier: apksigner must
+          # fail on every built APK and jarsigner must not find a signature in
+          # the AAB. (apksigner only runs on APKs; AABs are JAR archives.)
+          FOUND=0
+          for APK in "$APK_DIR"/app-*release*.apk; do
+            test -f "$APK" || continue
+            FOUND=$((FOUND + 1))
+            if "$APKSIGNER" verify "$APK" > "$RUNNER_TEMP/unsigned-check.log" 2>&1; then
+              echo "::error::unexpected SIGNED APK produced in unsigned pipeline: $APK"
+              cat "$RUNNER_TEMP/unsigned-check.log"
+              exit 1
+            fi
+          done
+          echo "unsigned pipeline APK count verified by apksigner = $FOUND"
+          if jarsigner -verify "$AAB_FILE" > "$RUNNER_TEMP/aab-check.log" 2>&1 && \
+             ! grep -qi 'unsigned' "$RUNNER_TEMP/aab-check.log"; then
+            echo "::error::AAB appears signed in unsigned pipeline"
+            cat "$RUNNER_TEMP/aab-check.log"
+            exit 1
+          fi
+          python3 tool/verify_unsigned_release.py \
+            --apk-dir "$APK_DIR" \
+            --bundle "$AAB_FILE" \
+            --output-dir "$UNSIGNED_DIR" \
+            --target-platforms "$RELEASE_TARGET_PLATFORMS" \
+            --apksigner "$APKSIGNER" \
+            --commit "${{ github.sha }}" \
+            --run-id "${{ github.run_id }}"
+          (cd "$UNSIGNED_DIR" && sha256sum -c SHA256SUMS)
+
+      - name: Upload unsigned non-distributable artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-unsigned-release-${{ github.sha }}
+          path: |
+            unsigned-release/app-release.apk
+            unsigned-release/app-release.aab
+            unsigned-release/app-*-release.apk
+            unsigned-release/SHA256SUMS
+            unsigned-release/UNSIGNED-RELEASE-PROVENANCE.json
+            unsigned-release/UNSIGNED-RELEASE-NOTICE.txt
+            unsigned-release/apk-licenses.json
+          if-no-files-found: error
+          retention-days: 30

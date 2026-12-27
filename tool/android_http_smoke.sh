@@ -9,6 +9,11 @@ for name in JINGYU_SMOKE_HOST JINGYU_SMOKE_ACCOUNT JINGYU_SMOKE_PASSWORD; do
     exit 1
   fi
 done
+
+# shellcheck source=tool/android_emulator_readiness.sh
+source "$ROOT_DIR/tool/android_emulator_readiness.sh"
+wait_for_android_framework
+
 cd "$ROOT_DIR/apps/client_flutter"
 REPORT_DIR="$ROOT_DIR/.integration-reports/http-smoke"
 mkdir -p "$REPORT_DIR"

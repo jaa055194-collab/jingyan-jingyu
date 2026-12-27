@@ -53,6 +53,13 @@ fun resolveReleaseSigning(): ReleaseSigning? {
 
 val releaseSigning = resolveReleaseSigning()
 
+// Explicit opt-in unsigned verification mode (owner directive: no signing).
+// Default stays false, so audit A-05 keeps failing closed without a protected
+// keystore. When enabled, release artifacts are produced with signingConfig=null
+// (unsigned, non-installable until signed) — never with the debug key.
+val unsignedReleaseMode: Boolean =
+    System.getenv("JINGYU_UNSIGNED_RELEASE")?.trim() == "true"
+
 android {
     namespace = "com.jingyu.client_flutter"
     compileSdk = flutter.compileSdkVersion
@@ -97,6 +104,9 @@ android {
             // artifact is produced. See android/RELEASE_SIGNING.md.
             signingConfig = releaseSigning?.let {
                 signingConfigs.getByName("releaseProtected")
+            }
+            if (unsignedReleaseMode) {
+                signingConfig = null
             }
         }
         // Convenience variant for LOCAL release-mode runs only: release-mode
@@ -254,8 +264,30 @@ val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
 }
 
 tasks.configureEach {
-    if (name == "preReleaseBuild") {
+    if (name == "preReleaseBuild" && !unsignedReleaseMode) {
         dependsOn(verifyReleaseSigning)
+    }
+}
+
+// Unsigned verification gate: only usable with the explicit opt-in flag and
+// only when release is not debuggable and has NO signing config at all. This
+// guarantees the unsigned pipeline can never emit a debug-signed artifact.
+val verifyUnsignedRelease = tasks.register("verifyUnsignedRelease") {
+    val buildTypes = android.buildTypes
+    doLast {
+        if (!unsignedReleaseMode) {
+            throw GradleException(
+                "verifyUnsignedRelease requires JINGYU_UNSIGNED_RELEASE=true (explicit opt-in)",
+            )
+        }
+        val release = buildTypes.getByName("release")
+        if (release.isDebuggable) {
+            throw GradleException("release build type must not be debuggable")
+        }
+        if (release.signingConfig != null) {
+            throw GradleException("unsigned release must not bind any signingConfig")
+        }
+        println("verifyUnsignedRelease: release signingConfig=null (unsigned, non-distributable)")
     }
 }
 
