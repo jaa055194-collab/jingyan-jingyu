@@ -19,6 +19,10 @@ jobs:
     timeout-minutes: 45
     env:
       PUB_CACHE: ${{ github.workspace }}/.pub-cache
+      # Hosted runners have no KVM. New emulator builds require this explicit
+      # TCG opt-in when `-accel off` is selected, otherwise the job times out
+      # before running a single test case.
+      ANDROID_I_WANT_MY_TCG: "yes"
       JINGYU_SMOKE_HOST: ${{ secrets.JINGYU_SMOKE_HOST }}
       JINGYU_SMOKE_ACCOUNT: ${{ secrets.JINGYU_SMOKE_ACCOUNT }}
       JINGYU_SMOKE_PASSWORD: ${{ secrets.JINGYU_SMOKE_PASSWORD }}

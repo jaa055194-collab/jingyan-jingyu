@@ -15,6 +15,11 @@ jobs:
     timeout-minutes: 60
     env:
       PUB_CACHE: ${{ github.workspace }}/.pub-cache
+      # The current emulator rejects `-accel off` unless TCG software CPU
+      # emulation is explicitly allowed. The hosted runner has no KVM, so the
+      # android-emulator-runner auto mode otherwise exits before booting any
+      # test case. Keep this opt-in scoped to the integration job.
+      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
