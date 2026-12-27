@@ -1,0 +1,98 @@
+{
+  "recheckedAt": "2026-12-27",
+  "correction": "3 WebView cases did NOT each hit the 180s timeout; durations 53.694-124.924s with result=error. Each case is followed by its own tearDownAll within 8-9ms; console prints all failures together at 02:35:17.",
+  "run52042429700": {
+    "head": "8ac6c8697e7af10356a92ab6407926b0bd5d351f",
+    "conclusion": "failure",
+    "nonLoadingTestDoneEntries": 7,
+    "passed": 1,
+    "failed": 6,
+    "notifyS1Executed": 0,
+    "cases": [
+      {
+        "testID": 3,
+        "name": "native Keystore restores chat and explicit voice config without a host",
+        "startMs": 553877,
+        "endMs": 655291,
+        "durationSeconds": 101.414,
+        "result": "success"
+      },
+      {
+        "testID": 4,
+        "name": "native WebView renders the local default own home without a host",
+        "startMs": 655292,
+        "endMs": 780216,
+        "durationSeconds": 124.924,
+        "result": "error"
+      },
+      {
+        "testID": 5,
+        "name": "(tearDownAll)",
+        "startMs": 780223,
+        "endMs": 780224,
+        "durationSeconds": 0.001,
+        "result": "error",
+        "gapAfterPreviousTestMs": 8
+      },
+      {
+        "testID": 9,
+        "name": "Android WebView registers and cleans up a host slot",
+        "startMs": 862727,
+        "endMs": 919311,
+        "durationSeconds": 56.584,
+        "result": "error"
+      },
+      {
+        "testID": 10,
+        "name": "(tearDownAll)",
+        "startMs": 919319,
+        "endMs": 919320,
+        "durationSeconds": 0.001,
+        "result": "error",
+        "gapAfterPreviousTestMs": 9
+      },
+      {
+        "testID": 14,
+        "name": "Android WebView page runs and applies a bridge title",
+        "startMs": 1000378,
+        "endMs": 1054072,
+        "durationSeconds": 53.694,
+        "result": "error"
+      },
+      {
+        "testID": 15,
+        "name": "(tearDownAll)",
+        "startMs": 1054079,
+        "endMs": 1054080,
+        "durationSeconds": 0.001,
+        "result": "error",
+        "gapAfterPreviousTestMs": 8
+      }
+    ],
+    "emulatorSignals": [
+      "bad color buffer handle 132",
+      "Failed to find ColorBuffer: 141",
+      "Failed to bind to texture: invalid color buffer"
+    ],
+    "socketException": "expected offline self-connect to 127.0.0.1:9 in offline_daily_native_test.dart"
+  },
+  "run52062061965": {
+    "head": "69420f0e0500cb3d3eaef186f87bb53fd97956d5",
+    "conclusion": "failure",
+    "bootCompletedMs": 710636,
+    "firstInstallError": "adb: failed to install ... cmd: Failure calling service package: Broken pipe (32)",
+    "subsequentErrors": [
+      "cmd: Can't find service: package",
+      "adb uninstall failed: Process exited abnormally with exit code 20"
+    ],
+    "executedTestCases": 0,
+    "loadingFailures": 3,
+    "notifyS1Executed": 0,
+    "rawLog": "nightly-52062061965-main-job.log"
+  },
+  "gptRuling": {
+    "messageId": "om_x100b7c3ed06b00a8c0f09089badc04d",
+    "at": "2026-12-27T14:02+08:00",
+    "decision": "V2 closes under no-signing verification; production release stays blocked; android-nightly recorded as environment-blocked with WebView root cause pending; device acceptance unverified; P1-07 remains pending; no more repeats on the same TCG environment."
+  }
+}

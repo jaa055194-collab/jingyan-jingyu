@@ -1,0 +1,53 @@
+{
+  "targetHost": "aliyun ECS production host /opt/jingyu-host, http :8787",
+  "account": {
+    "id": "fH497kYFJl0bIwhpfQ5N1A",
+    "kind": "human",
+    "admin": false,
+    "provisionedVia": "POST /api/v1/admin/accounts (real host admin API; no DB writes, no service restart, no admin password change)",
+    "selfCheckDevicesRevoked": true,
+    "adminSessionRevoked": true
+  },
+  "runs": [
+    {
+      "environment": "GitHub-hosted ubuntu-latest runner, android-emulator-runner, API 36, TCG",
+      "runId": 52071442830,
+      "headSha": "8d3afbc8fd5ea3db4cbecd857692f5ebd9b77ff9",
+      "conclusion": "failure",
+      "frameworkReady": true,
+      "appInstalled": true,
+      "functionalCasesExecuted": 1,
+      "failure": "AccountAuthenticator.connect throws Host authentication unavailable (IOException) after ~8s; TCP/IO connection to the host could not be opened from the runner",
+      "cause": "Aliyun security group inbound allowlist does not include GitHub runner egress IPs; host itself is healthy and reachable from the author's machine (HTTP 200)",
+      "rawLog": "https://github.com/jaa055194-collab/jingyan-jingyu/actions/runs/52071442830"
+    },
+    {
+      "environment": "local Android 36 AVD on Windows with WHPX hardware acceleration, real app-debug APK installed on emulator",
+      "conclusion": "pass",
+      "exitCode": 0,
+      "testName": "selfhost HTTP connects, refreshes and restores on Android",
+      "result": "success",
+      "console": "All tests passed!",
+      "summarizer": {
+        "executed": 2,
+        "passed": 2,
+        "skipped": 0,
+        "failed": 0,
+        "exitCode": 0,
+        "note": "1 functional case + its (tearDownAll), matching the tool's non-loading testDone counting rule"
+      },
+      "assertionsCovered": [
+        "non-loopback HTTP without opt-in refused (FormatException, no network)",
+        "explicit allowInsecureHttp connect succeeds and flag is true",
+        "token refresh keeps deviceId",
+        "ClientRuntime.connectHost authenticated, hostBase.scheme == http, no error",
+        "second ClientRuntime.initialize() restores authenticated session and allowInsecureHttp=true"
+      ],
+      "artifacts": ["http-smoke-local-android.json", "http-smoke-local-android.log"]
+    }
+  ],
+  "notes": [
+    "First local attempt failed at http_smoke_test.dart:72 (Expected: false, Actual: true) because the test leaves allowInsecureHttp=true persisted; tool/android_http_smoke.sh now clears app data (pm clear) before the run.",
+    "tool/android_http_smoke.sh also waits for the Android framework package service to be usable before starting tests."
+  ]
+}

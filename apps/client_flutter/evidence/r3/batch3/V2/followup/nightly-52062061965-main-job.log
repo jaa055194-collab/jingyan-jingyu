@@ -1,0 +1,1330 @@
+2026-12-27T05:20:36.7206322Z Current runner version: '2.338.2'
+2026-12-27T05:20:36.7230238Z ##[group]Runner Image Provisioner
+2026-12-27T05:20:36.7231073Z Hosted Compute Agent
+2026-12-27T05:20:36.7231605Z Version: 20261207.648
+2026-12-27T05:20:36.7232618Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-27T05:20:36.7233287Z Build Date: 2026-12-07T12:11:09Z
+2026-12-27T05:20:36.7233965Z Worker ID: {4e9b6568-bc8e-4e8f-a8dd-958a35de0f68}
+2026-12-27T05:20:36.7234646Z Region: westus3
+2026-12-27T05:20:36.7235135Z Cloud: Azure
+2026-12-27T05:20:36.7235674Z ##[endgroup]
+2026-12-27T05:20:36.7237082Z ##[group]Operating System
+2026-12-27T05:20:36.7237634Z Ubuntu
+2026-12-27T05:20:36.7238187Z 26.04.1
+2026-12-27T05:20:36.7238669Z LTS
+2026-12-27T05:20:36.7239157Z ##[endgroup]
+2026-12-27T05:20:36.7239673Z ##[group]Runner Image
+2026-12-27T05:20:36.7240243Z Image: ubuntu-26.04
+2026-12-27T05:20:36.7240815Z Version: 20261214.36.1
+2026-12-27T05:20:36.7242063Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-27T05:20:36.7243483Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+2026-12-27T05:20:36.7244309Z ##[endgroup]
+2026-12-27T05:20:36.7245693Z ##[group]GITHUB_TOKEN Permissions
+2026-12-27T05:20:36.7247734Z Contents: read
+2026-12-27T05:20:36.7248337Z Metadata: read
+2026-12-27T05:20:36.7248843Z ##[endgroup]
+2026-12-27T05:20:36.7250883Z Secret source: Actions
+2026-12-27T05:20:36.7251889Z Cache mode: write
+2026-12-27T05:20:36.7252534Z Prepare workflow directory
+2026-12-27T05:20:36.7809526Z Prepare all required actions
+2026-12-27T05:20:36.7879327Z Getting action download info
+2026-12-27T05:20:37.2587246Z Download action repository 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-27T05:20:37.3937871Z Download action repository 'subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2' (SHA:1a449444c387b1966244ae4d4f8c696479add0b2)
+2026-12-27T05:20:37.7808106Z Download action repository 'actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830' (SHA:0057852bfaa89a56745cba8c7296529d2fc39830)
+2026-12-27T05:20:37.8472579Z Download action repository 'reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d' (SHA:a421e43855164a8197daf9d8d40fe71c6996bb0d)
+2026-12-27T05:20:38.3479787Z Download action repository 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-27T05:20:38.5389379Z Getting action download info
+2026-12-27T05:20:38.7263474Z Download action repository 'actions/cache@v5' (SHA:caa296126883cff596d87d8935842f9db880ef25)
+2026-12-27T05:20:38.9271440Z Complete job name: android-integration
+2026-12-27T05:20:39.0146138Z ##[group]Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+2026-12-27T05:20:39.0147787Z with:
+2026-12-27T05:20:39.0148637Z   repository: jaa055194-collab/jingyan-jingyu
+2026-12-27T05:20:39.0156683Z   token: ***
+2026-12-27T05:20:39.0157474Z   ssh-strict: true
+2026-12-27T05:20:39.0158326Z   ssh-user: git
+2026-12-27T05:20:39.0159153Z   persist-credentials: true
+2026-12-27T05:20:39.0160043Z   clean: true
+2026-12-27T05:20:39.0160858Z   sparse-checkout-cone-mode: true
+2026-12-27T05:20:39.0161888Z   fetch-depth: 1
+2026-12-27T05:20:39.0162679Z   fetch-tags: false
+2026-12-27T05:20:39.0163509Z   show-progress: true
+2026-12-27T05:20:39.0164322Z   lfs: false
+2026-12-27T05:20:39.0165091Z   submodules: false
+2026-12-27T05:20:39.0165914Z   set-safe-directory: true
+2026-12-27T05:20:39.0166852Z   allow-unsafe-pr-checkout: false
+2026-12-27T05:20:39.0168097Z env:
+2026-12-27T05:20:39.0169135Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+2026-12-27T05:20:39.0170500Z   ANDROID_I_WANT_MY_TCG: yes
+2026-12-27T05:20:39.0171381Z ##[endgroup]
+2026-12-27T05:20:39.1238079Z Syncing repository: jaa055194-collab/jingyan-jingyu
+2026-12-27T05:20:39.1241316Z ##[group]Getting Git version info
+2026-12-27T05:20:39.1243657Z Working directory is '/home/runner/work/jingyan-jingyu/jingyan-jingyu'
+2026-12-27T05:20:39.1247148Z [command]/usr/bin/git version
+2026-12-27T05:20:39.1269156Z git version 2.56.1
+2026-12-27T05:20:39.1295346Z ##[endgroup]
+2026-12-27T05:20:39.1312820Z Temporarily overriding HOME='/home/runner/work/_temp/010da55e-647a-40ed-9a89-874d65d79bb9' before making global git config changes
+2026-12-27T05:20:39.1315367Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-27T05:20:39.1318281Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jingyan-jingyu/jingyan-jingyu
+2026-12-27T05:20:39.1392541Z Deleting the contents of '/home/runner/work/jingyan-jingyu/jingyan-jingyu'
+2026-12-27T05:20:39.1400106Z ##[group]Initializing the repository
+2026-12-27T05:20:39.1407223Z [command]/usr/bin/git init /home/runner/work/jingyan-jingyu/jingyan-jingyu
+2026-12-27T05:20:39.1553008Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-27T05:20:39.1557619Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-27T05:20:39.1561265Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-27T05:20:39.1564114Z hint: call:
+2026-12-27T05:20:39.1565526Z hint:
+2026-12-27T05:20:39.1567549Z hint: 	git config --global init.defaultBranch <name>
+2026-12-27T05:20:39.1569845Z hint:
+2026-12-27T05:20:39.1571994Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-27T05:20:39.1576345Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-27T05:20:39.1579278Z hint:
+2026-12-27T05:20:39.1580770Z hint: 	git branch -m <name>
+2026-12-27T05:20:39.1583033Z hint:
+2026-12-27T05:20:39.1585571Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-27T05:20:39.1589519Z Initialized empty Git repository in /home/runner/work/jingyan-jingyu/jingyan-jingyu/.git/
+2026-12-27T05:20:39.1596520Z [command]/usr/bin/git remote add origin https://github.com/jaa055194-collab/jingyan-jingyu
+2026-12-27T05:20:39.1656022Z ##[endgroup]
+2026-12-27T05:20:39.1658039Z ##[group]Disabling automatic garbage collection
+2026-12-27T05:20:39.1659570Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-27T05:20:39.1699785Z ##[endgroup]
+2026-12-27T05:20:39.1703309Z ##[group]Setting up auth
+2026-12-27T05:20:39.1707722Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-27T05:20:39.1743382Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-27T05:20:39.2185652Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-27T05:20:39.2230427Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-27T05:20:39.2457577Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-27T05:20:39.2489932Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-27T05:20:39.2713023Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-27T05:20:39.2749160Z ##[endgroup]
+2026-12-27T05:20:39.2750694Z ##[group]Fetching the repository
+2026-12-27T05:20:39.2759328Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +69420f0e0500cb3d3eaef186f87bb53fd97956d5:refs/remotes/origin/main
+2026-12-27T05:20:50.3122323Z From https://github.com/jaa055194-collab/jingyan-jingyu
+2026-12-27T05:20:50.3123484Z  * [new ref]         69420f0e0500cb3d3eaef186f87bb53fd97956d5 -> origin/main
+2026-12-27T05:20:50.3139267Z ##[endgroup]
+2026-12-27T05:20:50.3140281Z ##[group]Determining the checkout info
+2026-12-27T05:20:50.3141156Z ##[endgroup]
+2026-12-27T05:20:50.3142485Z [command]/usr/bin/git sparse-checkout disable
+2026-12-27T05:20:50.3196072Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-27T05:20:50.3223185Z ##[group]Checking out the ref
+2026-12-27T05:20:50.3228327Z [command]/usr/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-27T05:20:51.4992298Z Updating files:  63% (3922/6152)
+2026-12-27T05:20:51.5027956Z Updating files:  64% (3938/6152)
+2026-12-27T05:20:51.5061709Z Updating files:  65% (3999/6152)
+2026-12-27T05:20:51.5100025Z Updating files:  66% (4061/6152)
+2026-12-27T05:20:51.5133400Z Updating files:  67% (4122/6152)
+2026-12-27T05:20:51.5164750Z Updating files:  68% (4184/6152)
+2026-12-27T05:20:51.5215871Z Updating files:  69% (4245/6152)
+2026-12-27T05:20:51.5251447Z Updating files:  70% (4307/6152)
+2026-12-27T05:20:51.5290770Z Updating files:  71% (4368/6152)
+2026-12-27T05:20:51.5326795Z Updating files:  72% (4430/6152)
+2026-12-27T05:20:51.5370607Z Updating files:  73% (4491/6152)
+2026-12-27T05:20:51.5410408Z Updating files:  74% (4553/6152)
+2026-12-27T05:20:51.5456752Z Updating files:  75% (4614/6152)
+2026-12-27T05:20:51.5506942Z Updating files:  76% (4676/6152)
+2026-12-27T05:20:51.5554417Z Updating files:  77% (4738/6152)
+2026-12-27T05:20:51.5636050Z Updating files:  78% (4799/6152)
+2026-12-27T05:20:51.5686102Z Updating files:  79% (4861/6152)
+2026-12-27T05:20:51.5734064Z Updating files:  80% (4922/6152)
+2026-12-27T05:20:51.5803982Z Updating files:  81% (4984/6152)
+2026-12-27T05:20:51.5890205Z Updating files:  82% (5045/6152)
+2026-12-27T05:20:51.5972401Z Updating files:  83% (5107/6152)
+2026-12-27T05:20:51.6006749Z Updating files:  84% (5168/6152)
+2026-12-27T05:20:51.6060630Z Updating files:  85% (5230/6152)
+2026-12-27T05:20:51.6126072Z Updating files:  86% (5291/6152)
+2026-12-27T05:20:51.6173629Z Updating files:  87% (5353/6152)
+2026-12-27T05:20:51.6222918Z Updating files:  88% (5414/6152)
+2026-12-27T05:20:51.6240972Z Updating files:  89% (5476/6152)
+2026-12-27T05:20:51.6279136Z Updating files:  90% (5537/6152)
+2026-12-27T05:20:51.6298322Z Updating files:  91% (5599/6152)
+2026-12-27T05:20:51.6318789Z Updating files:  92% (5660/6152)
+2026-12-27T05:20:51.6361063Z Updating files:  93% (5722/6152)
+2026-12-27T05:20:51.6837069Z Updating files:  94% (5783/6152)
+2026-12-27T05:20:51.6877777Z Updating files:  95% (5845/6152)
+2026-12-27T05:20:51.7381547Z Updating files:  96% (5906/6152)
+2026-12-27T05:20:51.7954088Z Updating files:  97% (5968/6152)
+2026-12-27T05:20:51.8251405Z Updating files:  98% (6029/6152)
+2026-12-27T05:20:51.8280624Z Updating files:  99% (6091/6152)
+2026-12-27T05:20:51.8281079Z Updating files: 100% (6152/6152)
+2026-12-27T05:20:51.8282020Z Updating files: 100% (6152/6152), done.
+2026-12-27T05:20:51.8356733Z Switched to a new branch 'main'
+2026-12-27T05:20:51.8362116Z branch 'main' set up to track 'origin/main'.
+2026-12-27T05:20:51.8409202Z ##[endgroup]
+2026-12-27T05:20:51.8453877Z [command]/usr/bin/git log -1 --format=%H
+2026-12-27T05:20:51.8478253Z 69420f0e0500cb3d3eaef186f87bb53fd97956d5
+2026-12-27T05:20:51.8798726Z ##[group]Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+2026-12-27T05:20:51.8799115Z with:
+2026-12-27T05:20:51.8799325Z   flutter-version: 3.50.0
+2026-12-27T05:20:51.8799557Z   channel: stable
+2026-12-27T05:20:51.8799757Z   cache: true
+2026-12-27T05:20:51.8799962Z   cache-key: flutter-3.50.0
+2026-12-27T05:20:51.8800195Z   architecture: X64
+2026-12-27T05:20:51.8800410Z   pub-cache-path: default
+2026-12-27T05:20:51.8800633Z   dry-run: false
+2026-12-27T05:20:51.8800927Z   git-source: https://github.com/flutter/flutter.git
+2026-12-27T05:20:51.8801227Z env:
+2026-12-27T05:20:51.8801552Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+2026-12-27T05:20:51.8802094Z   ANDROID_I_WANT_MY_TCG: yes
+2026-12-27T05:20:51.8802324Z ##[endgroup]
+2026-12-27T05:20:51.8864684Z ##[start-action display=Make yq tool available on Windows runners;id=__subosito_flutter-action.__run]
+2026-12-27T05:20:51.8886059Z ##[end-action id=__subosito_flutter-action.__run;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-27T05:20:51.8888601Z ##[start-action display=Make setup script executable;id=__subosito_flutter-action.__run_2]
+2026-12-27T05:20:51.8929014Z ##[group]Run chmod +x "$GITHUB_ACTION_PATH/setup.sh"
+2026-12-27T05:20:51.8929457Z chmod +x "$GITHUB_ACTION_PATH/setup.sh"
+2026-12-27T05:20:51.8955790Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-27T05:20:51.8956134Z env:
+2026-12-27T05:20:51.8956607Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+2026-12-27T05:20:51.8957118Z   ANDROID_I_WANT_MY_TCG: yes
+2026-12-27T05:20:51.8957359Z ##[endgroup]
+2026-12-27T05:20:51.9062725Z ##[end-action id=__subosito_flutter-action.__run_2;outcome=success;conclusion=success;duration_ms=17]
+2026-12-27T05:20:51.9065413Z ##[start-action display=Set action inputs;id=__subosito_flutter-action.flutter-action]
+2026-12-27T05:20:51.9084719Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh -p \
+2026-12-27T05:20:51.9085137Z $GITHUB_ACTION_PATH/setup.sh -p \
+2026-12-27T05:20:51.9085409Z   -n '3.50.0' \
+2026-12-27T05:20:51.9085627Z   -f '' \
+2026-12-27T05:20:51.9085831Z   -a 'X64' \
+2026-12-27T05:20:51.9086054Z   -k 'flutter-3.50.0' \
+2026-12-27T05:20:51.9086287Z   -c '' \
+2026-12-27T05:20:51.9086485Z   -l '' \
+2026-12-27T05:20:51.9086687Z   -d 'default' \
+2026-12-27T05:20:51.9087005Z   -g 'https://github.com/flutter/flutter.git' \
+2026-12-27T05:20:51.9087307Z   stable
+2026-12-27T05:20:51.9108987Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-27T05:20:51.9109317Z env:
+2026-12-27T05:20:51.9109635Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+2026-12-27T05:20:51.9110002Z   ANDROID_I_WANT_MY_TCG: yes
+2026-12-27T05:20:51.9110237Z ##[endgroup]
+2026-12-27T05:20:52.1196337Z ##[end-action id=__subosito_flutter-action.flutter-action;outcome=success;conclusion=success;duration_ms=212]
+2026-12-27T05:20:52.1201561Z ##[start-action display=Cache Flutter;id=__subosito_flutter-action.cache-flutter]
+2026-12-27T05:20:52.1254311Z ##[group]Run actions/cache@v5
+2026-12-27T05:20:52.1254682Z with:
+2026-12-27T05:20:52.1254962Z   path: /opt/hostedtoolcache/flutter/stable-3.50.0-x64
+2026-12-27T05:20:52.1255288Z   key: flutter-3.50.0
+2026-12-27T05:20:52.1339490Z   enableCrossOsArchive: false
+2026-12-27T05:20:52.1340039Z   fail-on-cache-miss: false
+2026-12-27T05:20:52.1340399Z   lookup-only: false
+2026-12-27T05:20:52.1340753Z   save-always: false
+2026-12-27T05:20:52.1341163Z env:
+2026-12-27T05:20:52.1341657Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+2026-12-27T05:20:52.1342423Z   ANDROID_I_WANT_MY_TCG: yes
+2026-12-27T05:20:52.1342766Z ##[endgroup]
+2026-12-27T05:20:52.4972755Z Cache hit for: flutter-3.50.0
+2026-12-27T05:20:53.7578135Z Received 50331648 of 1674341215 (3.0%), 48.0 MBs/sec
+2026-12-27T05:20:54.7582136Z Received 222298112 of 1674341215 (13.3%), 105.9 MBs/sec
+2026-12-27T05:20:55.7577614Z Received 301989888 of 1674341215 (18.0%), 96.0 MBs/sec
+2026-12-27T05:20:56.7587766Z Received 469762048 of 1674341215 (28.1%), 111.9 MBs/sec
+2026-12-27T05:20:57.7595561Z Received 608174080 of 1674341215 (36.3%), 115.9 MBs/sec
+2026-12-27T05:20:58.7598979Z Received 713031680 of 1674341215 (42.6%), 113.3 MBs/sec
+2026-12-27T05:20:59.7623328Z Received 868220928 of 1674341215 (51.9%), 118.2 MBs/sec
+2026-12-27T05:21:00.7614280Z Received 1006632960 of 1674341215 (60.1%), 119.9 MBs/sec
+2026-12-27T05:21:01.7632238Z Received 1140850688 of 1674341215 (68.1%), 120.8 MBs/sec
+2026-12-27T05:21:02.7630078Z Received 1266679808 of 1674341215 (75.7%), 120.7 MBs/sec
+2026-12-27T05:21:03.7633011Z Received 1375731712 of 1674341215 (82.2%), 119.2 MBs/sec
+2026-12-27T05:21:04.7645130Z Received 1509949440 of 1674341215 (90.2%), 119.9 MBs/sec
+2026-12-27T05:21:05.7683033Z Received 1635778560 of 1674341215 (97.7%), 119.9 MBs/sec
+2026-12-27T05:21:06.0272718Z Received 1674341215 of 1674341215 (100.0%), 120.3 MBs/sec
+2026-12-27T05:21:06.0276428Z Cache Size: ~1597 MB (1674341215 B)
+2026-12-27T05:21:06.0415595Z [command]/usr/bin/tar -xf /home/runner/work/_temp/8e404685-d8e2-4c22-9a84-abf3027bbe4b/cache.tzst -P -C /home/runner/work/jingyan-jingyu/jingyan-jingyu --use-compress-program unzstd
+2026-12-27T05:21:10.7795299Z Cache restored successfully
+2026-12-27T05:21:11.1628239Z Cache restored from key: flutter-3.50.0
+2026-12-27T05:21:11.1708204Z ##[end-action id=__subosito_flutter-action.cache-flutter;outcome=success;conclusion=success;duration_ms=19050]
+2026-12-27T05:21:11.1711269Z ##[start-action display=Cache pub dependencies;id=__subosito_flutter-action.cache-pub]
+2026-12-27T05:21:11.6021106Z ##[group]Run actions/cache@v5
+2026-12-27T05:21:11.6021366Z with:
+2026-12-27T05:21:11.6021656Z   path: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+2026-12-27T05:21:11.6022655Z   key: flutter-pub-linux-stable-3.50.0-x64-ab2912035e160d9cad6306df307576da6128ebdb-7d4a3a3e749e7703cff41e56f141df95bb7477e749dc3acd2c04627d0bd7a67f
+2026-12-27T05:21:11.6023405Z   enableCrossOsArchive: false
+2026-12-27T05:21:11.6023667Z   fail-on-cache-miss: false
+2026-12-27T05:21:11.6023910Z   lookup-only: false
+2026-12-27T05:21:11.6024129Z   save-always: false
+2026-12-27T05:21:11.6024345Z env:
+2026-12-27T05:21:11.6024639Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+2026-12-27T05:21:11.6025001Z   ANDROID_I_WANT_MY_TCG: yes
+2026-12-27T05:21:11.6025239Z ##[endgroup]
+2026-12-27T05:21:11.9500999Z Cache hit for: flutter-pub-linux-stable-3.50.0-x64-ab2912035e160d9cad6306df307576da6128ebdb-7d4a3a3e749e7703cff41e56f141df95bb7477e749dc3acd2c04627d0bd7a67f
+2026-12-27T05:21:13.1242272Z Received 28426988 of 28426988 (100.0%), 31.0 MBs/sec
+2026-12-27T05:21:13.1242782Z Cache Size: ~27 MB (28426988 B)
+2026-12-27T05:21:13.1268079Z [command]/usr/bin/tar -xf /home/runner/work/_temp/8bdf90d7-6c86-4207-9601-fe3c2934367d/cache.tzst -P -C /home/runner/work/jingyan-jingyu/jingyan-jingyu --use-compress-program unzstd
+2026-12-27T05:21:13.5484681Z Cache restored successfully
+2026-12-27T05:21:13.5570023Z Cache restored from key: flutter-pub-linux-stable-3.50.0-x64-ab2912035e160d9cad6306df307576da6128ebdb-7d4a3a3e749e7703cff41e56f141df95bb7477e749dc3acd2c04627d0bd7a67f
+2026-12-27T05:21:13.5641079Z ##[end-action id=__subosito_flutter-action.cache-pub;outcome=success;conclusion=success;duration_ms=2392]
+2026-12-27T05:21:13.5644023Z ##[start-action display=Run setup script;id=__subosito_flutter-action.__run_3]
+2026-12-27T05:21:13.5677328Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh \
+2026-12-27T05:21:13.5677679Z $GITHUB_ACTION_PATH/setup.sh \
+2026-12-27T05:21:13.5677971Z   -n '3.50.0' \
+2026-12-27T05:21:13.5678206Z   -a 'x64' \
+2026-12-27T05:21:13.5678512Z   -c '/opt/hostedtoolcache/flutter/stable-3.50.0-x64' \
+2026-12-27T05:21:13.5678963Z   -d '/home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache' \
+2026-12-27T05:21:13.5679325Z   stable
+2026-12-27T05:21:13.5700174Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-27T05:21:13.5700529Z env:
+2026-12-27T05:21:13.5700841Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+2026-12-27T05:21:13.5701217Z   ANDROID_I_WANT_MY_TCG: yes
+2026-12-27T05:21:13.5701458Z ##[endgroup]
+2026-12-27T05:21:13.7410947Z ##[end-action id=__subosito_flutter-action.__run_3;outcome=success;conclusion=success;duration_ms=176]
+2026-12-27T05:21:15.0682699Z ##[group]Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+2026-12-27T05:21:15.0683365Z with:
+2026-12-27T05:21:15.0683860Z   path: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+2026-12-27T05:21:15.0684729Z   key: pub-002dfbb9fdbec031c060d2b026337fcf9688f115dcc101a622b71b1590cc4c55
+2026-12-27T05:21:15.0685410Z   restore-keys: pub-
+2026-12-27T05:21:15.0685837Z   enableCrossOsArchive: false
+2026-12-27T05:21:15.0686290Z   fail-on-cache-miss: false
+2026-12-27T05:21:15.0686709Z   lookup-only: false
+2026-12-27T05:21:15.0687084Z   save-always: false
+2026-12-27T05:21:15.0687683Z env:
+2026-12-27T05:21:15.0688204Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+2026-12-27T05:21:15.0688821Z   ANDROID_I_WANT_MY_TCG: yes
+2026-12-27T05:21:15.0689330Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+2026-12-27T05:21:15.0689907Z ##[endgroup]
+2026-12-27T05:21:15.1741250Z (node:2620) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-27T05:21:15.1742524Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-27T05:21:15.3804862Z Cache hit for: pub-002dfbb9fdbec031c060d2b026337fcf9688f115dcc101a622b71b1590cc4c55
+2026-12-27T05:21:15.3915621Z (node:2620) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-27T05:21:16.5338083Z Received 28410576 of 28410576 (100.0%), 30.2 MBs/sec
+2026-12-27T05:21:16.5338578Z Cache Size: ~27 MB (28410576 B)
+2026-12-27T05:21:16.5366844Z [command]/usr/bin/tar -xf /home/runner/work/_temp/7c03a005-8e36-4e80-a55c-8f6f94913a73/cache.tzst -P -C /home/runner/work/jingyan-jingyu/jingyan-jingyu --use-compress-program unzstd
+2026-12-27T05:21:17.0905571Z Cache restored successfully
+2026-12-27T05:21:17.0993063Z Cache restored from key: pub-002dfbb9fdbec031c060d2b026337fcf9688f115dcc101a622b71b1590cc4c55
+2026-12-27T05:21:17.1085437Z ##[group]Run flutter pub get --enforce-lockfile
+2026-12-27T05:21:17.1085824Z flutter pub get --enforce-lockfile
+2026-12-27T05:21:17.1108523Z shell: /usr/bin/bash -e {0}
+2026-12-27T05:21:17.1108803Z env:
+2026-12-27T05:21:17.1109133Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+2026-12-27T05:21:17.1109524Z   ANDROID_I_WANT_MY_TCG: yes
+2026-12-27T05:21:17.1109878Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+2026-12-27T05:21:17.1110246Z ##[endgroup]
+2026-12-27T05:21:17.2798715Z Resolving dependencies...
+2026-12-27T05:21:17.4628960Z Downloading packages...
+2026-12-27T05:21:17.4650282Z   archive 3.6.1 (4.8.3 available)
+2026-12-27T05:21:17.4650789Z   cupertino_icons 1.0.9 (2.0.0 available)
+2026-12-27T05:21:17.4651162Z   cupertino_ui 1.1.7 (1.1.8 available)
+2026-12-27T05:21:17.4651486Z   material_color_utilities 0.13.0 (0.13.1 available)
+2026-12-27T05:21:17.4651978Z   material_ui 1.12.0 (1.14.0 available)
+2026-12-27T05:21:17.4652518Z   test_api 0.7.14 (0.7.16 available)
+2026-12-27T05:21:17.4652968Z Got dependencies!
+2026-12-27T05:21:17.4653559Z 6 packages have newer versions incompatible with dependency constraints.
+2026-12-27T05:21:17.4654111Z Try `flutter pub outdated` for more information.
+2026-12-27T05:21:17.6055333Z ##[group]Run reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+2026-12-27T05:21:17.6055825Z with:
+2026-12-27T05:21:17.6056054Z   api-level: 36
+2026-12-27T05:21:17.6056265Z   arch: x86_64
+2026-12-27T05:21:17.6056480Z   target: default
+2026-12-27T05:21:17.6056823Z   script: bash "$GITHUB_WORKSPACE/tool/android_nightly_integration.sh"
+2026-12-27T05:21:17.6057187Z   cores: 2
+2026-12-27T05:21:17.6057392Z   avd-name: test
+2026-12-27T05:21:17.6057618Z   force-avd-creation: true
+2026-12-27T05:21:17.6057881Z   emulator-boot-timeout: 600
+2026-12-27T05:21:17.6058140Z   emulator-port: 5554
+2026-12-27T05:21:17.6058582Z   emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+2026-12-27T05:21:17.6059034Z   disable-animations: true
+2026-12-27T05:21:17.6059301Z   disable-spellchecker: false
+2026-12-27T05:21:17.6059569Z   disable-linux-hw-accel: auto
+2026-12-27T05:21:17.6059847Z   enable-hw-keyboard: false
+2026-12-27T05:21:17.6060130Z   channel: stable
+2026-12-27T05:21:17.6060335Z env:
+2026-12-27T05:21:17.6060645Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+2026-12-27T05:21:17.6061025Z   ANDROID_I_WANT_MY_TCG: yes
+2026-12-27T05:21:17.6061375Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+2026-12-27T05:21:17.6062088Z ##[endgroup]
+2026-12-27T05:21:17.6621561Z ##[group]Configure emulator
+2026-12-27T05:21:17.6625015Z You're running a Linux VM where hardware acceleration is not available. Please consider using a macOS VM instead to take advantage of native hardware acceleration support provided by HAXM.
+2026-12-27T05:21:17.6626295Z API level: 36
+2026-12-27T05:21:17.6626628Z System image API level: 36
+2026-12-27T05:21:17.6627035Z target: default
+2026-12-27T05:21:17.6627394Z CPU architecture: x86_64
+2026-12-27T05:21:17.6627809Z Hardware profile: 
+2026-12-27T05:21:17.6628175Z Cores: 2
+2026-12-27T05:21:17.6628488Z RAM size: 
+2026-12-27T05:21:17.6628818Z Heap size: 
+2026-12-27T05:21:17.6629154Z SD card path or size: 
+2026-12-27T05:21:17.6629883Z Disk size: 
+2026-12-27T05:21:17.6630319Z AVD name: test
+2026-12-27T05:21:17.6632237Z force avd creation: true
+2026-12-27T05:21:17.6652711Z Emulator boot timeout: 600
+2026-12-27T05:21:17.6653220Z emulator port: 5554
+2026-12-27T05:21:17.6653942Z emulator options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+2026-12-27T05:21:17.6654698Z disable animations: true
+2026-12-27T05:21:17.6655141Z disable spellchecker: false
+2026-12-27T05:21:17.6655621Z disable Linux hardware acceleration: true
+2026-12-27T05:21:17.6656141Z enable hardware keyboard: false
+2026-12-27T05:21:17.6656567Z Channel: 0 (stable)
+2026-12-27T05:21:17.6656911Z Script:
+2026-12-27T05:21:17.6657378Z bash "$GITHUB_WORKSPACE/tool/android_nightly_integration.sh"
+2026-12-27T05:21:17.6657964Z Pre emulator launch script:
+2026-12-27T05:21:17.6658711Z ##[endgroup]
+2026-12-27T05:21:17.6659313Z ##[group]Install Android SDK
+2026-12-27T05:21:17.6755282Z [command]/usr/bin/sh -c \yes | sdkmanager --licenses > /dev/null
+2026-12-27T05:21:22.5693998Z Installing latest build tools, platform tools, and platform.
+2026-12-27T05:21:22.5706293Z [command]/usr/bin/sh -c \sdkmanager --install 'build-tools;37.0.0' platform-tools 'platforms;android-36'> /dev/null
+2026-12-27T05:21:24.0258555Z Installing latest emulator.
+2026-12-27T05:21:24.0271176Z [command]/usr/bin/sh -c \sdkmanager --install emulator --channel=0 > /dev/null
+2026-12-27T05:21:31.6830296Z Installing system images.
+2026-12-27T05:21:31.6844795Z [command]/usr/bin/sh -c \sdkmanager --install 'system-images;android-36;default;x86_64' --channel=0 > /dev/null
+2026-12-27T05:21:47.0015952Z ##[endgroup]
+2026-12-27T05:21:47.0017116Z ##[group]Create AVD
+2026-12-27T05:21:47.0017601Z Creating AVD.
+2026-12-27T05:21:47.0067606Z [command]/usr/bin/sh -c \echo no | avdmanager create avd --force -n test --package 'system-images;android-36;default;x86_64'
+2026-12-27T05:21:47.9330311Z Loading local repository...                                                     
+2026-12-27T05:21:48.1156144Z [=========                              ] 25% Loading local repository...       
+2026-12-27T05:21:48.1156851Z Auto-selecting single ABI x86_64
+2026-12-27T05:21:48.1579503Z Do you wish to create a custom hardware profile? [no] [command]/usr/bin/sh -c \printf 'hw.cpu.ncore=2\n' >> /home/runner/.android/avd/test.avd/config.ini
+2026-12-27T05:21:48.1599554Z ##[endgroup]
+2026-12-27T05:21:48.1601115Z ##[group]Launch Emulator
+2026-12-27T05:21:48.1601595Z Disabling Linux hardware acceleration.
+2026-12-27T05:21:48.1602167Z Starting emulator.
+2026-12-27T05:21:48.1616086Z [command]/usr/bin/sh -c \/usr/local/lib/android/sdk/emulator/emulator -port 5554 -avd test -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off &
+2026-12-27T05:21:48.1716081Z INFO         | Android emulator version 37.3.10.0 (build_id 16970787) (CL:N/A)
+2026-12-27T05:21:48.1716525Z INFO         | Graphics backend: gfxstream
+2026-12-27T05:21:48.1717043Z INFO         | Found systemPath /usr/local/lib/android/sdk/system-images/android-36/default/x86_64/
+2026-12-27T05:21:48.2144637Z INFO         | Saving last run QEMU version for the AVD to 2
+2026-12-27T05:21:48.2145478Z INFO         | Guest usage of host flag 'VulkanVirtualQueue' will be ignored.
+2026-12-27T05:21:48.2146179Z INFO         | Increasing RAM size to 2560MB
+2026-12-27T05:21:48.2147128Z ##############################################################################
+2026-12-27T05:21:48.2147738Z ##                        WARNING - ACTION REQUIRED                         ##
+2026-12-27T05:21:48.2148390Z ##  Consider using the '-metrics-collection' flag to help improve the       ##
+2026-12-27T05:21:48.2148887Z ##  emulator by sending anonymized usage data. Or use the '-no-metrics'     ##
+2026-12-27T05:21:48.2149386Z ##  flag to bypass this warning and turn off the metrics collection.        ##
+2026-12-27T05:21:48.2149871Z ##  In a future release this warning will turn into a one-time blocking     ##
+2026-12-27T05:21:48.2150365Z ##  prompt to ask for explicit user input regarding metrics collection.     ##
+2026-12-27T05:21:48.2150778Z ##                                                                          ##
+2026-12-27T05:21:48.2151206Z ##  Please see '-help-metrics-collection' for more details. You can use     ##
+2026-12-27T05:21:48.2151716Z ##  '-metrics-to-file' or '-metrics-to-console' flags to see what type of   ##
+2026-12-27T05:21:48.2152667Z ##  data is being collected by emulator as part of usage statistics.        ##
+2026-12-27T05:21:48.2153304Z ##############################################################################
+2026-12-27T05:21:48.2153883Z INFO         | Guest GLES Driver: Auto (ext controls)
+2026-12-27T05:21:48.2154707Z INFO         | emuglConfig_init: vulkan_mode_selected:swiftshader gles_mode_selected:swiftshader
+2026-12-27T05:21:48.2155531Z INFO         | Checking system compatibility:
+2026-12-27T05:21:48.2155977Z INFO         |   Checking: hasSufficientDiskSpace
+2026-12-27T05:21:48.2156412Z INFO         |      Ok: Disk space requirements to run avd: `test` are met
+2026-12-27T05:21:48.2156855Z INFO         |   Checking: hasSufficientHwGpu
+2026-12-27T05:21:48.2157266Z INFO         |      Ok: Hardware GPU compatibility checks are not required
+2026-12-27T05:21:48.2157753Z INFO         |   Checking: hasSufficientSystem
+2026-12-27T05:21:48.2158195Z INFO         |      Ok: System requirements to run avd: `test` are met
+2026-12-27T05:21:48.2159140Z WARNING      | Feature QuickbootFileBacked is disabled due to stability issues, if you really want that, the environment variable ANDROID_EMU_FORCE_QUICKBOOT_FILE_BACKED need to set to 1
+2026-12-27T05:21:48.5453879Z ProbeKVM: This user doesn't have permissions to use KVM (/dev/kvm).
+2026-12-27T05:21:48.5454542Z The KVM line in /etc/group is: [kvm:x:991:]
+2026-12-27T05:21:48.5454902Z 
+2026-12-27T05:21:48.5455096Z If the current user has KVM permissions,
+2026-12-27T05:21:48.5455779Z the KVM line in /etc/group should end with ":" followed by your username.
+2026-12-27T05:21:48.5456284Z 
+2026-12-27T05:21:48.5456954Z If we see LINE_NOT_FOUND, the kvm group may need to be created along with permissions:
+2026-12-27T05:21:48.5457714Z     sudo groupadd -r kvm
+2026-12-27T05:21:48.5458403Z     # Then ensure /lib/udev/rules.d/50-udev-default.rules contains something like:
+2026-12-27T05:21:48.5459116Z     # KERNEL=="kvm", GROUP="kvm", MODE="0660"
+2026-12-27T05:21:48.5459549Z     # and then run:
+2026-12-27T05:21:48.5459925Z     sudo gpasswd -a $USER kvm
+2026-12-27T05:21:48.5460249Z 
+2026-12-27T05:21:48.5460621Z If we see kvm:... but no username at the end, running the following command may allow KVM access:
+2026-12-27T05:21:48.5461160Z     sudo gpasswd -a $USER kvm
+2026-12-27T05:21:48.5461329Z 
+2026-12-27T05:21:48.5461505Z You may need to log out and back in for changes to take effect.
+2026-12-27T05:21:48.5461922Z 
+2026-12-27T05:21:48.5462215Z WARNING      | x86_64 emulation may not work without hardware acceleration!
+2026-12-27T05:21:48.9117077Z ERROR        | Unable to connect to adb daemon on port: 5037
+2026-12-27T05:21:48.9119343Z INFO         | Storing crashdata in: /tmp/android-runner/emu-crash-37.3.10.db, detection is enabled for process: 3127
+2026-12-27T05:21:48.9120308Z INFO         | Initializing gfxstream backend
+2026-12-27T05:21:48.9130111Z INFO         | startOpenglesRendererImpl: gpu info
+2026-12-27T05:21:48.9131015Z INFO         | 
+2026-12-27T05:21:48.9134536Z INFO         | initIcdPaths: ICD set to 'swiftshader', using Swiftshader ICD
+2026-12-27T05:21:48.9135967Z INFO         | Setting ICD filenames for the loader = /usr/local/lib/android/sdk/emulator/lib64/vulkan/vk_swiftshader_icd.json
+2026-12-27T05:21:48.9143892Z INFO         | SharedLibrary::open for [/usr/local/lib/android/sdk/emulator/qemu/linux-x86_64/lib64/vulkan/libvulkan.so]
+2026-12-27T05:21:48.9145121Z INFO         | SharedLibrary::open for [/usr/local/lib/android/sdk/emulator/qemu/linux-x86_64/lib64/vulkan/libvulkan.so.1]
+2026-12-27T05:21:48.9145904Z INFO         | SharedLibrary::open for [/usr/local/lib/android/sdk/emulator/lib64/vulkan/libvulkan.so]
+2026-12-27T05:21:48.9146610Z INFO         | Added library: /usr/local/lib/android/sdk/emulator/lib64/vulkan/libvulkan.so
+2026-12-27T05:21:48.9365362Z INFO         | Selecting Vulkan device: SwiftShader Device (Subzero), Version: 1.3.0
+2026-12-27T05:21:48.9366091Z INFO         | Using Vulkan externalMemoryMode: OpaqueFd for VkEmulation
+2026-12-27T05:21:49.0019366Z INFO         | Format VK_FORMAT_G10X6_B10X6R10X6_2PLANE_422_UNORM_3PACK16 does not support YCbCr sampler conversion
+2026-12-27T05:21:49.0044858Z INFO         | SharedLibrary::open for [libX11]
+2026-12-27T05:21:49.0047683Z WARNING      | Could not open libX11.so, try libX11.so.6
+2026-12-27T05:21:49.0048116Z INFO         | SharedLibrary::open for [libX11.so.6]
+2026-12-27T05:21:49.0048465Z INFO         | SharedLibrary::open for [libX11-xcb]
+2026-12-27T05:21:49.0048846Z WARNING      | Could not open libX11-xcb.so, try libX11-xcb.so.1
+2026-12-27T05:21:49.0049240Z INFO         | SharedLibrary::open for [libX11-xcb.so.1]
+2026-12-27T05:21:49.0123411Z INFO         | queryConfigs: Host EGL config 0x10 was not added
+2026-12-27T05:21:49.0124563Z INFO         | queryConfigs: Host EGL config 0x11 was not added
+2026-12-27T05:21:49.0125545Z INFO         | queryConfigs: Host EGL config 0x12 was not added
+2026-12-27T05:21:49.0126565Z INFO         | queryConfigs: Host EGL config 0x13 was not added
+2026-12-27T05:21:49.0127517Z INFO         | queryConfigs: Host EGL config 0x14 was not added
+2026-12-27T05:21:49.0128484Z INFO         | queryConfigs: Host EGL config 0x15 was not added
+2026-12-27T05:21:49.0129449Z INFO         | queryConfigs: Host EGL config 0x17 was not added
+2026-12-27T05:21:49.0130386Z INFO         | queryConfigs: Host EGL config 0x18 was not added
+2026-12-27T05:21:49.0131346Z INFO         | queryConfigs: Host EGL config 0x19 was not added
+2026-12-27T05:21:49.0132467Z INFO         | queryConfigs: Host EGL config 0x1a was not added
+2026-12-27T05:21:49.0136476Z INFO         | queryConfigs: Host EGL config 0x1b was not added
+2026-12-27T05:21:49.0137677Z INFO         | queryConfigs: Host EGL config 0x1c was not added
+2026-12-27T05:21:49.0138350Z INFO         | queryConfigs: Host EGL config 0x1d was not added
+2026-12-27T05:21:49.0139105Z INFO         | queryConfigs: Host EGL config 0x1e was not added
+2026-12-27T05:21:49.0139925Z INFO         | queryConfigs: Host EGL config 0x1f was not added
+2026-12-27T05:21:49.0140667Z INFO         | queryConfigs: Host EGL config 0x21 was not added
+2026-12-27T05:21:49.0168297Z INFO         | queryConfigs: Host EGL config 0x22 was not added
+2026-12-27T05:21:49.0169178Z INFO         | queryConfigs: Host EGL config 0x23 was not added
+2026-12-27T05:21:49.0170007Z INFO         | queryConfigs: Host EGL config 0x24 was not added
+2026-12-27T05:21:49.0170839Z INFO         | queryConfigs: Host EGL config 0x25 was not added
+2026-12-27T05:21:49.0171543Z INFO         | queryConfigs: Host EGL config 0x26 was not added
+2026-12-27T05:21:49.0172282Z INFO         | queryConfigs: Host EGL config 0x27 was not added
+2026-12-27T05:21:49.0172761Z INFO         | queryConfigs: Host EGL config 0x28 was not added
+2026-12-27T05:21:49.0173209Z INFO         | queryConfigs: Host EGL config 0x29 was not added
+2026-12-27T05:21:49.0173668Z INFO         | queryConfigs: Host EGL config 0x2a was not added
+2026-12-27T05:21:49.0174113Z INFO         | queryConfigs: Host EGL config 0x2b was not added
+2026-12-27T05:21:49.0174816Z INFO         | queryConfigs: Host EGL config 0x2c was not added
+2026-12-27T05:21:49.0175264Z INFO         | queryConfigs: Host EGL config 0x2d was not added
+2026-12-27T05:21:49.0175718Z INFO         | queryConfigs: Host EGL config 0x2e was not added
+2026-12-27T05:21:49.0176163Z INFO         | queryConfigs: Host EGL config 0x2f was not added
+2026-12-27T05:21:49.0176618Z INFO         | queryConfigs: Host EGL config 0x30 was not added
+2026-12-27T05:21:49.0177064Z INFO         | queryConfigs: Host EGL config 0x31 was not added
+2026-12-27T05:21:49.0177517Z INFO         | queryConfigs: Host EGL config 0x32 was not added
+2026-12-27T05:21:49.0177963Z INFO         | queryConfigs: Host EGL config 0x33 was not added
+2026-12-27T05:21:49.0178419Z INFO         | queryConfigs: Host EGL config 0x35 was not added
+2026-12-27T05:21:49.0178870Z INFO         | queryConfigs: Host EGL config 0x36 was not added
+2026-12-27T05:21:49.0179318Z INFO         | queryConfigs: Host EGL config 0x37 was not added
+2026-12-27T05:21:49.0179800Z INFO         | queryConfigs: Host EGL config 0x38 was not added
+2026-12-27T05:21:49.0180247Z INFO         | queryConfigs: Host EGL config 0x39 was not added
+2026-12-27T05:21:49.0180643Z INFO         | queryConfigs: Host EGL config 0x3a was not added
+2026-12-27T05:21:49.0181012Z INFO         | queryConfigs: Host EGL config 0x3b was not added
+2026-12-27T05:21:49.0181387Z INFO         | queryConfigs: Host EGL config 0x3c was not added
+2026-12-27T05:21:49.0181948Z INFO         | queryConfigs: Host EGL config 0x3d was not added
+2026-12-27T05:21:49.0182335Z INFO         | queryConfigs: Host EGL config 0x3f was not added
+2026-12-27T05:21:49.0182712Z INFO         | queryConfigs: Host EGL config 0x40 was not added
+2026-12-27T05:21:49.0183197Z INFO         | queryConfigs: Host EGL config 0x41 was not added
+2026-12-27T05:21:49.0183601Z INFO         | queryConfigs: Host EGL config 0x42 was not added
+2026-12-27T05:21:49.0183979Z INFO         | queryConfigs: Host EGL config 0x43 was not added
+2026-12-27T05:21:49.0184362Z INFO         | queryConfigs: Host EGL config 0x44 was not added
+2026-12-27T05:21:49.0184730Z INFO         | queryConfigs: Host EGL config 0x45 was not added
+2026-12-27T05:21:49.0185116Z INFO         | queryConfigs: Host EGL config 0x46 was not added
+2026-12-27T05:21:49.0185488Z INFO         | queryConfigs: Host EGL config 0x47 was not added
+2026-12-27T05:21:49.0185855Z INFO         | queryConfigs: Host EGL config 0x48 was not added
+2026-12-27T05:21:49.0186246Z INFO         | queryConfigs: Host EGL config 0x49 was not added
+2026-12-27T05:21:49.0186619Z INFO         | queryConfigs: Host EGL config 0x4a was not added
+2026-12-27T05:21:49.0187122Z INFO         | queryConfigs: Host EGL config 0x4b was not added
+2026-12-27T05:21:49.0187505Z INFO         | queryConfigs: Host EGL config 0x1 was not added
+2026-12-27T05:21:49.0187891Z INFO         | queryConfigs: Host EGL config 0x2 was not added
+2026-12-27T05:21:49.0188302Z INFO         | queryConfigs: Host EGL config 0x3 was not added
+2026-12-27T05:21:49.0188724Z INFO         | queryConfigs: Host EGL config 0x5 was not added
+2026-12-27T05:21:49.0189106Z INFO         | queryConfigs: Host EGL config 0x6 was not added
+2026-12-27T05:21:49.0189494Z INFO         | queryConfigs: Host EGL config 0x7 was not added
+2026-12-27T05:21:49.0189857Z INFO         | queryConfigs: Host EGL config 0x8 was not added
+2026-12-27T05:21:49.0190239Z INFO         | queryConfigs: Host EGL config 0xa was not added
+2026-12-27T05:21:49.0190605Z INFO         | queryConfigs: Host EGL config 0xb was not added
+2026-12-27T05:21:49.0190984Z INFO         | queryConfigs: Host EGL config 0xc was not added
+2026-12-27T05:21:49.0191376Z INFO         | queryConfigs: Host EGL config 0xd was not added
+2026-12-27T05:21:49.0191848Z INFO         | queryConfigs: Host EGL config 0xe was not added
+2026-12-27T05:21:49.0192331Z INFO         | queryConfigs: Host EGL config 0xf was not added
+2026-12-27T05:21:49.0195192Z INFO         | Initializing VkEmulation features:
+2026-12-27T05:21:49.0196050Z INFO         |     glInteropSupported: false
+2026-12-27T05:21:49.0196592Z INFO         |     useDeferredCommands: true
+2026-12-27T05:21:49.0196973Z INFO         |     createResourceWithRequirements: true
+2026-12-27T05:21:49.0197324Z INFO         |     useVulkanComposition: false
+2026-12-27T05:21:49.0197664Z INFO         |     useVulkanNativeSwapchain: false
+2026-12-27T05:21:49.0197993Z INFO         |     enable guestRenderDoc: false
+2026-12-27T05:21:49.0198332Z INFO         |     enable Ycbcr emulation: false
+2026-12-27T05:21:49.0198640Z INFO         |     guestVulkanOnly: false
+2026-12-27T05:21:49.0198961Z INFO         |     useDedicatedAllocations: false
+2026-12-27T05:21:49.0199335Z INFO         |     guestVulkanMaxApiVersion: 1.3.0
+2026-12-27T05:21:49.0199693Z INFO         |     enableProtectedMemoryEmulation: false
+2026-12-27T05:21:49.0200797Z INFO         |     VulkanDisableShaderFloatControls2: disabled ((vk_util::extensionSupported(mDeviceInfo.extensions, VK_KHR_SHADER_FLOAT_CONTROLS_2_EXTENSION_NAME) || mDeviceInfo.physdevProps.apiVersion >= VK_API_VERSION_1_4) && mDeviceInfo.physdevProps.vendorID == 0x1010)
+2026-12-27T05:21:49.0202743Z INFO         | Graphics Adapter Vendor Google (Google Inc.)
+2026-12-27T05:21:49.0203469Z INFO         | Graphics Adapter Android Emulator OpenGL ES Translator (Google SwiftShader)
+2026-12-27T05:21:49.0204350Z INFO         | Graphics API Version OpenGL ES 3.0 (OpenGL ES 3.0 SwiftShader 4.0.0.1)
+2026-12-27T05:21:49.0206585Z INFO         | Graphics API Extensions GL_OES_EGL_sync GL_OES_EGL_image GL_OES_EGL_image_external GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_texture_float GL_OES_texture_float_linear GL_OES_compressed_paletted_texture GL_OES_compressed_ETC1_RGB8_texture GL_OES_depth_texture GL_OES_texture_half_float GL_OES_texture_half_float_linear GL_OES_packed_depth_stencil GL_OES_vertex_half_float GL_OES_standard_derivatives GL_OES_texture_npot GL_OES_rgb8_rgba8 GL_EXT_color_buffer_float GL_EXT_color_buffer_half_float GL_EXT_texture_format_BGRA8888 GL_APPLE_texture_format_BGRA8888 
+2026-12-27T05:21:49.0208559Z INFO         | Graphics Device Extensions N/A
+2026-12-27T05:21:49.0208971Z INFO         | Disabling sparse binding feature support
+2026-12-27T05:21:49.0280052Z INFO         | Sending adb public key [QAAAAI9oaYGRSVXDqQMWXsO7/Mpinc5Apjw6ziPoA/Ro1V9+zQqLVSLyIkp3Vm7APLkFSpY63KFz+Wf14npeJBuuhOxq6vi040/ji8BbOTekCxqOiwmMuIEukX+F6QoJt0T2lR/XlwG9WrCnU4GBg8jTyPBrXYPkL9wbHp2SeHNholXyLx9qlFNJcyieVuY2im6W6C9ho+rQvQBSsp8ZXHQOad7YqrBW9KSqzawC+cXp3x4kjBovyWwDn/aFki8K0pbrT9w0YI8EvbhTiktaaMVcg/VLZIsJjC2fH/n42lU4t0K66VJ6j4z3uHHIDNMmwCufy8ySUZSB59BrMlKdukUiyrjGkMWyG8d+VxXX/tqOF/4ImceGr+YWXwYEvbYOG0RlLJMY/EKs3E8cF3zs5jLeA4tE9Z/FOf0KPdad9IwrpaM01ApZDcPbkaNk9ATa/8JCa88MAvV5i6NbdmGnUKPnaSLSQJSceG/4a+GVod+I942caGQQdh/4l9nIqyaJPUTxMyNCfDtHacOTl54M5ewspAk6ZFH/sqO03gL8kP00s5k9oYvm9JZYWEst147fTVkf5fZOtoSrCmS1Va5GUl3vUFqFxUxOL3wgCMINB8FglszI0vsUAyBzKulcMKv5twrPC9ha8ziJI01BK6X1DbCskF/dxiTPpBKo5mNbDTvO0Hh7t583TwEAAQA= runner@unknown]
+2026-12-27T05:21:49.0286380Z INFO         | Userspace boot properties:
+2026-12-27T05:21:49.0287235Z INFO         |   androidboot.boot_devices=pci0000:00/0000:00:03.0 pci0000:00/0000:00:06.0
+2026-12-27T05:21:49.0288163Z INFO         |   androidboot.dalvik.vm.heapsize=576m
+2026-12-27T05:21:49.0288952Z INFO         |   androidboot.debug.hwui.renderer=skiagl
+2026-12-27T05:21:49.0289750Z INFO         |   androidboot.debug.sf.nobootanimation=1
+2026-12-27T05:21:49.0290357Z INFO         |   androidboot.hardware=ranchu
+2026-12-27T05:21:49.0291347Z INFO         |   androidboot.hardware.gltransport=pipe
+2026-12-27T05:21:49.0292238Z INFO         |   androidboot.hardware.vulkan=ranchu
+2026-12-27T05:21:49.0292824Z INFO         |   androidboot.logcat=*:V
+2026-12-27T05:21:49.0293394Z INFO         |   androidboot.opengles.version=196608
+2026-12-27T05:21:49.0293951Z INFO         |   androidboot.qemu=1
+2026-12-27T05:21:49.0299518Z INFO         |   androidboot.qemu.adb.pubkey=QAAAAI9oaYGRSVXDqQMWXsO7/Mpinc5Apjw6ziPoA/Ro1V9+zQqLVSLyIkp3Vm7APLkFSpY63KFz+Wf14npeJBuuhOxq6vi040/ji8BbOTekCxqOiwmMuIEukX+F6QoJt0T2lR/XlwG9WrCnU4GBg8jTyPBrXYPkL9wbHp2SeHNholXyLx9qlFNJcyieVuY2im6W6C9ho+rQvQBSsp8ZXHQOad7YqrBW9KSqzawC+cXp3x4kjBovyWwDn/aFki8K0pbrT9w0YI8EvbhTiktaaMVcg/VLZIsJjC2fH/n42lU4t0K66VJ6j4z3uHHIDNMmwCufy8ySUZSB59BrMlKdukUiyrjGkMWyG8d+VxXX/tqOF/4ImceGr+YWXwYEvbYOG0RlLJMY/EKs3E8cF3zs5jLeA4tE9Z/FOf0KPdad9IwrpaM01ApZDcPbkaNk9ATa/8JCa88MAvV5i6NbdmGnUKPnaSLSQJSceG/4a+GVod+I942caGQQdh/4l9nIqyaJPUTxMyNCfDtHacOTl54M5ewspAk6ZFH/sqO03gL8kP00s5k9oYvm9JZYWEst147fTVkf5fZOtoSrCmS1Va5GUl3vUFqFxUxOL3wgCMINB8FglszI0vsUAyBzKulcMKv5twrPC9ha8ziJI01BK6X1DbCskF/dxiTPpBKo5mNbDTvO0Hh7t583TwEAAQA= runner@unknown
+2026-12-27T05:21:49.0305810Z INFO         |   androidboot.qemu.avd_name=test
+2026-12-27T05:21:49.0306466Z INFO         |   androidboot.qemu.camera_hq_edge_processing=0
+2026-12-27T05:21:49.0307149Z INFO         |   androidboot.qemu.camera_protocol_ver=1
+2026-12-27T05:21:49.0307824Z INFO         |   androidboot.qemu.cpuvulkan.version=4206592
+2026-12-27T05:21:49.0308596Z INFO         |   androidboot.qemu.gltransport.drawFlushInterval=800
+2026-12-27T05:21:49.0309369Z INFO         |   androidboot.qemu.gltransport.name=pipe
+2026-12-27T05:21:49.0310016Z INFO         |   androidboot.qemu.hwcodec.avcdec=2
+2026-12-27T05:21:49.0310652Z INFO         |   androidboot.qemu.hwcodec.hevcdec=2
+2026-12-27T05:21:49.0311279Z INFO         |   androidboot.qemu.hwcodec.vpxdec=2
+2026-12-27T05:21:49.0312281Z INFO         |   androidboot.qemu.settings.system.screen_off_timeout=2147483647
+2026-12-27T05:21:49.0313045Z INFO         |   androidboot.qemu.skin=320x640
+2026-12-27T05:21:49.0313588Z INFO         |   androidboot.qemu.virtiowifi=1
+2026-12-27T05:21:49.0314102Z INFO         |   androidboot.qemu.vsync=60
+2026-12-27T05:21:49.0314626Z INFO         |   androidboot.serialno=EMULATOR37X3X10X0
+2026-12-27T05:21:49.0315447Z INFO         |   androidboot.vbmeta.digest=d691872627a6e6bd3bceb7dac3a30a498d305819c117349424d61aae8093028f
+2026-12-27T05:21:49.0316331Z INFO         |   androidboot.vbmeta.hash_alg=sha256
+2026-12-27T05:21:49.0316933Z INFO         |   androidboot.vbmeta.size=6848
+2026-12-27T05:21:49.0317498Z INFO         |   androidboot.veritymode=enforcing
+2026-12-27T05:21:49.0437475Z TCG doesn't support requested feature: CPUID.01H:ECX.avx [bit 28]
+2026-12-27T05:21:49.0438644Z TCG doesn't support requested feature: CPUID.01H:ECX.f16c [bit 29]
+2026-12-27T05:21:49.0443283Z TCG doesn't support requested feature: CPUID.01H:ECX.avx [bit 28]
+2026-12-27T05:21:49.0444175Z TCG doesn't support requested feature: CPUID.01H:ECX.f16c [bit 29]
+2026-12-27T05:21:49.0445329Z WARNING: cannnot unmap ptr 0x7fde7be01000 as it is in the protected range from 0x7fdddbe00000 to 0x7fde7c000000
+2026-12-27T05:21:49.0723920Z INFO         | Monitoring duration of emulator setup.
+2026-12-27T05:21:50.0540676Z INFO         | Successfully initialized netsim WiFi
+2026-12-27T05:21:50.0543467Z INFO         | Activated packet streamer for uwb emulation
+2026-12-27T05:21:50.0544360Z INFO         | Activated packet streamer for bluetooth emulation
+2026-12-27T05:21:50.0556285Z INFO         | Setting display: 0 configuration to: 320x640, dpi: 160x160 
+2026-12-27T05:21:50.0557148Z INFO         | setDisplayActiveConfig: id:0, 320x640
+2026-12-27T05:21:50.0558165Z INFO         | emulatorSetupEnvironment: Environment scene is not required
+2026-12-27T05:21:50.0683450Z USER_INFO    | Emulator is performing a full startup. This may take upto two minutes, or more.
+2026-12-27T05:21:50.0693530Z WARNING      | Failed to process .ini file /home/runner/.android/emu-update-last-check.ini for reading.
+2026-12-27T05:21:50.9209633Z WARNING      | Failed to process .ini file /home/runner/.android/emu-update-last-check.ini for reading.
+2026-12-27T05:21:58.1675241Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:21:58.1708095Z * daemon not running; starting now at tcp:5037
+2026-12-27T05:21:58.3069409Z * daemon started successfully
+2026-12-27T05:21:58.3070682Z adb: device offline
+2026-12-27T05:21:58.3078411Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:00.3119391Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:00.3149079Z adb: device offline
+2026-12-27T05:22:00.3153687Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:02.3194245Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:02.3227441Z adb: device offline
+2026-12-27T05:22:02.3232126Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:04.3275917Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:04.3316567Z adb: device offline
+2026-12-27T05:22:04.3322217Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:06.3340566Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:06.3369364Z adb: device offline
+2026-12-27T05:22:06.3372841Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:08.3414351Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:08.3443582Z adb: device offline
+2026-12-27T05:22:08.3447213Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:10.3486814Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:10.3520123Z adb: device offline
+2026-12-27T05:22:10.3524719Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:12.3560156Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:12.3591136Z adb: device offline
+2026-12-27T05:22:12.3595151Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:14.3643705Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:14.3663729Z adb: device offline
+2026-12-27T05:22:14.3668057Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:16.3706871Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:16.3742273Z adb: device offline
+2026-12-27T05:22:16.3746232Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:18.3780727Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:18.3816472Z adb: device offline
+2026-12-27T05:22:18.3820762Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:20.3862954Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:20.3896318Z adb: device offline
+2026-12-27T05:22:20.3900163Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:22.3940070Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:22.3976322Z adb: device offline
+2026-12-27T05:22:22.3980808Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:24.4019005Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:24.4053545Z adb: device offline
+2026-12-27T05:22:24.4058691Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:26.4080318Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:26.4108730Z adb: device offline
+2026-12-27T05:22:26.4113258Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:28.4152202Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:28.4185671Z adb: device offline
+2026-12-27T05:22:28.4190868Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:30.4232281Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:30.4265706Z adb: device offline
+2026-12-27T05:22:30.4271631Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:32.4298215Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:32.4329209Z adb: device offline
+2026-12-27T05:22:32.4334027Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:34.4374219Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:34.4406029Z adb: device offline
+2026-12-27T05:22:34.4410445Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:36.4438862Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:36.4473713Z adb: device offline
+2026-12-27T05:22:36.4478107Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:38.4497587Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:38.4526845Z adb: device offline
+2026-12-27T05:22:38.4532411Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:40.4549028Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:40.4583559Z adb: device offline
+2026-12-27T05:22:40.4587503Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:42.4620034Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:42.4651889Z adb: device offline
+2026-12-27T05:22:42.4655569Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:44.4691525Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:44.4722043Z adb: device offline
+2026-12-27T05:22:44.4731213Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:46.4765038Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:46.4797343Z adb: device offline
+2026-12-27T05:22:46.4800721Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:48.4817679Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:48.4850142Z adb: device offline
+2026-12-27T05:22:48.4854364Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:50.4887690Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:50.4920961Z adb: device offline
+2026-12-27T05:22:50.4923518Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:52.4963327Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:52.4993594Z adb: device offline
+2026-12-27T05:22:52.4997753Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:54.5030465Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:54.5060584Z adb: device offline
+2026-12-27T05:22:54.5064704Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:56.5087780Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:56.5124850Z adb: device offline
+2026-12-27T05:22:56.5128868Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:22:58.5160269Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:22:58.5202672Z adb: device offline
+2026-12-27T05:22:58.5206113Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:00.5237716Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:00.5272942Z adb: device offline
+2026-12-27T05:23:00.5277140Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:02.5292579Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:02.5323585Z adb: device offline
+2026-12-27T05:23:02.5327482Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:04.5351882Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:04.5382544Z adb: device offline
+2026-12-27T05:23:04.5385541Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:06.5421957Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:06.5452991Z adb: device offline
+2026-12-27T05:23:06.5457342Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:08.5488963Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:08.5521620Z adb: device offline
+2026-12-27T05:23:08.5525908Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:10.5560564Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:10.5592620Z adb: device offline
+2026-12-27T05:23:10.5596178Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:12.5627651Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:12.5660459Z adb: device offline
+2026-12-27T05:23:12.5664893Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:14.5700150Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:14.5730975Z adb: device offline
+2026-12-27T05:23:14.5735706Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:16.5767883Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:16.5805999Z adb: device offline
+2026-12-27T05:23:16.5810578Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:18.5838678Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:18.5869960Z adb: device offline
+2026-12-27T05:23:18.5873619Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:20.5913482Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:20.5942005Z adb: device offline
+2026-12-27T05:23:20.5945501Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:22.5982627Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:22.6015855Z adb: device offline
+2026-12-27T05:23:22.6020563Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:24.6055062Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:24.6092284Z adb: device offline
+2026-12-27T05:23:24.6095116Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:26.6128740Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:26.6161252Z adb: device offline
+2026-12-27T05:23:26.6165790Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:28.6190096Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:28.6222948Z adb: device offline
+2026-12-27T05:23:28.6227284Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:30.6253773Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:30.6288067Z adb: device offline
+2026-12-27T05:23:30.6293124Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:32.6329487Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:32.6362508Z adb: device offline
+2026-12-27T05:23:32.6366921Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:34.6403868Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:34.6437637Z adb: device offline
+2026-12-27T05:23:34.6442497Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:36.6459348Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:36.6494067Z adb: device offline
+2026-12-27T05:23:36.6498400Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:38.6550323Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:38.6576385Z adb: device offline
+2026-12-27T05:23:38.6581613Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:40.6612760Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:40.6646236Z adb: device offline
+2026-12-27T05:23:40.6649996Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:42.6687061Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:42.6722453Z adb: device offline
+2026-12-27T05:23:42.6726422Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:44.6754208Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:44.6787714Z adb: device offline
+2026-12-27T05:23:44.6792208Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:46.6828475Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:46.6862087Z adb: device offline
+2026-12-27T05:23:46.6866555Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:48.6904037Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:48.6939569Z adb: device offline
+2026-12-27T05:23:48.6944446Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:50.6982181Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:50.7019181Z adb: device offline
+2026-12-27T05:23:50.7023812Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:52.7050808Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:52.7085849Z adb: device offline
+2026-12-27T05:23:52.7089928Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:54.7127090Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:54.7162261Z adb: device offline
+2026-12-27T05:23:54.7166350Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:56.7200521Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:56.7233010Z adb: device offline
+2026-12-27T05:23:56.7237615Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:23:58.7275443Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:23:58.7310196Z adb: device offline
+2026-12-27T05:23:58.7314799Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:24:00.7341622Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:00.7377731Z adb: device offline
+2026-12-27T05:24:00.7381948Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:24:02.7412944Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:02.7446644Z adb: device offline
+2026-12-27T05:24:02.7451620Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:24:04.7489887Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:04.7523478Z adb: device offline
+2026-12-27T05:24:04.7527931Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:24:06.7561389Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:06.7598027Z adb: device offline
+2026-12-27T05:24:06.7602639Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:24:08.7620666Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:08.7654368Z adb: device offline
+2026-12-27T05:24:08.7659352Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:24:10.7693055Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:10.7727125Z adb: device offline
+2026-12-27T05:24:10.7731552Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+2026-12-27T05:24:12.7769904Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:15.9309404Z 
+2026-12-27T05:24:18.1249525Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:22.9986811Z 
+2026-12-27T05:24:25.0011354Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:28.6536611Z 
+2026-12-27T05:24:30.6583539Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:34.0399267Z 
+2026-12-27T05:24:36.0650848Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:37.7809591Z 
+2026-12-27T05:24:39.8156636Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:41.6376136Z 
+2026-12-27T05:24:43.6427100Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:45.4373024Z 
+2026-12-27T05:24:47.4648550Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:48.5643301Z 
+2026-12-27T05:24:50.5686655Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:52.0624108Z 
+2026-12-27T05:24:54.0718589Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:55.1108466Z 
+2026-12-27T05:24:57.1160981Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:24:58.8083248Z 
+2026-12-27T05:25:00.8136730Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:01.5824285Z 
+2026-12-27T05:25:03.5868809Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:04.2792814Z 
+2026-12-27T05:25:06.2835269Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:07.1302566Z 
+2026-12-27T05:25:09.1353263Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:10.1994381Z 
+2026-12-27T05:25:12.2238844Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:13.4343577Z 
+2026-12-27T05:25:15.4378354Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:16.1739579Z 
+2026-12-27T05:25:18.1787884Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:19.1032391Z 
+2026-12-27T05:25:21.1165335Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:21.9713036Z 
+2026-12-27T05:25:23.9867223Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:24.9147063Z 
+2026-12-27T05:25:26.9193788Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:27.8089192Z 
+2026-12-27T05:25:29.8212125Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:30.7136226Z 
+2026-12-27T05:25:32.7180475Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:34.2599007Z 
+2026-12-27T05:25:36.2828598Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:37.6502801Z 
+2026-12-27T05:25:39.6581874Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:40.4708356Z 
+2026-12-27T05:25:42.4799525Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:43.2938778Z 
+2026-12-27T05:25:45.3075780Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:46.4803061Z 
+2026-12-27T05:25:48.4923783Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:49.4100620Z 
+2026-12-27T05:25:51.4151092Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:52.2304013Z 
+2026-12-27T05:25:54.2356843Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:55.0811418Z 
+2026-12-27T05:25:57.0843358Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:25:58.1655883Z 
+2026-12-27T05:26:00.1843618Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:01.8161189Z 
+2026-12-27T05:26:03.8200197Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:04.5530598Z 
+2026-12-27T05:26:06.5848361Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:07.5076022Z 
+2026-12-27T05:26:09.5135884Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:10.9946742Z 
+2026-12-27T05:26:13.0014961Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:14.2986904Z 
+2026-12-27T05:26:16.3114805Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:19.5061396Z 
+2026-12-27T05:26:21.5192844Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:23.6677008Z 
+2026-12-27T05:26:25.6972730Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:28.1155594Z 
+2026-12-27T05:26:30.1196080Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:33.4112366Z 
+2026-12-27T05:26:35.4316168Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:38.4487820Z 
+2026-12-27T05:26:40.4629983Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:44.4624252Z 
+2026-12-27T05:26:46.5148915Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:49.1312751Z 
+2026-12-27T05:26:51.1345188Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:53.7630197Z 
+2026-12-27T05:26:55.7671027Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:26:58.1517081Z 
+2026-12-27T05:27:00.1556898Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:27:02.6337853Z 
+2026-12-27T05:27:04.6400145Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:27:07.6471684Z 
+2026-12-27T05:27:09.6518843Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:27:12.5640895Z 
+2026-12-27T05:27:14.5669219Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:27:17.6350745Z 
+2026-12-27T05:27:19.6393350Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:27:22.4315629Z 
+2026-12-27T05:27:24.4672590Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:27:27.5716086Z 
+2026-12-27T05:27:29.5756460Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:27:31.9445396Z 
+2026-12-27T05:27:33.9483665Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:27:36.6874886Z 
+2026-12-27T05:27:38.6896620Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:27:41.8955998Z 
+2026-12-27T05:27:44.1058817Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:27:46.9803580Z 
+2026-12-27T05:27:48.9855628Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:27:51.9228538Z 
+2026-12-27T05:27:53.9308175Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:27:57.4646565Z 
+2026-12-27T05:27:59.4674443Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:02.2647322Z 
+2026-12-27T05:28:04.2693536Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:06.6894494Z 
+2026-12-27T05:28:08.6935784Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:10.9188976Z 
+2026-12-27T05:28:12.9337688Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:15.0133251Z 
+2026-12-27T05:28:17.0399796Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:19.0288798Z 
+2026-12-27T05:28:21.0415830Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:22.3981626Z 
+2026-12-27T05:28:24.4030092Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:25.9309379Z 
+2026-12-27T05:28:27.9348031Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:28.8104215Z 
+2026-12-27T05:28:30.8147630Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:31.7222974Z 
+2026-12-27T05:28:33.7425158Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:34.5664682Z 
+2026-12-27T05:28:36.5853800Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:37.8653930Z 
+2026-12-27T05:28:39.8698935Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:41.0823854Z 
+2026-12-27T05:28:43.0963557Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:44.1265746Z 
+2026-12-27T05:28:46.1462533Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:47.0153392Z 
+2026-12-27T05:28:49.0192883Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:50.3844681Z 
+2026-12-27T05:28:52.4069677Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:53.8351040Z 
+2026-12-27T05:28:55.8392951Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:56.9723933Z 
+2026-12-27T05:28:58.9864384Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:28:59.8324639Z 
+2026-12-27T05:29:01.8366624Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:02.6292682Z 
+2026-12-27T05:29:04.6399694Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:05.4863780Z 
+2026-12-27T05:29:07.5009427Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:08.7188742Z 
+2026-12-27T05:29:10.7227566Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:11.4771223Z 
+2026-12-27T05:29:13.4827035Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:14.2937602Z 
+2026-12-27T05:29:16.3083629Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:17.1452539Z 
+2026-12-27T05:29:19.1518342Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:20.0827396Z 
+2026-12-27T05:29:22.0952686Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:22.8689265Z 
+2026-12-27T05:29:24.8769887Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:25.7031965Z 
+2026-12-27T05:29:27.7066221Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:28.5537165Z 
+2026-12-27T05:29:30.5577865Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:31.4557501Z 
+2026-12-27T05:29:33.4599257Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:35.7312560Z 
+2026-12-27T05:29:37.7349259Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:38.8984213Z 
+2026-12-27T05:29:40.9009409Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:42.0248868Z 
+2026-12-27T05:29:44.0702339Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:45.2870847Z 
+2026-12-27T05:29:47.2916961Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:48.7953053Z 
+2026-12-27T05:29:50.7997021Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:52.2222068Z 
+2026-12-27T05:29:54.2263028Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:55.1286143Z 
+2026-12-27T05:29:57.1670757Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:29:58.0002025Z 
+2026-12-27T05:30:00.0067965Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:01.5077735Z 
+2026-12-27T05:30:03.5139973Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:04.9946391Z 
+2026-12-27T05:30:06.9979323Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:08.8666646Z 
+2026-12-27T05:30:10.8707119Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:12.3913547Z 
+2026-12-27T05:30:14.3964646Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:15.8244514Z 
+2026-12-27T05:30:17.8311306Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:19.5373684Z 
+2026-12-27T05:30:21.5398655Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:23.3279677Z 
+2026-12-27T05:30:25.3361500Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:26.8437104Z 
+2026-12-27T05:30:28.8462501Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:30.7165326Z 
+2026-12-27T05:30:32.7314417Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:34.3170624Z 
+2026-12-27T05:30:36.3500247Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:37.6507307Z 
+2026-12-27T05:30:39.6554166Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:40.8761082Z 
+2026-12-27T05:30:42.8798430Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:43.9973932Z 
+2026-12-27T05:30:46.0092338Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:46.9784489Z 
+2026-12-27T05:30:48.9819451Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:49.7775725Z 
+2026-12-27T05:30:51.7972240Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:52.7581294Z 
+2026-12-27T05:30:54.7621572Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:55.6242582Z 
+2026-12-27T05:30:57.6281444Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:30:58.3991316Z 
+2026-12-27T05:31:00.4343609Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:01.3032558Z 
+2026-12-27T05:31:03.3068796Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:03.9534546Z 
+2026-12-27T05:31:05.9759797Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:06.8424623Z 
+2026-12-27T05:31:08.8479111Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:09.6361452Z 
+2026-12-27T05:31:11.6454798Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:12.5050547Z 
+2026-12-27T05:31:14.5092199Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:15.3173579Z 
+2026-12-27T05:31:17.3283340Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:18.2102382Z 
+2026-12-27T05:31:20.2139399Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:21.7938573Z 
+2026-12-27T05:31:23.8558675Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:24.6194215Z 
+2026-12-27T05:31:26.6237683Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:28.0198868Z 
+2026-12-27T05:31:30.0243979Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:31.3135176Z 
+2026-12-27T05:31:33.3169054Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:34.0707418Z 
+2026-12-27T05:31:36.0751150Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:36.8280964Z 
+2026-12-27T05:31:38.8370208Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:39.8608918Z 
+2026-12-27T05:31:41.8894513Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:43.0412843Z 
+2026-12-27T05:31:45.0453571Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:46.4738182Z 
+2026-12-27T05:31:48.4780167Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:49.6392480Z 
+2026-12-27T05:31:51.6434779Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:52.7156681Z 
+2026-12-27T05:31:54.7196484Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:55.8167138Z 
+2026-12-27T05:31:57.8302819Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:31:58.7874514Z 
+2026-12-27T05:32:00.7981259Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:01.9089402Z 
+2026-12-27T05:32:03.9133337Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:04.7515856Z 
+2026-12-27T05:32:06.7679938Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:07.6627703Z 
+2026-12-27T05:32:09.6669652Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:10.6844082Z 
+2026-12-27T05:32:12.6886457Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:13.5028271Z 
+2026-12-27T05:32:15.5069863Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:16.3225288Z 
+2026-12-27T05:32:18.3275025Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:19.9371284Z 
+2026-12-27T05:32:21.9410052Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:22.8142524Z 
+2026-12-27T05:32:24.8179236Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:25.8349967Z 
+2026-12-27T05:32:27.8636135Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:28.6706582Z 
+2026-12-27T05:32:30.6790609Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:31.7352260Z 
+2026-12-27T05:32:33.7457726Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:35.6530111Z 
+2026-12-27T05:32:37.1419972Z ERROR        | Failed to find ColorBuffer: 30
+2026-12-27T05:32:37.1420718Z ERROR        | Failed to bind to texture: invalid color buffer.
+2026-12-27T05:32:37.6562594Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:38.9466209Z 
+2026-12-27T05:32:40.9508132Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:42.4313718Z 
+2026-12-27T05:32:44.4850693Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:46.0152822Z 
+2026-12-27T05:32:48.0188134Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:49.5525601Z 
+2026-12-27T05:32:51.6166805Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:53.3136330Z 
+2026-12-27T05:32:55.3167527Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:32:56.7920608Z 
+2026-12-27T05:32:58.8152180Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:33:00.4874491Z 
+2026-12-27T05:33:02.4899998Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:33:04.0525252Z 
+2026-12-27T05:33:06.0765877Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:33:07.6404228Z 
+2026-12-27T05:33:09.6445377Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:33:11.3524992Z 
+2026-12-27T05:33:13.3551313Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:33:15.0200884Z 
+2026-12-27T05:33:17.0362693Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:33:18.8348630Z 
+2026-12-27T05:33:20.8444634Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:33:22.8017294Z 
+2026-12-27T05:33:24.8084985Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:33:26.5998844Z 
+2026-12-27T05:33:28.6040521Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+2026-12-27T05:33:30.6169446Z 1
+2026-12-27T05:33:30.6296714Z Emulator booted.
+2026-12-27T05:33:30.6310957Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell input keyevent 82
+2026-12-27T05:33:38.5503425Z Disabling animations.
+2026-12-27T05:33:38.5518576Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell settings put global window_animation_scale 0.0
+2026-12-27T05:33:38.8318322Z INFO         | Boot completed in 710636 ms
+2026-12-27T05:33:38.8319312Z INFO         | Increasing screen off timeout, logcat buffer size to 2M.
+2026-12-27T05:34:02.8147509Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell settings put global transition_animation_scale 0.0
+2026-12-27T05:34:09.2301033Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell settings put global animator_duration_scale 0.0
+2026-12-27T05:34:14.7540094Z ##[endgroup]
+2026-12-27T05:34:14.7558961Z [command]/usr/bin/sh -c bash "$GITHUB_WORKSPACE/tool/android_nightly_integration.sh"
+2026-12-27T05:34:19.0799817Z Resolving dependencies...
+2026-12-27T05:34:19.1827821Z Downloading packages...
+2026-12-27T05:34:19.1850030Z   archive 3.6.1 (4.8.3 available)
+2026-12-27T05:34:19.1852851Z   cupertino_icons 1.0.9 (2.0.0 available)
+2026-12-27T05:34:19.1854030Z   cupertino_ui 1.1.7 (1.1.8 available)
+2026-12-27T05:34:19.1854579Z   material_color_utilities 0.13.0 (0.13.1 available)
+2026-12-27T05:34:19.1855165Z   material_ui 1.12.0 (1.14.0 available)
+2026-12-27T05:34:19.1855688Z   test_api 0.7.14 (0.7.16 available)
+2026-12-27T05:34:19.1856181Z Got dependencies!
+2026-12-27T05:34:19.1856800Z 6 packages have newer versions incompatible with dependency constraints.
+2026-12-27T05:34:19.1857589Z Try `flutter pub outdated` for more information.
+2026-12-27T05:34:20.3675971Z 00:00 +0: loading /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/offline_daily_native_test.dart
+2026-12-27T05:36:02.8393557Z Running Gradle task 'assembleDebug'...                          
+2026-12-27T05:36:02.8422139Z Loading package information...                                                  
+2026-12-27T05:36:02.9285749Z Loading local repository...                                                     
+2026-12-27T05:36:02.9303245Z [                                       ] 3% Loading local repository...        
+2026-12-27T05:36:03.5463122Z [                                       ] 3% Fetch remote repository...         
+2026-12-27T05:36:04.1275576Z [=                                      ] 3% Fetch remote repository...         
+2026-12-27T05:36:04.2303016Z [=                                      ] 4% Fetch remote repository...         
+2026-12-27T05:36:04.3293106Z [=                                      ] 5% Fetch remote repository...         
+2026-12-27T05:36:04.4303038Z [==                                     ] 5% Fetch remote repository...         
+2026-12-27T05:36:04.4332707Z [==                                     ] 6% Fetch remote repository...         
+2026-12-27T05:36:04.5295206Z [==                                     ] 7% Fetch remote repository...         
+2026-12-27T05:36:04.5313292Z [==                                     ] 7% Computing updates...               
+2026-12-27T05:36:04.5342622Z [===                                    ] 8% Computing updates...               
+2026-12-27T05:36:04.6264845Z [===                                    ] 10% Computing updates...              
+2026-12-27T05:36:04.6265585Z [===                                    ] 10% Installing NDK (Side by side) 28.2
+2026-12-27T05:36:04.9263357Z [===                                    ] 10% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.0284615Z [====                                   ] 10% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.2263765Z [====                                   ] 11% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.3265200Z [====                                   ] 12% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.3267058Z [=====                                  ] 13% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.4263129Z [=====                                  ] 14% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.4265503Z [=====                                  ] 15% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.5276007Z [======                                 ] 15% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.5277032Z [======                                 ] 16% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.6263716Z [======                                 ] 17% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.6266717Z [=======                                ] 18% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.7295687Z [=======                                ] 19% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.7297740Z [=======                                ] 20% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.7299648Z [========                               ] 20% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.8264958Z [========                               ] 21% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.8283844Z [========                               ] 22% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.9275354Z [=========                              ] 23% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:05.9276435Z [=========                              ] 24% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:06.0268443Z [=========                              ] 25% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:06.0269472Z [==========                             ] 25% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:06.0270657Z [==========                             ] 26% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:06.1276037Z [==========                             ] 27% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:06.1279198Z [===========                            ] 28% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:06.1279960Z [===========                            ] 29% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:06.2267157Z [===========                            ] 30% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:06.2273708Z [============                           ] 30% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:06.2276426Z [============                           ] 31% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:06.3266313Z [============                           ] 32% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:06.3270231Z [============                           ] 33% Downloading android-ndk-r28c-linux
+2026-12-27T05:36:06.5289191Z [============                           ] 33% Unzipping...                      
+2026-12-27T05:36:06.5313404Z [============                           ] 33% Unzipping... android-ndk-r28c/    
+2026-12-27T05:36:06.5338924Z [============                           ] 33% Unzipping... android-ndk-r28c/READ
+2026-12-27T05:36:06.5346791Z [=============                          ] 33% Unzipping... android-ndk-r28c/READ
+2026-12-27T05:36:06.5347697Z [=============                          ] 33% Unzipping... android-ndk-r28c/meta
+2026-12-27T05:36:06.7263967Z [=============                          ] 33% Unzipping... android-ndk-r28c/shad
+2026-12-27T05:36:06.7266110Z [=============                          ] 33% Unzipping... android-ndk-r28c/ndk-
+2026-12-27T05:36:06.7280323Z [=============                          ] 33% Unzipping... android-ndk-r28c/wrap
+2026-12-27T05:36:06.7281285Z [=============                          ] 33% Unzipping... android-ndk-r28c/ndk-
+2026-12-27T05:36:07.2270152Z [=============                          ] 33% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:07.7264495Z [=============                          ] 34% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:08.0263011Z [=============                          ] 35% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:08.2265179Z [==============                         ] 35% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:08.6264178Z [==============                         ] 36% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:09.2262800Z [==============                         ] 37% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:09.6264427Z [===============                        ] 38% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:10.0263400Z [===============                        ] 39% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:10.3262515Z [===============                        ] 40% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:10.5262752Z [================                       ] 40% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:11.0262645Z [================                       ] 41% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:11.5262017Z [================                       ] 42% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:12.2265898Z [=================                      ] 43% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:12.7278907Z [=================                      ] 44% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:13.0263654Z [=================                      ] 45% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:13.5290358Z [==================                     ] 45% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:14.0273943Z [==================                     ] 46% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:14.4263792Z [==================                     ] 47% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:14.8262139Z [===================                    ] 48% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:15.3264738Z [===================                    ] 49% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:15.5262869Z [===================                    ] 50% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:15.7264469Z [====================                   ] 50% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:16.2279118Z [====================                   ] 51% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:16.6261478Z [====================                   ] 52% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:17.0263401Z [=====================                  ] 53% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:17.3263495Z [=====================                  ] 54% Unzipping... android-ndk-r28c/tool
+2026-12-27T05:36:17.3265544Z [=====================                  ] 54% Unzipping... android-ndk-r28c/buil
+2026-12-27T05:36:17.5264324Z [=====================                  ] 54% Unzipping... android-ndk-r28c/sour
+2026-12-27T05:36:17.5303043Z [=====================                  ] 54% Unzipping... android-ndk-r28c/NOTI
+2026-12-27T05:36:17.5303813Z [=====================                  ] 54% Unzipping... android-ndk-r28c/ndk-
+2026-12-27T05:36:17.5304517Z [=====================                  ] 54% Unzipping... android-ndk-r28c/NOTI
+2026-12-27T05:36:17.5305188Z [=====================                  ] 54% Unzipping... android-ndk-r28c/pyth
+2026-12-27T05:36:17.5305908Z [=====================                  ] 54% Unzipping... android-ndk-r28c/preb
+2026-12-27T05:36:17.5306606Z [=====================                  ] 54% Unzipping... android-ndk-r28c/ndk-
+2026-12-27T05:36:17.5307655Z [=====================                  ] 54% Unzipping... android-ndk-r28c/sour
+2026-12-27T05:36:17.6262440Z [=====================                  ] 54% Unzipping... android-ndk-r28c/simp
+2026-12-27T05:36:17.8262982Z [=====================                  ] 55% Unzipping... android-ndk-r28c/simp
+2026-12-27T05:36:17.9262338Z [=====================                  ] 55% Unzipping... android-ndk-r28c/CHAN
+2026-12-27T05:36:17.9269385Z [=======================================] 100% Unzipping... android-ndk-r28c/CHA
+2026-12-27T05:36:18.1265977Z 
+2026-12-27T05:37:59.5303122Z Checking the license for package CMake 3.22.1 in /usr/local/lib/android/sdk/licenses
+2026-12-27T05:37:59.5332997Z License for package CMake 3.22.1 accepted.
+2026-12-27T05:37:59.5399539Z Preparing "Install CMake 3.22.1 v.3.22.1".
+2026-12-27T05:38:01.1293436Z "Install CMake 3.22.1 v.3.22.1" ready.
+2026-12-27T05:38:01.1304855Z Installing CMake 3.22.1 in /usr/local/lib/android/sdk/cmake/3.22.1
+2026-12-27T05:38:01.1362697Z "Install CMake 3.22.1 v.3.22.1" complete.
+2026-12-27T05:38:01.5304809Z "Install CMake 3.22.1 v.3.22.1" finished.
+2026-12-27T05:40:04.3077306Z Running Gradle task 'assembleDebug'...                            343.8s
+2026-12-27T05:40:05.4618549Z ✓ Built build/app/outputs/flutter-apk/app-debug.apk
+2026-12-27T05:40:46.8365713Z Installing build/app/outputs/flutter-apk/app-debug.apk...          37.0s
+2026-12-27T05:40:46.8385730Z Error: ADB exited with exit code 1
+2026-12-27T05:40:46.8387958Z Performing Streamed Install
+2026-12-27T05:40:46.8388275Z 
+2026-12-27T05:40:46.8389421Z adb: failed to install /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/build/app/outputs/flutter-apk/app-debug.apk: cmd: Failure calling service package: Broken pipe (32)
+2026-12-27T05:40:50.7222838Z 00:00 +0 -1: loading /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/offline_daily_native_test.dart [E]
+2026-12-27T05:40:50.7229580Z   Failed to load "/home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/offline_daily_native_test.dart": Unable to start the app on the device.
+2026-12-27T05:40:50.7310296Z 00:00 +0 -1: loading /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_b2_android_test.dart
+2026-12-27T05:40:58.3962274Z Running Gradle task 'assembleDebug'...                          
+2026-12-27T05:40:58.3969020Z adb uninstall failed: ProcessException: Process exited abnormally with exit code 20:
+2026-12-27T05:40:58.3971364Z cmd: Can't find service: package
+2026-12-27T05:40:58.3973431Z   Command: /usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 uninstall com.jingyu.client_flutter
+2026-12-27T05:41:13.4145359Z Running Gradle task 'assembleDebug'...                             22.6s
+2026-12-27T05:41:14.5346733Z ✓ Built build/app/outputs/flutter-apk/app-debug.apk
+2026-12-27T05:41:16.6412017Z Installing build/app/outputs/flutter-apk/app-debug.apk...          168ms
+2026-12-27T05:41:16.6434251Z Error: ADB exited with exit code 1
+2026-12-27T05:41:16.6455340Z Performing Streamed Install
+2026-12-27T05:41:16.6457638Z 
+2026-12-27T05:41:16.6458969Z adb: failed to install /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/build/app/outputs/flutter-apk/app-debug.apk: cmd: Can't find service: package
+2026-12-27T05:41:18.8412124Z 00:00 +0 -2: loading /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_b2_android_test.dart [E]
+2026-12-27T05:41:18.8434329Z   Failed to load "/home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_b2_android_test.dart": Unable to start the app on the device.
+2026-12-27T05:41:18.8435802Z 00:00 +0 -2: loading /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_page_android_test.dart
+2026-12-27T05:41:23.0910732Z Running Gradle task 'assembleDebug'...                          
+2026-12-27T05:41:23.0919181Z adb uninstall failed: ProcessException: Process exited abnormally with exit code 20:
+2026-12-27T05:41:23.0920521Z cmd: Can't find service: package
+2026-12-27T05:41:23.0921584Z   Command: /usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 uninstall com.jingyu.client_flutter
+2026-12-27T05:41:40.9068679Z Running Gradle task 'assembleDebug'...                             22.0s
+2026-12-27T05:41:42.2866934Z ✓ Built build/app/outputs/flutter-apk/app-debug.apk
+2026-12-27T05:41:43.9468990Z Installing build/app/outputs/flutter-apk/app-debug.apk...          135ms
+2026-12-27T05:41:43.9473377Z Error: ADB exited with exit code 1
+2026-12-27T05:41:43.9474006Z Performing Streamed Install
+2026-12-27T05:41:43.9474480Z 
+2026-12-27T05:41:43.9475544Z adb: failed to install /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/build/app/outputs/flutter-apk/app-debug.apk: cmd: Can't find service: package
+2026-12-27T05:41:45.7127559Z 00:00 +0 -3: loading /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_page_android_test.dart [E]
+2026-12-27T05:41:45.7131249Z   Failed to load "/home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_page_android_test.dart": Unable to start the app on the device.
+2026-12-27T05:41:45.7162094Z 00:00 +0 -3: Some tests failed.
+2026-12-27T05:41:45.7169161Z 
+2026-12-27T05:41:45.7169716Z Failing tests:
+2026-12-27T05:41:45.7171625Z   /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/offline_daily_native_test.dart: loading /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/offline_daily_native_test.dart
+2026-12-27T05:41:45.7174420Z   /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_b2_android_test.dart: loading /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_b2_android_test.dart
+2026-12-27T05:41:45.7176927Z   /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_page_android_test.dart: loading /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_page_android_test.dart
+2026-12-27T05:41:45.7442870Z ##[error]The process '/usr/bin/sh' failed with exit code 1
+2026-12-27T05:41:45.7452408Z ##[group]Terminate Emulator
+2026-12-27T05:41:45.7453107Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 emu kill
+2026-12-27T05:41:45.7480173Z OK: killing emulator, bye bye
+2026-12-27T05:41:45.7480622Z OK
+2026-12-27T05:41:45.7482247Z INFO         | Wait for emulator (pid 3127) 20 seconds to shutdown gracefully before kill;you can set environment variable ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)
+2026-12-27T05:41:45.7483322Z 
+2026-12-27T05:41:45.7483728Z ##[endgroup]
+2026-12-27T05:41:45.7657095Z USER_INFO    | Snapshots have been disabled by the user, save request is ignored.
+2026-12-27T05:41:45.7658436Z INFO         | Saving snapshot 'default_boot' took 0 ms
+2026-12-27T05:41:46.4156681Z WARNING      | Emulator client has not yet been configured.. Call configure me first!
+2026-12-27T05:41:46.4265987Z INFO         | removeAll
+2026-12-27T05:41:46.4715212Z WARNING      | Netsim Wifi dns:///localhost:42743 is gone due to Stream removed (CANCELLED)
+2026-12-27T05:41:54.3754638Z ##[group]Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+2026-12-27T05:41:54.3755048Z with:
+2026-12-27T05:41:54.3755275Z   name: android-nightly-report
+2026-12-27T05:41:54.3755561Z   path: .integration-reports/nightly/**
+2026-12-27T05:41:54.3755864Z   if-no-files-found: warn
+2026-12-27T05:41:54.3756110Z   retention-days: 7
+2026-12-27T05:41:54.3756342Z   compression-level: 6
+2026-12-27T05:41:54.3756621Z   overwrite: false
+2026-12-27T05:41:54.3756854Z   include-hidden-files: false
+2026-12-27T05:41:54.3757096Z env:
+2026-12-27T05:41:54.3757413Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+2026-12-27T05:41:54.3757863Z   ANDROID_I_WANT_MY_TCG: yes
+2026-12-27T05:41:54.3758340Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+2026-12-27T05:41:54.3758737Z   ANDROID_AVD_HOME: /home/runner/.android/avd
+2026-12-27T05:41:54.3759045Z ##[endgroup]
+2026-12-27T05:41:54.5474652Z (node:5758) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-27T05:41:54.5476458Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-27T05:41:54.5541042Z With the provided path, there will be 2 files uploaded
+2026-12-27T05:41:54.5542527Z Artifact name is valid!
+2026-12-27T05:41:54.5543042Z Root directory input is valid!
+2026-12-27T05:41:54.9220158Z Beginning upload of artifact content to blob storage
+2026-12-27T05:41:54.9462365Z (node:5758) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-27T05:41:55.1574245Z Uploaded bytes 2315
+2026-12-27T05:41:55.2160956Z Finished uploading artifact content to blob storage!
+2026-12-27T05:41:55.2162385Z SHA256 digest of uploaded artifact zip is 0b193927ca37f88509544d6a6b08910ce12cc8740a5a03c72ef0318b9897ed74
+2026-12-27T05:41:55.2164261Z Finalizing artifact upload
+2026-12-27T05:41:55.5619941Z Artifact android-nightly-report.zip successfully finalized. Artifact ID 17957781207
+2026-12-27T05:41:55.5620940Z Artifact android-nightly-report has been successfully uploaded! Final size is 2315 bytes. Artifact ID is 17957781207
+2026-12-27T05:41:55.5628334Z Artifact download URL: https://github.com/jaa055194-collab/jingyan-jingyu/actions/runs/52062061965/artifacts/17957781207
+2026-12-27T05:41:55.5876886Z Post job cleanup.
+2026-12-27T05:41:55.5881008Z ##[start-action display=Cache pub dependencies;id=__b430cfa9-4d47-471e-b277-d4eb2b9e6452.cache-pub]
+2026-12-27T05:41:55.5883520Z ##[end-action id=__b430cfa9-4d47-471e-b277-d4eb2b9e6452.cache-pub;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-27T05:41:55.5885439Z ##[start-action display=Cache Flutter;id=__b430cfa9-4d47-471e-b277-d4eb2b9e6452.cache-flutter]
+2026-12-27T05:41:55.5887318Z ##[end-action id=__b430cfa9-4d47-471e-b277-d4eb2b9e6452.cache-flutter;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-27T05:41:55.5953776Z Post job cleanup.
+2026-12-27T05:41:55.6820595Z [command]/usr/bin/git version
+2026-12-27T05:41:55.6859737Z git version 2.56.1
+2026-12-27T05:41:55.6898902Z Temporarily overriding HOME='/home/runner/work/_temp/8dbf7e4d-7f8b-45be-b50b-8b49c9254be1' before making global git config changes
+2026-12-27T05:41:55.6900253Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-27T05:41:55.6903513Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jingyan-jingyu/jingyan-jingyu
+2026-12-27T05:41:55.6939732Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-27T05:41:55.6972205Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-27T05:41:55.7343845Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-27T05:41:55.7403333Z http.https://github.com/.extraheader
+2026-12-27T05:41:55.7411959Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-27T05:41:55.7477229Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-27T05:41:55.7855163Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-27T05:41:55.7899065Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-27T05:41:55.8282460Z Cleaning up orphan processes
+2026-12-27T05:41:55.8733144Z Terminate orphan process: pid (3228) (adb)
+2026-12-27T05:41:55.8848454Z Terminate orphan process: pid (4022) (java)
+2026-12-27T05:41:55.9035874Z Terminate orphan process: pid (4198) (java)
+2026-12-27T05:41:55.9205080Z Terminate orphan process: pid (4630) (java)
+2026-12-27T05:41:55.9307237Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830, actions/checkout@11d5960a326750d5838078e36cf38b85af677262, actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

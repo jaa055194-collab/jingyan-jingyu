@@ -150,3 +150,35 @@ configure the four protected secrets, dispatch on the intended candidate, verify
 the manual certificate fingerprint, download the complete artifact set and check
 `SHA256SUMS`. The V2 local universal APK is debug-signed/non-distributable and
 must never substitute for that production run.
+
+## Unsigned release-artifact verification (owner "no signing" directive)
+
+Owner decision on 2026-12-27: V2 收尾 does **not** sign release artifacts ("无签名"),
+so the `JINGYU_RELEASE_*` signing secrets are **not** provisioned for V2. That
+decision does not relax A-05: `android-release.yml` and the default
+`verifyReleaseSigning` gate stay fail-closed exactly as above.
+
+What exists instead is a separate, manual, explicitly **unsigned** verification
+pipeline, `.github/workflows/android-release-unsigned.yml`, plus an opt-in Gradle
+mode in `android/app/build.gradle.kts`:
+
+- Set `JINGYU_UNSIGNED_RELEASE=true` to enable `unsignedReleaseMode`. In that
+  mode `release.signingConfig` is forced to `null` (never the debug key) and
+  `preReleaseBuild` does not depend on `verifyReleaseSigning`. Without the
+  environment variable the default behavior is unchanged.
+- `:app:verifyUnsignedRelease` asserts the flag is on, `release` is not
+  debuggable and `release.signingConfig == null`; the workflow also runs
+  `:app:verifyDebugSigning`.
+- The workflow builds `app-release.aab`, universal `app-release.apk` and
+  `app-<abi>-release.apk` for `android-arm,android-arm64,android-x64`, checks with
+  `apksigner`/`jarsigner` that no artifact is signed, and runs
+  `tool/verify_unsigned_release.py`. That tool re-proves unsigned status,
+  enforces exact ABI coverage, runs `check_release_apk_licenses.py`, and writes
+  `UNSIGNED-RELEASE-PROVENANCE.json`, `UNSIGNED-RELEASE-NOTICE.txt` and
+  `SHA256SUMS` over the artifact set.
+
+**Non-distributable, non-installable.** An unsigned APK cannot be installed by
+Android, and an unsigned AAB cannot be uploaded to Play. These artifacts are
+build-integrity evidence only (ABI set, license boundary, SHA-256 digests) and
+are never staged for app-update, tagged, released or deployed. Only the signed
+`android-release.yml` path can produce distributable release packages.

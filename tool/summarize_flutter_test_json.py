@@ -68,15 +68,22 @@ def summarize(path: Path) -> dict[str, int]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        print(f"usage: {argv[0]} <flutter-test-report.json>", file=sys.stderr)
+    args = list(argv[1:])
+    # --summary-only emits counts without enforcing the non-empty/zero-failure
+    # gate, so a caller can aggregate a failed batch and report its own status.
+    summary_only = "--summary-only" in args
+    args = [arg for arg in args if arg != "--summary-only"]
+    if len(args) != 1:
+        print(f"usage: {argv[0]} [--summary-only] <flutter-test-report.json>", file=sys.stderr)
         return 2
     try:
-        counts = summarize(Path(argv[1]))
+        counts = summarize(Path(args[0]))
     except OSError as error:
         print(f"cannot read report: {error}", file=sys.stderr)
         return 2
     print(json.dumps(counts, separators=(",", ":")))
+    if summary_only:
+        return 0
     if counts["executed"] == 0:
         print("zero executed test cases is not a pass", file=sys.stderr)
         return 2
