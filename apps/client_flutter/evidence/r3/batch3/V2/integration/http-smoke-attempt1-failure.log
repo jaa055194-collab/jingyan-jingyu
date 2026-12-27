@@ -1,0 +1,1054 @@
+﻿android-http-smoke	Run secret-gated Android HTTP smoke	﻿2026-12-27T00:09:23.8420328Z ##[group]Run reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8421268Z with:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8421704Z   api-level: 36
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8422198Z   arch: x86_64
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8422859Z   target: default
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8428443Z   script: set -euo pipefail
+android-http-smoke	Run secret-gated Android HTTP smoke	for name in JINGYU_SMOKE_HOST JINGYU_SMOKE_ACCOUNT JINGYU_SMOKE_PASSWORD; do
+android-http-smoke	Run secret-gated Android HTTP smoke	  if [ -z "${!name:-}" ]; then
+android-http-smoke	Run secret-gated Android HTTP smoke	    echo "::error::required repository secret is missing or empty: $name"
+android-http-smoke	Run secret-gated Android HTTP smoke	    exit 1
+android-http-smoke	Run secret-gated Android HTTP smoke	  fi
+android-http-smoke	Run secret-gated Android HTTP smoke	done
+android-http-smoke	Run secret-gated Android HTTP smoke	cd apps/client_flutter
+android-http-smoke	Run secret-gated Android HTTP smoke	# `flutter test` builds, installs and runs the given
+android-http-smoke	Run secret-gated Android HTTP smoke	# integration_test entrypoint on the attached device; it registers
+android-http-smoke	Run secret-gated Android HTTP smoke	# no `--use-application-binary` option, so no prebuilt APK is built
+android-http-smoke	Run secret-gated Android HTTP smoke	# or installed here.
+android-http-smoke	Run secret-gated Android HTTP smoke	flutter test integration_test/http_smoke_test.dart \
+android-http-smoke	Run secret-gated Android HTTP smoke	  --reporter=expanded \
+android-http-smoke	Run secret-gated Android HTTP smoke	  --timeout=180s \
+android-http-smoke	Run secret-gated Android HTTP smoke	  --dart-define="JINGYU_SMOKE_HOST=$JINGYU_SMOKE_HOST" \
+android-http-smoke	Run secret-gated Android HTTP smoke	  --dart-define="JINGYU_SMOKE_ACCOUNT=$JINGYU_SMOKE_ACCOUNT" \
+android-http-smoke	Run secret-gated Android HTTP smoke	  --dart-define="JINGYU_SMOKE_PASSWORD=$JINGYU_SMOKE_PASSWORD" \
+android-http-smoke	Run secret-gated Android HTTP smoke	  2>&1 | tee "${RUNNER_TEMP:-/tmp}/http-smoke.log"
+android-http-smoke	Run secret-gated Android HTTP smoke	# Zero-test guard: the expected case must appear by name and the
+android-http-smoke	Run secret-gated Android HTTP smoke	# suite must report success, so a run that never starts a test case
+android-http-smoke	Run secret-gated Android HTTP smoke	# fails instead of passing on an empty result.
+android-http-smoke	Run secret-gated Android HTTP smoke	grep -Fq 'selfhost HTTP connects, refreshes and restores on Android' "${RUNNER_TEMP:-/tmp}/http-smoke.log"
+android-http-smoke	Run secret-gated Android HTTP smoke	grep -Fq 'All tests passed!' "${RUNNER_TEMP:-/tmp}/http-smoke.log"
+android-http-smoke	Run secret-gated Android HTTP smoke	
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8434757Z   cores: 2
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8435277Z   avd-name: test
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8435782Z   force-avd-creation: true
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8436311Z   emulator-boot-timeout: 600
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8436836Z   emulator-port: 5554
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8437582Z   emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8438340Z   disable-animations: true
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8438894Z   disable-spellchecker: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8439457Z   disable-linux-hw-accel: auto
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8440178Z   enable-hw-keyboard: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8440732Z   channel: stable
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8441207Z env:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8441815Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8442569Z   JINGYU_SMOKE_HOST: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8443059Z   JINGYU_SMOKE_ACCOUNT: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8443616Z   JINGYU_SMOKE_PASSWORD: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8444330Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8445344Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8446229Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.8446940Z ##[endgroup]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9014273Z ##[group]Configure emulator
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9016953Z You're running a Linux VM where hardware acceleration is not available. Please consider using a macOS VM instead to take advantage of native hardware acceleration support provided by HAXM.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9018345Z API level: 36
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9018908Z System image API level: 36
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9019476Z target: default
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9020088Z CPU architecture: x86_64
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9020655Z Hardware profile: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9021048Z Cores: 2
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9021527Z RAM size: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9021904Z Heap size: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9022371Z SD card path or size: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9022821Z Disk size: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9023265Z AVD name: test
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9023678Z force avd creation: true
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9024179Z Emulator boot timeout: 600
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9024727Z emulator port: 5554
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9025382Z emulator options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9026221Z disable animations: true
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9026680Z disable spellchecker: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9027243Z disable Linux hardware acceleration: true
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9027807Z enable hardware keyboard: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9028332Z Channel: 0 (stable)
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9029140Z Script:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9029555Z set -euo pipefail
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9030299Z for name in JINGYU_SMOKE_HOST JINGYU_SMOKE_ACCOUNT JINGYU_SMOKE_PASSWORD; do
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9030992Z if [ -z "${!name:-}" ]; then
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9031827Z echo "::error::required repository secret is missing or empty: $name"
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9032462Z exit 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9032947Z fi
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9033309Z done
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9033761Z cd apps/client_flutter
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9034271Z flutter test integration_test/http_smoke_test.dart \
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9034749Z --reporter=expanded \
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9035076Z --timeout=180s \
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9035506Z --dart-define="JINGYU_SMOKE_HOST=$JINGYU_SMOKE_HOST" \
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9035995Z --dart-define="JINGYU_SMOKE_ACCOUNT=$JINGYU_SMOKE_ACCOUNT" \
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9036552Z --dart-define="JINGYU_SMOKE_PASSWORD=$JINGYU_SMOKE_PASSWORD" \
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9037225Z 2>&1 | tee "${RUNNER_TEMP:-/tmp}/http-smoke.log"
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9037932Z grep -Fq 'selfhost HTTP connects, refreshes and restores on Android' "${RUNNER_TEMP:-/tmp}/http-smoke.log"
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9038612Z grep -Fq 'All tests passed!' "${RUNNER_TEMP:-/tmp}/http-smoke.log"
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9039042Z Pre emulator launch script:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9039933Z ##[endgroup]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9040618Z ##[group]Install Android SDK
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:23.9090637Z [command]/usr/bin/sh -c \yes | sdkmanager --licenses > /dev/null
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:26.9791736Z Installing latest build tools, platform tools, and platform.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:26.9802541Z [command]/usr/bin/sh -c \sdkmanager --install 'build-tools;37.0.0' platform-tools 'platforms;android-36'> /dev/null
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:28.5210107Z Installing latest emulator.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:28.5222229Z [command]/usr/bin/sh -c \sdkmanager --install emulator --channel=0 > /dev/null
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:38.5232465Z Installing system images.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:09:38.5244878Z [command]/usr/bin/sh -c \sdkmanager --install 'system-images;android-36;default;x86_64' --channel=0 > /dev/null
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:02.6997433Z ##[endgroup]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:02.6999039Z ##[group]Create AVD
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:02.6999772Z Creating AVD.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:02.7015112Z [command]/usr/bin/sh -c \echo no | avdmanager create avd --force -n test --package 'system-images;android-36;default;x86_64'
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.5238513Z Loading local repository...                                                     
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.5654469Z [=========                              ] 25% Loading local repository...       
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.5655671Z Auto-selecting single ABI x86_64
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6207785Z Do you wish to create a custom hardware profile? [no] [command]/usr/bin/sh -c \printf 'hw.cpu.ncore=2\n' >> /home/runner/.android/avd/test.avd/config.ini
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6228172Z ##[endgroup]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6229185Z ##[group]Launch Emulator
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6229887Z Disabling Linux hardware acceleration.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6230339Z Starting emulator.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6243721Z [command]/usr/bin/sh -c \/usr/local/lib/android/sdk/emulator/emulator -port 5554 -avd test -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off &
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6345106Z INFO         | Android emulator version 37.3.10.0 (build_id 16970787) (CL:N/A)
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6346133Z INFO         | Graphics backend: gfxstream
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6347050Z INFO         | Found systemPath /usr/local/lib/android/sdk/system-images/android-36/default/x86_64/
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6754289Z INFO         | Saving last run QEMU version for the AVD to 2
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6755336Z INFO         | Guest usage of host flag 'VulkanVirtualQueue' will be ignored.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6756294Z INFO         | Increasing RAM size to 2560MB
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6756920Z ##############################################################################
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6757614Z ##                        WARNING - ACTION REQUIRED                         ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6758473Z ##  Consider using the '-metrics-collection' flag to help improve the       ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6760214Z ##  emulator by sending anonymized usage data. Or use the '-no-metrics'     ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6761161Z ##  flag to bypass this warning and turn off the metrics collection.        ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6762375Z ##  In a future release this warning will turn into a one-time blocking     ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6763044Z ##  prompt to ask for explicit user input regarding metrics collection.     ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6763650Z ##                                                                          ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6764247Z ##  Please see '-help-metrics-collection' for more details. You can use     ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6764881Z ##  '-metrics-to-file' or '-metrics-to-console' flags to see what type of   ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6765565Z ##  data is being collected by emulator as part of usage statistics.        ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6766103Z ##############################################################################
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6766678Z INFO         | Guest GLES Driver: Auto (ext controls)
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6767308Z INFO         | emuglConfig_init: vulkan_mode_selected:swiftshader gles_mode_selected:swiftshader
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6767977Z INFO         | Checking system compatibility:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6768494Z INFO         |   Checking: hasSufficientDiskSpace
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6769035Z INFO         |      Ok: Disk space requirements to run avd: `test` are met
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6769579Z INFO         |   Checking: hasSufficientHwGpu
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6770615Z INFO         |      Ok: Hardware GPU compatibility checks are not required
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6771302Z INFO         |   Checking: hasSufficientSystem
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6771747Z INFO         |      Ok: System requirements to run avd: `test` are met
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.6772608Z WARNING      | Feature QuickbootFileBacked is disabled due to stability issues, if you really want that, the environment variable ANDROID_EMU_FORCE_QUICKBOOT_FILE_BACKED need to set to 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.9157982Z ERROR        | Software CPU emulation (-accel off) is not supported. A hardware CPU accelerator is required (or set ANDROID_I_WANT_MY_TCG=yes to force TCG software emulation).
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.9246560Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.9376639Z * daemon not running; starting now at tcp:5037
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.9449070Z * daemon started successfully
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.9451377Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:03.9456144Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:05.9477429Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:05.9506705Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:05.9511957Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:07.9552282Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:07.9581146Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:07.9585448Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:09.9620019Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:09.9649081Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:09.9652606Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:11.9692339Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:11.9723720Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:11.9728372Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:13.9758907Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:13.9790262Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:13.9794812Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:15.9835987Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:15.9868046Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:15.9872134Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:17.9908915Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:17.9939583Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:17.9942863Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:19.9982041Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:20.0011360Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:20.0015299Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:22.0044186Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:22.0073410Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:22.0076584Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:24.0119461Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:24.0150904Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:24.0154131Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:26.0191022Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:26.0221147Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:26.0225031Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:28.0261588Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:28.0290523Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:28.0293542Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:30.0323141Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:30.0351734Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:30.0355708Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:32.0393640Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:32.0424133Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:32.0427602Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:34.0450490Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:34.0477981Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:34.0482521Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:36.0529803Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:36.0559533Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:36.0563032Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:38.0591059Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:38.0622052Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:38.0626210Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:40.0661994Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:40.0690230Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:40.0694096Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:42.0732507Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:42.0762050Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:42.0767334Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:44.0805092Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:44.0835323Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:44.0837564Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:46.0856706Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:46.0885065Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:46.0888389Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:48.0925520Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:48.0954071Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:48.0957643Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:50.0995911Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:50.1025621Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:50.1029891Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:52.1069326Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:52.1098699Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:52.1103129Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:54.1124200Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:54.1154215Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:54.1162089Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:56.1202219Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:56.1231645Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:56.1237322Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:58.1275581Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:58.1304566Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:10:58.1307878Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:00.1345704Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:00.1374322Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:00.1377908Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:02.1411097Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:02.1445564Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:02.1448715Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:04.1486834Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:04.1519867Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:04.1522918Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:06.1560636Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:06.1591722Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:06.1596705Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:08.1634397Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:08.1663088Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:08.1665711Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:10.1692709Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:10.1721226Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:10.1723765Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:12.1757937Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:12.1789006Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:12.1793743Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:14.1828868Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:14.1858895Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:14.1863354Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:16.1902463Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:16.1931885Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:16.1935232Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:18.1945127Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:18.1974016Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:18.1976945Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:20.2013009Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:20.2043072Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:20.2046540Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:22.2082685Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:22.2112885Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:22.2116168Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:24.2150989Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:24.2179842Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:24.2184419Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:26.2202378Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:26.2231279Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:26.2235059Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:28.2270658Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:28.2300322Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:28.2304025Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:30.2337813Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:30.2367442Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:30.2370876Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:32.2406497Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:32.2436475Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:32.2440299Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:34.2445845Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:34.2474840Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:34.2478617Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:36.2517830Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:36.2545819Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:36.2549354Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:38.2586903Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:38.2616931Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:38.2621094Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:40.2648751Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:40.2677706Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:40.2681647Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:42.2703823Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:42.2731730Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:42.2735308Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:44.2773705Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:44.2804040Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:44.2807414Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:46.2847021Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:46.2874407Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:46.2878166Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:48.2917933Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:48.2946368Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:48.2949985Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:50.2969415Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:50.2998993Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:50.3002859Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:52.3040063Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:52.3069185Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:52.3073030Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:54.3108036Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:54.3138286Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:54.3142368Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:56.3177870Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:56.3207943Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:56.3211412Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:58.3240443Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:58.3269935Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:11:58.3273578Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:00.3309050Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:00.3338499Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:00.3342275Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:02.3381666Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:02.3411612Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:02.3414992Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:04.3452156Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:04.3482227Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:04.3485704Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:06.3505812Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:06.3533846Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:06.3537873Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:08.3578160Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:08.3607492Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:08.3611109Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:10.3648166Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:10.3677757Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:10.3681479Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:12.3719804Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:12.3747280Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:12.3751461Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:14.3778651Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:14.3808540Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:14.3812460Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:16.3850511Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:16.3878556Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:16.3882790Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:18.3920293Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:18.3948579Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:18.3952658Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:20.3988567Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:20.4017642Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:20.4021550Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:22.4039150Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:22.4069540Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:22.4073134Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:24.4111449Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:24.4139053Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:24.4142642Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:26.4182018Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:26.4211279Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:26.4213937Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:28.4250775Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:28.4279016Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:28.4283410Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:30.4301839Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:30.4330349Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:30.4332651Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:32.4371034Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:32.4400838Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:32.4404820Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:34.4444094Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:34.4472641Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:34.4475698Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:36.4513989Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:36.4543003Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:36.4546417Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:38.4559490Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:38.4595548Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:38.4599282Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:40.4635896Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:40.4665176Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:40.4668028Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:42.4709205Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:42.4752211Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:42.4757585Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:44.4795200Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:44.4826043Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:44.4830644Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:46.4838801Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:46.4867347Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:46.4871154Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:48.4905618Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:48.4933803Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:48.4937484Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:50.4965959Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:50.4996011Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:50.4999793Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:52.5035331Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:52.5064704Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:52.5068907Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:54.5103896Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:54.5132394Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:54.5136010Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:56.5172587Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:56.5202440Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:56.5205190Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:58.5242656Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:58.5271233Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:12:58.5274654Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:00.5311556Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:00.5340061Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:00.5343575Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:02.5374792Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:02.5403942Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:02.5407451Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:04.5436791Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:04.5465898Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:04.5470427Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:06.5487374Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:06.5516116Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:06.5520028Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:08.5556745Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:08.5585863Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:08.5589222Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:10.5625021Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:10.5653554Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:10.5657704Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:12.5686293Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:12.5714800Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:12.5717801Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:14.5756259Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:14.5785366Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:14.5788110Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:16.5826196Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:16.5854301Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:16.5857886Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:18.5894883Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:18.5922494Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:18.5925638Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:20.5954875Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:20.5984375Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:20.5987271Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:22.6023261Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:22.6050768Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:22.6053670Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:24.6091790Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:24.6119225Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:24.6123477Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:26.6160035Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:26.6188850Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:26.6192268Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:28.6230580Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:28.6258694Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:28.6262077Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:30.6299520Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:30.6327448Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:30.6330898Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:32.6354039Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:32.6383006Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:32.6386037Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:34.6417362Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:34.6444129Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:34.6446864Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:36.6478161Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:36.6507338Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:36.6511056Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:38.6551261Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:38.6579768Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:38.6583113Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:40.6619968Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:40.6648098Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:40.6651063Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:42.6683063Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:42.6711081Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:42.6714401Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:44.6741391Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:44.6769870Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:44.6773209Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:46.6809054Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:46.6836954Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:46.6841496Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:48.6880431Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:48.6908684Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:48.6912118Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:50.6951090Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:50.6981740Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:50.6985993Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:52.7015223Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:52.7043818Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:52.7047727Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:54.7083285Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:54.7111182Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:54.7114281Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:56.7150155Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:56.7179510Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:56.7182921Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:58.7220877Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:58.7249169Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:13:58.7253032Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:00.7283718Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:00.7311985Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:00.7314993Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:02.7354483Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:02.7382789Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:02.7386795Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:04.7423163Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:04.7452082Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:04.7460180Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:06.7497442Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:06.7525109Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:06.7529548Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:08.7545904Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:08.7576976Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:08.7581023Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:10.7616739Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:10.7646546Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:10.7650453Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:12.7686481Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:12.7715492Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:12.7719963Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:14.7756781Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:14.7788210Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:14.7792005Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:16.7820656Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:16.7850761Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:16.7854656Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:18.7891693Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:18.7920963Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:18.7924382Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:20.7962904Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:20.7993498Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:20.7997547Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:22.8033450Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:22.8063827Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:22.8067523Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:24.8084534Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:24.8113731Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:24.8117441Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:26.8154710Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:26.8184284Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:26.8187828Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:28.8227806Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:28.8256943Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:28.8260142Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:30.8298439Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:30.8325600Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:30.8328405Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:32.8359093Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:32.8386538Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:32.8388955Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:34.8427541Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:34.8455758Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:34.8458995Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:36.8481480Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:36.8508618Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:36.8512417Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:38.8549347Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:38.8579942Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:38.8583277Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:40.8613391Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:40.8642261Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:40.8645298Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:42.8684525Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:42.8714058Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:42.8717264Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:44.8756019Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:44.8784263Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:44.8787821Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:46.8825535Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:46.8854481Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:46.8858540Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:48.8875512Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:48.8902743Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:48.8906257Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:50.8945966Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:50.8976633Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:50.8980401Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:52.9015411Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:52.9043090Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:52.9046953Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:54.9082282Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:54.9110135Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:54.9112963Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:56.9138589Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:56.9167667Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:56.9171667Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:58.9207417Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:58.9238559Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:14:58.9241620Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:00.9277217Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:00.9305215Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:00.9309235Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:02.9347104Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:02.9375633Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:02.9379307Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:04.9393611Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:04.9421427Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:04.9424261Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:06.9463479Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:06.9490716Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:06.9494027Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:08.9530479Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:08.9562452Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:08.9566618Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:10.9605314Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:10.9633636Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:10.9636566Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:12.9654613Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:12.9682942Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:12.9685777Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:14.9716075Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:14.9745414Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:14.9748186Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:16.9783711Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:16.9811439Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:16.9814694Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:18.9850529Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:18.9877344Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:18.9880312Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:20.9896479Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:20.9926262Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:20.9928647Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:22.9964308Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:22.9997364Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:22.9999432Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:25.0034740Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:25.0063210Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:25.0066318Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:27.0103072Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:27.0132808Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:27.0136353Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:29.0153120Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:29.0186879Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:29.0188570Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:31.0223679Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:31.0256192Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:31.0260188Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:33.0297663Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:33.0325390Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:33.0327850Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:35.0363514Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:35.0391822Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:35.0394610Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:37.0412489Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:37.0442207Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:37.0447135Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:39.0481615Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:39.0511087Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:39.0515150Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:41.0555691Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:41.0584855Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:41.0588016Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:43.0623439Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:43.0651836Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:43.0656023Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:45.0674877Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:45.0704249Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:45.0707395Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:47.0747477Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:47.0775000Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:47.0778080Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:49.0816434Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:49.0846195Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:49.0850196Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:51.0885033Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:51.0914148Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:51.0917189Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:53.0929756Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:53.0959939Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:53.0962713Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:55.1000516Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:55.1028850Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:55.1032349Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:57.1070979Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:57.1099857Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:57.1103102Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:59.1140905Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:59.1170797Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:15:59.1173795Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:01.1192421Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:01.1222815Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:01.1226641Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:03.1247259Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:03.1276838Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:03.1280634Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:05.1311649Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:05.1341478Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:05.1344956Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:07.1383258Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:07.1412339Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:07.1415351Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:09.1435634Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:09.1465331Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:09.1468857Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:11.1507680Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:11.1537833Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:11.1541538Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:13.1580036Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:13.1609035Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:13.1612995Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:15.1648371Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:15.1676246Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:15.1680378Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:17.1686074Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:17.1715906Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:17.1719924Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:19.1757937Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:19.1786771Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:19.1791323Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:21.1830818Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:21.1861849Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:21.1865909Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:23.1904799Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:23.1934009Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:23.1937549Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:25.1972896Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:25.2001941Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:25.2005603Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:27.2047838Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:27.2077382Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:27.2081619Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:29.2117232Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:29.2148625Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:29.2152431Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:31.2188895Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:31.2218100Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:31.2222412Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:33.2260885Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:33.2290783Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:33.2294231Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:35.2333920Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:35.2363520Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:35.2367178Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:37.2403588Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:37.2433472Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:37.2437494Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:39.2475242Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:39.2506557Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:39.2510335Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:41.2550002Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:41.2578756Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:41.2583788Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:43.2624286Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:43.2653245Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:43.2656092Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:45.2696167Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:45.2726341Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:45.2729123Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:47.2766359Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:47.2795221Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:47.2798313Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:49.2838699Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:49.2865898Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:49.2869977Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:51.2897875Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:51.2927635Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:51.2930592Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:53.2970384Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:53.3000021Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:53.3004158Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:55.3043833Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:55.3073256Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:55.3077052Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:57.3113132Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:57.3144098Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:57.3147507Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:59.3185414Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:59.3215080Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:16:59.3218244Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:01.3255476Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:01.3285278Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:01.3288154Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:03.3331153Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:03.3361086Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:03.3364749Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:05.3402373Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:05.3432916Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:05.3436141Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:07.3463553Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:07.3493812Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:07.3497463Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:09.3534643Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:09.3564472Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:09.3567851Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:11.3603742Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:11.3634957Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:11.3638395Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:13.3674976Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:13.3706030Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:13.3710233Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:15.3738275Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:15.3767385Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:15.3771583Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:17.3807829Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:17.3838136Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:17.3842176Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:19.3875238Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:19.3905074Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:19.3908792Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:21.3945199Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:21.3973990Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:21.3977873Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:23.4007822Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:23.4037167Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:23.4040440Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:25.4068733Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:25.4098683Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:25.4102263Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:27.4141025Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:27.4170071Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:27.4173400Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:29.4205174Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:29.4234092Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:29.4237479Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:31.4265282Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:31.4294649Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:31.4297496Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:33.4334914Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:33.4364473Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:33.4367789Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:35.4404718Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:35.4433787Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:35.4437259Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:37.4474109Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:37.4502793Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:37.4505632Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:39.4533588Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:39.4563169Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:39.4566324Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:41.4603702Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:41.4632564Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:41.4635660Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:43.4671968Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:43.4701847Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:43.4705421Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:45.4741711Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:45.4771606Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:45.4775135Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:47.4792348Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:47.4822757Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:47.4825931Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:49.4858391Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:49.4892951Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:49.4895579Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:51.4930443Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:51.4959369Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:51.4962947Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:53.4998002Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:53.5028010Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:53.5032090Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:55.5060807Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:55.5090056Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:55.5093620Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:57.5131850Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:57.5161102Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:57.5164582Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:59.5203166Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:59.5231619Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:17:59.5235601Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:01.5272838Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:01.5302158Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:01.5304998Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:03.5334568Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:03.5363943Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:03.5367280Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:05.5403908Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:05.5433958Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:05.5437232Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:07.5475519Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:07.5506712Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:07.5510723Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:09.5548294Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:09.5576563Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:09.5581684Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:11.5598818Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:11.5628912Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:11.5632384Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:13.5669032Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:13.5699560Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:13.5703479Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:15.5739380Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:15.5768348Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:15.5772734Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:17.5810832Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:17.5839986Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:17.5843087Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:19.5871926Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:19.5903082Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:19.5906394Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:21.5945309Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:21.5980971Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:21.5982863Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:23.6020973Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:23.6049571Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:23.6053303Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:25.6092582Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:25.6123480Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:25.6126541Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:27.6145032Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:27.6174506Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:27.6178089Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:29.6204583Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:29.6235766Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:29.6240185Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:31.6277771Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:31.6307193Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:31.6310900Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:33.6348942Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:33.6377287Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:33.6380476Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:35.6388537Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:35.6418059Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:35.6421452Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:37.6457872Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:37.6487321Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:37.6491017Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:39.6528340Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:39.6559809Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:39.6562828Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:41.6600316Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:41.6632636Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:41.6635996Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:43.6657442Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:43.6687859Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:43.6690942Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:45.6727816Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:45.6758496Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:45.6761990Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:47.6799548Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:47.6830001Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:47.6833867Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:49.6872484Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:49.6902258Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:49.6906141Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:51.6927244Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:51.6961448Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:51.6964911Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:53.7002022Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:53.7030550Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:53.7033159Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:55.7068969Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:55.7098216Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:55.7100547Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:57.7137917Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:57.7167802Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:57.7171041Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:59.7201186Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:59.7231459Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:18:59.7235728Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:01.7273489Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:01.7303062Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:01.7305801Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:03.7341699Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:03.7374117Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:03.7376926Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:05.7416892Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:05.7446068Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:05.7448891Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:07.7465561Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:07.7494723Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:07.7498637Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:09.7537597Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:09.7568618Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:09.7571538Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:11.7608940Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:11.7638723Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:11.7641937Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:13.7676728Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:13.7707464Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:13.7711435Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:15.7727518Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:15.7758406Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:15.7761835Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:17.7799200Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:17.7828944Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:17.7832411Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:19.7871530Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:19.7902322Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:19.7905726Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:21.7944242Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:21.7975256Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:21.7977949Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:23.7986863Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:23.8017570Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:23.8021236Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:25.8058575Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:25.8088337Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:25.8091900Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:27.8130743Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:27.8161964Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:27.8165519Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:29.8202436Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:29.8233494Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:29.8236931Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:31.8245712Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:31.8274990Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:31.8278578Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:33.8317060Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:33.8347695Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:33.8351103Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:35.8389496Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:35.8421077Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:35.8423918Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:37.8463216Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:37.8493994Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:37.8497417Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:39.8515409Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:39.8545218Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:39.8548666Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:41.8586200Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:41.8615293Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:41.8618618Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:43.8656828Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:43.8685683Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:43.8688937Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:45.8726322Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:45.8756825Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:45.8760539Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:47.8766362Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:47.8796290Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:47.8799848Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:49.8836291Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:49.8865860Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:49.8869390Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:51.8905255Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:51.8935348Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:51.8938659Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:53.8974709Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:53.9004890Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:53.9008641Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:55.9017194Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:55.9047744Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:55.9051102Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:57.9089561Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:57.9120114Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:57.9122756Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:59.9158794Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:59.9187969Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:19:59.9191324Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:01.9228111Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:01.9257006Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:01.9259557Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:03.9296899Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:03.9326578Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:03.9329995Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:05.9366745Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:05.9396695Z adb: device 'emulator-5554' not found
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:05.9399745Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:05.9400848Z ##[endgroup]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:05.9401680Z ##[group]Terminate Emulator
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:05.9414834Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 emu kill
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:05.9438439Z error: could not connect to TCP port 5554: Connection refused
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:05.9442229Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:05.9443320Z ##[endgroup]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T00:20:05.9470320Z ##[error]Timeout waiting for emulator to boot.

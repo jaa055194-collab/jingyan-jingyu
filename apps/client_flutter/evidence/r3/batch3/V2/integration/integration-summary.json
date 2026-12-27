@@ -1,0 +1,190 @@
+{
+  "candidateSha": "8d7f0747d755bd56e585345847590bc58a3185ac",
+  "policy": "Zero executed real cases is never a pass. Flutter synthetic \"loading <file>\" entries are excluded. Later commits 849e5c78 and 8ac6c869 only modify verification workflows/tools/evidence, not product Dart/Kotlin code; latest scripts run on branch head.",
+  "androidNightly": {
+    "file": ".github/workflows/android-nightly.yml",
+    "finalConclusion": "failure",
+    "attempts": [
+      {
+        "runId": 52029414420,
+        "attempt": 1,
+        "headSha": "8d7f0747d755bd56e585345847590bc58a3185ac",
+        "conclusion": "failure",
+        "executed": 0,
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "reason": "Emulator -accel off rejected: \"Software CPU emulation (-accel off) is not supported\"",
+        "log": "nightly-attempt1-failure.log"
+      },
+      {
+        "runId": 52029414420,
+        "attempt": 2,
+        "headSha": "8d7f0747d755bd56e585345847590bc58a3185ac",
+        "conclusion": "failure",
+        "executed": 0,
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "reason": "Retry with same root cause; emulator never booted, 0 cases",
+        "log": "nightly-attempt2-full.log"
+      },
+      {
+        "runId": 52036867543,
+        "attempt": 1,
+        "headSha": "849e5c78604e3479b351ed491db7f945e8d83dad",
+        "conclusion": "failure",
+        "executed": 0,
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "reason": "TCG boot succeeded (389878ms); multiline action script ran line-wise via /usr/bin/sh and lost cwd, failing with \"No pubspec.yaml file found\"",
+        "log": "nightly-attempt3-tcg-full.log"
+      },
+      {
+        "runId": 52042429700,
+        "attempt": 1,
+        "headSha": "8ac6c8697e7af10356a92ab6407926b0bd5d351f",
+        "conclusion": "failure",
+        "jsonNonLoadingCounts": {
+          "executed": 7,
+          "passed": 1,
+          "skipped": 0,
+          "failed": 6
+        },
+        "functionalCasesExcludingTearDown": {
+          "executed": 4,
+          "passed": 1,
+          "skipped": 0,
+          "failed": 3
+        },
+        "tearDownAllEntries": {
+          "executed": 3,
+          "passed": 0,
+          "skipped": 0,
+          "failed": 3
+        },
+        "notifyS1": {
+          "executed": 0,
+          "passed": 0,
+          "failed": 0,
+          "skipped": 0,
+          "reason": "Core command failed before notify_s1 step (set -e)"
+        },
+        "reason": "Real integration tests started under TCG; three WebView tests did not complete within 180s (6 non-loading failures including 3 tearDownAll) with emulator color-buffer errors and SocketException refresh logs. Cause not adjudicated as product code vs TCG graphics environment. No further retries per owner speed instruction.",
+        "log": "nightly-script-run-full.log",
+        "artifact": "nightly-report-artifact/core.json"
+      }
+    ]
+  },
+  "androidHttpSmoke": {
+    "file": ".github/workflows/android-http-smoke.yml",
+    "finalConclusion": "failure",
+    "attempts": [
+      {
+        "runId": 52029420691,
+        "attempt": 1,
+        "headSha": "8d7f0747d755bd56e585345847590bc58a3185ac",
+        "conclusion": "failure",
+        "executed": 0,
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "reason": "Emulator -accel off rejected; 0 cases",
+        "log": "http-smoke-attempt1-failure.log"
+      },
+      {
+        "runId": 52029420691,
+        "attempt": 2,
+        "headSha": "8d7f0747d755bd56e585345847590bc58a3185ac",
+        "conclusion": "failure",
+        "executed": 0,
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "reason": "Retry, same emulator root cause; 0 cases",
+        "log": "http-smoke-attempt2-full.log"
+      },
+      {
+        "runId": 52036882738,
+        "attempt": 1,
+        "headSha": "849e5c78604e3479b351ed491db7f945e8d83dad",
+        "conclusion": "failure",
+        "executed": 0,
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "reason": "TCG boot succeeded (395392ms); multiline for-loop split into separate sh calls, syntax error expecting done",
+        "log": "http-smoke-attempt3-tcg-full.log"
+      },
+      {
+        "runId": 52042483732,
+        "attempt": 1,
+        "headSha": "8ac6c8697e7af10356a92ab6407926b0bd5d351f",
+        "conclusion": "failure",
+        "executed": 0,
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0,
+        "reason": "TCG boot succeeded (689709ms); script executed via bash and failed closed at explicit secret check: required repository secret is missing or empty: JINGYU_SMOKE_HOST. JINGYU_SMOKE_ACCOUNT and JINGYU_SMOKE_PASSWORD are also empty. No test case executed.",
+        "log": "http-smoke-script-run-full.log"
+      }
+    ]
+  },
+  "androidRelease": {
+    "file": ".github/workflows/android-release.yml",
+    "runs": [
+      {
+        "runId": 52029425661,
+        "headSha": "8d7f0747d755bd56e585345847590bc58a3185ac",
+        "conclusion": "failure",
+        "producedArtifacts": 0,
+        "reason": "Failed closed in Materialize protected keystore: JINGYU_RELEASE_KEYSTORE_PASSWORD (and other production signing secrets) missing/empty. No AAB/release APK built.",
+        "log": "release-attempt1-failure.log"
+      }
+    ],
+    "tagOrReleaseCreated": false,
+    "deploymentPerformed": false
+  },
+  "localArtifacts": {
+    "debugUniversalApk": {
+      "produced": true,
+      "file": "app-debug.apk",
+      "bytes": 224657211,
+      "sha256": "6dfa689c211bcb87b27fbad9b6fb0b67006756c32b168f3393c2f7793ae5b0c4",
+      "signer": "Android Debug (CN=Android Debug, cert SHA-256 5cefef894411a93c866ad8c5a15f67a5ffecc79a65928d97e704552eb641fdc9)",
+      "distributable": false,
+      "licenseGate": "ok (forbidden=[], required licences present; app-debug.apk)",
+      "updateStaging": {
+        "fileName": "jingyu-1.1.0+8.apk",
+        "versionCode": 8,
+        "versionName": "1.1.0",
+        "packageName": "com.jingyu.client_flutter",
+        "sha256MatchesSource": true
+      },
+      "binaryCommitted": false,
+      "note": "Per-ABI split and AAB debug builds were cancelled mid-run per owner speed instruction after 3417s universal build; formal release splits/AAB remain unbuilt because production keystore is unavailable."
+    },
+    "kotlinJvmUnitTests": {
+      "tests": 257,
+      "passed": 256,
+      "skipped": 1,
+      "failures": 0,
+      "modules": [
+        ":app",
+        ":jingyu_street3d_android"
+      ],
+      "report": "../artifacts/kotlin-jvm-summary.json"
+    },
+    "releaseSigningNegativeGate": {
+      "exitCode": 1,
+      "result": "FAIL CLOSED without keystore (expected)",
+      "log": "../artifacts/release-signing-gate-negative.log"
+    },
+    "debugSigningPositiveGate": {
+      "exitCode": 0,
+      "result": "verifyDebugSigning PASS",
+      "log": "../artifacts/debug-signing-gate.log"
+    }
+  }
+}

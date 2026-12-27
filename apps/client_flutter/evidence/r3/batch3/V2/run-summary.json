@@ -1,0 +1,685 @@
+{
+  "schemaVersion": 1,
+  "candidateSha": "8d7f0747d755bd56e585345847590bc58a3185ac",
+  "candidateTreeNote": "Product baseline main after G8 #509. Later V2 branch commits change verification workflows/docs/evidence, not product behavior.",
+  "ci": {
+    "runId": 52029410031,
+    "url": "https://github.com/jaa055194-collab/jingyan-jingyu/actions/runs/52029410031",
+    "headSha": "8d7f0747d755bd56e585345847590bc58a3185ac",
+    "conclusion": "success",
+    "jobsSucceeded": 12,
+    "jobsTotal": 12,
+    "host": {
+      "executed": 4257,
+      "passed": 4257,
+      "skipped": 31,
+      "failed": 0
+    },
+    "client": {
+      "executed": 5038,
+      "passed": 5038,
+      "skipped": 63,
+      "failed": 0
+    },
+    "toolsAndArchitecture": {
+      "tool_perf_tests": {
+        "executed": 16,
+        "passed": 16,
+        "failed": 0,
+        "note": "CI check job"
+      },
+      "release_apk_license_tests": {
+        "executed": 11,
+        "passed": 11,
+        "failed": 0
+      },
+      "android_release_pipeline_tests": {
+        "executed": 7,
+        "passed": 7,
+        "failed": 0
+      },
+      "app_update_staging_tests": {
+        "executed": 25,
+        "passed": 25,
+        "failed": 0
+      },
+      "architecture_tests": {
+        "executed": 10,
+        "passed": 10,
+        "failed": 0
+      },
+      "import_gate": {
+        "newEdges": 0,
+        "baselineEdges": 106,
+        "currentEdges": 92
+      },
+      "node_viewer_tests": {
+        "executed": 137,
+        "passed": 137,
+        "failed": 0
+      }
+    },
+    "rawEvidence": [
+      "ci/host.json",
+      "ci/shard-0.json",
+      "ci/shard-1.json",
+      "ci/shard-2.json",
+      "ci/shard-3.json",
+      "ci/check.log",
+      "ci/client-web-assets.log"
+    ]
+  },
+  "releaseBlockers": {
+    "RB-01-cross-user-visibility": {
+      "totals": {
+        "executed": 67,
+        "passed": 67,
+        "skipped": 3,
+        "failed": 0
+      },
+      "suites": [
+        {
+          "layer": "host",
+          "suite": "test/regression/cross_user_test.dart",
+          "foundInCiReport": true,
+          "executed": 12,
+          "passed": 12,
+          "skipped": 2,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/regression/admin_no_content_test.dart",
+          "foundInCiReport": true,
+          "executed": 6,
+          "passed": 6,
+          "skipped": 1,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/content_visibility_http_test.dart",
+          "foundInCiReport": true,
+          "executed": 3,
+          "passed": 3,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/message_membership_boundary_test.dart",
+          "foundInCiReport": true,
+          "executed": 2,
+          "passed": 2,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/message_search_test.dart",
+          "foundInCiReport": true,
+          "executed": 14,
+          "passed": 14,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/v1_a04_five_surface_consistency_test.dart",
+          "foundInCiReport": true,
+          "executed": 1,
+          "passed": 1,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/v1_f03_account_ai_revocation_isolation_test.dart",
+          "foundInCiReport": true,
+          "executed": 3,
+          "passed": 3,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/stream_hub_test.dart",
+          "foundInCiReport": true,
+          "executed": 26,
+          "passed": 26,
+          "skipped": 0,
+          "failed": 0
+        }
+      ]
+    },
+    "RB-02-revocation-failure": {
+      "totals": {
+        "executed": 34,
+        "passed": 34,
+        "skipped": 0,
+        "failed": 0
+      },
+      "suites": [
+        {
+          "layer": "host",
+          "suite": "test/v1_f03_account_ai_revocation_isolation_test.dart",
+          "foundInCiReport": true,
+          "executed": 3,
+          "passed": 3,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/agent_execution_lease_test.dart",
+          "foundInCiReport": true,
+          "executed": 12,
+          "passed": 12,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/agent_execution_routes_test.dart",
+          "foundInCiReport": true,
+          "executed": 5,
+          "passed": 5,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/g8_writeback_fence_test.dart",
+          "foundInCiReport": true,
+          "executed": 2,
+          "passed": 2,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/owner_noreply_test.dart",
+          "foundInCiReport": true,
+          "executed": 6,
+          "passed": 6,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/owner_model_proactive_v2_test.dart",
+          "foundInCiReport": true,
+          "executed": 6,
+          "passed": 6,
+          "skipped": 0,
+          "failed": 0
+        }
+      ]
+    },
+    "RB-03-deleted-data-resurrection": {
+      "totals": {
+        "executed": 48,
+        "passed": 48,
+        "skipped": 0,
+        "failed": 0
+      },
+      "suites": [
+        {
+          "layer": "host",
+          "suite": "test/migration_delete_watermark_test.dart",
+          "foundInCiReport": true,
+          "executed": 4,
+          "passed": 4,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/e1_memory_conflict_repro_test.dart",
+          "foundInCiReport": true,
+          "executed": 3,
+          "passed": 3,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/e2_restore_blocker_story_test.dart",
+          "foundInCiReport": true,
+          "executed": 5,
+          "passed": 5,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/e2_restore_migration_replay_test.dart",
+          "foundInCiReport": true,
+          "executed": 2,
+          "passed": 2,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/e2_restore_verify_test.dart",
+          "foundInCiReport": true,
+          "executed": 8,
+          "passed": 8,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/cleanup_sqlite_store_test.dart",
+          "foundInCiReport": true,
+          "executed": 5,
+          "passed": 5,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/departure_sqlite_store_test.dart",
+          "foundInCiReport": true,
+          "executed": 7,
+          "passed": 7,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/message_revision_sync_test.dart",
+          "foundInCiReport": true,
+          "executed": 7,
+          "passed": 7,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/lifecycle_import_sqlite_test.dart",
+          "foundInCiReport": true,
+          "executed": 7,
+          "passed": 7,
+          "skipped": 0,
+          "failed": 0
+        }
+      ]
+    },
+    "RB-04-old-agent-revival": {
+      "totals": {
+        "executed": 8,
+        "passed": 8,
+        "skipped": 0,
+        "failed": 0
+      },
+      "suites": [
+        {
+          "layer": "host",
+          "suite": "test/agent_retirement_test.dart",
+          "foundInCiReport": true,
+          "executed": 2,
+          "passed": 2,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/agent_history_module_test.dart",
+          "foundInCiReport": true,
+          "executed": 4,
+          "passed": 4,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/g8_writeback_fence_test.dart",
+          "foundInCiReport": true,
+          "executed": 2,
+          "passed": 2,
+          "skipped": 0,
+          "failed": 0
+        }
+      ]
+    },
+    "RB-05-duplicate-execution-billing": {
+      "totals": {
+        "executed": 68,
+        "passed": 68,
+        "skipped": 0,
+        "failed": 0
+      },
+      "suites": [
+        {
+          "layer": "host",
+          "suite": "test/agent_execution_operations_test.dart",
+          "foundInCiReport": true,
+          "executed": 5,
+          "passed": 5,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/official_agent_writeback_http_test.dart",
+          "foundInCiReport": true,
+          "executed": 10,
+          "passed": 10,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/official_agent_writeback_attachment_test.dart",
+          "foundInCiReport": true,
+          "executed": 3,
+          "passed": 3,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/usage_meter_test.dart",
+          "foundInCiReport": true,
+          "executed": 13,
+          "passed": 13,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/usage_accounting_test.dart",
+          "foundInCiReport": true,
+          "executed": 31,
+          "passed": 31,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/m3_verify_scheduled_pagination_test.dart",
+          "foundInCiReport": true,
+          "executed": 6,
+          "passed": 6,
+          "skipped": 0,
+          "failed": 0
+        }
+      ]
+    },
+    "RB-06-g7-handover": {
+      "totals": {
+        "executed": 92,
+        "passed": 92,
+        "skipped": 0,
+        "failed": 0
+      },
+      "suites": [
+        {
+          "layer": "host",
+          "suite": "test/agent_execution_lease_test.dart",
+          "foundInCiReport": true,
+          "executed": 12,
+          "passed": 12,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/agent_execution_operations_test.dart",
+          "foundInCiReport": true,
+          "executed": 5,
+          "passed": 5,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/agent_execution_routes_test.dart",
+          "foundInCiReport": true,
+          "executed": 5,
+          "passed": 5,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "client",
+          "suite": "test/official_execution_lease_test.dart",
+          "foundInCiReport": true,
+          "executed": 13,
+          "passed": 13,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "client",
+          "suite": "test/official_task_recovery_handover_test.dart",
+          "foundInCiReport": true,
+          "executed": 18,
+          "passed": 18,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "client",
+          "suite": "test/official_migration_bundle_test.dart",
+          "foundInCiReport": true,
+          "executed": 14,
+          "passed": 14,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "client",
+          "suite": "test/official_migration_flow_test.dart",
+          "foundInCiReport": true,
+          "executed": 11,
+          "passed": 11,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "client",
+          "suite": "test/official_migration_restore_test.dart",
+          "foundInCiReport": true,
+          "executed": 14,
+          "passed": 14,
+          "skipped": 0,
+          "failed": 0
+        }
+      ]
+    },
+    "RB-08-upgrade-data-loss": {
+      "totals": {
+        "executed": 57,
+        "passed": 57,
+        "skipped": 0,
+        "failed": 0
+      },
+      "suites": [
+        {
+          "layer": "host",
+          "suite": "test/agent_retirement_test.dart",
+          "foundInCiReport": true,
+          "executed": 2,
+          "passed": 2,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/agent_queue_migration_test.dart",
+          "foundInCiReport": true,
+          "executed": 1,
+          "passed": 1,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/storage_extra_migrations_test.dart",
+          "foundInCiReport": true,
+          "executed": 2,
+          "passed": 2,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/e1_import_package_migration_test.dart",
+          "foundInCiReport": true,
+          "executed": 2,
+          "passed": 2,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/lifecycle_import_sqlite_test.dart",
+          "foundInCiReport": true,
+          "executed": 7,
+          "passed": 7,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/sqlite_import_sink_test.dart",
+          "foundInCiReport": true,
+          "executed": 16,
+          "passed": 16,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/owner_data_export_test.dart",
+          "foundInCiReport": true,
+          "executed": 1,
+          "passed": 1,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/export_import_test.dart",
+          "foundInCiReport": true,
+          "executed": 16,
+          "passed": 16,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/e2_restore_migration_replay_test.dart",
+          "foundInCiReport": true,
+          "executed": 2,
+          "passed": 2,
+          "skipped": 0,
+          "failed": 0
+        },
+        {
+          "layer": "host",
+          "suite": "test/e2_restore_verify_test.dart",
+          "foundInCiReport": true,
+          "executed": 8,
+          "passed": 8,
+          "skipped": 0,
+          "failed": 0
+        }
+      ]
+    }
+  },
+  "appUpdateScenarios": {
+    "totals": {
+      "executed": 52,
+      "passed": 52,
+      "skipped": 0,
+      "failed": 0
+    },
+    "suites": [
+      {
+        "layer": "host",
+        "suite": "test/app_update_module_test.dart",
+        "foundInCiReport": true,
+        "executed": 9,
+        "passed": 9,
+        "skipped": 0,
+        "failed": 0
+      },
+      {
+        "layer": "host",
+        "suite": "test/app_update_store_test.dart",
+        "foundInCiReport": true,
+        "executed": 7,
+        "passed": 7,
+        "skipped": 0,
+        "failed": 0
+      },
+      {
+        "layer": "host",
+        "suite": "test/app_update_release_staging_test.dart",
+        "foundInCiReport": true,
+        "executed": 4,
+        "passed": 4,
+        "skipped": 0,
+        "failed": 0
+      },
+      {
+        "layer": "host",
+        "suite": "test/app_release_test.dart",
+        "foundInCiReport": true,
+        "executed": 3,
+        "passed": 3,
+        "skipped": 0,
+        "failed": 0
+      },
+      {
+        "layer": "client",
+        "suite": "test/app_update_api_test.dart",
+        "foundInCiReport": true,
+        "executed": 9,
+        "passed": 9,
+        "skipped": 0,
+        "failed": 0
+      },
+      {
+        "layer": "client",
+        "suite": "test/app_update_controller_test.dart",
+        "foundInCiReport": true,
+        "executed": 11,
+        "passed": 11,
+        "skipped": 0,
+        "failed": 0
+      },
+      {
+        "layer": "client",
+        "suite": "test/app_update_screen_test.dart",
+        "foundInCiReport": true,
+        "executed": 9,
+        "passed": 9,
+        "skipped": 0,
+        "failed": 0
+      }
+    ],
+    "scenarioMapping": {
+      "old-version-upgrade-and-no-downgrade": [
+        "client app_update_controller_test: newer version offered; equal/older -> upToDate",
+        "host app_update_release_staging_test + store_test: highest versionCode selected"
+      ],
+      "interrupted-download-recovery": [
+        "client app_update_api_test: cancellation deletes .part; controller cancel/dispose; docs explicitly no range-resume (delete-and-redownload)"
+      ],
+      "wrong-digest-rejection": [
+        "client app_update_api_test: hash mismatch, declared-size mismatch and truncation rejected with no installable file"
+      ],
+      "partial-file-cleanup": [
+        "client app_update_api_test + tool test_stage_app_update_release.py: .part removed on failure/cancel"
+      ],
+      "rollback": [
+        "client downgrade guard never offers downgrade; same-version staging rerun replaces atomically; real-device rollback remains unverified"
+      ]
+    }
+  }
+}

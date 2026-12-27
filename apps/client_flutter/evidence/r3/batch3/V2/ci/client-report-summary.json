@@ -1,0 +1,3208 @@
+{
+  "total": {
+    "executed": 5038,
+    "passed": 5038,
+    "skipped": 63,
+    "failed": 0
+  },
+  "suites": {
+    "test/about_me_context_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 2,
+      "failed": 0
+    },
+    "test/about_me_context_switch_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ac12_image_generation_evidence_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/ac12_producers_evidence_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 6,
+      "failed": 0
+    },
+    "test/ac12_producers_ui_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/account_auth_single_flight_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/account_auth_test.dart": {
+      "executed": 79,
+      "passed": 79,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/account_snapshot_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/account_snapshot_vault_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/agent_api_client_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/agent_capability_settings_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/agent_model_online_test.dart": {
+      "executed": 24,
+      "passed": 24,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/agent_redaction_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/agent_retirement_ui_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/agent_run_history_api_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/agent_run_history_screen_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/agent_run_models_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/agent_schedules_t3_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/agent_switch_center_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/agent_tool_confirmation_dialog_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/agent_usage_api_test.dart": {
+      "executed": 25,
+      "passed": 25,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/agent_usage_screen_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ai_config_draft_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ai_config_editor_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ai_config_image_binding_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ai_config_life_entry_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ai_config_panel_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ai_config_problem_line_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ai_config_write_api_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ai_hub_screen_test.dart": {
+      "executed": 15,
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ai_reply_states_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/android_ai_config_editor_test.dart": {
+      "executed": 19,
+      "passed": 19,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_ai_directory_states_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_ai_directory_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_live2d_renderer_host_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_local_model_controller_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_local_model_engine_test.dart": {
+      "executed": 20,
+      "passed": 20,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_local_model_screen_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_own_ai_settings_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_private_ai_adapters_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_private_ai_agent_controller_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_private_ai_chat_controller_test.dart": {
+      "executed": 26,
+      "passed": 26,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_private_ai_persona_v2_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_private_ai_screen_test.dart": {
+      "executed": 30,
+      "passed": 30,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_private_ai_streaming_controller_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_private_ai_streaming_screen_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_private_chat_sync_api_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_private_local_chat_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_private_model_agent_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_private_model_local_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/android_private_model_stream_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/app_update_api_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/app_update_controller_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/app_update_screen_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/assistant_read_aloud_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/attachment_api_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/attachment_content_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/attachment_list_api_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/attachment_send_flow_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/attachment_upload_api_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/attachments_list_screen_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/attachments_screen_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/avatar_mode_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/avatar_swap_gate_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/avatar_world_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/backup_quota_actions_test.dart": {
+      "executed": 20,
+      "passed": 20,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/backup_quota_package_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/backup_quota_recovery_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/backup_quota_screen_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_conversation_list_v3_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_display_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/chat_favorites_route_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_file_download_card_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_first_evidence_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/chat_first_regression_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_header_layout_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_history_opening_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_image_generation_ui_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_image_preview_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/chat_locate_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_mood_strip_test.dart": {
+      "executed": 15,
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_peer_identity_ui_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_pins_api_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_pins_ui_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_reactions_ui_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_route_visibility_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_send_scroll_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/chat_v3_visual_test.dart": {
+      "executed": 15,
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/companion_api_test.dart": {
+      "executed": 17,
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/companion_screen_test.dart": {
+      "executed": 16,
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/companion_settings_offline_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/companion_sticky_inbox_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/companion_sticky_offline_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/composer_busy_focus_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/contact_friend_request_route_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/contact_open_direct_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/contacts_friend_actions_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/contacts_screen_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/contacts_v3_visual_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/content_download_api_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/content_download_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/content_ref_download_card_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/content_ref_media_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/content_ref_thumbnail_cache_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/content_ref_view_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/contract_compat_test.dart": {
+      "executed": 55,
+      "passed": 55,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/conversation_mapping_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/creative_api_test.dart": {
+      "executed": 15,
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/creative_closeout_interaction_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/creative_screen_test.dart": {
+      "executed": 17,
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/creative_share_card_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/creative_share_image_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/delivery_timeline_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/device_sessions_api_test.dart": {
+      "executed": 18,
+      "passed": 18,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/device_sessions_screen_test.dart": {
+      "executed": 28,
+      "passed": 28,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/dialog_theme_sizing_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/diary_material_section_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/direct_doubao_voice_api_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/direct_voice_api_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/export_package_flow_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/favorites_api_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/favorites_crud_api_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/favorites_crud_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/favorites_crud_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/first_session_moments_binding_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/flash_photo_api_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/flash_photo_ui_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/friends_api_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/friends_api_write_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/goals_api_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/goals_screen_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_ai_api_test.dart": {
+      "executed": 22,
+      "passed": 22,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_ai_settings_screen_test.dart": {
+      "executed": 16,
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_album_ui_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_api_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_calendar_api_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_calendar_ui_test.dart": {
+      "executed": 17,
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_chains_ui_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_chat_ui_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_collab_api_test.dart": {
+      "executed": 15,
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_files_ui_test.dart": {
+      "executed": 18,
+      "passed": 18,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_manage_api_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_manage_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/group_media_api_test.dart": {
+      "executed": 16,
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_polls_ui_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_settings_screen_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_todos_ui_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/group_tools_hub_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/history_backfill_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 4,
+      "failed": 0
+    },
+    "test/history_backfill_screen_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/history_context_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 2,
+      "failed": 0
+    },
+    "test/history_context_group_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/home_sync_test.dart": {
+      "executed": 24,
+      "passed": 24,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/honest_copy_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/host_connection_error_details_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/http_consent_ui_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/image_friend_grants_sheet_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/image_generation_api_test.dart": {
+      "executed": 30,
+      "passed": 30,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/image_vision_evidence_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/import_package_flow_test.dart": {
+      "executed": 19,
+      "passed": 19,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/inbox_invite_actions_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/inbox_screen_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/inbox_v3_visual_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/jy_interaction_test.dart": {
+      "executed": 17,
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/jy_session_dismiss_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/jy_stack_deck_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/kurolace_toggle_evidence_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/latency_p0_chat_widget_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/latency_p0_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/latency_p0_optimistic_send_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/latency_p0_stream_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/life_api_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/life_screen_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/lifecycle_api_export_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/lifecycle_api_package_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/lifecycle_api_test.dart": {
+      "executed": 15,
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/lifecycle_cleanup_preview_api_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/lifecycle_export_file_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/live2d_avatar_card_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/live2d_avatar_session_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/live2d_import_panel_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/live2d_kept_models_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/live2d_local_import_format_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/live2d_mapping_wizard_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/live2d_preview_stage_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/live2d_preview_view_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/live2d_store_directory_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/local_model_api_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/local_model_catalog_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/local_model_http_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/local_model_settings_screen_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/local_model_weight_store_test.dart": {
+      "executed": 15,
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/m2_gap_mix_runtime_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/m2_stream_recall_and_read_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/m3_scheduled_messages_acceptance_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/m3_scheduled_messages_host_contract_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/meme_api_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/meme_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 2,
+      "failed": 0
+    },
+    "test/meme_library_screen_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/memory_diary_material_evidence_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/memory_library_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 4,
+      "failed": 0
+    },
+    "test/memory_library_screen_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/mention_message_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/mention_message_ui_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/message_actions_ui_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/message_favorite_action_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/message_image_preview_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/message_image_preview_ui_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/message_notification_policy_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/message_operations_api_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/message_reactions_api_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/message_voice_wav_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/mili_reply_fix_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/model_access_api_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/model_access_screen_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/model_access_usage_reconciliation_entry_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/model_diagnostics_api_test.dart": {
+      "executed": 25,
+      "passed": 25,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/model_diagnostics_screen_test.dart": {
+      "executed": 27,
+      "passed": 27,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/model_hub_screen_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/module_test_panel_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/moments_api_test.dart": {
+      "executed": 15,
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/moments_offline_test.dart": {
+      "executed": 20,
+      "passed": 20,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/moments_screen_test.dart": {
+      "executed": 19,
+      "passed": 19,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/moments_v3_visual_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/mood_api_test.dart": {
+      "executed": 17,
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/my_attachments_api_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/my_attachments_screen_test.dart": {
+      "executed": 31,
+      "passed": 31,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/native_platform_local_model_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/native_platform_save_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/native_platform_staged_file_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/navigator_observer_guard_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/network_test.dart": {
+      "executed": 24,
+      "passed": 24,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/notification_api_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/notification_intents_test.dart": {
+      "executed": 29,
+      "passed": 29,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/notification_tap_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_agent_binding_channel_test.dart": {
+      "executed": 17,
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_agent_lifecycle_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_agent_material_sync_test.dart": {
+      "executed": 16,
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_agent_resume_baseline_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/official_agent_resume_evidence_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/official_execution_lease_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_history_source_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_identity_gate_test.dart": {
+      "executed": 23,
+      "passed": 23,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_local_agent_baseline_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/official_local_agent_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/official_local_agent_entry_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_local_backend_test.dart": {
+      "executed": 17,
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_local_budget_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_local_material_test.dart": {
+      "executed": 22,
+      "passed": 22,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_local_provider_test.dart": {
+      "executed": 16,
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_local_template_test.dart": {
+      "executed": 51,
+      "passed": 51,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_local_tool_loop_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_mapping_invalidation_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_migration_bundle_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_migration_flow_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_migration_restore_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_model_byok_http_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_model_router_test.dart": {
+      "executed": 22,
+      "passed": 22,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_model_scope_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_resume_enable_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_runtime_client_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_runtime_mode_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_runtime_mode_wiring_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_session_channel_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_session_coordinator_test.dart": {
+      "executed": 28,
+      "passed": 28,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_session_mapping_store_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_session_preparer_test.dart": {
+      "executed": 32,
+      "passed": 32,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_session_wiring_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_settings_policy_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_task_recovery_bridge_checkpoints_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_task_recovery_handover_test.dart": {
+      "executed": 18,
+      "passed": 18,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_task_recovery_test.dart": {
+      "executed": 42,
+      "passed": 42,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_turn_driver_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_turn_writeback_clear_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_turn_writeback_coordinator_test.dart": {
+      "executed": 20,
+      "passed": 20,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_turn_writeback_store_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_turn_writeback_transport_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_web_controller_test.dart": {
+      "executed": 91,
+      "passed": 91,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_web_entry_test.dart": {
+      "executed": 27,
+      "passed": 27,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_web_identity_gate_test.dart": {
+      "executed": 17,
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_web_models_test.dart": {
+      "executed": 32,
+      "passed": 32,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_web_policy_gate_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_web_screen_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/official_web_screen_text_scaling_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/official_web_scripts_test.dart": {
+      "executed": 32,
+      "passed": 32,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/offline_home_screen_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/offline_home_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/offline_pending_queue_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/offline_queue_evidence_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/offline_queue_panel_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/offline_queue_section_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/offline_sticky/offline_sticky_repository_test.dart": {
+      "executed": 15,
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/offline_voice_call_config_store_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/offline_voice_call_route_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/offline_voice_call_setup_screen_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/offline_voice_call_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/onboarding_room_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/own_ai_api_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_ai_direct_api_test.dart": {
+      "executed": 33,
+      "passed": 33,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_ai_readiness_api_test.dart": {
+      "executed": 34,
+      "passed": 34,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_auto_memory_api_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_auto_memory_evidence_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 3,
+      "failed": 0
+    },
+    "test/owner_auto_memory_layers_api_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_auto_memory_layers_ui_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_auto_memory_ui_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_chat_entry_test.dart": {
+      "executed": 15,
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_history_backfill_api_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_history_context_section_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_image_vision_section_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_meme_screen_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_memory_notes_api_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_memory_notes_ui_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_model_proactive_api_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_model_proactive_ui_test.dart": {
+      "executed": 22,
+      "passed": 22,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_model_proactive_v21_api_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_recall_authorization_section_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_reply_preferences_api_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_reply_preferences_ui_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_rule_greeting_api_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_rule_greeting_settings_panel_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_rule_greeting_ui_test.dart": {
+      "executed": 15,
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_semantic_memory_api_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_semantic_memory_ui_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/owner_social_level_android_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/p1_deadend_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/p1_deadend_model_access_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/p2_10_export_scope_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 2,
+      "failed": 0
+    },
+    "test/p6_evidence_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 3,
+      "failed": 0
+    },
+    "test/p6_screens_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/peer_identity_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/pending_attachments_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/persona_card_import_test.dart": {
+      "executed": 17,
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/persona_card_v2_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/persona_history_api_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/persona_import_ui_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/persona_v2_api_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/persona_v2_card_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/persona_v2_readiness_history_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_activation_host_test.dart": {
+      "executed": 17,
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_activation_section_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_agent_bridge_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_center_screen_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_config_form_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_controller_activation_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_controller_test.dart": {
+      "executed": 18,
+      "passed": 18,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_details_runtime_action_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_document_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_inspected_install_sheet_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_install_flow_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_market_repository_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_market_screen_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_message_card_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_operation_lock_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_page_gateway_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_page_screen_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_production_service_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_remote_market_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_runtime_controller_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_runtime_staging_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_slot_view_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_state_store_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_trust_section_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/plugin_trust_store_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/proactive_history_ui_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/proactive_plan_status_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/proactive_time_zone_ui_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/profile_preferences_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/profile_screen_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/public_vrm_panel_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/public_vrm_service_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/push_api_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/push_channel_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/push_or_queue_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/recall_auth_evidence_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/recall_presets_evidence_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/red_screen_handoff_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/reply_policy_api_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/reply_policy_ui_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/room_projection_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/room_registration_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_app_lifecycle_lock_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_assistant_voice_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_attachment_send_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_auth_test.dart": {
+      "executed": 18,
+      "passed": 18,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_choose_character_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_direct_open_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_flash_photo_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_group_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_image_preview_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_joined_group_sync_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_latency_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_locate_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_message_favorite_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_message_notification_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_message_operations_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_notification_intents_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_notification_tap_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_offline_attachment_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_offline_boot_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_offline_moments_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_offline_world_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_onboarding_room_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_own_ai_direct_test.dart": {
+      "executed": 36,
+      "passed": 36,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_own_ai_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_owner_ai_readback_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_peer_identity_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_push_receipts_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_read_state_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_read_visibility_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_real_host_dual_chat_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/runtime_real_host_owner_chat_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/runtime_refresh_native_fault_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_revision_before_row_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_share_intake_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_sticky/client_runtime_sticky_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_sync_page_atomicity_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_text_send_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_unread_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_voice_playback_test.dart": {
+      "executed": 19,
+      "passed": 19,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/runtime_voice_transcription_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/scheduled_messages_api_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/scheduled_messages_m3_ui_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/scheduled_messages_t3_ui_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/scheduled_messages_ui_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/search_api_test.dart": {
+      "executed": 26,
+      "passed": 26,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/search_continuation_evidence_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 2,
+      "failed": 0
+    },
+    "test/search_m4_after_evidence_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 2,
+      "failed": 0
+    },
+    "test/search_m4_evidence_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 2,
+      "failed": 0
+    },
+    "test/search_matrix_test.dart": {
+      "executed": 17,
+      "passed": 17,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/search_navigation_entry_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/search_screen_test.dart": {
+      "executed": 33,
+      "passed": 33,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_agent_notifications_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_attachment_entries_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_chat_model_picker_test.dart": {
+      "executed": 18,
+      "passed": 18,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_developer_groups_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_font_scale_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_logout_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_message_search_entry_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_model_access_entry_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_model_diagnostics_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_my_attachments_entry_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_own_ai_direct_test.dart": {
+      "executed": 25,
+      "passed": 25,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_own_ai_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_persona_history_route_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_plugin_entries_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_reduce_motion_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_short_page_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_v3_visual_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/settings_voice_call_list_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/share_target_confirmation_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_back_navigation_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_contacts_wiring_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_creative_wiring_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_friend_actions_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_friend_direct_chat_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_inbox_invite_actions_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_moments_wiring_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_notification_open_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_splash_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_v2_draft_race_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_v2_runtime_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_v2_view_model_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_v3_header_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/shell_wide_boards_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/skipped_messages_api_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/splash_video_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/sticky/sticky_api_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/sticky/sticky_chat_banner_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/sticky/sticky_notes_screen_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/storage_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/street3d_entry_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/street3d_life_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/street3d_protocol_test.dart": {
+      "executed": 39,
+      "passed": 39,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/street3d_quality_telemetry_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/street3d_screen_test.dart": {
+      "executed": 87,
+      "passed": 87,
+      "skipped": 2,
+      "failed": 0
+    },
+    "test/street3d_source_test.dart": {
+      "executed": 15,
+      "passed": 15,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/t4_usage_after_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/t4_usage_before_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/theme_switch_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/time_capsules_api_test.dart": {
+      "executed": 7,
+      "passed": 7,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/time_capsules_screen_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/time_zones_api_test.dart": {
+      "executed": 3,
+      "passed": 3,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ui_foundation_dock_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ui_foundation_overlays_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ui_foundation_presence_test.dart": {
+      "executed": 18,
+      "passed": 18,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ui_foundation_surfaces_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ui_foundation_theme_test.dart": {
+      "executed": 20,
+      "passed": 20,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ui_refresh_states_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/ui_test.dart": {
+      "executed": 49,
+      "passed": 49,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/usage_attempts_api_test.dart": {
+      "executed": 21,
+      "passed": 21,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/usage_reconciliation_screen_test.dart": {
+      "executed": 16,
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/vault_blob_store_crash_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/vault_blob_store_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/vault_blob_store_unreadable_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_api_test.dart": {
+      "executed": 16,
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_call_api_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_call_list_api_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_call_list_screen_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_call_media_api_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_call_screen_test.dart": {
+      "executed": 24,
+      "passed": 24,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_call_stream_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_format_contract_test.dart": {
+      "executed": 2,
+      "passed": 2,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_message_api_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_message_playback_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_message_recording_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_room_api_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_room_screen_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_room_stream_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_screen_test.dart": {
+      "executed": 10,
+      "passed": 10,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_transcription_api_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_transcription_ui_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_workbench_api_test.dart": {
+      "executed": 14,
+      "passed": 14,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_workbench_screen_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/voice_workbench_settings_entry_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/vrm_avatar_stage_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/vrm_download_test.dart": {
+      "executed": 13,
+      "passed": 13,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/vrm_http_race_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/vrm_import_panel_test.dart": {
+      "executed": 4,
+      "passed": 4,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/vrm_import_test.dart": {
+      "executed": 5,
+      "passed": 5,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/widget_test.dart": {
+      "executed": 1,
+      "passed": 1,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/wire_shape_test.dart": {
+      "executed": 8,
+      "passed": 8,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/work_mode_skills_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/work_modes_baseline_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/work_modes_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/work_modes_config_capture_test.dart": {
+      "executed": 0,
+      "passed": 0,
+      "skipped": 1,
+      "failed": 0
+    },
+    "test/world_api_home_test.dart": {
+      "executed": 34,
+      "passed": 34,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/world_api_save_test.dart": {
+      "executed": 6,
+      "passed": 6,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/world_api_test.dart": {
+      "executed": 16,
+      "passed": 16,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/world_offline_test.dart": {
+      "executed": 22,
+      "passed": 22,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/world_screen_test.dart": {
+      "executed": 11,
+      "passed": 11,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/world_status_screen_test.dart": {
+      "executed": 12,
+      "passed": 12,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/world_sync_test.dart": {
+      "executed": 19,
+      "passed": 19,
+      "skipped": 0,
+      "failed": 0
+    },
+    "test/world_vrm_api_test.dart": {
+      "executed": 9,
+      "passed": 9,
+      "skipped": 0,
+      "failed": 0
+    }
+  }
+}

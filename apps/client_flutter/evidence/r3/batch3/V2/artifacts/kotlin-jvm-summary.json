@@ -1,0 +1,29 @@
+{
+  "total": {
+    "tests": 257,
+    "passed": 256,
+    "failures": 0,
+    "skipped": 1
+  },
+  "modules": [
+    {
+      "module": "app",
+      "tests": 256,
+      "passed": 255,
+      "failures": 0,
+      "skipped": 1,
+      "report": "repo-v2-artifacts\\apps\\client_flutter\\build\\app\\reports\\tests\\testDebugUnitTest\\index.html"
+    },
+    {
+      "module": "jingyu_street3d_android",
+      "tests": 1,
+      "passed": 1,
+      "failures": 0,
+      "skipped": 0,
+      "report": "repo-v2-artifacts\\apps\\client_flutter\\build\\jingyu_street3d_android\\reports\\tests\\testDebugUnitTest\\index.html"
+    }
+  ],
+  "exitCode": 0,
+  "java": "local JDK 21.0.13; CI android-jvm also green under temurin 17 (job 160871987466, log has no test counts)",
+  "note": "Counts parsed from Gradle HTML summary files after all Gradle tasks exited; executed = passed + skipped."
+}

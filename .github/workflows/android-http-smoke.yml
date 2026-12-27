@@ -16,9 +16,13 @@ concurrency:
 jobs:
   android-http-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       PUB_CACHE: ${{ github.workspace }}/.pub-cache
+      # Hosted runners have no KVM. New emulator builds require this explicit
+      # TCG opt-in when `-accel off` is selected, otherwise the job times out
+      # before running a single test case.
+      ANDROID_I_WANT_MY_TCG: "yes"
       JINGYU_SMOKE_HOST: ${{ secrets.JINGYU_SMOKE_HOST }}
       JINGYU_SMOKE_ACCOUNT: ${{ secrets.JINGYU_SMOKE_ACCOUNT }}
       JINGYU_SMOKE_PASSWORD: ${{ secrets.JINGYU_SMOKE_PASSWORD }}
@@ -48,28 +52,11 @@ jobs:
           api-level: 36
           arch: x86_64
           target: default
-          script: |
-            set -euo pipefail
-            for name in JINGYU_SMOKE_HOST JINGYU_SMOKE_ACCOUNT JINGYU_SMOKE_PASSWORD; do
-              if [ -z "${!name:-}" ]; then
-                echo "::error::required repository secret is missing or empty: $name"
-                exit 1
-              fi
-            done
-            cd apps/client_flutter
-            # `flutter test` builds, installs and runs the given
-            # integration_test entrypoint on the attached device; it registers
-            # no `--use-application-binary` option, so no prebuilt APK is built
-            # or installed here.
-            flutter test integration_test/http_smoke_test.dart \
-              --reporter=expanded \
-              --timeout=180s \
-              --dart-define="JINGYU_SMOKE_HOST=$JINGYU_SMOKE_HOST" \
-              --dart-define="JINGYU_SMOKE_ACCOUNT=$JINGYU_SMOKE_ACCOUNT" \
-              --dart-define="JINGYU_SMOKE_PASSWORD=$JINGYU_SMOKE_PASSWORD" \
-              2>&1 | tee "${RUNNER_TEMP:-/tmp}/http-smoke.log"
-            # Zero-test guard: the expected case must appear by name and the
-            # suite must report success, so a run that never starts a test case
-            # fails instead of passing on an empty result.
-            grep -Fq 'selfhost HTTP connects, refreshes and restores on Android' "${RUNNER_TEMP:-/tmp}/http-smoke.log"
-            grep -Fq 'All tests passed!' "${RUNNER_TEMP:-/tmp}/http-smoke.log"
+          script: bash "$GITHUB_WORKSPACE/tool/android_http_smoke.sh"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-http-smoke-report
+          path: .integration-reports/http-smoke/**
+          if-no-files-found: warn
+          retention-days: 7

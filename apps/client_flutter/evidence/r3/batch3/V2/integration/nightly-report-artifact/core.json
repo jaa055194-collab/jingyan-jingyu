@@ -1,0 +1,65 @@
+{"protocolVersion":"0.1.1","runnerVersion":null,"pid":3423,"type":"start","time":0}
+{"suite":{"id":0,"platform":"vm","path":"/home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/offline_daily_native_test.dart"},"type":"suite","time":0}
+{"test":{"id":1,"name":"loading /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/offline_daily_native_test.dart","suiteID":0,"groupIDs":[],"metadata":{"skip":false,"skipReason":null},"line":null,"column":null,"url":null},"type":"testStart","time":0}
+{"count":3,"time":4,"type":"allSuites"}
+{"testID":1,"result":"success","skipped":false,"hidden":true,"type":"testDone","time":553874}
+{"group":{"id":2,"suiteID":0,"parentID":null,"name":"","metadata":{"skip":false,"skipReason":null},"testCount":2,"line":null,"column":null,"url":null},"type":"group","time":553876}
+{"test":{"id":3,"name":"native Keystore restores chat and explicit voice config without a host","suiteID":0,"groupIDs":[2],"metadata":{"skip":false,"skipReason":null},"line":174,"column":5,"url":"package:flutter_test/src/widget_tester.dart"},"type":"testStart","time":553877}
+{"testID":3,"messageType":"print","message":"Client refresh failed: SocketException","type":"print","time":633390}
+{"testID":3,"messageType":"print","message":"#0      _NativeSocket.startConnect (dart:io-patch/socket_patch.dart:849:35)","type":"print","time":633462}
+{"testID":3,"messageType":"print","message":"#1      _RawSocket.startConnect (dart:io-patch/socket_patch.dart:2313:26)","type":"print","time":633478}
+{"testID":3,"messageType":"print","message":"#2      RawSocket.startConnect (dart:io-patch/socket_patch.dart:41:23)","type":"print","time":633501}
+{"testID":3,"messageType":"print","message":"#3      Socket._startConnect (dart:io-patch/socket_patch.dart:2574:22)","type":"print","time":633512}
+{"testID":3,"messageType":"print","message":"#4      Socket.startConnect (dart:io/socket.dart:918:21)","type":"print","time":633537}
+{"testID":3,"messageType":"print","message":"#5      _ConnectionTarget.connect (dart:_http/http_impl.dart:2701:20)","type":"print","time":633620}
+{"testID":3,"messageType":"print","message":"#6      _HttpClient._getConnection.connect (dart:_http/http_impl.dart:3200:12)","type":"print","time":633677}
+{"testID":3,"messageType":"print","message":"#7      _HttpClient._getConnection (dart:_http/http_impl.dart:3205:12)","type":"print","time":633743}
+{"testID":3,"messageType":"print","message":"#8      _HttpClient._openUrl (dart:_http/http_impl.dart:3026:12)","type":"print","time":633786}
+{"testID":3,"messageType":"print","message":"#9      _HttpClient.openUrl (dart:_http/http_impl.dart:2868:7)","type":"print","time":633833}
+{"testID":3,"messageType":"print","message":"#10     HostConnection._requestJson (package:client_flutter/net/host_connection.dart:417:28)","type":"print","time":633935}
+{"testID":3,"messageType":"print","message":"#11     HostConnection.request (package:client_flutter/net/host_connection.dart:69:27)","type":"print","time":633935}
+{"testID":3,"messageType":"print","message":"#12     ClientRuntime._performRefresh (package:client_flutter/app/runtime.dart:5177:46)","type":"print","time":634003}
+{"testID":3,"messageType":"print","message":"<asynchronous suspension>","type":"print","time":634131}
+{"testID":3,"messageType":"print","message":"#13     StackZoneSpecification._registerCallback.<anonymous closure> (package:stack_trace/src/stack_zone_specification.dart:114:42)","type":"print","time":634177}
+{"testID":3,"messageType":"print","message":"<asynchronous suspension>","type":"print","time":634192}
+{"testID":3,"messageType":"print","message":"","type":"print","time":634204}
+{"testID":3,"messageType":"print","message":"Client refresh failed: SocketException","type":"print","time":646276}
+{"testID":3,"messageType":"print","message":"#0      _NativeSocket.startConnect (dart:io-patch/socket_patch.dart:849:35)","type":"print","time":646314}
+{"testID":3,"messageType":"print","message":"#1      _RawSocket.startConnect (dart:io-patch/socket_patch.dart:2313:26)","type":"print","time":646351}
+{"testID":3,"messageType":"print","message":"#2      RawSocket.startConnect (dart:io-patch/socket_patch.dart:41:23)","type":"print","time":646426}
+{"testID":3,"messageType":"print","message":"#3      Socket._startConnect (dart:io-patch/socket_patch.dart:2574:22)","type":"print","time":646460}
+{"testID":3,"messageType":"print","message":"#4      Socket.startConnect (dart:io/socket.dart:918:21)","type":"print","time":646484}
+{"testID":3,"messageType":"print","message":"#5      _ConnectionTarget.connect (dart:_http/http_impl.dart:2701:20)","type":"print","time":646512}
+{"testID":3,"messageType":"print","message":"#6      _HttpClient._getConnection.connect (dart:_http/http_impl.dart:3200:12)","type":"print","time":646529}
+{"testID":3,"messageType":"print","message":"#7      _HttpClient._getConnection (dart:_http/http_impl.dart:3205:12)","type":"print","time":646544}
+{"testID":3,"messageType":"print","message":"#8      _HttpClient._openUrl (dart:_http/http_impl.dart:3026:12)","type":"print","time":646568}
+{"testID":3,"messageType":"print","message":"#9      _HttpClient.openUrl (dart:_http/http_impl.dart:2868:7)","type":"print","time":646614}
+{"testID":3,"messageType":"print","message":"#10     HostConnection._requestJson (package:client_flutter/net/host_connection.dart:417:28)","type":"print","time":646618}
+{"testID":3,"messageType":"print","message":"#11     HostConnection.request (package:client_flutter/net/host_connection.dart:69:27)","type":"print","time":646630}
+{"testID":3,"messageType":"print","message":"#12     ClientRuntime._performRefresh (package:client_flutter/app/runtime.dart:5177:46)","type":"print","time":646662}
+{"testID":3,"messageType":"print","message":"<asynchronous suspension>","type":"print","time":646671}
+{"testID":3,"messageType":"print","message":"#13     StackZoneSpecification._registerCallback.<anonymous closure> (package:stack_trace/src/stack_zone_specification.dart:114:42)","type":"print","time":646732}
+{"testID":3,"messageType":"print","message":"<asynchronous suspension>","type":"print","time":646764}
+{"testID":3,"messageType":"print","message":"","type":"print","time":646786}
+{"testID":3,"result":"success","skipped":false,"hidden":false,"type":"testDone","time":655291}
+{"test":{"id":4,"name":"native WebView renders the local default own home without a host","suiteID":0,"groupIDs":[2],"metadata":{"skip":false,"skipReason":null},"line":174,"column":5,"url":"package:flutter_test/src/widget_tester.dart"},"type":"testStart","time":655292}
+{"testID":4,"result":"error","skipped":false,"hidden":false,"type":"testDone","time":780216}
+{"test":{"id":5,"name":"(tearDownAll)","suiteID":0,"groupIDs":[2],"metadata":{"skip":false,"skipReason":null},"line":50,"column":5,"url":"package:integration_test/integration_test.dart"},"type":"testStart","time":780223}
+{"testID":5,"result":"error","skipped":false,"hidden":false,"type":"testDone","time":780224}
+{"suite":{"id":6,"platform":"vm","path":"/home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_b2_android_test.dart"},"type":"suite","time":780228}
+{"test":{"id":7,"name":"loading /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_b2_android_test.dart","suiteID":6,"groupIDs":[],"metadata":{"skip":false,"skipReason":null},"line":null,"column":null,"url":null},"type":"testStart","time":780228}
+{"testID":7,"result":"success","skipped":false,"hidden":true,"type":"testDone","time":862726}
+{"group":{"id":8,"suiteID":6,"parentID":null,"name":"","metadata":{"skip":false,"skipReason":null},"testCount":1,"line":null,"column":null,"url":null},"type":"group","time":862727}
+{"test":{"id":9,"name":"Android WebView registers and cleans up a host slot","suiteID":6,"groupIDs":[8],"metadata":{"skip":false,"skipReason":null},"line":174,"column":5,"url":"package:flutter_test/src/widget_tester.dart"},"type":"testStart","time":862727}
+{"testID":9,"result":"error","skipped":false,"hidden":false,"type":"testDone","time":919311}
+{"test":{"id":10,"name":"(tearDownAll)","suiteID":6,"groupIDs":[8],"metadata":{"skip":false,"skipReason":null},"line":50,"column":5,"url":"package:integration_test/integration_test.dart"},"type":"testStart","time":919319}
+{"testID":10,"result":"error","skipped":false,"hidden":false,"type":"testDone","time":919320}
+{"suite":{"id":11,"platform":"vm","path":"/home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_page_android_test.dart"},"type":"suite","time":919321}
+{"test":{"id":12,"name":"loading /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/integration_test/plugin_page_android_test.dart","suiteID":11,"groupIDs":[],"metadata":{"skip":false,"skipReason":null},"line":null,"column":null,"url":null},"type":"testStart","time":919321}
+{"testID":12,"result":"success","skipped":false,"hidden":true,"type":"testDone","time":1000377}
+{"group":{"id":13,"suiteID":11,"parentID":null,"name":"","metadata":{"skip":false,"skipReason":null},"testCount":1,"line":null,"column":null,"url":null},"type":"group","time":1000378}
+{"test":{"id":14,"name":"Android WebView page runs and applies a bridge title","suiteID":11,"groupIDs":[13],"metadata":{"skip":false,"skipReason":null},"line":174,"column":5,"url":"package:flutter_test/src/widget_tester.dart"},"type":"testStart","time":1000378}
+{"testID":14,"result":"error","skipped":false,"hidden":false,"type":"testDone","time":1054072}
+{"test":{"id":15,"name":"(tearDownAll)","suiteID":11,"groupIDs":[13],"metadata":{"skip":false,"skipReason":null},"line":50,"column":5,"url":"package:integration_test/integration_test.dart"},"type":"testStart","time":1054079}
+{"testID":15,"result":"error","skipped":false,"hidden":false,"type":"testDone","time":1054080}
+{"success":false,"type":"done","time":1054085}

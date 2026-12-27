@@ -1,0 +1,1053 @@
+﻿android-integration	Run credential-free Android integration tests	﻿2026-12-27T00:09:21.1271362Z ##[group]Run reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1271806Z with:
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1271940Z   api-level: 36
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1272067Z   arch: x86_64
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1272195Z   target: default
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1275438Z   script: set -euo pipefail
+android-integration	Run credential-free Android integration tests	cd apps/client_flutter
+android-integration	Run credential-free Android integration tests	flutter test integration_test/offline_daily_native_test.dart integration_test/plugin_b2_android_test.dart integration_test/plugin_page_android_test.dart --timeout=180s
+android-integration	Run credential-free Android integration tests	# S1 needs the real notification permission. `flutter test` builds
+android-integration	Run credential-free Android integration tests	# and installs the integration_test entrypoint itself and registers
+android-integration	Run credential-free Android integration tests	# no `--use-application-binary` option, so the permission has to be
+android-integration	Run credential-free Android integration tests	# in place before it starts: install the same entrypoint once,
+android-integration	Run credential-free Android integration tests	# grant POST_NOTIFICATIONS, verify the grant, then let `flutter
+android-integration	Run credential-free Android integration tests	# test` update-install the app (an update install keeps
+android-integration	Run credential-free Android integration tests	# already-granted runtime permissions).
+android-integration	Run credential-free Android integration tests	flutter build apk --debug --target=integration_test/notify_s1_smoke_test.dart
+android-integration	Run credential-free Android integration tests	adb install -r build/app/outputs/flutter-apk/app-debug.apk
+android-integration	Run credential-free Android integration tests	adb shell pm grant com.jingyu.client_flutter android.permission.POST_NOTIFICATIONS
+android-integration	Run credential-free Android integration tests	granted=$(adb shell dumpsys package com.jingyu.client_flutter \
+android-integration	Run credential-free Android integration tests	  | grep -F 'android.permission.POST_NOTIFICATIONS: granted=true' || true)
+android-integration	Run credential-free Android integration tests	if [ -z "$granted" ]; then
+android-integration	Run credential-free Android integration tests	  echo "::error::POST_NOTIFICATIONS is not granted to com.jingyu.client_flutter"
+android-integration	Run credential-free Android integration tests	  exit 1
+android-integration	Run credential-free Android integration tests	fi
+android-integration	Run credential-free Android integration tests	# Expanded reporter: on GitHub Actions the default test reporter is
+android-integration	Run credential-free Android integration tests	# the github one, which has no per-test lines. The log is checked
+android-integration	Run credential-free Android integration tests	# for the expected test name, so a run that executes zero tests
+android-integration	Run credential-free Android integration tests	# fails the job instead of passing silently.
+android-integration	Run credential-free Android integration tests	flutter test integration_test/notify_s1_smoke_test.dart \
+android-integration	Run credential-free Android integration tests	  --reporter=expanded \
+android-integration	Run credential-free Android integration tests	  --timeout=180s 2>&1 | tee "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+android-integration	Run credential-free Android integration tests	grep -Fq 'S1 background notification appears and clears on open' "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+android-integration	Run credential-free Android integration tests	grep -Fq 'All tests passed!' "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+android-integration	Run credential-free Android integration tests	
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1278799Z   cores: 2
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1279001Z   avd-name: test
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1279325Z   force-avd-creation: true
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1279582Z   emulator-boot-timeout: 600
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1279891Z   emulator-port: 5554
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1280204Z   emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1280545Z   disable-animations: true
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1280804Z   disable-spellchecker: false
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1281087Z   disable-linux-hw-accel: auto
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1281340Z   enable-hw-keyboard: false
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1281702Z   channel: stable
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1281935Z env:
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1282219Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1282609Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1282962Z ##[endgroup]
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1718011Z ##[group]Configure emulator
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1719357Z You're running a Linux VM where hardware acceleration is not available. Please consider using a macOS VM instead to take advantage of native hardware acceleration support provided by HAXM.
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1720063Z API level: 36
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1720270Z System image API level: 36
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1721800Z target: default
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1722129Z CPU architecture: x86_64
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1722434Z Hardware profile: 
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1722720Z Cores: 2
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1722933Z RAM size: 
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1723194Z Heap size: 
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1732453Z SD card path or size: 
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1732888Z Disk size: 
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1733097Z AVD name: test
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1733342Z force avd creation: true
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1733580Z Emulator boot timeout: 600
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1734093Z emulator port: 5554
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1734488Z emulator options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1734905Z disable animations: true
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1735148Z disable spellchecker: false
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1735698Z disable Linux hardware acceleration: true
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1735981Z enable hardware keyboard: false
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1736242Z Channel: 0 (stable)
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1736383Z Script:
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1736599Z set -euo pipefail
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1736837Z cd apps/client_flutter
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1737523Z flutter test integration_test/offline_daily_native_test.dart integration_test/plugin_b2_android_test.dart integration_test/plugin_page_android_test.dart --timeout=180s
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1738422Z flutter build apk --debug --target=integration_test/notify_s1_smoke_test.dart
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1738869Z adb install -r build/app/outputs/flutter-apk/app-debug.apk
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1739327Z adb shell pm grant com.jingyu.client_flutter android.permission.POST_NOTIFICATIONS
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1739812Z granted=$(adb shell dumpsys package com.jingyu.client_flutter \
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1740260Z | grep -F 'android.permission.POST_NOTIFICATIONS: granted=true' || true)
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1740623Z if [ -z "$granted" ]; then
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1746841Z echo "::error::POST_NOTIFICATIONS is not granted to com.jingyu.client_flutter"
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1747244Z exit 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1747453Z fi
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1747701Z flutter test integration_test/notify_s1_smoke_test.dart \
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1748071Z --reporter=expanded \
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1748377Z --timeout=180s 2>&1 | tee "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1748731Z grep -Fq 'S1 background notification appears and clears on open' "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1749060Z grep -Fq 'All tests passed!' "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1749269Z Pre emulator launch script:
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1749614Z ##[endgroup]
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1749868Z ##[group]Install Android SDK
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:21.1819901Z [command]/usr/bin/sh -c \yes | sdkmanager --licenses > /dev/null
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:26.7209928Z Installing latest build tools, platform tools, and platform.
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:26.7250124Z [command]/usr/bin/sh -c \sdkmanager --install 'build-tools;37.0.0' platform-tools 'platforms;android-36'> /dev/null
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:27.8760521Z Installing latest emulator.
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:27.8771074Z [command]/usr/bin/sh -c \sdkmanager --install emulator --channel=0 > /dev/null
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:36.5191459Z Installing system images.
+android-integration	Run credential-free Android integration tests	2026-12-27T00:09:36.5199611Z [command]/usr/bin/sh -c \sdkmanager --install 'system-images;android-36;default;x86_64' --channel=0 > /dev/null
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:08.8144054Z ##[endgroup]
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:08.8145344Z ##[group]Create AVD
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:08.8146009Z Creating AVD.
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:08.8158324Z [command]/usr/bin/sh -c \echo no | avdmanager create avd --force -n test --package 'system-images;android-36;default;x86_64'
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.4033050Z Loading local repository...                                                     
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.5477863Z [=========                              ] 25% Loading local repository...       
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.5478304Z Auto-selecting single ABI x86_64
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.5907851Z Do you wish to create a custom hardware profile? [no] [command]/usr/bin/sh -c \printf 'hw.cpu.ncore=2\n' >> /home/runner/.android/avd/test.avd/config.ini
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.5927758Z ##[endgroup]
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.5929312Z ##[group]Launch Emulator
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.5929558Z Disabling Linux hardware acceleration.
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.5929757Z Starting emulator.
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.5939776Z [command]/usr/bin/sh -c \/usr/local/lib/android/sdk/emulator/emulator -port 5554 -avd test -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off &
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6021473Z INFO         | Android emulator version 37.3.10.0 (build_id 16970787) (CL:N/A)
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6022370Z INFO         | Graphics backend: gfxstream
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6022824Z INFO         | Found systemPath /usr/local/lib/android/sdk/system-images/android-36/default/x86_64/
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6375202Z INFO         | Saving last run QEMU version for the AVD to 2
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6375900Z INFO         | Guest usage of host flag 'VulkanVirtualQueue' will be ignored.
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6376247Z INFO         | Increasing RAM size to 2560MB
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6376546Z ##############################################################################
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6376894Z ##                        WARNING - ACTION REQUIRED                         ##
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6377280Z ##  Consider using the '-metrics-collection' flag to help improve the       ##
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6377719Z ##  emulator by sending anonymized usage data. Or use the '-no-metrics'     ##
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6378142Z ##  flag to bypass this warning and turn off the metrics collection.        ##
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6378576Z ##  In a future release this warning will turn into a one-time blocking     ##
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6379002Z ##  prompt to ask for explicit user input regarding metrics collection.     ##
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6379365Z ##                                                                          ##
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6379734Z ##  Please see '-help-metrics-collection' for more details. You can use     ##
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6380168Z ##  '-metrics-to-file' or '-metrics-to-console' flags to see what type of   ##
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6380600Z ##  data is being collected by emulator as part of usage statistics.        ##
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6380954Z ##############################################################################
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6381259Z INFO         | Guest GLES Driver: Auto (ext controls)
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6381777Z INFO         | emuglConfig_init: vulkan_mode_selected:swiftshader gles_mode_selected:swiftshader
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6382187Z INFO         | Checking system compatibility:
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6382466Z INFO         |   Checking: hasSufficientDiskSpace
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6382793Z INFO         |      Ok: Disk space requirements to run avd: `test` are met
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6383106Z INFO         |   Checking: hasSufficientHwGpu
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6383423Z INFO         |      Ok: Hardware GPU compatibility checks are not required
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6383761Z INFO         |   Checking: hasSufficientSystem
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6384087Z INFO         |      Ok: System requirements to run avd: `test` are met
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.6384852Z WARNING      | Feature QuickbootFileBacked is disabled due to stability issues, if you really want that, the environment variable ANDROID_EMU_FORCE_QUICKBOOT_FILE_BACKED need to set to 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.7690801Z ERROR        | Software CPU emulation (-accel off) is not supported. A hardware CPU accelerator is required (or set ANDROID_I_WANT_MY_TCG=yes to force TCG software emulation).
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.7809830Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.9116563Z * daemon not running; starting now at tcp:5037
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.9747239Z * daemon started successfully
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.9747528Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:09.9753064Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:11.9786975Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:11.9816014Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:11.9820479Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:13.9856091Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:13.9883713Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:13.9887388Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:15.9921917Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:15.9949391Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:15.9953201Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:17.9967597Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:17.9997104Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:18.0000529Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:20.0035461Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:20.0063400Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:20.0066977Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:22.0101325Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:22.0129701Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:22.0133451Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:24.0205968Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:24.0243952Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:24.0247567Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:26.0260124Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:26.0288988Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:26.0292996Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:28.0326435Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:28.0355062Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:28.0358985Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:30.0384136Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:30.0415030Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:30.0418448Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:32.0452007Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:32.0485853Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:32.0489950Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:34.0521963Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:34.0549790Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:34.0553442Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:36.0585988Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:36.0613921Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:36.0617416Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:38.0649715Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:38.0676934Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:38.0680392Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:40.0713144Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:40.0741153Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:40.0744679Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:42.0778771Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:42.0807099Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:42.0810644Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:44.0834847Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:44.0863438Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:44.0867644Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:46.0899640Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:46.0927642Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:46.0931202Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:48.0963700Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:48.0991955Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:48.0995971Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:50.1028152Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:50.1056403Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:50.1059845Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:52.1083023Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:52.1110396Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:52.1114157Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:54.1145571Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:54.1174400Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:54.1178280Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:56.1208291Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:56.1236381Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:56.1240833Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:58.1271962Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:58.1300239Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:10:58.1304723Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:00.1326872Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:00.1355598Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:00.1361892Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:02.1392335Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:02.1419671Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:02.1425049Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:04.1456178Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:04.1485170Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:04.1489347Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:06.1503693Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:06.1532104Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:06.1535785Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:08.1557977Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:08.1586856Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:08.1590512Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:10.1621513Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:10.1651958Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:10.1655186Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:12.1686492Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:12.1714890Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:12.1719028Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:14.1751014Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:14.1779484Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:14.1783468Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:16.1815627Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:16.1844534Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:16.1848287Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:18.1879149Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:18.1908395Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:18.1912202Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:20.1933695Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:20.1961920Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:20.1965508Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:22.1998693Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:22.2027747Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:22.2031445Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:24.2043269Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:24.2072426Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:24.2076281Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:26.2107845Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:26.2136476Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:26.2139884Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:28.2171371Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:28.2200314Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:28.2203874Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:30.2235562Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:30.2264715Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:30.2268609Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:32.2291460Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:32.2320443Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:32.2324146Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:34.2355124Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:34.2384588Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:34.2388075Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:36.2419271Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:36.2449391Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:36.2453256Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:38.2484567Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:38.2512585Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:38.2527822Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:40.2539621Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:40.2567289Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:40.2570844Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:42.2602612Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:42.2631040Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:42.2634971Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:44.2666153Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:44.2693458Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:44.2696939Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:46.2727796Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:46.2756325Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:46.2759724Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:48.2782962Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:48.2811994Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:48.2816079Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:50.2848204Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:50.2876572Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:50.2880080Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:52.2912077Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:52.2940485Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:52.2944067Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:54.2975963Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:54.3004671Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:54.3008107Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:56.3019742Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:56.3047502Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:56.3050977Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:58.3082948Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:58.3111342Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:11:58.3115053Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:00.3146374Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:00.3175193Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:00.3178876Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:02.3210706Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:02.3238746Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:02.3242423Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:04.3265542Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:04.3293284Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:04.3296823Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:06.3328569Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:06.3357286Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:06.3361085Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:08.3392371Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:08.3420335Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:08.3423886Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:10.3455405Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:10.3484181Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:10.3487604Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:12.3500059Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:12.3528159Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:12.3532152Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:14.3563989Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:14.3592022Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:14.3595455Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:16.3627206Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:16.3655290Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:16.3658697Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:18.3683237Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:18.3711312Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:18.3714810Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:20.3737142Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:20.3764296Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:20.3767679Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:22.3799724Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:22.3827388Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:22.3830743Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:24.3862352Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:24.3890269Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:24.3894015Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:26.3925414Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:26.3953213Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:26.3956687Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:28.3979594Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:28.4008311Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:28.4012005Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:30.4043160Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:30.4072500Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:30.4075953Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:32.4106986Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:32.4134798Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:32.4138274Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:34.4170045Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:34.4198636Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:34.4202077Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:36.4214095Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:36.4243023Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:36.4246491Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:38.4277524Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:38.4304629Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:38.4308736Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:40.4341189Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:40.4369415Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:40.4372997Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:42.4404428Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:42.4433351Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:42.4436664Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:44.4448528Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:44.4479448Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:44.4482978Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:46.4516621Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:46.4546648Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:46.4549938Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:48.4581102Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:48.4610314Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:48.4613819Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:50.4645770Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:50.4675494Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:50.4678987Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:52.4690868Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:52.4719488Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:52.4723180Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:54.4755565Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:54.4784915Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:54.4788388Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:56.4820089Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:56.4848238Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:56.4851847Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:58.4883440Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:58.4911688Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:12:58.4915779Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:00.4928440Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:00.4957257Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:00.4960695Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:02.4992880Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:02.5021126Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:02.5024795Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:04.5055938Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:04.5084746Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:04.5088275Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:06.5120717Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:06.5149693Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:06.5153514Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:08.5176227Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:08.5205950Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:08.5209546Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:10.5240430Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:10.5269007Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:10.5272532Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:12.5304078Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:12.5331247Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:12.5334895Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:14.5365776Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:14.5392959Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:14.5396273Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:16.5409014Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:16.5437058Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:16.5440665Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:18.5471936Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:18.5499887Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:18.5503499Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:20.5534755Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:20.5562498Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:20.5566245Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:22.5597107Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:22.5626264Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:22.5630228Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:24.5631747Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:24.5663876Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:24.5664689Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:26.5695739Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:26.5722858Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:26.5726243Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:28.5757086Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:28.5785037Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:28.5788284Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:30.5819388Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:30.5848087Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:30.5851718Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:32.5853150Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:32.5879980Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:32.5883555Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:34.5914512Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:34.5942175Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:34.5945530Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:36.5976668Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:36.6004325Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:36.6007823Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:38.6038837Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:38.6066438Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:38.6069888Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:40.6082860Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:40.6110402Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:40.6114404Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:42.6145053Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:42.6168920Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:42.6172140Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:44.6202924Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:44.6230172Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:44.6233791Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:46.6265241Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:46.6292897Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:46.6296225Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:48.6298086Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:48.6326018Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:48.6329232Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:50.6360016Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:50.6386548Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:50.6389986Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:52.6421476Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:52.6449287Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:52.6452800Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:54.6483795Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:54.6510776Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:54.6514211Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:56.6525431Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:56.6552153Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:56.6556266Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:58.6588183Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:58.6615827Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:13:58.6619140Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:00.6650360Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:00.6678461Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:00.6681978Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:02.6712266Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:02.6738261Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:02.6741814Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:04.6772896Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:04.6800181Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:04.6803763Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:06.6835337Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:06.6862670Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:06.6865964Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:08.6896848Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:08.6923667Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:08.6927360Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:10.6958329Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:10.6986157Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:10.6992320Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:12.7022442Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:12.7050722Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:12.7054250Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:14.7085833Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:14.7113123Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:14.7116450Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:16.7148141Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:16.7176806Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:16.7180219Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:18.7211268Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:18.7240321Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:18.7244295Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:20.7275129Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:20.7302768Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:20.7306344Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:22.7338537Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:22.7366901Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:22.7370315Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:24.7401313Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:24.7429051Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:24.7432358Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:26.7463716Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:26.7490894Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:26.7494652Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:28.7526248Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:28.7554357Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:28.7557709Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:30.7580810Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:30.7608313Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:30.7611498Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:32.7642651Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:32.7669115Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:32.7672686Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:34.7704044Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:34.7731204Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:34.7734853Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:36.7762375Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:36.7790969Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:36.7794609Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:38.7823014Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:38.7849515Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:38.7852853Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:40.7884358Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:40.7913011Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:40.7916389Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:42.7947650Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:42.7976193Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:42.7979548Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:44.8010536Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:44.8038537Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:44.8041914Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:46.8065761Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:46.8093408Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:46.8096548Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:48.8122983Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:48.8152070Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:48.8155607Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:50.8186814Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:50.8214530Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:50.8217867Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:52.8243388Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:52.8273047Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:52.8277260Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:54.8299460Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:54.8327289Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:54.8330583Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:56.8361252Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:56.8387833Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:56.8391148Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:58.8422669Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:58.8450666Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:14:58.8454245Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:00.8485549Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:00.8513318Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:00.8516680Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:02.8538485Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:02.8565225Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:02.8568515Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:04.8600801Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:04.8629645Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:04.8633204Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:06.8664916Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:06.8693213Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:06.8697136Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:08.8723916Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:08.8750842Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:08.8755056Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:10.8779090Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:10.8806889Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:10.8810280Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:12.8841814Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:12.8882065Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:12.8885654Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:14.8912721Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:14.8939721Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:14.8944015Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:16.8976162Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:16.9003771Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:16.9007131Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:18.9029225Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:18.9056909Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:18.9060093Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:20.9076141Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:20.9103145Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:20.9106473Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:22.9138220Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:22.9165582Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:22.9168835Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:24.9219574Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:24.9251083Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:24.9256543Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:26.9278207Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:26.9305294Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:26.9308924Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:28.9341273Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:28.9373896Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:28.9376005Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:30.9407906Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:30.9437322Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:30.9440751Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:32.9463300Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:32.9490790Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:32.9494372Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:34.9518197Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:34.9549213Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:34.9552898Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:36.9585032Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:36.9616741Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:36.9621065Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:38.9645305Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:38.9673536Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:38.9677007Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:40.9708099Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:40.9736777Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:40.9740338Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:42.9752924Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:42.9783260Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:42.9787042Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:44.9817388Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:44.9845737Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:44.9849182Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:46.9880531Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:46.9908855Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:46.9912464Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:48.9943627Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:48.9972556Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:48.9976024Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:50.9997453Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:51.0025564Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:51.0028877Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:53.0059920Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:53.0088394Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:53.0091812Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:55.0123436Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:55.0152084Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:55.0155687Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:57.0183202Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:57.0212054Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:57.0215284Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:59.0227010Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:59.0254388Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:15:59.0257980Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:01.0288582Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:01.0316057Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:01.0319183Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:03.0349810Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:03.0376996Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:03.0380227Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:05.0410917Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:05.0438011Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:05.0441186Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:07.0453228Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:07.0480658Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:07.0484124Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:09.0515025Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:09.0541997Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:09.0545443Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:11.0576561Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:11.0604003Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:11.0607523Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:13.0638133Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:13.0665437Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:13.0668864Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:15.0681387Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:15.0708597Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:15.0711952Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:17.0742632Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:17.0769522Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:17.0772723Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:19.0804203Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:19.0832772Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:19.0836154Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:21.0867219Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:21.0894594Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:21.0897968Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:23.0910087Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:23.0937949Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:23.0941427Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:25.0971803Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:25.0999122Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:25.1003066Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:27.1034631Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:27.1063091Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:27.1066627Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:29.1097717Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:29.1126314Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:29.1129801Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:31.1132120Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:31.1160376Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:31.1163778Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:33.1195188Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:33.1223267Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:33.1226632Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:35.1257823Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:35.1288224Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:35.1291408Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:37.1322742Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:37.1349926Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:37.1353424Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:39.1365635Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:39.1394285Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:39.1397641Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:41.1428555Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:41.1456751Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:41.1460000Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:43.1491270Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:43.1519615Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:43.1523333Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:45.1553414Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:45.1583305Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:45.1586787Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:47.1600096Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:47.1627446Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:47.1631478Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:49.1649377Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:49.1679299Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:49.1682694Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:51.1714940Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:51.1743749Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:51.1747303Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:53.1778836Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:53.1807430Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:53.1810834Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:55.1823200Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:55.1851929Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:55.1855513Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:57.1886956Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:57.1915701Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:57.1919038Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:59.1950895Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:59.1980008Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:16:59.1984009Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:01.2015631Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:01.2043955Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:01.2047321Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:03.2049421Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:03.2077466Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:03.2080875Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:05.2113936Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:05.2142447Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:05.2145801Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:07.2176772Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:07.2203376Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:07.2206731Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:09.2238765Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:09.2267377Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:09.2270679Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:11.2272097Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:11.2299076Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:11.2302494Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:13.2333433Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:13.2361316Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:13.2364737Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:15.2395237Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:15.2423820Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:15.2427348Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:17.2458626Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:17.2486934Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:17.2490345Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:19.2502859Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:19.2531057Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:19.2534550Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:21.2565635Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:21.2594274Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:21.2597745Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:23.2629421Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:23.2658174Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:23.2661808Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:25.2696241Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:25.2724734Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:25.2728157Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:27.2755407Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:27.2783163Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:27.2786617Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:29.2817728Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:29.2845865Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:29.2849263Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:31.2879531Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:31.2907055Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:31.2910150Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:33.2940951Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:33.2969340Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:33.2973374Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:35.3004715Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:35.3033207Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:35.3036783Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:37.3067921Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:37.3094555Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:37.3097940Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:39.3117709Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:39.3146579Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:39.3149917Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:41.3181414Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:41.3210123Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:41.3213688Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:43.3245572Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:43.3273258Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:43.3276610Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:45.3299382Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:45.3327135Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:45.3330490Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:47.3344023Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:47.3372840Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:47.3376156Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:49.3408485Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:49.3437025Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:49.3440296Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:51.3473469Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:51.3501782Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:51.3516824Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:53.3528024Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:53.3556498Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:53.3560085Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:55.3592601Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:55.3620770Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:55.3624487Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:57.3655865Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:57.3683523Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:57.3686716Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:59.3719170Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:59.3746652Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:17:59.3749852Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:01.3770324Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:01.3798722Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:01.3802003Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:03.3824148Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:03.3851683Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:03.3854993Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:05.3886690Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:05.3914185Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:05.3917359Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:07.3933284Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:07.3960308Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:07.3963817Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:09.3997382Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:09.4025404Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:09.4028618Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:11.4060603Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:11.4087992Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:11.4091204Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:13.4123349Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:13.4150564Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:13.4153963Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:15.4185004Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:15.4211932Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:15.4215377Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:17.4248989Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:17.4279451Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:17.4282453Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:19.4314040Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:19.4341974Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:19.4345428Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:21.4377483Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:21.4405016Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:21.4408259Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:23.4440699Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:23.4468347Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:23.4471526Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:25.4490597Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:25.4518579Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:25.4521757Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:27.4554843Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:27.4584265Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:27.4591132Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:29.4624461Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:29.4652248Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:29.4655546Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:31.4687682Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:31.4715188Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:31.4718235Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:33.4741924Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:33.4769283Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:33.4772699Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:35.4808427Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:35.4836329Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:35.4839689Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:37.4872122Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:37.4899020Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:37.4902348Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:39.4935052Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:39.4973164Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:39.4976274Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:41.4999667Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:41.5026676Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:41.5029627Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:43.5061704Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:43.5088956Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:43.5092127Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:45.5124218Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:45.5151533Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:45.5154725Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:47.5186762Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:47.5216550Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:47.5219736Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:49.5242861Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:49.5269986Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:49.5273296Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:51.5304896Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:51.5332561Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:51.5335659Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:53.5367647Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:53.5395236Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:53.5398210Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:55.5429621Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:55.5457924Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:55.5460978Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:57.5472968Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:57.5500512Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:57.5503655Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:59.5535726Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:59.5563560Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:18:59.5566617Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:01.5598876Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:01.5626170Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:01.5629480Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:03.5662099Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:03.5690014Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:03.5693224Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:05.5715986Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:05.5744975Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:05.5747943Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:07.5780278Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:07.5808785Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:07.5812072Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:09.5834257Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:09.5862438Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:09.5865504Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:11.5897297Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:11.5925205Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:11.5928205Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:13.5941234Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:13.5968833Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:13.5972069Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:15.5994098Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:15.6021807Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:15.6024905Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:17.6056664Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:17.6084783Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:17.6087779Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:19.6119861Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:19.6147498Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:19.6150434Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:21.6164215Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:21.6194298Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:21.6197489Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:23.6230207Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:23.6258654Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:23.6261801Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:25.6295026Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:25.6324367Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:25.6327447Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:27.6359925Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:27.6387758Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:27.6390715Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:29.6404350Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:29.6432296Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:29.6435813Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:31.6464475Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:31.6493186Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:31.6496107Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:33.6526974Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:33.6555724Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:33.6558941Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:35.6589940Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:35.6618730Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:35.6622040Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:37.6624018Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:37.6652589Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:37.6655700Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:39.6686575Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:39.6718131Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:39.6720972Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:41.6752412Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:41.6781134Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:41.6784298Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:43.6815957Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:43.6844233Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:43.6847041Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:45.6860573Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:45.6889236Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:45.6892506Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:47.6923150Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:47.6952164Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:47.6955411Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:49.7022067Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:49.7051097Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:49.7054438Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:51.7086876Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:51.7115428Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:51.7118709Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:53.7132270Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:53.7161022Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:53.7164413Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:55.7199398Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:55.7227529Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:55.7230528Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:57.7262466Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:57.7290554Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:57.7293947Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:59.7326168Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:59.7354241Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:19:59.7358969Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:01.7372278Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:01.7400429Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:01.7403536Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:03.7436437Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:03.7464581Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:03.7467806Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:05.7501159Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:05.7529021Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:05.7532339Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:07.7564103Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:07.7592038Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:07.7595165Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:09.7617194Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:09.7645747Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:09.7648990Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:11.7689436Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:11.7723910Z adb: device 'emulator-5554' not found
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:11.7725983Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:11.7726668Z ##[endgroup]
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:11.7727707Z ##[group]Terminate Emulator
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:11.7735424Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 emu kill
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:11.7756737Z error: could not connect to TCP port 5554: Connection refused
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:11.7759456Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:11.7760016Z ##[endgroup]
+android-integration	Run credential-free Android integration tests	2026-12-27T00:20:11.7791097Z ##[error]Timeout waiting for emulator to boot.

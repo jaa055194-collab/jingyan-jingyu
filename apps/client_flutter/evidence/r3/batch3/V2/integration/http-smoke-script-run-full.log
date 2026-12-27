@@ -1,0 +1,1238 @@
+﻿android-http-smoke	Set up job	﻿2026-12-27T02:10:06.9787469Z Current runner version: '2.338.2'
+android-http-smoke	Set up job	2026-12-27T02:10:06.9824687Z ##[group]Runner Image Provisioner
+android-http-smoke	Set up job	2026-12-27T02:10:06.9826035Z Hosted Compute Agent
+android-http-smoke	Set up job	2026-12-27T02:10:06.9827275Z Version: 20261207.648
+android-http-smoke	Set up job	2026-12-27T02:10:06.9828529Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+android-http-smoke	Set up job	2026-12-27T02:10:06.9829972Z Build Date: 2026-12-07T12:11:09Z
+android-http-smoke	Set up job	2026-12-27T02:10:06.9831258Z Worker ID: {a0631978-e4be-4425-b92c-6445c10ba09e}
+android-http-smoke	Set up job	2026-12-27T02:10:06.9832531Z Region: northcentralus
+android-http-smoke	Set up job	2026-12-27T02:10:06.9833813Z Cloud: Azure
+android-http-smoke	Set up job	2026-12-27T02:10:06.9835115Z ##[endgroup]
+android-http-smoke	Set up job	2026-12-27T02:10:06.9837501Z ##[group]Operating System
+android-http-smoke	Set up job	2026-12-27T02:10:06.9838726Z Ubuntu
+android-http-smoke	Set up job	2026-12-27T02:10:06.9839732Z 26.04.1
+android-http-smoke	Set up job	2026-12-27T02:10:06.9840786Z LTS
+android-http-smoke	Set up job	2026-12-27T02:10:06.9841727Z ##[endgroup]
+android-http-smoke	Set up job	2026-12-27T02:10:06.9842670Z ##[group]Runner Image
+android-http-smoke	Set up job	2026-12-27T02:10:06.9843933Z Image: ubuntu-26.04
+android-http-smoke	Set up job	2026-12-27T02:10:06.9845275Z Version: 20261214.36.1
+android-http-smoke	Set up job	2026-12-27T02:10:06.9847501Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+android-http-smoke	Set up job	2026-12-27T02:10:06.9850920Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+android-http-smoke	Set up job	2026-12-27T02:10:06.9852728Z ##[endgroup]
+android-http-smoke	Set up job	2026-12-27T02:10:06.9853920Z ##[group]GITHUB_TOKEN Permissions
+android-http-smoke	Set up job	2026-12-27T02:10:06.9856468Z Contents: read
+android-http-smoke	Set up job	2026-12-27T02:10:06.9857085Z Metadata: read
+android-http-smoke	Set up job	2026-12-27T02:10:06.9857748Z ##[endgroup]
+android-http-smoke	Set up job	2026-12-27T02:10:06.9859745Z Secret source: Actions
+android-http-smoke	Set up job	2026-12-27T02:10:06.9860725Z Cache mode: write
+android-http-smoke	Set up job	2026-12-27T02:10:06.9861718Z Prepare workflow directory
+android-http-smoke	Set up job	2026-12-27T02:10:07.0607754Z Prepare all required actions
+android-http-smoke	Set up job	2026-12-27T02:10:07.0713880Z Getting action download info
+android-http-smoke	Set up job	2026-12-27T02:10:07.4493027Z Download action repository 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+android-http-smoke	Set up job	2026-12-27T02:10:07.5613371Z Download action repository 'actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00' (SHA:c5195efecf7bdfc987ee8bae7a71cb8b11521c00)
+android-http-smoke	Set up job	2026-12-27T02:10:07.8715011Z Download action repository 'subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2' (SHA:1a449444c387b1966244ae4d4f8c696479add0b2)
+android-http-smoke	Set up job	2026-12-27T02:10:08.0264532Z Download action repository 'actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830' (SHA:0057852bfaa89a56745cba8c7296529d2fc39830)
+android-http-smoke	Set up job	2026-12-27T02:10:08.1922859Z Download action repository 'reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d' (SHA:a421e43855164a8197daf9d8d40fe71c6996bb0d)
+android-http-smoke	Set up job	2026-12-27T02:10:08.4344535Z Download action repository 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+android-http-smoke	Set up job	2026-12-27T02:10:08.6490049Z Getting action download info
+android-http-smoke	Set up job	2026-12-27T02:10:08.8053975Z Download action repository 'actions/cache@v5' (SHA:caa296126883cff596d87d8935842f9db880ef25)
+android-http-smoke	Set up job	2026-12-27T02:10:09.0106621Z Complete job name: android-http-smoke
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	﻿2026-12-27T02:10:09.1161511Z ##[group]Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1163276Z with:
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1164417Z   repository: jaa055194-collab/jingyan-jingyu
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1174758Z   token: ***
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1176298Z   ssh-strict: true
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1177871Z   ssh-user: git
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1179500Z   persist-credentials: true
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1181240Z   clean: true
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1182737Z   sparse-checkout-cone-mode: true
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1184806Z   fetch-depth: 1
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1186347Z   fetch-tags: false
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1188006Z   show-progress: true
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1189568Z   lfs: false
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1191032Z   submodules: false
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1192606Z   set-safe-directory: true
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1194618Z   allow-unsafe-pr-checkout: false
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1196888Z env:
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1198817Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1201510Z   ANDROID_I_WANT_MY_TCG: yes
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1203408Z   JINGYU_SMOKE_HOST: 
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1205359Z   JINGYU_SMOKE_ACCOUNT: 
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1207437Z   JINGYU_SMOKE_PASSWORD: 
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.1209097Z ##[endgroup]
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2293159Z Syncing repository: jaa055194-collab/jingyan-jingyu
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2297891Z ##[group]Getting Git version info
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2300576Z Working directory is '/home/runner/work/jingyan-jingyu/jingyan-jingyu'
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2304566Z [command]/usr/bin/git version
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2306359Z git version 2.56.1
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2313707Z ##[endgroup]
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2329369Z Temporarily overriding HOME='/home/runner/work/_temp/6600eacf-71d5-435a-acc4-bf564c9c0ae4' before making global git config changes
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2332109Z Adding repository directory to the temporary git global config as a safe directory
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2334698Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jingyan-jingyu/jingyan-jingyu
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2411079Z Deleting the contents of '/home/runner/work/jingyan-jingyu/jingyan-jingyu'
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2413739Z ##[group]Initializing the repository
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2417124Z [command]/usr/bin/git init /home/runner/work/jingyan-jingyu/jingyan-jingyu
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2548236Z hint: Using 'master' as the name for the initial branch. This default branch name
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2551864Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2555639Z hint: to use in all of your new repositories, which will suppress this warning,
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2558454Z hint: call:
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2560051Z hint:
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2561929Z hint: 	git config --global init.defaultBranch <name>
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2564500Z hint:
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2567023Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2570530Z hint: 'development'. The just-created branch can be renamed via this command:
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2573230Z hint:
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2575039Z hint: 	git branch -m <name>
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2576805Z hint:
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2578547Z hint: Disable this message with "git config set advice.defaultBranchName false"
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2580845Z Initialized empty Git repository in /home/runner/work/jingyan-jingyu/jingyan-jingyu/.git/
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2584793Z [command]/usr/bin/git remote add origin https://github.com/jaa055194-collab/jingyan-jingyu
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2662347Z ##[endgroup]
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2665498Z ##[group]Disabling automatic garbage collection
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2669217Z [command]/usr/bin/git config --local gc.auto 0
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2710327Z ##[endgroup]
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2712347Z ##[group]Setting up auth
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2717569Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.2755198Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.3262534Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.3299995Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.3569519Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.3604053Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.3871020Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.3911010Z ##[endgroup]
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.3913483Z ##[group]Fetching the repository
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:09.3920999Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +8ac6c8697e7af10356a92ab6407926b0bd5d351f:refs/remotes/origin/agent/release-v2-e8bc4934e3db
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:19.6336787Z From https://github.com/jaa055194-collab/jingyan-jingyu
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:19.6338235Z  * [new ref]         8ac6c8697e7af10356a92ab6407926b0bd5d351f -> origin/agent/release-v2-e8bc4934e3db
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:19.6342761Z ##[endgroup]
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:19.6343629Z ##[group]Determining the checkout info
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:19.6346541Z ##[endgroup]
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:19.6354550Z [command]/usr/bin/git sparse-checkout disable
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:19.6425464Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:19.6451481Z ##[group]Checking out the ref
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:19.6456463Z [command]/usr/bin/git checkout --progress --force -B agent/release-v2-e8bc4934e3db refs/remotes/origin/agent/release-v2-e8bc4934e3db
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.8808718Z Updating files:  63% (3878/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.8856184Z Updating files:  64% (3907/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.8900682Z Updating files:  65% (3968/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.8947854Z Updating files:  66% (4029/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.8991162Z Updating files:  67% (4090/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9037571Z Updating files:  68% (4151/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9098995Z Updating files:  69% (4212/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9143375Z Updating files:  70% (4273/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9189266Z Updating files:  71% (4334/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9237024Z Updating files:  72% (4395/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9290924Z Updating files:  73% (4456/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9345264Z Updating files:  74% (4517/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9402938Z Updating files:  75% (4578/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9462251Z Updating files:  76% (4640/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9516545Z Updating files:  77% (4701/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9583004Z Updating files:  78% (4762/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9636576Z Updating files:  79% (4823/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9696342Z Updating files:  80% (4884/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9757930Z Updating files:  81% (4945/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9831555Z Updating files:  82% (5006/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9920994Z Updating files:  83% (5067/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:20.9967905Z Updating files:  84% (5128/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.0050385Z Updating files:  85% (5189/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.0105711Z Updating files:  86% (5250/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.0163540Z Updating files:  87% (5311/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.0226619Z Updating files:  88% (5372/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.0250774Z Updating files:  89% (5433/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.0302342Z Updating files:  90% (5494/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.0329388Z Updating files:  91% (5555/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.0363144Z Updating files:  92% (5616/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.0417968Z Updating files:  93% (5677/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.0914137Z Updating files:  94% (5738/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.0967332Z Updating files:  95% (5799/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.1479661Z Updating files:  96% (5860/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.2049416Z Updating files:  97% (5921/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.2363356Z Updating files:  98% (5982/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.2403691Z Updating files:  99% (6043/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.2404706Z Updating files: 100% (6104/6104)
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.2405276Z Updating files: 100% (6104/6104), done.
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.2476172Z Switched to a new branch 'agent/release-v2-e8bc4934e3db'
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.2482628Z branch 'agent/release-v2-e8bc4934e3db' set up to track 'origin/agent/release-v2-e8bc4934e3db'.
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.2562907Z ##[endgroup]
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.2629248Z [command]/usr/bin/git log -1 --format=%H
+android-http-smoke	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:10:21.2660819Z 8ac6c8697e7af10356a92ab6407926b0bd5d351f
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	﻿2026-12-27T02:10:21.2939062Z ##[group]Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2939504Z with:
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2939718Z   distribution: temurin
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2939950Z   java-version: 17
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2940166Z   java-package: jdk
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2940387Z   check-latest: false
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2940605Z   server-id: github
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2940823Z   server-username: GITHUB_ACTOR
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2941095Z   server-password: GITHUB_TOKEN
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2941537Z   overwrite-settings: true
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2941778Z   job-status: success
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2944577Z   token: ***
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2944798Z env:
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2945196Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2945676Z   ANDROID_I_WANT_MY_TCG: yes
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2945931Z   JINGYU_SMOKE_HOST: 
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2946161Z   JINGYU_SMOKE_ACCOUNT: 
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2946401Z   JINGYU_SMOKE_PASSWORD: 
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.2946634Z ##[endgroup]
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4593722Z ##[group]Installed distributions
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4742961Z Resolved Java 17.0.21+2 from tool-cache
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4743564Z Setting Java 17.0.21+2 as the default
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4754456Z (node:2348) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4755756Z (Use `node --trace-deprecation ...` to show where the warning was created)
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4759159Z Creating toolchains.xml for JDK version 17 from temurin
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4837717Z Writing to /home/runner/.m2/toolchains.xml
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4838370Z 
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4838678Z Java configuration:
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4839443Z   Distribution: temurin
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4839855Z   Version: 17.0.21+2
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4840418Z   Path: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4840883Z 
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4841342Z ##[endgroup]
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4900420Z Creating settings.xml with server-id: github
+android-http-smoke	Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:10:21.4931027Z Writing to /home/runner/.m2/settings.xml
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	﻿2026-12-27T02:10:21.5315560Z ##[group]Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5316042Z with:
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5316384Z   flutter-version: 3.50.0
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5316639Z   channel: stable
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5316843Z   cache: true
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5317160Z   cache-key: flutter-3.50.0
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5317410Z   architecture: X64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5317651Z   pub-cache-path: default
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5318003Z   dry-run: false
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5318284Z   git-source: https://github.com/flutter/flutter.git
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5318597Z env:
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5319045Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5319444Z   ANDROID_I_WANT_MY_TCG: yes
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5319826Z   JINGYU_SMOKE_HOST: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5320050Z   JINGYU_SMOKE_ACCOUNT: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5320319Z   JINGYU_SMOKE_PASSWORD: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5320748Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5321414Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5321822Z ##[endgroup]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5406524Z ##[start-action display=Make yq tool available on Windows runners;id=__subosito_flutter-action.__run]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5421034Z ##[end-action id=__subosito_flutter-action.__run;outcome=skipped;conclusion=skipped;duration_ms=0]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5424592Z ##[start-action display=Make setup script executable;id=__subosito_flutter-action.__run_2]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5463256Z ##[group]Run chmod +x "$GITHUB_ACTION_PATH/setup.sh"
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5463715Z ^[[36;1mchmod +x "$GITHUB_ACTION_PATH/setup.sh"^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5508002Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5508368Z env:
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5508685Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5509099Z   ANDROID_I_WANT_MY_TCG: yes
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5509348Z   JINGYU_SMOKE_HOST: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5509586Z   JINGYU_SMOKE_ACCOUNT: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5509823Z   JINGYU_SMOKE_PASSWORD: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5510167Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5510675Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5511065Z ##[endgroup]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5639460Z ##[end-action id=__subosito_flutter-action.__run_2;outcome=success;conclusion=success;duration_ms=21]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5641768Z ##[start-action display=Set action inputs;id=__subosito_flutter-action.flutter-action]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5662282Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh -p \
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5662667Z ^[[36;1m$GITHUB_ACTION_PATH/setup.sh -p \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5662968Z ^[[36;1m  -n '3.50.0' \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5663197Z ^[[36;1m  -f '' \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5663408Z ^[[36;1m  -a 'X64' \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5663638Z ^[[36;1m  -k 'flutter-3.50.0' \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5663887Z ^[[36;1m  -c '' \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5664104Z ^[[36;1m  -l '' \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5664616Z ^[[36;1m  -d 'default' \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5664941Z ^[[36;1m  -g 'https://github.com/flutter/flutter.git' \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5665282Z ^[[36;1m  stable^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5702608Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5702956Z env:
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5703278Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5703673Z   ANDROID_I_WANT_MY_TCG: yes
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5703919Z   JINGYU_SMOKE_HOST: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5704141Z   JINGYU_SMOKE_ACCOUNT: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5704662Z   JINGYU_SMOKE_PASSWORD: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5705003Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5705498Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.5705897Z ##[endgroup]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7229762Z ##[end-action id=__subosito_flutter-action.flutter-action;outcome=success;conclusion=success;duration_ms=158]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7235732Z ##[start-action display=Cache Flutter;id=__subosito_flutter-action.cache-flutter]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7289186Z ##[group]Run actions/cache@v5
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7289459Z with:
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7289733Z   path: /opt/hostedtoolcache/flutter/stable-3.50.0-x64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7290084Z   key: flutter-3.50.0
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7290325Z   enableCrossOsArchive: false
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7290587Z   fail-on-cache-miss: false
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7290832Z   lookup-only: false
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7291046Z   save-always: false
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7291249Z env:
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7291547Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7291931Z   ANDROID_I_WANT_MY_TCG: yes
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7292170Z   JINGYU_SMOKE_HOST: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7292393Z   JINGYU_SMOKE_ACCOUNT: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7292632Z   JINGYU_SMOKE_PASSWORD: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7292965Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7293471Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.7293857Z ##[endgroup]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:21.9945036Z Cache hit for: flutter-3.50.0
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:23.1220365Z Received 134217728 of 1674341215 (8.0%), 128.0 MBs/sec
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:24.1226292Z Received 339738624 of 1674341215 (20.3%), 161.9 MBs/sec
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:25.1224692Z Received 536870912 of 1674341215 (32.1%), 170.6 MBs/sec
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:26.1265356Z Received 754974720 of 1674341215 (45.1%), 179.9 MBs/sec
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:27.1239469Z Received 939524096 of 1674341215 (56.1%), 179.1 MBs/sec
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:28.1285841Z Received 1166016512 of 1674341215 (69.6%), 185.2 MBs/sec
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:29.1268824Z Received 1342177280 of 1674341215 (80.2%), 182.7 MBs/sec
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:30.1287253Z Received 1564475392 of 1674341215 (93.4%), 186.3 MBs/sec
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:30.7230029Z Received 1674341215 of 1674341215 (100.0%), 185.7 MBs/sec
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:30.7274842Z Cache Size: ~1597 MB (1674341215 B)
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:30.7405840Z [command]/usr/bin/tar -xf /home/runner/work/_temp/73131f7f-4d96-4bdf-89c0-5eaf2c01e321/cache.tzst -P -C /home/runner/work/jingyan-jingyu/jingyan-jingyu --use-compress-program unzstd
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:35.7525743Z Cache restored successfully
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:35.8348722Z Cache restored from key: flutter-3.50.0
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:35.8498961Z ##[end-action id=__subosito_flutter-action.cache-flutter;outcome=success;conclusion=success;duration_ms=14126]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:35.8501697Z ##[start-action display=Cache pub dependencies;id=__subosito_flutter-action.cache-pub]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3723129Z ##[group]Run actions/cache@v5
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3723407Z with:
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3723706Z   path: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3724954Z   key: flutter-pub-linux-stable-3.50.0-x64-ab2912035e160d9cad6306df307576da6128ebdb-7d4a3a3e749e7703cff41e56f141df95bb7477e749dc3acd2c04627d0bd7a67f
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3725784Z   enableCrossOsArchive: false
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3726064Z   fail-on-cache-miss: false
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3726314Z   lookup-only: false
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3726533Z   save-always: false
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3726743Z env:
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3727052Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3727457Z   ANDROID_I_WANT_MY_TCG: yes
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3727704Z   JINGYU_SMOKE_HOST: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3727950Z   JINGYU_SMOKE_ACCOUNT: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3728194Z   JINGYU_SMOKE_PASSWORD: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3728537Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3729039Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.3729435Z ##[endgroup]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:36.6487416Z Cache hit for: flutter-pub-linux-stable-3.50.0-x64-ab2912035e160d9cad6306df307576da6128ebdb-7d4a3a3e749e7703cff41e56f141df95bb7477e749dc3acd2c04627d0bd7a67f
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.1765883Z Received 28426988 of 28426988 (100.0%), 64.9 MBs/sec
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.1767275Z Cache Size: ~27 MB (28426988 B)
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.1794395Z [command]/usr/bin/tar -xf /home/runner/work/_temp/a23e42e3-3a5c-4e2f-ac72-5c35ee60b90e/cache.tzst -P -C /home/runner/work/jingyan-jingyu/jingyan-jingyu --use-compress-program unzstd
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.9715631Z Cache restored successfully
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.9809310Z Cache restored from key: flutter-pub-linux-stable-3.50.0-x64-ab2912035e160d9cad6306df307576da6128ebdb-7d4a3a3e749e7703cff41e56f141df95bb7477e749dc3acd2c04627d0bd7a67f
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.9931890Z ##[end-action id=__subosito_flutter-action.cache-pub;outcome=success;conclusion=success;duration_ms=2142]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.9935117Z ##[start-action display=Run setup script;id=__subosito_flutter-action.__run_3]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.9970436Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh \
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.9970812Z ^[[36;1m$GITHUB_ACTION_PATH/setup.sh \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.9971114Z ^[[36;1m  -n '3.50.0' \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.9971374Z ^[[36;1m  -a 'x64' \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.9971694Z ^[[36;1m  -c '/opt/hostedtoolcache/flutter/stable-3.50.0-x64' \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.9972183Z ^[[36;1m  -d '/home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache' \^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:37.9972583Z ^[[36;1m  stable^[[0m
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:38.0009297Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:38.0009696Z env:
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:38.0010029Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:38.0010466Z   ANDROID_I_WANT_MY_TCG: yes
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:38.0010740Z   JINGYU_SMOKE_HOST: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:38.0010988Z   JINGYU_SMOKE_ACCOUNT: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:38.0011239Z   JINGYU_SMOKE_PASSWORD: 
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:38.0011617Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:38.0012136Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:38.0012541Z ##[endgroup]
+android-http-smoke	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:10:38.1373104Z ##[end-action id=__subosito_flutter-action.__run_3;outcome=success;conclusion=success;duration_ms=143]
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	﻿2026-12-27T02:10:39.7600716Z ##[group]Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7601165Z with:
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7601485Z   path: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7602230Z   key: pub-002dfbb9fdbec031c060d2b026337fcf9688f115dcc101a622b71b1590cc4c55
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7602660Z   restore-keys: pub-
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7602910Z   enableCrossOsArchive: false
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7603187Z   fail-on-cache-miss: false
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7603440Z   lookup-only: false
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7603666Z   save-always: false
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7603886Z env:
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7604403Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7604851Z   ANDROID_I_WANT_MY_TCG: yes
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7605106Z   JINGYU_SMOKE_HOST: 
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7605336Z   JINGYU_SMOKE_ACCOUNT: 
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7605587Z   JINGYU_SMOKE_PASSWORD: 
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7605944Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7606500Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7607023Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.7607413Z ##[endgroup]
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.8676872Z (node:2613) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.8678204Z (Use `node --trace-deprecation ...` to show where the warning was created)
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:39.9903728Z Cache hit for: pub-002dfbb9fdbec031c060d2b026337fcf9688f115dcc101a622b71b1590cc4c55
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:40.0020382Z (node:2613) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:40.6137986Z Received 28422817 of 28422817 (100.0%), 53.9 MBs/sec
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:40.6138816Z Cache Size: ~27 MB (28422817 B)
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:40.6168183Z [command]/usr/bin/tar -xf /home/runner/work/_temp/2ee17486-9c52-42b7-94dd-aa71d909ac1f/cache.tzst -P -C /home/runner/work/jingyan-jingyu/jingyan-jingyu --use-compress-program unzstd
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:41.5846852Z Cache restored successfully
+android-http-smoke	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T02:10:41.5940497Z Cache restored from key: pub-002dfbb9fdbec031c060d2b026337fcf9688f115dcc101a622b71b1590cc4c55
+android-http-smoke	Install client dependencies	﻿2026-12-27T02:10:41.6099626Z ##[group]Run flutter pub get --enforce-lockfile
+android-http-smoke	Install client dependencies	2026-12-27T02:10:41.6100336Z ^[[36;1mflutter pub get --enforce-lockfile^[[0m
+android-http-smoke	Install client dependencies	2026-12-27T02:10:41.6139727Z shell: /usr/bin/bash -e {0}
+android-http-smoke	Install client dependencies	2026-12-27T02:10:41.6140024Z env:
+android-http-smoke	Install client dependencies	2026-12-27T02:10:41.6140372Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Install client dependencies	2026-12-27T02:10:41.6140795Z   ANDROID_I_WANT_MY_TCG: yes
+android-http-smoke	Install client dependencies	2026-12-27T02:10:41.6141068Z   JINGYU_SMOKE_HOST: 
+android-http-smoke	Install client dependencies	2026-12-27T02:10:41.6141311Z   JINGYU_SMOKE_ACCOUNT: 
+android-http-smoke	Install client dependencies	2026-12-27T02:10:41.6141565Z   JINGYU_SMOKE_PASSWORD: 
+android-http-smoke	Install client dependencies	2026-12-27T02:10:41.6141933Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Install client dependencies	2026-12-27T02:10:41.6142473Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Install client dependencies	2026-12-27T02:10:41.6142991Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+android-http-smoke	Install client dependencies	2026-12-27T02:10:41.6143427Z ##[endgroup]
+android-http-smoke	Install client dependencies	2026-12-27T02:10:41.8240090Z Resolving dependencies...
+android-http-smoke	Install client dependencies	2026-12-27T02:10:42.3565074Z Downloading packages...
+android-http-smoke	Install client dependencies	2026-12-27T02:10:42.3598244Z   archive 3.6.1 (4.8.3 available)
+android-http-smoke	Install client dependencies	2026-12-27T02:10:42.3598966Z   cupertino_icons 1.0.9 (2.0.0 available)
+android-http-smoke	Install client dependencies	2026-12-27T02:10:42.3599540Z   cupertino_ui 1.1.7 (1.1.8 available)
+android-http-smoke	Install client dependencies	2026-12-27T02:10:42.3600138Z   material_color_utilities 0.13.0 (0.13.1 available)
+android-http-smoke	Install client dependencies	2026-12-27T02:10:42.3600746Z   material_ui 1.12.0 (1.14.0 available)
+android-http-smoke	Install client dependencies	2026-12-27T02:10:42.3601265Z   test_api 0.7.14 (0.7.16 available)
+android-http-smoke	Install client dependencies	2026-12-27T02:10:42.3601795Z Got dependencies!
+android-http-smoke	Install client dependencies	2026-12-27T02:10:42.3602424Z 6 packages have newer versions incompatible with dependency constraints.
+android-http-smoke	Install client dependencies	2026-12-27T02:10:42.3603221Z Try `flutter pub outdated` for more information.
+android-http-smoke	Run secret-gated Android HTTP smoke	﻿2026-12-27T02:10:42.6569762Z ##[group]Run reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6570322Z with:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6570539Z   api-level: 36
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6570925Z   arch: x86_64
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6571150Z   target: default
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6571450Z   script: bash "$GITHUB_WORKSPACE/tool/android_http_smoke.sh"
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6571815Z   cores: 2
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6572019Z   avd-name: test
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6572254Z   force-avd-creation: true
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6572527Z   emulator-boot-timeout: 600
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6572801Z   emulator-port: 5554
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6573266Z   emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6573766Z   disable-animations: true
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6574036Z   disable-spellchecker: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6574589Z   disable-linux-hw-accel: auto
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6574879Z   enable-hw-keyboard: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6575149Z   channel: stable
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6575400Z env:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6575733Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6576150Z   ANDROID_I_WANT_MY_TCG: yes
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6576428Z   JINGYU_SMOKE_HOST: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6576673Z   JINGYU_SMOKE_ACCOUNT: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6576944Z   JINGYU_SMOKE_PASSWORD: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6577321Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6577854Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6578384Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.6578778Z ##[endgroup]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7159618Z ##[group]Configure emulator
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7163180Z You're running a Linux VM where hardware acceleration is not available. Please consider using a macOS VM instead to take advantage of native hardware acceleration support provided by HAXM.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7164932Z API level: 36
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7165428Z System image API level: 36
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7165920Z target: default
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7183070Z CPU architecture: x86_64
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7186180Z Hardware profile: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7187346Z Cores: 2
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7187922Z RAM size: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7188492Z Heap size: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7189055Z SD card path or size: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7189670Z Disk size: 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7190201Z AVD name: test
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7190770Z force avd creation: true
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7191401Z Emulator boot timeout: 600
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7192032Z emulator port: 5554
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7192963Z emulator options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7194032Z disable animations: true
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7194997Z disable spellchecker: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7195696Z disable Linux hardware acceleration: true
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7196467Z enable hardware keyboard: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7197119Z Channel: 0 (stable)
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7197731Z Script:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7198353Z bash "$GITHUB_WORKSPACE/tool/android_http_smoke.sh"
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7199174Z Pre emulator launch script:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7200216Z ##[endgroup]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7201125Z ##[group]Install Android SDK
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:42.7288742Z [command]/usr/bin/sh -c \yes | sdkmanager --licenses > /dev/null
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:49.6387905Z Installing latest build tools, platform tools, and platform.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:49.6404134Z [command]/usr/bin/sh -c \sdkmanager --install 'build-tools;37.0.0' platform-tools 'platforms;android-36'> /dev/null
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:51.4477230Z Installing latest emulator.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:10:51.4494046Z [command]/usr/bin/sh -c \sdkmanager --install emulator --channel=0 > /dev/null
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:00.7703152Z Installing system images.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:00.7721785Z [command]/usr/bin/sh -c \sdkmanager --install 'system-images;android-36;default;x86_64' --channel=0 > /dev/null
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:22.2145121Z ##[endgroup]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:22.2146452Z ##[group]Create AVD
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:22.2146998Z Creating AVD.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:22.2164131Z [command]/usr/bin/sh -c \echo no | avdmanager create avd --force -n test --package 'system-images;android-36;default;x86_64'
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.1567321Z Loading local repository...                                                     
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.3335488Z [=========                              ] 25% Loading local repository...       
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.3336807Z Auto-selecting single ABI x86_64
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4005453Z Do you wish to create a custom hardware profile? [no] [command]/usr/bin/sh -c \printf 'hw.cpu.ncore=2\n' >> /home/runner/.android/avd/test.avd/config.ini
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4028579Z ##[endgroup]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4030710Z ##[group]Launch Emulator
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4031205Z Disabling Linux hardware acceleration.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4031590Z Starting emulator.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4053137Z [command]/usr/bin/sh -c \/usr/local/lib/android/sdk/emulator/emulator -port 5554 -avd test -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off &
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4169050Z INFO         | Android emulator version 37.3.10.0 (build_id 16970787) (CL:N/A)
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4169886Z INFO         | Graphics backend: gfxstream
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4170770Z INFO         | Found systemPath /usr/local/lib/android/sdk/system-images/android-36/default/x86_64/
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4635458Z INFO         | Saving last run QEMU version for the AVD to 2
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4636075Z INFO         | Guest usage of host flag 'VulkanVirtualQueue' will be ignored.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4636526Z INFO         | Increasing RAM size to 2560MB
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4636875Z ##############################################################################
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4637306Z ##                        WARNING - ACTION REQUIRED                         ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4637812Z ##  Consider using the '-metrics-collection' flag to help improve the       ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4638403Z ##  emulator by sending anonymized usage data. Or use the '-no-metrics'     ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4638979Z ##  flag to bypass this warning and turn off the metrics collection.        ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4639539Z ##  In a future release this warning will turn into a one-time blocking     ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4640054Z ##  prompt to ask for explicit user input regarding metrics collection.     ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4640486Z ##                                                                          ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4640943Z ##  Please see '-help-metrics-collection' for more details. You can use     ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4641469Z ##  '-metrics-to-file' or '-metrics-to-console' flags to see what type of   ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4641995Z ##  data is being collected by emulator as part of usage statistics.        ##
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4642437Z ##############################################################################
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4642811Z INFO         | Guest GLES Driver: Auto (ext controls)
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4643324Z INFO         | emuglConfig_init: vulkan_mode_selected:swiftshader gles_mode_selected:swiftshader
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4643828Z INFO         | Checking system compatibility:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4644378Z INFO         |   Checking: hasSufficientDiskSpace
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4644999Z INFO         |      Ok: Disk space requirements to run avd: `test` are met
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4645402Z INFO         |   Checking: hasSufficientHwGpu
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4645781Z INFO         |      Ok: Hardware GPU compatibility checks are not required
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4646174Z INFO         |   Checking: hasSufficientSystem
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4646551Z INFO         |      Ok: System requirements to run avd: `test` are met
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.4647429Z WARNING      | Feature QuickbootFileBacked is disabled due to stability issues, if you really want that, the environment variable ANDROID_EMU_FORCE_QUICKBOOT_FILE_BACKED need to set to 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7062443Z ProbeKVM: This user doesn't have permissions to use KVM (/dev/kvm).
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7063719Z The KVM line in /etc/group is: [kvm:x:991:]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7064060Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7064451Z If the current user has KVM permissions,
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7065261Z the KVM line in /etc/group should end with ":" followed by your username.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7065597Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7065856Z If we see LINE_NOT_FOUND, the kvm group may need to be created along with permissions:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7066331Z     sudo groupadd -r kvm
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7066828Z     # Then ensure /lib/udev/rules.d/50-udev-default.rules contains something like:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7067579Z     # KERNEL=="kvm", GROUP="kvm", MODE="0660"
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7067957Z     # and then run:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7068221Z     sudo gpasswd -a $USER kvm
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7068408Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7068685Z If we see kvm:... but no username at the end, running the following command may allow KVM access:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7069157Z     sudo gpasswd -a $USER kvm
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7069342Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7069519Z You may need to log out and back in for changes to take effect.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7069789Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.7070000Z WARNING      | x86_64 emulation may not work without hardware acceleration!
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.9480851Z ERROR        | Unable to connect to adb daemon on port: 5037
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.9482455Z INFO         | Storing crashdata in: /tmp/android-runner/emu-crash-37.3.10.db, detection is enabled for process: 3090
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.9483589Z INFO         | Initializing gfxstream backend
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.9494547Z INFO         | startOpenglesRendererImpl: gpu info
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.9495220Z INFO         | 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.9497866Z INFO         | initIcdPaths: ICD set to 'swiftshader', using Swiftshader ICD
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.9499552Z INFO         | Setting ICD filenames for the loader = /usr/local/lib/android/sdk/emulator/lib64/vulkan/vk_swiftshader_icd.json
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.9501370Z INFO         | SharedLibrary::open for [/usr/local/lib/android/sdk/emulator/qemu/linux-x86_64/lib64/vulkan/libvulkan.so]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.9503026Z INFO         | SharedLibrary::open for [/usr/local/lib/android/sdk/emulator/qemu/linux-x86_64/lib64/vulkan/libvulkan.so.1]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.9505113Z INFO         | SharedLibrary::open for [/usr/local/lib/android/sdk/emulator/lib64/vulkan/libvulkan.so]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.9505966Z INFO         | Added library: /usr/local/lib/android/sdk/emulator/lib64/vulkan/libvulkan.so
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.9810384Z INFO         | Selecting Vulkan device: SwiftShader Device (Subzero), Version: 1.3.0
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:23.9811299Z INFO         | Using Vulkan externalMemoryMode: OpaqueFd for VkEmulation
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0379894Z INFO         | Format VK_FORMAT_G10X6_B10X6R10X6_2PLANE_422_UNORM_3PACK16 does not support YCbCr sampler conversion
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0410680Z INFO         | SharedLibrary::open for [libX11]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0412681Z WARNING      | Could not open libX11.so, try libX11.so.6
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0413345Z INFO         | SharedLibrary::open for [libX11.so.6]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0413888Z INFO         | SharedLibrary::open for [libX11-xcb]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0414762Z WARNING      | Could not open libX11-xcb.so, try libX11-xcb.so.1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0415362Z INFO         | SharedLibrary::open for [libX11-xcb.so.1]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0472898Z INFO         | queryConfigs: Host EGL config 0x10 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0473483Z INFO         | queryConfigs: Host EGL config 0x11 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0474635Z INFO         | queryConfigs: Host EGL config 0x12 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0475485Z INFO         | queryConfigs: Host EGL config 0x13 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0476343Z INFO         | queryConfigs: Host EGL config 0x14 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0477179Z INFO         | queryConfigs: Host EGL config 0x15 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0477944Z INFO         | queryConfigs: Host EGL config 0x17 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0478775Z INFO         | queryConfigs: Host EGL config 0x18 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0479919Z INFO         | queryConfigs: Host EGL config 0x19 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0480761Z INFO         | queryConfigs: Host EGL config 0x1a was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0481776Z INFO         | queryConfigs: Host EGL config 0x1b was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0482601Z INFO         | queryConfigs: Host EGL config 0x1c was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0483439Z INFO         | queryConfigs: Host EGL config 0x1d was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0484396Z INFO         | queryConfigs: Host EGL config 0x1e was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0485249Z INFO         | queryConfigs: Host EGL config 0x1f was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0486081Z INFO         | queryConfigs: Host EGL config 0x21 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0486939Z INFO         | queryConfigs: Host EGL config 0x22 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0487745Z INFO         | queryConfigs: Host EGL config 0x23 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0488508Z INFO         | queryConfigs: Host EGL config 0x24 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0489250Z INFO         | queryConfigs: Host EGL config 0x25 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0489951Z INFO         | queryConfigs: Host EGL config 0x26 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0490676Z INFO         | queryConfigs: Host EGL config 0x27 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0491396Z INFO         | queryConfigs: Host EGL config 0x28 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0492121Z INFO         | queryConfigs: Host EGL config 0x29 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0492844Z INFO         | queryConfigs: Host EGL config 0x2a was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0493548Z INFO         | queryConfigs: Host EGL config 0x2b was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0494591Z INFO         | queryConfigs: Host EGL config 0x2c was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0495065Z INFO         | queryConfigs: Host EGL config 0x2d was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0495488Z INFO         | queryConfigs: Host EGL config 0x2e was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0495905Z INFO         | queryConfigs: Host EGL config 0x2f was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0496316Z INFO         | queryConfigs: Host EGL config 0x30 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0496709Z INFO         | queryConfigs: Host EGL config 0x31 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0497108Z INFO         | queryConfigs: Host EGL config 0x32 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0497507Z INFO         | queryConfigs: Host EGL config 0x33 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0497895Z INFO         | queryConfigs: Host EGL config 0x35 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0498284Z INFO         | queryConfigs: Host EGL config 0x36 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0498670Z INFO         | queryConfigs: Host EGL config 0x37 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0499083Z INFO         | queryConfigs: Host EGL config 0x38 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0499479Z INFO         | queryConfigs: Host EGL config 0x39 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0499864Z INFO         | queryConfigs: Host EGL config 0x3a was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0500256Z INFO         | queryConfigs: Host EGL config 0x3b was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0500651Z INFO         | queryConfigs: Host EGL config 0x3c was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0501044Z INFO         | queryConfigs: Host EGL config 0x3d was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0501431Z INFO         | queryConfigs: Host EGL config 0x3f was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0501819Z INFO         | queryConfigs: Host EGL config 0x40 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0502202Z INFO         | queryConfigs: Host EGL config 0x41 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0502597Z INFO         | queryConfigs: Host EGL config 0x42 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0502976Z INFO         | queryConfigs: Host EGL config 0x43 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0503369Z INFO         | queryConfigs: Host EGL config 0x44 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0503751Z INFO         | queryConfigs: Host EGL config 0x45 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0504148Z INFO         | queryConfigs: Host EGL config 0x46 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0504996Z INFO         | queryConfigs: Host EGL config 0x47 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0505717Z INFO         | queryConfigs: Host EGL config 0x48 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0506116Z INFO         | queryConfigs: Host EGL config 0x49 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0506632Z INFO         | queryConfigs: Host EGL config 0x4a was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0507023Z INFO         | queryConfigs: Host EGL config 0x4b was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0507417Z INFO         | queryConfigs: Host EGL config 0x1 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0507819Z INFO         | queryConfigs: Host EGL config 0x2 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0508213Z INFO         | queryConfigs: Host EGL config 0x3 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0508608Z INFO         | queryConfigs: Host EGL config 0x5 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0508990Z INFO         | queryConfigs: Host EGL config 0x6 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0509383Z INFO         | queryConfigs: Host EGL config 0x7 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0509778Z INFO         | queryConfigs: Host EGL config 0x8 was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0510175Z INFO         | queryConfigs: Host EGL config 0xa was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0510571Z INFO         | queryConfigs: Host EGL config 0xb was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0510961Z INFO         | queryConfigs: Host EGL config 0xc was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0511357Z INFO         | queryConfigs: Host EGL config 0xd was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0511742Z INFO         | queryConfigs: Host EGL config 0xe was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0512132Z INFO         | queryConfigs: Host EGL config 0xf was not added
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0544571Z INFO         | Initializing VkEmulation features:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0545093Z INFO         |     glInteropSupported: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0545448Z INFO         |     useDeferredCommands: true
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0545820Z INFO         |     createResourceWithRequirements: true
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0546284Z INFO         |     useVulkanComposition: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0546726Z INFO         |     useVulkanNativeSwapchain: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0547201Z INFO         |     enable guestRenderDoc: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0547614Z INFO         |     enable Ycbcr emulation: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0548028Z INFO         |     guestVulkanOnly: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0548450Z INFO         |     useDedicatedAllocations: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0548890Z INFO         |     guestVulkanMaxApiVersion: 1.3.0
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0549355Z INFO         |     enableProtectedMemoryEmulation: false
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0550907Z INFO         |     VulkanDisableShaderFloatControls2: disabled ((vk_util::extensionSupported(mDeviceInfo.extensions, VK_KHR_SHADER_FLOAT_CONTROLS_2_EXTENSION_NAME) || mDeviceInfo.physdevProps.apiVersion >= VK_API_VERSION_1_4) && mDeviceInfo.physdevProps.vendorID == 0x1010)
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0553012Z INFO         | Graphics Adapter Vendor Google (Google Inc.)
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0554140Z INFO         | Graphics Adapter Android Emulator OpenGL ES Translator (Google SwiftShader)
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0555571Z INFO         | Graphics API Version OpenGL ES 3.0 (OpenGL ES 3.0 SwiftShader 4.0.0.1)
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0558355Z INFO         | Graphics API Extensions GL_OES_EGL_sync GL_OES_EGL_image GL_OES_EGL_image_external GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_texture_float GL_OES_texture_float_linear GL_OES_compressed_paletted_texture GL_OES_compressed_ETC1_RGB8_texture GL_OES_depth_texture GL_OES_texture_half_float GL_OES_texture_half_float_linear GL_OES_packed_depth_stencil GL_OES_vertex_half_float GL_OES_standard_derivatives GL_OES_texture_npot GL_OES_rgb8_rgba8 GL_EXT_color_buffer_float GL_EXT_color_buffer_half_float GL_EXT_texture_format_BGRA8888 GL_APPLE_texture_format_BGRA8888 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0560547Z INFO         | Graphics Device Extensions N/A
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0560917Z INFO         | Disabling sparse binding feature support
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0628023Z INFO         | Sending adb public key [QAAAAHdlo8a5+xBYwt3PaeT114H4Wf4Z5z0H9sKVVRsmeiOowsTCvNzCCKWXNmcUTpbk9RJ+jA++dbOPZKG6MdEjSAHL1seVGC/u1N0HUOG0H8NG0/EWcXy1zfLgENAeNPYX5w7M84Bqf2BiMVMHKlJEnkX39ld/hPz6+fa5sJ8o+J2/N0w2gFsnC0EyNFd10n8g8Np/mKxlOvYT61nLuGP9dLrA5yO5YTdd/lZCoNQOLQin2DE1n+frqhxUxBYsCkvIqUlebC7ca2v4dHI1YArRohuNvvUv155WOQx3VUknvSEZHsoIfAKqBq0+ofo9a/kkkw9zUEcM3C0CKKQL+f8s7xa11fDf6pa5pWBHOhwC9ymbIQ25/f8bsXY0RkzaQxSqncTckAQJGlSXZM00ivK9BWRlPK3WdM3DKdfZmiZBkcQOYhJ53gqlHpMDuPENqXm6hfs6eS9/FVW1OWgaUl36hPgyAbUF+ZYFG+ELF782P71S34BmXz6q6ywxA4tyaJmboPT3Yyx6zU7UHTZbQa5sSJ+RReT2coiciR3t8mNdnuEV9cL+Hir/2ZFJZ4S4l0srLMan/ZHH07ajjsqgI8moAZCzzOCEnbekhGSaqEaxTlih9wUzRXOqHv57vGDy54q2KJdgHmZkugEDQqUShZDl4E3i4A7NHEIzWjFRTxG/2AIsXxl8DwEAAQA= runner@unknown]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0635255Z INFO         | Userspace boot properties:
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0636282Z INFO         |   androidboot.boot_devices=pci0000:00/0000:00:03.0 pci0000:00/0000:00:06.0
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0637373Z INFO         |   androidboot.dalvik.vm.heapsize=576m
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0638249Z INFO         |   androidboot.debug.hwui.renderer=skiagl
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0639108Z INFO         |   androidboot.debug.sf.nobootanimation=1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0639965Z INFO         |   androidboot.hardware=ranchu
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0640839Z INFO         |   androidboot.hardware.gltransport=pipe
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0641402Z INFO         |   androidboot.hardware.vulkan=ranchu
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0641870Z INFO         |   androidboot.logcat=*:V
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0642325Z INFO         |   androidboot.opengles.version=196608
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0642781Z INFO         |   androidboot.qemu=1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0647221Z INFO         |   androidboot.qemu.adb.pubkey=QAAAAHdlo8a5+xBYwt3PaeT114H4Wf4Z5z0H9sKVVRsmeiOowsTCvNzCCKWXNmcUTpbk9RJ+jA++dbOPZKG6MdEjSAHL1seVGC/u1N0HUOG0H8NG0/EWcXy1zfLgENAeNPYX5w7M84Bqf2BiMVMHKlJEnkX39ld/hPz6+fa5sJ8o+J2/N0w2gFsnC0EyNFd10n8g8Np/mKxlOvYT61nLuGP9dLrA5yO5YTdd/lZCoNQOLQin2DE1n+frqhxUxBYsCkvIqUlebC7ca2v4dHI1YArRohuNvvUv155WOQx3VUknvSEZHsoIfAKqBq0+ofo9a/kkkw9zUEcM3C0CKKQL+f8s7xa11fDf6pa5pWBHOhwC9ymbIQ25/f8bsXY0RkzaQxSqncTckAQJGlSXZM00ivK9BWRlPK3WdM3DKdfZmiZBkcQOYhJ53gqlHpMDuPENqXm6hfs6eS9/FVW1OWgaUl36hPgyAbUF+ZYFG+ELF782P71S34BmXz6q6ywxA4tyaJmboPT3Yyx6zU7UHTZbQa5sSJ+RReT2coiciR3t8mNdnuEV9cL+Hir/2ZFJZ4S4l0srLMan/ZHH07ajjsqgI8moAZCzzOCEnbekhGSaqEaxTlih9wUzRXOqHv57vGDy54q2KJdgHmZkugEDQqUShZDl4E3i4A7NHEIzWjFRTxG/2AIsXxl8DwEAAQA= runner@unknown
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0651204Z INFO         |   androidboot.qemu.avd_name=test
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0651998Z INFO         |   androidboot.qemu.camera_hq_edge_processing=0
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0652677Z INFO         |   androidboot.qemu.camera_protocol_ver=1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0653131Z INFO         |   androidboot.qemu.cpuvulkan.version=4206592
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0653572Z INFO         |   androidboot.qemu.gltransport.drawFlushInterval=800
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0654000Z INFO         |   androidboot.qemu.gltransport.name=pipe
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0654635Z INFO         |   androidboot.qemu.hwcodec.avcdec=2
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0655015Z INFO         |   androidboot.qemu.hwcodec.hevcdec=2
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0655375Z INFO         |   androidboot.qemu.hwcodec.vpxdec=2
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0655838Z INFO         |   androidboot.qemu.settings.system.screen_off_timeout=2147483647
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0656290Z INFO         |   androidboot.qemu.skin=320x640
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0656644Z INFO         |   androidboot.qemu.virtiowifi=1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0657004Z INFO         |   androidboot.qemu.vsync=60
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0657360Z INFO         |   androidboot.serialno=EMULATOR37X3X10X0
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0657922Z INFO         |   androidboot.vbmeta.digest=d691872627a6e6bd3bceb7dac3a30a498d305819c117349424d61aae8093028f
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0658497Z INFO         |   androidboot.vbmeta.hash_alg=sha256
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0658848Z INFO         |   androidboot.vbmeta.size=6848
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0659203Z INFO         |   androidboot.veritymode=enforcing
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0795807Z TCG doesn't support requested feature: CPUID.01H:ECX.avx [bit 28]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0796968Z TCG doesn't support requested feature: CPUID.01H:ECX.f16c [bit 29]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0805326Z TCG doesn't support requested feature: CPUID.01H:ECX.avx [bit 28]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0807960Z TCG doesn't support requested feature: CPUID.01H:ECX.f16c [bit 29]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.0809458Z WARNING: cannnot unmap ptr 0x7f0e2ba01000 as it is in the protected range from 0x7f0d8ba00000 to 0x7f0e2bc00000
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:24.1099079Z INFO         | Monitoring duration of emulator setup.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:25.1077211Z INFO         | Activated packet streamer for uwb emulation
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:25.1086129Z INFO         | Activated packet streamer for bluetooth emulation
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:25.1093895Z INFO         | Successfully initialized netsim WiFi
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:25.1108798Z INFO         | Setting display: 0 configuration to: 320x640, dpi: 160x160 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:25.1109581Z INFO         | setDisplayActiveConfig: id:0, 320x640
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:25.1110933Z INFO         | emulatorSetupEnvironment: Environment scene is not required
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:25.1194765Z USER_INFO    | Emulator is performing a full startup. This may take upto two minutes, or more.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:25.1196459Z WARNING      | Failed to process .ini file /home/runner/.android/emu-update-last-check.ini for reading.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:25.2457733Z WARNING      | Failed to process .ini file /home/runner/.android/emu-update-last-check.ini for reading.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:33.4112952Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:33.4144125Z * daemon not running; starting now at tcp:5037
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:33.5232331Z * daemon started successfully
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:33.5239452Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:33.5246979Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:35.5286045Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:35.5319413Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:35.5325477Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:37.5359790Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:37.5397349Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:37.5403285Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:39.5423826Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:39.5459881Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:39.5464158Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:41.5546364Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:41.5582065Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:41.5588799Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:43.5630048Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:43.5664001Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:43.5669098Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:45.5712909Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:45.5749361Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:45.5754047Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:47.5776209Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:47.5817449Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:47.5820701Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:49.5864886Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:49.5901526Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:49.5906873Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:51.5951033Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:51.5989516Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:51.5993737Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:53.6038270Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:53.6072692Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:53.6078478Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:55.6120802Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:55.6156455Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:55.6161162Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:57.6203286Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:57.6242779Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:57.6247574Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:59.6285438Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:59.6323366Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:11:59.6329967Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:01.6373486Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:01.6409267Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:01.6416845Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:03.6440543Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:03.6478562Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:03.6485037Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:05.6520608Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:05.6556316Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:05.6561356Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:07.6604771Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:07.6639838Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:07.6645092Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:09.6686450Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:09.6724965Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:09.6730731Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:11.6767168Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:11.6802915Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:11.6809222Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:13.6846514Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:13.6885190Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:13.6891491Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:15.6927146Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:15.6967710Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:15.6971428Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:17.7006781Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:17.7047709Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:17.7053419Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:19.7075131Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:19.7114110Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:19.7120080Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:21.7156446Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:21.7198481Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:21.7205452Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:23.7247645Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:23.7288972Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:23.7295086Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:25.7326798Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:25.7364860Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:25.7369977Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:27.7403011Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:27.7441175Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:27.7446200Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:29.7487992Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:29.7526453Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:29.7530476Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:31.7554092Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:31.7607810Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:31.7610560Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:33.7643873Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:33.7682855Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:33.7686754Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:35.7725987Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:35.7762258Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:35.7772112Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:37.7808745Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:37.7835626Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:37.7840884Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:39.7879935Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:39.7919180Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:39.7924524Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:41.7954550Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:41.7992964Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:41.7998977Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:43.8034554Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:43.8077276Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:43.8083001Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:45.8104536Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:45.8147590Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:45.8152712Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:47.8185995Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:47.8221538Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:47.8226662Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:49.8266443Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:49.8305708Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:49.8311581Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:51.8347822Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:51.8383051Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:51.8388837Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:53.8429757Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:53.8466824Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:53.8471459Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:55.8506725Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:55.8540497Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:55.8546220Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:57.8587345Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:57.8619496Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:57.8624663Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:59.8653776Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:59.8692418Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:12:59.8697252Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:01.8740004Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:01.8774871Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:01.8778745Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:03.8810364Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:03.8845994Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:03.8850413Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:05.8885994Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:05.8921784Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:05.8927933Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:07.8969435Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:07.9003635Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:07.9008702Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:09.9041247Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:09.9079624Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:09.9084648Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:11.9125405Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:11.9160685Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:11.9165810Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:13.9201018Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:13.9239518Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:13.9244780Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:15.9270068Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:15.9308560Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:15.9311670Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:17.9356372Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:17.9387187Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:17.9393242Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:19.9428988Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:19.9463457Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:19.9468447Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:21.9509782Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:21.9546830Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:21.9551819Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:23.9587579Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:23.9621554Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:23.9626841Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:25.9661460Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:25.9696885Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:25.9701813Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:27.9744980Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:27.9780292Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:27.9785191Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:29.9814375Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:29.9848563Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:29.9853504Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:31.9893002Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:31.9933430Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:31.9936352Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:33.9969472Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:34.0006204Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:34.0011271Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:36.0052674Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:36.0087624Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:36.0092890Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:38.0143424Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:38.0177528Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:38.0183497Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:40.0225019Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:40.0264469Z adb: device offline
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:40.0268154Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:42.0300775Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:44.7158398Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:46.8704152Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:49.4751865Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:51.4790229Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:53.7935856Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:55.8478431Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:13:58.4780140Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:00.4828005Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:03.1377955Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:05.1418658Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:06.4618034Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:08.4656594Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:10.1664963Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:12.2055701Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:14.2926463Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:16.3205716Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:18.8882413Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:20.8934022Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:22.3841691Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:24.4048408Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:25.8732782Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:27.9001879Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:29.1684928Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:31.1716908Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:31.9090615Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:33.9345636Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:34.6011985Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:36.6108842Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:38.0346262Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:40.0392968Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:41.0047164Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:43.0092554Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:43.7386199Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:45.7774699Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:46.4652075Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:48.4698383Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:49.2895222Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:51.2942922Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:51.9983875Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:54.0014851Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:54.7745919Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:56.8085434Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:14:58.0390490Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:00.0487723Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:01.0889672Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:03.1027417Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:03.8821129Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:05.8868351Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:06.5694024Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:08.6005298Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:09.4753927Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:11.4781305Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:12.2022488Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:14.2081504Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:15.1589311Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:17.1634767Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:17.8391640Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:19.8456138Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:20.7609088Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:22.7655259Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:24.1908883Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:26.2322376Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:27.0858579Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:29.0947708Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:29.9014161Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:31.9056113Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:33.4898736Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:35.5095776Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:38.2827084Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:40.2904632Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:42.8978447Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:44.9025020Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:46.5519157Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:48.5564915Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:51.0980566Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:53.1162492Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:54.8855601Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:56.8901427Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:15:59.0465557Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:01.0527046Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:03.9323269Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:05.9721877Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:08.8978648Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:10.9024705Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:13.4141564Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:15.4191170Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:17.5755864Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:19.5935782Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:22.2126750Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:24.2158711Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:26.3893116Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:28.3936598Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:31.0002927Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:33.0785168Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:35.2878307Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:37.3573352Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:39.8693206Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:41.8738523Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:44.3529213Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:46.4060488Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:49.2784855Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:51.2814793Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:53.2149700Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:55.2203132Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:57.5958770Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:16:59.6134079Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:02.1299923Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:04.1386498Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:06.8646231Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:08.8693896Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:12.4369701Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:14.4413610Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:17.3675248Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:19.3719362Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:22.0404614Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:24.1096160Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:26.3620648Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:28.3831612Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:30.4523226Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:32.4567005Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:33.9505305Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:35.9528723Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:37.0208521Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:39.0256993Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:40.6891443Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:42.6930883Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:44.2119143Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:46.2175511Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:46.9737199Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:48.9785452Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:50.2088474Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:52.2280990Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:53.3079596Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:55.3126503Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:56.4513848Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:58.4557296Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:17:59.5605586Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:01.5715887Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:02.4642973Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:04.4688956Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:05.5403806Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:07.5486940Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:08.3863494Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:10.3909924Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:12.2323964Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:14.2665107Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:15.9733237Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:17.9926804Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:18.9344092Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:20.9397494Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:21.7423845Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:23.7572919Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:24.8398319Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:26.8445044Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:27.7068954Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:29.7116050Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:30.7257091Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:32.7371456Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:33.7933816Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:35.7969123Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:36.7758432Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:38.7937853Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:39.5304062Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:41.5334860Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:42.4434379Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:44.4917933Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:45.3877899Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:47.3942687Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:48.8325421Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:50.8405690Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:51.8579081Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:53.8633530Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:55.0278101Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:57.0318070Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:18:58.1883274Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:00.1924173Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:01.2374685Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:03.2404063Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:04.2075530Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:06.2163077Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:07.3228715Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:09.3321418Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:11.0040301Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:13.0306237Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:14.0231440Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:16.0540792Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:16.8851852Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:18.8997670Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:20.2541632Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:22.2601867Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:23.3978130Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:25.4023246Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:26.9154753Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:28.9315833Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:30.8421392Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:32.8542991Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:34.4632299Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:36.4680485Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:37.9052203Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:39.9236980Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:41.7693932Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:43.7764937Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:45.6678892Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:47.6717188Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:49.2519562Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:51.3236240Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:53.1120851Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:55.1246231Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:57.0509803Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:19:59.1095306Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:00.2152829Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:02.2190311Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:03.6400412Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:06.0503144Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:07.0376302Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:09.0422995Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:09.8645877Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:11.8791979Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:12.7278454Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:14.7327992Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:15.5057683Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:17.5547220Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:18.5150044Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:20.5173218Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:21.3878777Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:23.3928539Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:24.2244791Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:26.2274843Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:27.1202828Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:29.1250852Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:29.9929002Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:32.0134683Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:32.7981187Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:34.8043870Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:35.5620565Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:37.5668384Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:38.4225048Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:40.4889976Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:42.1263570Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:44.1552143Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:44.8604010Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:46.8673297Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:48.3108072Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:50.3132357Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:51.7833973Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:53.7876317Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:54.9209649Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:56.9365715Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:57.7131735Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:20:59.7268004Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:00.8135979Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:02.8187128Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:04.0124983Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:06.0287102Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:07.3040567Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:09.3148644Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:10.7510712Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:12.7715128Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:13.6367734Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:15.6401877Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:16.4413390Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:18.4598348Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:19.2234413Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:21.2279801Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:22.0226723Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:24.0268350Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:25.1990114Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:27.2199443Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:28.2786249Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:30.2833460Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:31.1825925Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:33.2058850Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:34.0397543Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:36.0565784Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:36.9322857Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:38.9374814Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:39.7812936Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:41.7870289Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:42.5868578Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:44.5908578Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:45.8220101Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:47.8256949Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:49.2532713Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:51.2891155Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:51.7797305Z ERROR        | Failed to find ColorBuffer: 21
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:51.7797996Z ERROR        | Failed to bind to texture: invalid color buffer.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:52.7503385Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:54.7548028Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:56.3821074Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:58.3875834Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:21:59.7456421Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:01.7656414Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:03.2527357Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:05.2590817Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:06.6150132Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:08.6185773Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:10.0760704Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:12.0799764Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:13.2616081Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:15.2745287Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:16.8378067Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:18.8920939Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:20.5048854Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:22.5158786Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:24.0320769Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:26.0366930Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:27.7990580Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:29.8233222Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:31.1887960Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:33.1932990Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:35.4482700Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:37.5017546Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:39.4310596Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:41.4355519Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:42.9818026Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:44.9940321Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:47.0766691Z 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:47.0931695Z Emulator booted.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:47.0948836Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell input keyevent 82
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:53.1533398Z INFO         | Boot completed in 689709 ms
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:53.1534696Z INFO         | Increasing screen off timeout, logcat buffer size to 2M.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:58.2920062Z Disabling animations.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:22:58.2937719Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell settings put global window_animation_scale 0.0
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:07.2480010Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell settings put global transition_animation_scale 0.0
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:11.7728707Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell settings put global animator_duration_scale 0.0
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:22.5141339Z ##[endgroup]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:22.5164784Z [command]/usr/bin/sh -c bash "$GITHUB_WORKSPACE/tool/android_http_smoke.sh"
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:22.5275515Z ##[error]required repository secret is missing or empty: JINGYU_SMOKE_HOST
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:22.5288076Z ##[error]The process '/usr/bin/sh' failed with exit code 1
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:22.5289718Z ##[group]Terminate Emulator
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:22.5290461Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 emu kill
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:22.5536332Z OK: killing emulator, bye bye
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:22.5537128Z OK
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:22.5538900Z INFO         | Wait for emulator (pid 3090) 20 seconds to shutdown gracefully before kill;you can set environment variable ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:22.5540421Z 
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:22.5541145Z ##[endgroup]
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:22.5746898Z USER_INFO    | Snapshots have been disabled by the user, save request is ignored.
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:22.5751391Z INFO         | Saving snapshot 'default_boot' took 0 ms
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:23.1422415Z WARNING      | Emulator client has not yet been configured.. Call configure me first!
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:23.1557774Z INFO         | removeAll
+android-http-smoke	Run secret-gated Android HTTP smoke	2026-12-27T02:23:23.2125466Z WARNING      | Netsim Wifi dns:///localhost:37141 is gone due to Stream removed (CANCELLED)
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	﻿2026-12-27T02:23:30.5718259Z ##[group]Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5719065Z with:
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5719461Z   name: android-http-smoke-report
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5719941Z   path: .integration-reports/http-smoke/**
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5720426Z   if-no-files-found: warn
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5720816Z   retention-days: 7
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5721178Z   compression-level: 6
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5721566Z   overwrite: false
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5721957Z   include-hidden-files: false
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5722369Z env:
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5723155Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5723830Z   ANDROID_I_WANT_MY_TCG: yes
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5724475Z   JINGYU_SMOKE_HOST: 
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5724895Z   JINGYU_SMOKE_ACCOUNT: 
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5725334Z   JINGYU_SMOKE_PASSWORD: 
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5725967Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5726866Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5727794Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5728545Z   ANDROID_AVD_HOME: /home/runner/.android/avd
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.5729099Z ##[endgroup]
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.7645251Z (node:3900) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.7646624Z (Use `node --trace-deprecation ...` to show where the warning was created)
+android-http-smoke	Run actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02	2026-12-27T02:23:30.7665821Z ##[warning]No files were found with the provided path: .integration-reports/http-smoke/**. No artifacts will be uploaded.
+android-http-smoke	Post Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	﻿2026-12-27T02:23:30.8039450Z Post job cleanup.
+android-http-smoke	Post Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:23:30.8046213Z ##[start-action display=Cache pub dependencies;id=__cf2d156f-0f0d-4fa8-b83f-d525986f1b97.cache-pub]
+android-http-smoke	Post Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:23:30.8049972Z ##[end-action id=__cf2d156f-0f0d-4fa8-b83f-d525986f1b97.cache-pub;outcome=skipped;conclusion=skipped;duration_ms=0]
+android-http-smoke	Post Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:23:30.8053307Z ##[start-action display=Cache Flutter;id=__cf2d156f-0f0d-4fa8-b83f-d525986f1b97.cache-flutter]
+android-http-smoke	Post Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T02:23:30.8057054Z ##[end-action id=__cf2d156f-0f0d-4fa8-b83f-d525986f1b97.cache-flutter;outcome=skipped;conclusion=skipped;duration_ms=0]
+android-http-smoke	Post Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	﻿2026-12-27T02:23:30.8164806Z Post job cleanup.
+android-http-smoke	Post Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:23:30.9552702Z (node:3916) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+android-http-smoke	Post Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00	2026-12-27T02:23:30.9553669Z (Use `node --trace-deprecation ...` to show where the warning was created)
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	﻿2026-12-27T02:23:30.9743217Z Post job cleanup.
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:23:31.0815512Z [command]/usr/bin/git version
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:23:31.0873475Z git version 2.56.1
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:23:31.0918689Z Temporarily overriding HOME='/home/runner/work/_temp/79ec9996-61c2-49b0-8af2-5fce0fb71e13' before making global git config changes
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:23:31.0921523Z Adding repository directory to the temporary git global config as a safe directory
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:23:31.0932669Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jingyan-jingyu/jingyan-jingyu
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:23:31.0993914Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:23:31.1040560Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:23:31.1444716Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:23:31.1473045Z http.https://github.com/.extraheader
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:23:31.1483860Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:23:31.1534685Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:23:31.1927763Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+android-http-smoke	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T02:23:31.1966741Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+android-http-smoke	Complete job	﻿2026-12-27T02:23:31.2444990Z Cleaning up orphan processes
+android-http-smoke	Complete job	2026-12-27T02:23:31.2858901Z Terminate orphan process: pid (3188) (adb)
+android-http-smoke	Complete job	2026-12-27T02:23:31.2987492Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830, actions/checkout@11d5960a326750d5838078e36cf38b85af677262, actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00, actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

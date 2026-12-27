@@ -193,3 +193,18 @@ M05剩余模型调用链、M06记忆治理（T0/T2通用采集、管理器、关
 > - **追问**：新增 `organism_events` 事件账本与 `organism_commitment_followups` 唯一占位（迁移 1331），追问完成标记与投递同事务；候选锚点为"事情具备结果的时间"，每条约定最多追问一次且改期不重发；`proactive_life_context` 不再把未来计划写成正在发生，旧 `life_followups` 不再提前 12 小时进入提示。
 > - **开关**：`JINGYU_ORGANISM_COMMITMENT_PROJECTION` 默认 `off`；`shadow` 旁路只计算；`pilot:<ownerId>:<aiProfileId>` 单实例试点。
 > - **未交付**：情绪/身体/输出完整性/记忆整理/人格偏好增量等见 [`docs/persona-rethink-2026-12-24.md`](persona-rethink-2026-12-24.md)；真机、真实模型双盲与自然长周期未验证。
+
+## 2026-12-27：R3/V2 候选与 G8 退役后的最终验证状态
+
+> 候选 `8d7f0747d755bd56e585345847590bc58a3185ac`。本节只追加当前证据与缺口，不改写前面任何历史快照。完整发布验证见 [`r3/v2/README.md`](r3/v2/README.md)，62 项 AC/NFR/CR 见 [`r3/v2/acceptance-matrix.md`](r3/v2/acceptance-matrix.md)。
+
+| 面 | 候选实际状态与证据 | 未完成/未验证边界 |
+|---|---|---|
+| 宿主 Agent 执行层 | G8 #509 已退役；旧 `agent_broker/agent_tools/agent_read_tools/agent_write_tools/agent_scheduled_delivery/agent_event_bus` 套件已删除，不再作为通过依据。当前替代证据：`agent_retirement_test` 2/2、`agent_history_module_test` 4/4、`g8_writeback_fence_test` 2/2。 | 历史保留只读；私有 DSH 实际执行端口、真实换机与旧备份真机恢复未验证。 |
+| 全量自动化 | CI run `52029410031` 12/12 全绿；宿主 4257 过/31 跳/0 败，客户端 5038 过/63 跳/0 败；Node 137/137；导入门禁 0 new edges。 | 跳过用例不计通过；测试替身不冒充真实设备、真实模型、厂商通道。 |
+| 跨用户/撤权/删除/重复执行/G7 | 跨用户回归、F-03/A-04、删除水位、迟到回执 evidence-only、租约/operations/routes 在候选 CI 有非零通过记录。 | 真机多账号、双端同时在线、真实外部 operationKey/扣费对账未验证。 |
+| 通知与群 AI | S1 本机通知（活进程）与群规则单轮快速回复保留；P3-02 的本节历史说明由 V2 追加候选证据索引。 | 进程退出推送、Doze/OEM、锁屏正文隐藏、自动主持、跨设备未读仍未验证或未实现。HTTP 冒烟缺真实宿主/测试账号 secrets。 |
+| 制品与更新 | 本地通用 debug APK 完成许可、签名读取、版本化更新暂存与摘要相等校验；宿主+客户端更新自动化用例在候选 CI 全绿。 | debug 包不可分发；正式 AAB/universal/per-ABI 签名包因 production secrets 缺失未产出；真机升级/回滚未验证。 |
+| v4.3 世界/形象 | 世界同步与 VRM 资产库代码入口、相关自动化用例存在；AC-36/37/38 新状态按候选记录。 | 双机帧率/P95/无幽灵穿墙、好友 VRM 真机可见、真实模型接地回答仍受阻；AC-24 卡通化身主路径、CR-08 生产主持链待实现。 |
+
+**结论**：R3/V2 已把“当前实现/自动化证据”和“完整验收/发布放行”分开登记。当前候选**不具备正式生产发布放行证据完整性**；缺环境项逐项给出补验步骤，已执行失败保留原日志。

@@ -557,3 +557,35 @@ M14 附件列表后续复核见 [验收 §F.3](acceptance.md#f3-汇总与限制)
 | REQ-135 | **已实现（宿主 VRM 资产库与路由 + 客户端公开 VRM 面板/上传缓存/好友解析的代码/自动化子集；非真机验收）**。宿主：[vrm_module.dart:44-52](../apps/host/lib/src/world/vrm_module.dart#L44-L52) 挂载 create/list/chunk/complete/delete/visibility/bytes 7 条认证路由；[vrm_assets.dart:20-28](../apps/host/lib/src/world/vrm_assets.dart#L20-L28) 配额（≤64MiB/模型、≤10 个、≤2GiB）与 512KiB 分片，[:138](../apps/host/lib/src/world/vrm_assets.dart#L138) `VrmAssetService` 用 `VisitAccessPolicy` 判定好友/拉黑；[sqlite_vrm_asset_store.dart:16](../apps/host/lib/src/world/sqlite_vrm_asset_store.dart#L16) 落盘 SQLite+`dataDir/vrm`，[world_migrations.dart:164](../apps/host/lib/src/world/world_migrations.dart#L164) `vrm_assets`（`backup_excluded=1`）；[conversation_modules.dart:333-341](../apps/host/lib/src/composition/conversation_modules.dart#L333-L341) 默认装配 `vrmModule`。客户端：[public_vrm_panel.dart:169](../apps/client_flutter/lib/features/world/public_vrm_panel.dart#L169) 公开 VRM 面板（入口 [world_status_screen.dart:232](../apps/client_flutter/lib/features/world/world_status_screen.dart#L232)）；[public_vrm_service.dart:99](../apps/client_flutter/lib/features/world/public_vrm_service.dart#L99) 好友解析、[live2d_avatar_card.dart:178](../apps/client_flutter/lib/features/world/live2d_avatar_card.dart#L178) 好友形象卡消费；`jingyu_client_kit` [vrm_public.dart:309](../packages/jingyu_client_kit/lib/src/vrm_public.dart#L309) 分片上传、[:487](../packages/jingyu_client_kit/lib/src/vrm_public.dart#L487) 缓存、[:602](../packages/jingyu_client_kit/lib/src/vrm_public.dart#L602) 好友下载解析/回退默认 VRM。 | 宿主服务层：[vrm_asset_test.dart](../apps/host/test/vrm_asset_test.dart)（分片/哈希/配额/本人-好友-非好友-拉黑/删除/SQLite 全链路）、[vrm_chunk_contract_test.dart](../apps/host/test/vrm_chunk_contract_test.dart)（丢失回执/乱序/跨分片/重试 create）；默认装配 `vrm` 模块见 [default_assembly_order_test.dart:71](../apps/host/test/default_assembly_order_test.dart#L71) 与 [host_test.dart:298](../apps/host/test/host_test.dart#L298)。客户端：[world_vrm_api_test.dart](../apps/client_flutter/test/world_vrm_api_test.dart)（6 条路由请求/响应形状）、[public_vrm_service_test.dart](../apps/client_flutter/test/public_vrm_service_test.dart)（上传/选公开/删除/好友下载与拉黑缓存清理）、[public_vrm_panel_test.dart](../apps/client_flutter/test/public_vrm_panel_test.dart)（风险确认后才能上传）、[vrm_import_test.dart](../apps/client_flutter/test/vrm_import_test.dart)；client_kit [vrm_public_test.dart](../packages/jingyu_client_kit/test/vrm_public_test.dart)（上传重试/校验、缓存 LRU、好友解析回退默认 VRM）。 | **未验证**：双机真实好友关系下“好友端可见并可渲染”；非好友/拉黑/删除的真实端到端表现；**好友 VRM 渲染平台层**（Android 实际下载→缓存→WebView/VRM 渲染）未做设备验收；真实 VRM 模型与 64MiB 大包上传、下载带宽记录；删除/拉黑后已缓存字节不保证撤回；`backup_excluded` 在真实备份/导出中的排除效果；不升级 AC-25/AC-36。 |
 
 > 证据层级说明：以上均为仓库内自动化/契约测试与静态入口核对，本次未新跑真机、模拟器、多设备或性能测量；宿主 VRM 路由的 HTTP 层目前没有独立测试文件（由服务层测试、默认装配断言与客户端路由形状测试覆盖），列为证据缺口而非已验收。`docs/acceptance.md` §T 等历史验收表不在本节改写；若后续完成真机/性能实测，应在本节之后追记新的对账状态。
+
+---
+
+## R3/V2 候选全量验收对账（2026-12-27）
+
+本节新增，不覆盖上方任何历史 REQ 行；REQ 编号在文档不同小节存在复用，因此本次统一使用 **AC / NFR / CR 原编号**建立稳定入口：
+
+- **唯一新矩阵**：[`r3/v2/acceptance-matrix.md`](r3/v2/acceptance-matrix.md)（候选 `8d7f0747d755bd56e585345847590bc58a3185ac`）。62 行均含来源、候选 SHA、验证环境、实际结果、原始证据、状态、剩余缺口与补验步骤。
+- **总体状态**：AC/NFR/CR 合并统计为 `已实现未验证` 31、`受阻` 29、`待实现` 2，完整条目 `验证通过` 0。CI 的测试通过仅计入对应自动化子集，不能把矩阵完整性当作发布放行。
+- **候选原始证据**：[`../apps/client_flutter/evidence/r3/batch3/V2/`](../apps/client_flutter/evidence/r3/batch3/V2/README.md)；宿主/客户端原始 JSON 测试报告与 CI run 元数据随 V2 归档。
+
+### REQ-134～140 与 v4.3 新增 AC 的候选追记
+
+| 原 REQ | 候选实现/证据追记 | 当前状态（完整验收） |
+|---|---|---|
+| REQ-134 室内实时动作同步 | `world_sync_test` 12/12、`world_door_sync_test` 2/2、客户端 `world_sync_test` 19/19；`world_test`/`world_sqlite_test` 中导入行走权威与 presence 隐私契约 | **受阻**：双机 P95、弱网/重启收敛与真机渲染未验 |
+| REQ-135 VRM 好友可见 | `vrm_asset_test` 16/16、`vrm_chunk_contract_test` 16/16、`vrm_lifecycle_test` 18/18、客户端公开 VRM 下载/面板相关套件在全量 CI 中通过 | **受阻**：真实好友/非好友/拉黑/删除渲染与平台 feed 未验 |
+| REQ-136 AI 自主房间与世界状态 | `world_activity_mapping_test` 6/6、`ai_world_wiring_test` 7/7，`world_test`/`world_sqlite_test` 导入 room_move 契约 | **受阻**：真实模型接地回答/自主选择/越权日志与预算回退未验 |
+| REQ-137 模型存储分发不预检授权 | VRM 资产库与客户端下载/缓存代码存在，帮助文档明确“容器技术校验≠授权审核” | **受阻**：真实分发/备份与上传者风险闭环未验 |
+| REQ-138 Live2D RAR | 客户端按钮为“选择 Live2D 压缩包（ZIP/RAR）”，RAR 单卷/未加密/非固实/限额规则存在于生产代码 | **受阻**：真实 RAR4/RAR5 正向包、真机导入与渲染未验 |
+| REQ-139 室内 presence 隐私门禁 | 隐私契约由 `world_test`/`world_sqlite_test` 导入执行，另有 `world_sync_test` | **已实现未验证**：真机撤权后可见性待复核 |
+| REQ-140 室内同步延迟 ≤1s 目标 | 仅定义目标与采集入口，本次未获得真机 P95 | **受阻**：必须两台 ARM64 真机实测，目标不等于实测 |
+
+### 旧审核 P1-07、P2-12、P3-01～03 的核销位置
+
+这些旧审核编号来自外部 `gpt-audit-handover`（基线 `0a70798`），不是 REQ 编号；核销正文见 [`r3/v2/README.md`](r3/v2/README.md) 的“旧审核核销”：
+
+- **P1-07**：两条集成工作流的参数问题已不存在；V2 又实测暴露 emulator TCG 与多行 `/bin/sh` 脚本问题，修复后逐次留痕，HTTP 仍缺真实宿主/测试账号 secrets。
+- **P2-12**：`check_release_apk_licenses.py` 覆盖 APK 与 AAB base module，`verify_android_release_artifacts.py` 强制完整 ABI 集合；离线契约测试通过，正式签名制品仍缺生产环境。
+- **P3-01**：REQ-134/135 的候选实现入口、测试计数与真机缺口如上，且新矩阵覆盖 AC-36/37；旧 E11 表保持原样。
+- **P3-02**：S1 本地通知（活进程）、实时流、群单轮快速回复与未实现的自动主持/跨设备未读已在实施状态页和 V2 分开列示；模拟器/真机证据不冒认。
+- **P3-03**：`stage_app_update_release.py` 从真实 APK AXML 读版本并核对 pubspec，生成版本化副本与机器清单；本地实跑 SHA-256 与源包相等，25 项工具测试通过。

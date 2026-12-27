@@ -70,3 +70,9 @@
 ## G7 PR2：执行权租约与原子交接（宿主 + 客户端）
 
 PR2 实现与验证记录见 [`execution-handover.md`](execution-handover.md)：迁移 1334（执行权租约 / operationKey 台账 / 交接事件）、`AgentExecutionLease`（claim/renew/freeze/reconcile/switch/release/revoke + 断言）、领取与写回 fence、控制路由、E2 证据镜像与恢复屏障、客户端 `official_execution_lease.dart` 与 `OfficialHandoverGate` 服务端代次复验。七组阻断验收、三条件与未验证边界在该文件中逐条列明。
+
+## V2 候选复核（2026-12-27）
+
+- 候选 `8d7f0747` 的宿主 `agent_execution_lease_test` 12/12、`agent_execution_operations_test` 5/5、`agent_execution_routes_test` 5/5 在 CI run `52029410031` 全绿；G8 退役后仍保留租约/operations 路由与迟到回执 evidence-only 语义。
+- `agent_retirement_test` 2/2、`agent_history_module_test` 4/4、`g8_writeback_fence_test` 2/2 覆盖旧执行链不复活、旧客户端控制路由 410 而 G7 继续可用、冻结/错误持有者/撤权写回被拒。
+- 上述证据是公开层自动化，不是私有 DSH 真机交接、真实远程宿主、外部 operationKey 查询或真实扣费回执。私有包补验仍按 [`execution-handover.md`](execution-handover.md) 与 [`isolation-contract.md`](isolation-contract.md) 执行；V2 索引见 [`../v2/README.md`](../v2/README.md)。

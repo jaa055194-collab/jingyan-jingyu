@@ -75,6 +75,8 @@ if (-not $python) {
     if ($LASTEXITCODE -ne 0) { $failed += 'tool (Android release pipeline tests)' }
     & $python.Source -m unittest discover -s tool -p 'test_stage_app_update_release.py'
     if ($LASTEXITCODE -ne 0) { $failed += 'tool (app-update release staging tests)' }
+    & $python.Source -m unittest discover -s tool -p 'test_summarize_flutter_test_json.py'
+    if ($LASTEXITCODE -ne 0) { $failed += 'tool (Flutter integration JSON summary tests)' }
   } finally {
     Pop-Location
   }
