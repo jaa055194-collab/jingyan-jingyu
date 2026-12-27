@@ -1,6 +1,7 @@
 # R3 V2 · v4.3 全量验收矩阵（62 项）
 
 > 本文件是 V2 的**新矩阵**，不覆盖 `docs/acceptance.md` 的 §B/§C/§D、§P、§Q、§R、§S、§T 历史 AC/CR 快照，也不改写 `docs/requirements-traceability.md` 的旧 REQ 行。
+> **收尾追记（2026-12-27）**：业主明确「无签名」口径后，GPT 大人裁决允许 V2 无签名验证收尾但生产发布继续阻断、`android-nightly` 记「环境阻断，WebView 失败根因待核」、设备验收保持「未验证」、P1-07 保持待补验。本矩阵各行保留原始失败记录，不回写状态；无签名制品与阿里云 HTTP 冒烟的实测证据及更正后的时间线见 [`followup-unsigned-http-nightly.md`](followup-unsigned-http-nightly.md)。
 > 候选产品基线：`8d7f0747d755bd56e585345847590bc58a3185ac`（`main` G8 #509 合入）。规格源：`鲸言鲸语-需求规格-v4.2.md`（文件名保持 v4.2，正文 v4.3，见 L7）；NFR-01～12 位于 §18，AC-01～38 位于 §19，CR-01～12 位于 §14。
 > 旧审核原文：`gpt-audit-handover`（基线 `0a70798`）用于旧审核核销，不作为候选通过证据；R3/V1 验证提交为 `3ef21dec1`，仅作对照。
 > 状态枚举（`requirements-traceability` 口径）：`待确认 / 待实现 / 已实现未验证 / 验证通过 / 验证失败 / 受阻 / 不适用`。同一行内的“自动化通过”只指所列自动化子集；**完整 AC/NFR/CR 只有在所有必要环境与路径均有证据时才标 `验证通过`**。

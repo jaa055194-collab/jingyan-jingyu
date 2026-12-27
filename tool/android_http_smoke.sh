@@ -17,6 +17,12 @@ wait_for_android_framework
 cd "$ROOT_DIR/apps/client_flutter"
 REPORT_DIR="$ROOT_DIR/.integration-reports/http-smoke"
 mkdir -p "$REPORT_DIR"
+
+# Clean persisted device state so the smoke starts from a fresh install:
+# http_smoke_test.dart asserts runtime.allowInsecureHttp == false before opt-in and
+# leaves it true at the end, so rerunning on a non-clean device fails line 72.
+# `pm clear` also removes any leftover session from a previous attempt.
+adb shell pm clear com.jingyu.client_flutter < /dev/null >/dev/null 2>&1 || true
 flutter test integration_test/http_smoke_test.dart \
   --reporter=expanded \
   --file-reporter="json:$REPORT_DIR/http-smoke.json" \

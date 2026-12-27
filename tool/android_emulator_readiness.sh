@@ -17,8 +17,10 @@ wait_for_android_framework() {
   local start now state
   start="$(date +%s)"
   while true; do
-    state="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-    if [ "$state" = "1" ] && adb shell pm path android >/dev/null 2>&1; then
+    # Redirect stdin from /dev/null: `adb shell` otherwise consumes stdin and can
+    # hang or eat input when invoked from a non-interactive shell wrapper.
+    state="$(adb shell getprop sys.boot_completed < /dev/null 2>/dev/null | tr -d '\r' || true)"
+    if [ "$state" = "1" ] && adb shell pm path android < /dev/null >/dev/null 2>&1; then
       echo "android framework ready: sys.boot_completed=1 and package service responding"
       return 0
     fi
