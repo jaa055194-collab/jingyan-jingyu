@@ -1,0 +1,990 @@
+﻿android-integration	Set up job	﻿2026-12-27T01:16:54.2009043Z Current runner version: '2.338.2'
+android-integration	Set up job	2026-12-27T01:16:54.2031454Z ##[group]Runner Image Provisioner
+android-integration	Set up job	2026-12-27T01:16:54.2032248Z Hosted Compute Agent
+android-integration	Set up job	2026-12-27T01:16:54.2032748Z Version: 20261207.648
+android-integration	Set up job	2026-12-27T01:16:54.2033327Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+android-integration	Set up job	2026-12-27T01:16:54.2033936Z Build Date: 2026-12-07T12:11:09Z
+android-integration	Set up job	2026-12-27T01:16:54.2034517Z Worker ID: {eca240bb-00e2-42ce-9ea9-0e361d2a2f57}
+android-integration	Set up job	2026-12-27T01:16:54.2035103Z Region: westus2
+android-integration	Set up job	2026-12-27T01:16:54.2035578Z Cloud: Azure
+android-integration	Set up job	2026-12-27T01:16:54.2036053Z ##[endgroup]
+android-integration	Set up job	2026-12-27T01:16:54.2037446Z ##[group]Operating System
+android-integration	Set up job	2026-12-27T01:16:54.2038078Z Ubuntu
+android-integration	Set up job	2026-12-27T01:16:54.2038522Z 26.04.1
+android-integration	Set up job	2026-12-27T01:16:54.2038977Z LTS
+android-integration	Set up job	2026-12-27T01:16:54.2039445Z ##[endgroup]
+android-integration	Set up job	2026-12-27T01:16:54.2039912Z ##[group]Runner Image
+android-integration	Set up job	2026-12-27T01:16:54.2040408Z Image: ubuntu-26.04
+android-integration	Set up job	2026-12-27T01:16:54.2040923Z Version: 20261214.36.1
+android-integration	Set up job	2026-12-27T01:16:54.2041805Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+android-integration	Set up job	2026-12-27T01:16:54.2043236Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+android-integration	Set up job	2026-12-27T01:16:54.2044003Z ##[endgroup]
+android-integration	Set up job	2026-12-27T01:16:54.2044988Z ##[group]GITHUB_TOKEN Permissions
+android-integration	Set up job	2026-12-27T01:16:54.2047084Z Contents: read
+android-integration	Set up job	2026-12-27T01:16:54.2047671Z Metadata: read
+android-integration	Set up job	2026-12-27T01:16:54.2048140Z ##[endgroup]
+android-integration	Set up job	2026-12-27T01:16:54.2050017Z Secret source: Actions
+android-integration	Set up job	2026-12-27T01:16:54.2050796Z Cache mode: write
+android-integration	Set up job	2026-12-27T01:16:54.2051396Z Prepare workflow directory
+android-integration	Set up job	2026-12-27T01:16:54.2529835Z Prepare all required actions
+android-integration	Set up job	2026-12-27T01:16:54.2588290Z Getting action download info
+android-integration	Set up job	2026-12-27T01:16:54.6734519Z Download action repository 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+android-integration	Set up job	2026-12-27T01:16:54.7818035Z Download action repository 'subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2' (SHA:1a449444c387b1966244ae4d4f8c696479add0b2)
+android-integration	Set up job	2026-12-27T01:16:54.9352440Z Download action repository 'actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830' (SHA:0057852bfaa89a56745cba8c7296529d2fc39830)
+android-integration	Set up job	2026-12-27T01:16:55.0801961Z Download action repository 'reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d' (SHA:a421e43855164a8197daf9d8d40fe71c6996bb0d)
+android-integration	Set up job	2026-12-27T01:16:55.3902813Z Getting action download info
+android-integration	Set up job	2026-12-27T01:16:55.6067085Z Download action repository 'actions/cache@v5' (SHA:caa296126883cff596d87d8935842f9db880ef25)
+android-integration	Set up job	2026-12-27T01:16:55.8528507Z Complete job name: android-integration
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	﻿2026-12-27T01:16:55.9280408Z ##[group]Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9281813Z with:
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9282559Z   repository: jaa055194-collab/jingyan-jingyu
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9289312Z   token: ***
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9290016Z   ssh-strict: true
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9290923Z   ssh-user: git
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9291737Z   persist-credentials: true
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9292604Z   clean: true
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9293451Z   sparse-checkout-cone-mode: true
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9294395Z   fetch-depth: 1
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9295185Z   fetch-tags: false
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9295988Z   show-progress: true
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9296802Z   lfs: false
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9297698Z   submodules: false
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9298663Z   set-safe-directory: true
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9299605Z   allow-unsafe-pr-checkout: false
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9301055Z env:
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9302138Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9303309Z   ANDROID_I_WANT_MY_TCG: yes
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:55.9304155Z ##[endgroup]
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0246209Z Syncing repository: jaa055194-collab/jingyan-jingyu
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0250004Z ##[group]Getting Git version info
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0251682Z Working directory is '/home/runner/work/jingyan-jingyu/jingyan-jingyu'
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0253734Z [command]/usr/bin/git version
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0254615Z git version 2.56.1
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0257590Z ##[endgroup]
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0264060Z Temporarily overriding HOME='/home/runner/work/_temp/e8d987a0-9449-4d5a-8df0-189c7d17868a' before making global git config changes
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0268027Z Adding repository directory to the temporary git global config as a safe directory
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0270791Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jingyan-jingyu/jingyan-jingyu
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0741718Z Deleting the contents of '/home/runner/work/jingyan-jingyu/jingyan-jingyu'
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0751363Z ##[group]Initializing the repository
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0758486Z [command]/usr/bin/git init /home/runner/work/jingyan-jingyu/jingyan-jingyu
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0969894Z hint: Using 'master' as the name for the initial branch. This default branch name
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0972611Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0974991Z hint: to use in all of your new repositories, which will suppress this warning,
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0976619Z hint: call:
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0977948Z hint:
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0979482Z hint: 	git config --global init.defaultBranch <name>
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0981072Z hint:
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0982488Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0984791Z hint: 'development'. The just-created branch can be renamed via this command:
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0986598Z hint:
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0987714Z hint: 	git branch -m <name>
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0988824Z hint:
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0990251Z hint: Disable this message with "git config set advice.defaultBranchName false"
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0992765Z Initialized empty Git repository in /home/runner/work/jingyan-jingyu/jingyan-jingyu/.git/
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.0995674Z [command]/usr/bin/git remote add origin https://github.com/jaa055194-collab/jingyan-jingyu
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.1104651Z ##[endgroup]
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.1106569Z ##[group]Disabling automatic garbage collection
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.1108198Z [command]/usr/bin/git config --local gc.auto 0
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.1153403Z ##[endgroup]
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.1155211Z ##[group]Setting up auth
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.1159988Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.1191907Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.1549027Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.1583604Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.1830930Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.1861123Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.2100819Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.2142894Z ##[endgroup]
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.2144680Z ##[group]Fetching the repository
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:16:56.2151362Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +849e5c78604e3479b351ed491db7f945e8d83dad:refs/remotes/origin/agent/release-v2-e8bc4934e3db
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:18.2184474Z From https://github.com/jaa055194-collab/jingyan-jingyu
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:18.2185565Z  * [new ref]         849e5c78604e3479b351ed491db7f945e8d83dad -> origin/agent/release-v2-e8bc4934e3db
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:18.2188321Z ##[endgroup]
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:18.2190676Z ##[group]Determining the checkout info
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:18.2191090Z ##[endgroup]
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:18.2195662Z [command]/usr/bin/git sparse-checkout disable
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:18.2244613Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:18.2274323Z ##[group]Checking out the ref
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:18.2277550Z [command]/usr/bin/git checkout --progress --force -B agent/release-v2-e8bc4934e3db refs/remotes/origin/agent/release-v2-e8bc4934e3db
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.2800536Z Updating files:  63% (3880/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.2838255Z Updating files:  64% (3904/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.2872708Z Updating files:  65% (3965/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.2908332Z Updating files:  66% (4026/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.2943613Z Updating files:  67% (4087/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.2980232Z Updating files:  68% (4148/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3030923Z Updating files:  69% (4209/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3067716Z Updating files:  70% (4270/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3104047Z Updating files:  71% (4331/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3142619Z Updating files:  72% (4392/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3184585Z Updating files:  73% (4453/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3226432Z Updating files:  74% (4514/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3272294Z Updating files:  75% (4575/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3319652Z Updating files:  76% (4636/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3362570Z Updating files:  77% (4697/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3416260Z Updating files:  78% (4758/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3459106Z Updating files:  79% (4819/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3506489Z Updating files:  80% (4880/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3555981Z Updating files:  81% (4941/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3615691Z Updating files:  82% (5002/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3688536Z Updating files:  83% (5063/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3724417Z Updating files:  84% (5124/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3775827Z Updating files:  85% (5185/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3834597Z Updating files:  86% (5246/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3882464Z Updating files:  87% (5307/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3929651Z Updating files:  88% (5368/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3951603Z Updating files:  89% (5429/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.3990533Z Updating files:  90% (5490/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.4013044Z Updating files:  91% (5551/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.4037643Z Updating files:  92% (5612/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.4084107Z Updating files:  93% (5673/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.4518074Z Updating files:  94% (5734/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.4559802Z Updating files:  95% (5795/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.4978367Z Updating files:  96% (5856/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.5506810Z Updating files:  97% (5917/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.5780047Z Updating files:  98% (5978/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.5810198Z Updating files:  99% (6039/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.5810865Z Updating files: 100% (6100/6100)
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.5811635Z Updating files: 100% (6100/6100), done.
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.5869883Z Switched to a new branch 'agent/release-v2-e8bc4934e3db'
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.5874844Z branch 'agent/release-v2-e8bc4934e3db' set up to track 'origin/agent/release-v2-e8bc4934e3db'.
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.5948831Z ##[endgroup]
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.5990895Z [command]/usr/bin/git log -1 --format=%H
+android-integration	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:17:19.6013061Z 849e5c78604e3479b351ed491db7f945e8d83dad
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	﻿2026-12-27T01:17:19.6298546Z ##[group]Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6298892Z with:
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6299077Z   flutter-version: 3.50.0
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6299279Z   channel: stable
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6299464Z   cache: true
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6299644Z   cache-key: flutter-3.50.0
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6299843Z   architecture: X64
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6300027Z   pub-cache-path: default
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6300219Z   dry-run: false
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6300453Z   git-source: https://github.com/flutter/flutter.git
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6300710Z env:
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6300954Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6301264Z   ANDROID_I_WANT_MY_TCG: yes
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6301478Z ##[endgroup]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6346094Z ##[start-action display=Make yq tool available on Windows runners;id=__subosito_flutter-action.__run]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6362354Z ##[end-action id=__subosito_flutter-action.__run;outcome=skipped;conclusion=skipped;duration_ms=0]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6364401Z ##[start-action display=Make setup script executable;id=__subosito_flutter-action.__run_2]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6394083Z ##[group]Run chmod +x "$GITHUB_ACTION_PATH/setup.sh"
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6394433Z ^[[36;1mchmod +x "$GITHUB_ACTION_PATH/setup.sh"^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6432232Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6432532Z env:
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6432792Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6433105Z   ANDROID_I_WANT_MY_TCG: yes
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6433306Z ##[endgroup]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6539973Z ##[end-action id=__subosito_flutter-action.__run_2;outcome=success;conclusion=success;duration_ms=17]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6542037Z ##[start-action display=Set action inputs;id=__subosito_flutter-action.flutter-action]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6559392Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh -p \
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6559719Z ^[[36;1m$GITHUB_ACTION_PATH/setup.sh -p \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6559971Z ^[[36;1m  -n '3.50.0' \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6560160Z ^[[36;1m  -f '' \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6560335Z ^[[36;1m  -a 'X64' \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6560527Z ^[[36;1m  -k 'flutter-3.50.0' \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6560733Z ^[[36;1m  -c '' \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6560912Z ^[[36;1m  -l '' \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6561087Z ^[[36;1m  -d 'default' \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6561366Z ^[[36;1m  -g 'https://github.com/flutter/flutter.git' \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6561635Z ^[[36;1m  stable^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6592168Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6592448Z env:
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6592705Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6593027Z   ANDROID_I_WANT_MY_TCG: yes
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.6593227Z ##[endgroup]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8284608Z ##[end-action id=__subosito_flutter-action.flutter-action;outcome=success;conclusion=success;duration_ms=174]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8289626Z ##[start-action display=Cache Flutter;id=__subosito_flutter-action.cache-flutter]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8339981Z ##[group]Run actions/cache@v5
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8340223Z with:
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8340447Z   path: /opt/hostedtoolcache/flutter/stable-3.50.0-x64
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8340718Z   key: flutter-3.50.0
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8340921Z   enableCrossOsArchive: false
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8341132Z   fail-on-cache-miss: false
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8341326Z   lookup-only: false
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8341504Z   save-always: false
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8341676Z env:
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8341921Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8342226Z   ANDROID_I_WANT_MY_TCG: yes
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:19.8342432Z ##[endgroup]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:20.1673627Z Cache hit for: flutter-3.50.0
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:21.4714485Z Received 8388608 of 1674341215 (0.5%), 8.0 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:22.4717991Z Received 142606336 of 1674341215 (8.5%), 68.0 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:23.4712258Z Received 285212672 of 1674341215 (17.0%), 90.6 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:24.4722351Z Received 473956352 of 1674341215 (28.3%), 113.0 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:25.4716001Z Received 599785472 of 1674341215 (35.8%), 114.4 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:26.4721292Z Received 729808896 of 1674341215 (43.6%), 116.0 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:27.4712105Z Received 884998144 of 1674341215 (52.9%), 120.6 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:28.4726488Z Received 1031798784 of 1674341215 (61.6%), 123.0 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:29.4719961Z Received 1191182336 of 1674341215 (71.1%), 126.2 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:30.4733067Z Received 1317011456 of 1674341215 (78.7%), 125.6 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:31.4740124Z Received 1468006400 of 1674341215 (87.7%), 127.2 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:32.4746146Z Received 1593835520 of 1674341215 (95.2%), 126.6 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:33.1498273Z Received 1674341215 of 1674341215 (100.0%), 125.9 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:33.1500311Z Cache Size: ~1597 MB (1674341215 B)
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:33.1591151Z [command]/usr/bin/tar -xf /home/runner/work/_temp/08046067-eef2-4066-89fd-e656c5f6a88a/cache.tzst -P -C /home/runner/work/jingyan-jingyu/jingyan-jingyu --use-compress-program unzstd
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:42.5040378Z Cache restored successfully
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:42.5738443Z Cache restored from key: flutter-3.50.0
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:42.5871674Z ##[end-action id=__subosito_flutter-action.cache-flutter;outcome=success;conclusion=success;duration_ms=22758]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:42.5874189Z ##[start-action display=Cache pub dependencies;id=__subosito_flutter-action.cache-pub]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:43.1311447Z ##[group]Run actions/cache@v5
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:43.1311713Z with:
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:43.1311963Z   path: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:43.1312621Z   key: flutter-pub-linux-stable-3.50.0-x64-ab2912035e160d9cad6306df307576da6128ebdb-7d4a3a3e749e7703cff41e56f141df95bb7477e749dc3acd2c04627d0bd7a67f
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:43.1313205Z   enableCrossOsArchive: false
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:43.1313454Z   fail-on-cache-miss: false
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:43.1313670Z   lookup-only: false
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:43.1313856Z   save-always: false
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:43.1314034Z env:
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:43.1314289Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:43.1314597Z   ANDROID_I_WANT_MY_TCG: yes
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:43.1314805Z ##[endgroup]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:43.4655756Z Cache hit for: flutter-pub-linux-stable-3.50.0-x64-ab2912035e160d9cad6306df307576da6128ebdb-7d4a3a3e749e7703cff41e56f141df95bb7477e749dc3acd2c04627d0bd7a67f
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:44.7484459Z Received 24232684 of 28426988 (85.2%), 23.1 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:44.8461105Z Received 28426988 of 28426988 (100.0%), 24.7 MBs/sec
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:44.8461607Z Cache Size: ~27 MB (28426988 B)
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:44.8481303Z [command]/usr/bin/tar -xf /home/runner/work/_temp/5c300695-43ee-478f-861b-007a9de1b833/cache.tzst -P -C /home/runner/work/jingyan-jingyu/jingyan-jingyu --use-compress-program unzstd
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.3769310Z Cache restored successfully
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.3842154Z Cache restored from key: flutter-pub-linux-stable-3.50.0-x64-ab2912035e160d9cad6306df307576da6128ebdb-7d4a3a3e749e7703cff41e56f141df95bb7477e749dc3acd2c04627d0bd7a67f
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.3946353Z ##[end-action id=__subosito_flutter-action.cache-pub;outcome=success;conclusion=success;duration_ms=2807]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.3948930Z ##[start-action display=Run setup script;id=__subosito_flutter-action.__run_3]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.3980228Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh \
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.3980584Z ^[[36;1m$GITHUB_ACTION_PATH/setup.sh \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.3980831Z ^[[36;1m  -n '3.50.0' \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.3981034Z ^[[36;1m  -a 'x64' \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.3981306Z ^[[36;1m  -c '/opt/hostedtoolcache/flutter/stable-3.50.0-x64' \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.3981682Z ^[[36;1m  -d '/home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache' \^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.3981997Z ^[[36;1m  stable^[[0m
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.4015212Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.4015722Z env:
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.4015990Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.4016313Z   ANDROID_I_WANT_MY_TCG: yes
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.4016528Z ##[endgroup]
+android-integration	Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:17:45.5670852Z ##[end-action id=__subosito_flutter-action.__run_3;outcome=success;conclusion=success;duration_ms=172]
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	﻿2026-12-27T01:17:46.6693062Z ##[group]Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.6693594Z with:
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.6693999Z   path: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.6694651Z   key: pub-002dfbb9fdbec031c060d2b026337fcf9688f115dcc101a622b71b1590cc4c55
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.6695180Z   restore-keys: pub-
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.6695515Z   enableCrossOsArchive: false
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.6695872Z   fail-on-cache-miss: false
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.6696187Z   lookup-only: false
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.6696490Z   save-always: false
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.6697205Z env:
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.6697557Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.6698038Z   ANDROID_I_WANT_MY_TCG: yes
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.6698474Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.6698937Z ##[endgroup]
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.7545103Z (node:2390) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.7546090Z (Use `node --trace-deprecation ...` to show where the warning was created)
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.9874664Z Cache hit for: pub-002dfbb9fdbec031c060d2b026337fcf9688f115dcc101a622b71b1590cc4c55
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:46.9958374Z (node:2390) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:48.2849697Z Received 20971520 of 28422817 (73.8%), 20.0 MBs/sec
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:48.3677840Z Received 28422817 of 28422817 (100.0%), 25.0 MBs/sec
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:48.3678380Z Cache Size: ~27 MB (28422817 B)
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:48.3720998Z [command]/usr/bin/tar -xf /home/runner/work/_temp/d47acae2-81e7-4a9c-af30-5ade7c338a14/cache.tzst -P -C /home/runner/work/jingyan-jingyu/jingyan-jingyu --use-compress-program unzstd
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:49.0574941Z Cache restored successfully
+android-integration	Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830	2026-12-27T01:17:49.0646675Z Cache restored from key: pub-002dfbb9fdbec031c060d2b026337fcf9688f115dcc101a622b71b1590cc4c55
+android-integration	Install client dependencies	﻿2026-12-27T01:17:49.0774755Z ##[group]Run flutter pub get --enforce-lockfile
+android-integration	Install client dependencies	2026-12-27T01:17:49.0775096Z ^[[36;1mflutter pub get --enforce-lockfile^[[0m
+android-integration	Install client dependencies	2026-12-27T01:17:49.0810418Z shell: /usr/bin/bash -e {0}
+android-integration	Install client dependencies	2026-12-27T01:17:49.0810663Z env:
+android-integration	Install client dependencies	2026-12-27T01:17:49.0810944Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-integration	Install client dependencies	2026-12-27T01:17:49.0811294Z   ANDROID_I_WANT_MY_TCG: yes
+android-integration	Install client dependencies	2026-12-27T01:17:49.0811605Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+android-integration	Install client dependencies	2026-12-27T01:17:49.0811947Z ##[endgroup]
+android-integration	Install client dependencies	2026-12-27T01:17:49.2375424Z Resolving dependencies...
+android-integration	Install client dependencies	2026-12-27T01:17:49.6785255Z Downloading packages...
+android-integration	Install client dependencies	2026-12-27T01:17:49.6808090Z   archive 3.6.1 (4.8.3 available)
+android-integration	Install client dependencies	2026-12-27T01:17:49.6808425Z   cupertino_icons 1.0.9 (2.0.0 available)
+android-integration	Install client dependencies	2026-12-27T01:17:49.6808700Z   cupertino_ui 1.1.7 (1.1.8 available)
+android-integration	Install client dependencies	2026-12-27T01:17:49.6808977Z   material_color_utilities 0.13.0 (0.13.1 available)
+android-integration	Install client dependencies	2026-12-27T01:17:49.6809350Z   material_ui 1.12.0 (1.14.0 available)
+android-integration	Install client dependencies	2026-12-27T01:17:49.6809600Z   test_api 0.7.14 (0.7.16 available)
+android-integration	Install client dependencies	2026-12-27T01:17:49.6810019Z Got dependencies!
+android-integration	Install client dependencies	2026-12-27T01:17:49.6810474Z 6 packages have newer versions incompatible with dependency constraints.
+android-integration	Install client dependencies	2026-12-27T01:17:49.6810956Z Try `flutter pub outdated` for more information.
+android-integration	Run credential-free Android integration tests	﻿2026-12-27T01:17:50.0276305Z ##[group]Run reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0276736Z with:
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0277143Z   api-level: 36
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0277355Z   arch: x86_64
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0277544Z   target: default
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0281787Z   script: set -euo pipefail
+android-integration	Run credential-free Android integration tests	cd apps/client_flutter
+android-integration	Run credential-free Android integration tests	flutter test integration_test/offline_daily_native_test.dart integration_test/plugin_b2_android_test.dart integration_test/plugin_page_android_test.dart --timeout=180s
+android-integration	Run credential-free Android integration tests	# S1 needs the real notification permission. `flutter test` builds
+android-integration	Run credential-free Android integration tests	# and installs the integration_test entrypoint itself and registers
+android-integration	Run credential-free Android integration tests	# no `--use-application-binary` option, so the permission has to be
+android-integration	Run credential-free Android integration tests	# in place before it starts: install the same entrypoint once,
+android-integration	Run credential-free Android integration tests	# grant POST_NOTIFICATIONS, verify the grant, then let `flutter
+android-integration	Run credential-free Android integration tests	# test` update-install the app (an update install keeps
+android-integration	Run credential-free Android integration tests	# already-granted runtime permissions).
+android-integration	Run credential-free Android integration tests	flutter build apk --debug --target=integration_test/notify_s1_smoke_test.dart
+android-integration	Run credential-free Android integration tests	adb install -r build/app/outputs/flutter-apk/app-debug.apk
+android-integration	Run credential-free Android integration tests	adb shell pm grant com.jingyu.client_flutter android.permission.POST_NOTIFICATIONS
+android-integration	Run credential-free Android integration tests	granted=$(adb shell dumpsys package com.jingyu.client_flutter \
+android-integration	Run credential-free Android integration tests	  | grep -F 'android.permission.POST_NOTIFICATIONS: granted=true' || true)
+android-integration	Run credential-free Android integration tests	if [ -z "$granted" ]; then
+android-integration	Run credential-free Android integration tests	  echo "::error::POST_NOTIFICATIONS is not granted to com.jingyu.client_flutter"
+android-integration	Run credential-free Android integration tests	  exit 1
+android-integration	Run credential-free Android integration tests	fi
+android-integration	Run credential-free Android integration tests	# Expanded reporter: on GitHub Actions the default test reporter is
+android-integration	Run credential-free Android integration tests	# the github one, which has no per-test lines. The log is checked
+android-integration	Run credential-free Android integration tests	# for the expected test name, so a run that executes zero tests
+android-integration	Run credential-free Android integration tests	# fails the job instead of passing silently.
+android-integration	Run credential-free Android integration tests	flutter test integration_test/notify_s1_smoke_test.dart \
+android-integration	Run credential-free Android integration tests	  --reporter=expanded \
+android-integration	Run credential-free Android integration tests	  --timeout=180s 2>&1 | tee "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+android-integration	Run credential-free Android integration tests	grep -Fq 'S1 background notification appears and clears on open' "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+android-integration	Run credential-free Android integration tests	grep -Fq 'All tests passed!' "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+android-integration	Run credential-free Android integration tests	
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0286351Z   cores: 2
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0286541Z   avd-name: test
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0286752Z   force-avd-creation: true
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0287131Z   emulator-boot-timeout: 600
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0287361Z   emulator-port: 5554
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0287718Z   emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0288101Z   disable-animations: true
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0288323Z   disable-spellchecker: false
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0288560Z   disable-linux-hw-accel: auto
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0288784Z   enable-hw-keyboard: false
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0289003Z   channel: stable
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0289189Z env:
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0289458Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0289775Z   ANDROID_I_WANT_MY_TCG: yes
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0290077Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0290376Z ##[endgroup]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0753629Z ##[group]Configure emulator
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0756061Z You're running a Linux VM where hardware acceleration is not available. Please consider using a macOS VM instead to take advantage of native hardware acceleration support provided by HAXM.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0757183Z API level: 36
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0757486Z System image API level: 36
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0757801Z target: default
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0758083Z CPU architecture: x86_64
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0759857Z Hardware profile: 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0760125Z Cores: 2
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0760374Z RAM size: 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0760644Z Heap size: 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0760921Z SD card path or size: 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0761222Z Disk size: 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0761536Z AVD name: test
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0761753Z force avd creation: true
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0762026Z Emulator boot timeout: 600
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0762251Z emulator port: 5554
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0762601Z emulator options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0763190Z disable animations: true
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0763854Z disable spellchecker: false
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0764099Z disable Linux hardware acceleration: true
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0764407Z enable hardware keyboard: false
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0764637Z Channel: 0 (stable)
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0764843Z Script:
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0765029Z set -euo pipefail
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0765233Z cd apps/client_flutter
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0765773Z flutter test integration_test/offline_daily_native_test.dart integration_test/plugin_b2_android_test.dart integration_test/plugin_page_android_test.dart --timeout=180s
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0766469Z flutter build apk --debug --target=integration_test/notify_s1_smoke_test.dart
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0767078Z adb install -r build/app/outputs/flutter-apk/app-debug.apk
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0767689Z adb shell pm grant com.jingyu.client_flutter android.permission.POST_NOTIFICATIONS
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0768328Z granted=$(adb shell dumpsys package com.jingyu.client_flutter \
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0768912Z | grep -F 'android.permission.POST_NOTIFICATIONS: granted=true' || true)
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0769421Z if [ -z "$granted" ]; then
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0774073Z echo "::error::POST_NOTIFICATIONS is not granted to com.jingyu.client_flutter"
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0774635Z exit 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0774815Z fi
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0775050Z flutter test integration_test/notify_s1_smoke_test.dart \
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0775345Z --reporter=expanded \
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0775618Z --timeout=180s 2>&1 | tee "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0776074Z grep -Fq 'S1 background notification appears and clears on open' "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0776518Z grep -Fq 'All tests passed!' "${RUNNER_TEMP:-/tmp}/notify-s1.log"
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0776825Z Pre emulator launch script:
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0777401Z ##[endgroup]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0777735Z ##[group]Install Android SDK
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:50.0812780Z [command]/usr/bin/sh -c \yes | sdkmanager --licenses > /dev/null
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:59.8706053Z Installing latest build tools, platform tools, and platform.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:17:59.8717713Z [command]/usr/bin/sh -c \sdkmanager --install 'build-tools;37.0.0' platform-tools 'platforms;android-36'> /dev/null
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:01.1998627Z Installing latest emulator.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:01.2010351Z [command]/usr/bin/sh -c \sdkmanager --install emulator --channel=0 > /dev/null
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:12.5693454Z Installing system images.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:12.5705540Z [command]/usr/bin/sh -c \sdkmanager --install 'system-images;android-36;default;x86_64' --channel=0 > /dev/null
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:34.4280433Z ##[endgroup]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:34.4281761Z ##[group]Create AVD
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:34.4282334Z Creating AVD.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:34.4302848Z [command]/usr/bin/sh -c \echo no | avdmanager create avd --force -n test --package 'system-images;android-36;default;x86_64'
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.1256431Z Loading local repository...                                                     
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.1653568Z [=========                              ] 25% Loading local repository...       
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.1654024Z Auto-selecting single ABI x86_64
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2118224Z Do you wish to create a custom hardware profile? [no] [command]/usr/bin/sh -c \printf 'hw.cpu.ncore=2\n' >> /home/runner/.android/avd/test.avd/config.ini
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2141178Z ##[endgroup]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2142850Z ##[group]Launch Emulator
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2144551Z Disabling Linux hardware acceleration.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2144981Z Starting emulator.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2187142Z [command]/usr/bin/sh -c \/usr/local/lib/android/sdk/emulator/emulator -port 5554 -avd test -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -accel off &
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2296075Z INFO         | Android emulator version 37.3.10.0 (build_id 16970787) (CL:N/A)
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2296612Z INFO         | Graphics backend: gfxstream
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2297214Z INFO         | Found systemPath /usr/local/lib/android/sdk/system-images/android-36/default/x86_64/
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2772713Z INFO         | Saving last run QEMU version for the AVD to 2
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2774025Z INFO         | Guest usage of host flag 'VulkanVirtualQueue' will be ignored.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2774772Z INFO         | Increasing RAM size to 2560MB
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2775152Z ##############################################################################
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2775513Z ##                        WARNING - ACTION REQUIRED                         ##
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2775887Z ##  Consider using the '-metrics-collection' flag to help improve the       ##
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2776317Z ##  emulator by sending anonymized usage data. Or use the '-no-metrics'     ##
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2776713Z ##  flag to bypass this warning and turn off the metrics collection.        ##
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2777285Z ##  In a future release this warning will turn into a one-time blocking     ##
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2777701Z ##  prompt to ask for explicit user input regarding metrics collection.     ##
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2778041Z ##                                                                          ##
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2778391Z ##  Please see '-help-metrics-collection' for more details. You can use     ##
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2779335Z ##  '-metrics-to-file' or '-metrics-to-console' flags to see what type of   ##
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2779899Z ##  data is being collected by emulator as part of usage statistics.        ##
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2780368Z ##############################################################################
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2780791Z INFO         | Guest GLES Driver: Auto (ext controls)
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2781320Z INFO         | emuglConfig_init: vulkan_mode_selected:swiftshader gles_mode_selected:swiftshader
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2781836Z INFO         | Checking system compatibility:
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2782194Z INFO         |   Checking: hasSufficientDiskSpace
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2782520Z INFO         |      Ok: Disk space requirements to run avd: `test` are met
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2782836Z INFO         |   Checking: hasSufficientHwGpu
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2783155Z INFO         |      Ok: Hardware GPU compatibility checks are not required
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2783471Z INFO         |   Checking: hasSufficientSystem
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2783768Z INFO         |      Ok: System requirements to run avd: `test` are met
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.2784404Z WARNING      | Feature QuickbootFileBacked is disabled due to stability issues, if you really want that, the environment variable ANDROID_EMU_FORCE_QUICKBOOT_FILE_BACKED need to set to 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4483590Z ProbeKVM: This user doesn't have permissions to use KVM (/dev/kvm).
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4484061Z The KVM line in /etc/group is: [kvm:x:991:]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4484246Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4484358Z If the current user has KVM permissions,
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4484698Z the KVM line in /etc/group should end with ":" followed by your username.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4484942Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4485140Z If we see LINE_NOT_FOUND, the kvm group may need to be created along with permissions:
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4485560Z     sudo groupadd -r kvm
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4485948Z     # Then ensure /lib/udev/rules.d/50-udev-default.rules contains something like:
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4486326Z     # KERNEL=="kvm", GROUP="kvm", MODE="0660"
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4486630Z     # and then run:
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4487068Z     sudo gpasswd -a $USER kvm
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4487281Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4487509Z If we see kvm:... but no username at the end, running the following command may allow KVM access:
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4487874Z     sudo gpasswd -a $USER kvm
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4488007Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4488151Z You may need to log out and back in for changes to take effect.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4488362Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.4488884Z WARNING      | x86_64 emulation may not work without hardware acceleration!
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.6797765Z ERROR        | Unable to connect to adb daemon on port: 5037
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.6799887Z INFO         | Storing crashdata in: /tmp/android-runner/emu-crash-37.3.10.db, detection is enabled for process: 2876
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.6801347Z INFO         | Initializing gfxstream backend
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.6810396Z INFO         | startOpenglesRendererImpl: gpu info
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.6810865Z INFO         | 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.6813222Z INFO         | initIcdPaths: ICD set to 'swiftshader', using Swiftshader ICD
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.6814159Z INFO         | Setting ICD filenames for the loader = /usr/local/lib/android/sdk/emulator/lib64/vulkan/vk_swiftshader_icd.json
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.6814953Z INFO         | SharedLibrary::open for [/usr/local/lib/android/sdk/emulator/qemu/linux-x86_64/lib64/vulkan/libvulkan.so]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.6815603Z INFO         | SharedLibrary::open for [/usr/local/lib/android/sdk/emulator/qemu/linux-x86_64/lib64/vulkan/libvulkan.so.1]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.6816198Z INFO         | SharedLibrary::open for [/usr/local/lib/android/sdk/emulator/lib64/vulkan/libvulkan.so]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.6818228Z INFO         | Added library: /usr/local/lib/android/sdk/emulator/lib64/vulkan/libvulkan.so
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7082759Z INFO         | Selecting Vulkan device: SwiftShader Device (Subzero), Version: 1.3.0
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7083489Z INFO         | Using Vulkan externalMemoryMode: OpaqueFd for VkEmulation
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7546203Z INFO         | Format VK_FORMAT_G10X6_B10X6R10X6_2PLANE_422_UNORM_3PACK16 does not support YCbCr sampler conversion
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7571726Z INFO         | SharedLibrary::open for [libX11]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7573256Z WARNING      | Could not open libX11.so, try libX11.so.6
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7573697Z INFO         | SharedLibrary::open for [libX11.so.6]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7574096Z INFO         | SharedLibrary::open for [libX11-xcb]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7574629Z WARNING      | Could not open libX11-xcb.so, try libX11-xcb.so.1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7575181Z INFO         | SharedLibrary::open for [libX11-xcb.so.1]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7625202Z INFO         | queryConfigs: Host EGL config 0x10 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7625748Z INFO         | queryConfigs: Host EGL config 0x11 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7626209Z INFO         | queryConfigs: Host EGL config 0x12 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7626689Z INFO         | queryConfigs: Host EGL config 0x13 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7627407Z INFO         | queryConfigs: Host EGL config 0x14 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7627881Z INFO         | queryConfigs: Host EGL config 0x15 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7628387Z INFO         | queryConfigs: Host EGL config 0x17 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7628876Z INFO         | queryConfigs: Host EGL config 0x18 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7629359Z INFO         | queryConfigs: Host EGL config 0x19 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7629774Z INFO         | queryConfigs: Host EGL config 0x1a was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7630211Z INFO         | queryConfigs: Host EGL config 0x1b was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7630635Z INFO         | queryConfigs: Host EGL config 0x1c was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7631057Z INFO         | queryConfigs: Host EGL config 0x1d was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7631499Z INFO         | queryConfigs: Host EGL config 0x1e was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7631966Z INFO         | queryConfigs: Host EGL config 0x1f was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7632445Z INFO         | queryConfigs: Host EGL config 0x21 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7632903Z INFO         | queryConfigs: Host EGL config 0x22 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7633376Z INFO         | queryConfigs: Host EGL config 0x23 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7633840Z INFO         | queryConfigs: Host EGL config 0x24 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7634307Z INFO         | queryConfigs: Host EGL config 0x25 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7634766Z INFO         | queryConfigs: Host EGL config 0x26 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7635236Z INFO         | queryConfigs: Host EGL config 0x27 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7635697Z INFO         | queryConfigs: Host EGL config 0x28 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7636487Z INFO         | queryConfigs: Host EGL config 0x29 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7637147Z INFO         | queryConfigs: Host EGL config 0x2a was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7637631Z INFO         | queryConfigs: Host EGL config 0x2b was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7638108Z INFO         | queryConfigs: Host EGL config 0x2c was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7638574Z INFO         | queryConfigs: Host EGL config 0x2d was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7639048Z INFO         | queryConfigs: Host EGL config 0x2e was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7639379Z INFO         | queryConfigs: Host EGL config 0x2f was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7639703Z INFO         | queryConfigs: Host EGL config 0x30 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7640170Z INFO         | queryConfigs: Host EGL config 0x31 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7640502Z INFO         | queryConfigs: Host EGL config 0x32 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7640799Z INFO         | queryConfigs: Host EGL config 0x33 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7641101Z INFO         | queryConfigs: Host EGL config 0x35 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7641422Z INFO         | queryConfigs: Host EGL config 0x36 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7641718Z INFO         | queryConfigs: Host EGL config 0x37 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7642169Z INFO         | queryConfigs: Host EGL config 0x38 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7642470Z INFO         | queryConfigs: Host EGL config 0x39 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7642774Z INFO         | queryConfigs: Host EGL config 0x3a was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7643078Z INFO         | queryConfigs: Host EGL config 0x3b was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7643371Z INFO         | queryConfigs: Host EGL config 0x3c was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7643674Z INFO         | queryConfigs: Host EGL config 0x3d was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7643967Z INFO         | queryConfigs: Host EGL config 0x3f was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7644270Z INFO         | queryConfigs: Host EGL config 0x40 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7644595Z INFO         | queryConfigs: Host EGL config 0x41 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7644948Z INFO         | queryConfigs: Host EGL config 0x42 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7645245Z INFO         | queryConfigs: Host EGL config 0x43 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7645555Z INFO         | queryConfigs: Host EGL config 0x44 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7645854Z INFO         | queryConfigs: Host EGL config 0x45 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7646154Z INFO         | queryConfigs: Host EGL config 0x46 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7646451Z INFO         | queryConfigs: Host EGL config 0x47 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7646751Z INFO         | queryConfigs: Host EGL config 0x48 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7647475Z INFO         | queryConfigs: Host EGL config 0x49 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7647978Z INFO         | queryConfigs: Host EGL config 0x4a was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7648292Z INFO         | queryConfigs: Host EGL config 0x4b was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7648610Z INFO         | queryConfigs: Host EGL config 0x1 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7648920Z INFO         | queryConfigs: Host EGL config 0x2 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7649214Z INFO         | queryConfigs: Host EGL config 0x3 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7649527Z INFO         | queryConfigs: Host EGL config 0x5 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7649818Z INFO         | queryConfigs: Host EGL config 0x6 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7650116Z INFO         | queryConfigs: Host EGL config 0x7 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7650413Z INFO         | queryConfigs: Host EGL config 0x8 was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7650720Z INFO         | queryConfigs: Host EGL config 0xa was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7651009Z INFO         | queryConfigs: Host EGL config 0xb was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7651305Z INFO         | queryConfigs: Host EGL config 0xc was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7651601Z INFO         | queryConfigs: Host EGL config 0xd was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7651898Z INFO         | queryConfigs: Host EGL config 0xe was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7652370Z INFO         | queryConfigs: Host EGL config 0xf was not added
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7683510Z INFO         | Initializing VkEmulation features:
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7683956Z INFO         |     glInteropSupported: false
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7684335Z INFO         |     useDeferredCommands: true
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7684754Z INFO         |     createResourceWithRequirements: true
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7685180Z INFO         |     useVulkanComposition: false
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7685595Z INFO         |     useVulkanNativeSwapchain: false
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7686001Z INFO         |     enable guestRenderDoc: false
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7686511Z INFO         |     enable Ycbcr emulation: false
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7687065Z INFO         |     guestVulkanOnly: false
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7687511Z INFO         |     useDedicatedAllocations: false
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7687980Z INFO         |     guestVulkanMaxApiVersion: 1.3.0
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7688472Z INFO         |     enableProtectedMemoryEmulation: false
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7689947Z INFO         |     VulkanDisableShaderFloatControls2: disabled ((vk_util::extensionSupported(mDeviceInfo.extensions, VK_KHR_SHADER_FLOAT_CONTROLS_2_EXTENSION_NAME) || mDeviceInfo.physdevProps.apiVersion >= VK_API_VERSION_1_4) && mDeviceInfo.physdevProps.vendorID == 0x1010)
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7694991Z INFO         | Graphics Adapter Vendor Google (Google Inc.)
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7695624Z INFO         | Graphics Adapter Android Emulator OpenGL ES Translator (Google SwiftShader)
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7696303Z INFO         | Graphics API Version OpenGL ES 3.0 (OpenGL ES 3.0 SwiftShader 4.0.0.1)
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7699395Z INFO         | Graphics API Extensions GL_OES_EGL_sync GL_OES_EGL_image GL_OES_EGL_image_external GL_OES_depth24 GL_OES_depth32 GL_OES_element_index_uint GL_OES_texture_float GL_OES_texture_float_linear GL_OES_compressed_paletted_texture GL_OES_compressed_ETC1_RGB8_texture GL_OES_depth_texture GL_OES_texture_half_float GL_OES_texture_half_float_linear GL_OES_packed_depth_stencil GL_OES_vertex_half_float GL_OES_standard_derivatives GL_OES_texture_npot GL_OES_rgb8_rgba8 GL_EXT_color_buffer_float GL_EXT_color_buffer_half_float GL_EXT_texture_format_BGRA8888 GL_APPLE_texture_format_BGRA8888 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7702327Z INFO         | Graphics Device Extensions N/A
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7702953Z INFO         | Disabling sparse binding feature support
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7768706Z INFO         | Sending adb public key [QAAAALlKPFl3ZJFNx23J+Z34IjzbfavRtHpopFU4TTBag7gKF+YqEWXT64WMQbrbWu38IAV5667MFHIdVPZVKMH+BR4WQiawHFiUOWmHTyatllwiX6NJ2gDEb/vmujMJ0vn5azHBVQ6lo8D+INZpT4xewauPancDLDW9sIvLxTKtVXglsS+vZxT+7C8WMZtZ0ocsErBXjOF2/ejxk8Y7o2rBzLfT3Tsm04QZDWsJRqgkPZFRMYNCznmcZ3ySGNcJbguSqjbjlSePGeqpzVyBrBS9oPfVhBV6Nko8aQTyjRk0ngGzO1luR3Poomq80KNWLBGo9jAj4Fz3wrbN3SLSV1j7zm9A/ffhfgVMZHiZy7oTMfZ2dc68dj/qTcz0885qoF3IOEOo7yrjIyOX4va6q9z6pNIzKtVUF4wRPdDfkr7z0Q2BTABc/efudJK7BeonYURhicmeOu/hiicnpeMCWgjpFC/jesX+QP+7p8iGZA8Ak9ssqbAcr57y8PM6G0TL3CSBT4TZIy/xXKGogd77JHDaA6kmIk0H/qIdTkUSgPXjfyt+u65/liOQUrrxzj+fFut2dYmfl5A6JQlC+2e3dnBsWM9drn8495aCePfR19T31S38NoPtXLUqieivHm+Fqe+S5z3Pk+40bFleqxlFUW1/DpV9n4c90WDdrpG3t4+o/guGmPnLwgEAAQA= runner@unknown]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7771741Z INFO         | Userspace boot properties:
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7772700Z INFO         |   androidboot.boot_devices=pci0000:00/0000:00:03.0 pci0000:00/0000:00:06.0
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7773325Z INFO         |   androidboot.dalvik.vm.heapsize=576m
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7773803Z INFO         |   androidboot.debug.hwui.renderer=skiagl
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7774195Z INFO         |   androidboot.debug.sf.nobootanimation=1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7774487Z INFO         |   androidboot.hardware=ranchu
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7774777Z INFO         |   androidboot.hardware.gltransport=pipe
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7775103Z INFO         |   androidboot.hardware.vulkan=ranchu
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7775386Z INFO         |   androidboot.logcat=*:V
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7775659Z INFO         |   androidboot.opengles.version=196608
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7776167Z INFO         |   androidboot.qemu=1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7778995Z INFO         |   androidboot.qemu.adb.pubkey=QAAAALlKPFl3ZJFNx23J+Z34IjzbfavRtHpopFU4TTBag7gKF+YqEWXT64WMQbrbWu38IAV5667MFHIdVPZVKMH+BR4WQiawHFiUOWmHTyatllwiX6NJ2gDEb/vmujMJ0vn5azHBVQ6lo8D+INZpT4xewauPancDLDW9sIvLxTKtVXglsS+vZxT+7C8WMZtZ0ocsErBXjOF2/ejxk8Y7o2rBzLfT3Tsm04QZDWsJRqgkPZFRMYNCznmcZ3ySGNcJbguSqjbjlSePGeqpzVyBrBS9oPfVhBV6Nko8aQTyjRk0ngGzO1luR3Poomq80KNWLBGo9jAj4Fz3wrbN3SLSV1j7zm9A/ffhfgVMZHiZy7oTMfZ2dc68dj/qTcz0885qoF3IOEOo7yrjIyOX4va6q9z6pNIzKtVUF4wRPdDfkr7z0Q2BTABc/efudJK7BeonYURhicmeOu/hiicnpeMCWgjpFC/jesX+QP+7p8iGZA8Ak9ssqbAcr57y8PM6G0TL3CSBT4TZIy/xXKGogd77JHDaA6kmIk0H/qIdTkUSgPXjfyt+u65/liOQUrrxzj+fFut2dYmfl5A6JQlC+2e3dnBsWM9drn8495aCePfR19T31S38NoPtXLUqieivHm+Fqe+S5z3Pk+40bFleqxlFUW1/DpV9n4c90WDdrpG3t4+o/guGmPnLwgEAAQA= runner@unknown
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7781638Z INFO         |   androidboot.qemu.avd_name=test
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7781946Z INFO         |   androidboot.qemu.camera_hq_edge_processing=0
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7782259Z INFO         |   androidboot.qemu.camera_protocol_ver=1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7782571Z INFO         |   androidboot.qemu.cpuvulkan.version=4206592
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7783042Z INFO         |   androidboot.qemu.gltransport.drawFlushInterval=800
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7783394Z INFO         |   androidboot.qemu.gltransport.name=pipe
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7783691Z INFO         |   androidboot.qemu.hwcodec.avcdec=2
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7783991Z INFO         |   androidboot.qemu.hwcodec.hevcdec=2
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7784276Z INFO         |   androidboot.qemu.hwcodec.vpxdec=2
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7784631Z INFO         |   androidboot.qemu.settings.system.screen_off_timeout=2147483647
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7784979Z INFO         |   androidboot.qemu.skin=320x640
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7785254Z INFO         |   androidboot.qemu.virtiowifi=1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7785530Z INFO         |   androidboot.qemu.vsync=60
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7785836Z INFO         |   androidboot.serialno=EMULATOR37X3X10X0
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7786275Z INFO         |   androidboot.vbmeta.digest=d691872627a6e6bd3bceb7dac3a30a498d305819c117349424d61aae8093028f
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7786710Z INFO         |   androidboot.vbmeta.hash_alg=sha256
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7787148Z INFO         |   androidboot.vbmeta.size=6848
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.7787426Z INFO         |   androidboot.veritymode=enforcing
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.8043474Z TCG doesn't support requested feature: CPUID.01H:ECX.avx [bit 28]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.8044148Z TCG doesn't support requested feature: CPUID.01H:ECX.f16c [bit 29]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.8047878Z TCG doesn't support requested feature: CPUID.01H:ECX.avx [bit 28]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.8049243Z TCG doesn't support requested feature: CPUID.01H:ECX.f16c [bit 29]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.8077884Z WARNING: cannnot unmap ptr 0x7fb63ec01000 as it is in the protected range from 0x7fb59ec00000 to 0x7fb63ee00000
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:35.8293525Z INFO         | Monitoring duration of emulator setup.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:36.8363986Z INFO         | Successfully initialized netsim WiFi
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:36.8369492Z INFO         | Activated packet streamer for bluetooth emulation
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:36.8370053Z INFO         | Activated packet streamer for uwb emulation
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:36.8376519Z INFO         | Setting display: 0 configuration to: 320x640, dpi: 160x160 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:36.8377342Z INFO         | setDisplayActiveConfig: id:0, 320x640
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:36.8378131Z INFO         | emulatorSetupEnvironment: Environment scene is not required
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:36.8487565Z USER_INFO    | Emulator is performing a full startup. This may take upto two minutes, or more.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:36.8488947Z WARNING      | Failed to process .ini file /home/runner/.android/emu-update-last-check.ini for reading.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:36.9505592Z WARNING      | Failed to process .ini file /home/runner/.android/emu-update-last-check.ini for reading.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:45.2229307Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:45.2256825Z * daemon not running; starting now at tcp:5037
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:45.3317692Z * daemon started successfully
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:45.3319421Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:45.3325436Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:47.3342780Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:47.3374369Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:47.3379482Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:49.3406076Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:49.3442099Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:49.3447445Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:51.3469665Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:51.3499791Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:51.3503260Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:53.3540067Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:53.3571655Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:53.3575586Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:55.3596388Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:55.3626519Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:55.3630450Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:57.3648853Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:57.3679301Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:57.3683920Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:59.3707245Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:59.3740394Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:18:59.3744826Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:01.3780281Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:01.3812597Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:01.3817361Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:03.3835401Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:03.3871698Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:03.3874062Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:05.3907310Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:05.3941032Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:05.3944728Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:07.3974701Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:07.4005044Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:07.4009200Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:09.4043308Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:09.4074114Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:09.4077478Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:11.4087069Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:11.4118075Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:11.4123318Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:13.4153973Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:13.4186651Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:13.4191273Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:15.4224218Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:15.4253835Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:15.4258986Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:17.4295924Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:17.4327039Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:17.4330967Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:19.4357964Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:19.4398498Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:19.4399469Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:21.4422849Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:21.4457259Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:21.4461321Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:23.4498103Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:23.4533661Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:23.4536320Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:25.4563385Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:25.4594477Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:25.4597717Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:27.4614791Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:27.4648416Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:27.4651747Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:29.4682826Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:29.4715381Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:29.4721733Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:31.4751606Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:31.4782493Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:31.4785609Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:33.4812436Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:33.4846563Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:33.4857720Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:35.4862913Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:35.4894894Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:35.4899083Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:37.4935690Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:37.4969856Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:37.4972708Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:39.5017117Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:39.5039782Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:39.5043151Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:41.5072229Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:41.5103423Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:41.5107335Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:43.5134340Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:43.5179964Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:43.5183529Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:45.5211198Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:45.5242102Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:45.5245579Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:47.5260952Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:47.5294725Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:47.5299348Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:49.5345183Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:49.5366275Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:49.5370477Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:51.5402502Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:51.5432516Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:51.5435881Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:53.5461590Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:53.5492267Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:53.5495876Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:55.5529414Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:55.5560448Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:55.5563482Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:57.5597582Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:57.5628083Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:57.5631891Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:59.5659077Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:59.5691345Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:19:59.5694195Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:01.5730084Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:01.5762227Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:01.5766343Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:03.5783788Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:03.5816360Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:03.5820642Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:05.5855614Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:05.5888474Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:05.5892535Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:07.5928758Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:07.5960696Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:07.5964836Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:09.5979350Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:09.6014463Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:09.6017745Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:11.6051540Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:11.6082575Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:11.6086522Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:13.6106666Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:13.6139475Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:13.6143637Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:15.6177401Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:15.6207163Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:15.6211188Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:17.6248449Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:17.6276244Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:17.6280316Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:19.6297670Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:19.6327794Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:19.6331759Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:21.6365197Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:21.6396525Z adb: device offline
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:21.6400679Z The process '/usr/local/lib/android/sdk/platform-tools/adb' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:23.6417271Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:26.5250243Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:28.6026332Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:32.1052016Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:34.1095284Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:36.3455933Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:38.3966247Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:39.3354096Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:41.3382826Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:42.6820114Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:44.7214048Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:46.4577149Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:48.4641844Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:49.5937764Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:51.6010798Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:52.7631283Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:54.7683951Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:55.7212697Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:57.7222785Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:20:58.2541173Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:00.2642619Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:00.7853543Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:02.7874930Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:03.4463954Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:05.4491352Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:06.0909138Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:08.0947918Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:08.5974227Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:10.6007793Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:11.1695342Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:13.1806061Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:13.7966196Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:15.8003293Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:16.7014190Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:18.7053162Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:19.5920748Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:21.5995689Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:22.2371292Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:24.2512758Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:24.7893912Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:26.7932037Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:27.3023422Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:29.3048087Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:29.8163847Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:31.8241785Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:32.6263154Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:34.6302365Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:35.4378596Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:37.4634302Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:38.1650431Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:40.1725728Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:41.0940955Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:43.0979087Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:44.0412760Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:46.0632760Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:47.7368724Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:49.7613380Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:51.6046847Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:53.6168532Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:55.7749234Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:21:57.7789481Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:00.4927383Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:02.4957558Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:04.5332063Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:06.5662331Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:08.7008346Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:10.7043836Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:12.6367722Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:14.6400319Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:16.2852288Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:18.2871723Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:20.2466618Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:22.2505397Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:23.5140701Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:25.5391383Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:27.3131390Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:29.3182009Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:31.2379674Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:33.2982657Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:35.3893770Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:37.3929030Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:39.0387788Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:41.0427567Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:42.4807862Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:44.4845183Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:46.6765969Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:48.6802644Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:50.2728077Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:52.2765462Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:54.5167094Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:56.5204342Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:22:58.5332500Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:00.5634837Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:02.6408617Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:04.6649231Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:06.4563695Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:08.4601132Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:09.7528790Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:11.7743533Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:12.2956031Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:14.3004941Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:15.0479629Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:17.0664768Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:17.6658723Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:19.6799945Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:20.3712651Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:22.3730543Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:22.9737330Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:24.9778597Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:26.1352233Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:28.1846549Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:28.9616746Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:30.9647314Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:31.7716519Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:33.7756369Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:34.4867374Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:36.4904442Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:37.1485949Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:39.1668210Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:39.8674678Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:41.8746528Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:42.6971394Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:44.7012865Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:45.6808950Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:47.6966613Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:48.4521961Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:50.4555406Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:51.2703837Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:53.3630090Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:54.0687010Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:56.0711575Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:56.9056472Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:58.9103525Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:23:59.9593152Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:01.9951991Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:03.0182462Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:05.0211867Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:05.8149584Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:07.8266418Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:08.7799186Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:10.7917121Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:11.5960745Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:13.6124220Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:14.4623010Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:16.4663657Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:17.3167454Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:19.3399092Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:20.3289428Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:22.3323284Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:23.6107789Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:25.6244268Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:26.7484713Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:28.7523909Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:30.0401295Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:32.0441379Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:33.3313537Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:35.3342410Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:36.3549008Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:38.4025953Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:39.8560439Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:41.8592066Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:43.8676172Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:45.8712332Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:47.5073522Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:49.5111907Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:50.7364728Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:52.7780918Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:53.9933074Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:55.9971642Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:57.3690517Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:24:59.3722196Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell getprop sys.boot_completed
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:00.6990226Z 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:00.7061866Z Emulator booted.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:00.7073964Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell input keyevent 82
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:05.1347031Z INFO         | Boot completed in 389878 ms
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:05.1347961Z INFO         | Increasing screen off timeout, logcat buffer size to 2M.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:36.9173836Z Disabling animations.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:36.9184403Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell settings put global window_animation_scale 0.0
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:40.8855885Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell settings put global transition_animation_scale 0.0
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:43.8897674Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 shell settings put global animator_duration_scale 0.0
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:47.0545694Z ##[endgroup]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:47.0560187Z [command]/usr/bin/sh -c set -euo pipefail
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:47.0594115Z [command]/usr/bin/sh -c cd apps/client_flutter
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:47.0623558Z [command]/usr/bin/sh -c flutter test integration_test/offline_daily_native_test.dart integration_test/plugin_b2_android_test.dart integration_test/plugin_page_android_test.dart --timeout=180s
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.2238651Z Error: No pubspec.yaml file found.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.2239165Z This command should be run from the root of your Flutter project.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.2347367Z ##[error]The process '/usr/bin/sh' failed with exit code 1
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.2355517Z ##[group]Terminate Emulator
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.2355949Z [command]/usr/local/lib/android/sdk/platform-tools/adb -s emulator-5554 emu kill
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.2382718Z OK: killing emulator, bye bye
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.2384904Z OK
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.2385867Z INFO         | Wait for emulator (pid 2876) 20 seconds to shutdown gracefully before kill;you can set environment variable ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL(in seconds) to change the default value (20 seconds)
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.2386741Z 
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.2387509Z ##[endgroup]
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.2579731Z USER_INFO    | Snapshots have been disabled by the user, save request is ignored.
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.2580400Z INFO         | Saving snapshot 'default_boot' took 0 ms
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.8451383Z WARNING      | Emulator client has not yet been configured.. Call configure me first!
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.8564121Z INFO         | removeAll
+android-integration	Run credential-free Android integration tests	2026-12-27T01:25:49.9006765Z WARNING      | Netsim Wifi dns:///localhost:41579 is gone due to Stream removed (CANCELLED)
+android-integration	Post Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	﻿2026-12-27T01:25:56.8542685Z Post job cleanup.
+android-integration	Post Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:25:56.8546403Z ##[start-action display=Cache pub dependencies;id=__5471aaf6-8660-49f0-976a-49bbb2dce38c.cache-pub]
+android-integration	Post Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:25:56.8548603Z ##[end-action id=__5471aaf6-8660-49f0-976a-49bbb2dce38c.cache-pub;outcome=skipped;conclusion=skipped;duration_ms=0]
+android-integration	Post Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:25:56.8550225Z ##[start-action display=Cache Flutter;id=__5471aaf6-8660-49f0-976a-49bbb2dce38c.cache-flutter]
+android-integration	Post Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2	2026-12-27T01:25:56.8551769Z ##[end-action id=__5471aaf6-8660-49f0-976a-49bbb2dce38c.cache-flutter;outcome=skipped;conclusion=skipped;duration_ms=0]
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	﻿2026-12-27T01:25:56.8606601Z Post job cleanup.
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:25:56.9343228Z [command]/usr/bin/git version
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:25:56.9378126Z git version 2.56.1
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:25:56.9409233Z Temporarily overriding HOME='/home/runner/work/_temp/430ebb8c-740c-4015-acac-dab9597f1a52' before making global git config changes
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:25:56.9410285Z Adding repository directory to the temporary git global config as a safe directory
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:25:56.9413527Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jingyan-jingyu/jingyan-jingyu
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:25:56.9448624Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:25:56.9480346Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:25:56.9767357Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:25:56.9798537Z http.https://github.com/.extraheader
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:25:56.9810762Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:25:56.9858725Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:25:57.0178805Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+android-integration	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	2026-12-27T01:25:57.0211805Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+android-integration	Complete job	﻿2026-12-27T01:25:57.0637711Z Cleaning up orphan processes
+android-integration	Complete job	2026-12-27T01:25:57.0949522Z Terminate orphan process: pid (2973) (adb)
+android-integration	Complete job	2026-12-27T01:25:57.1051427Z Terminate orphan process: pid (3461) (emulator)
+android-integration	Complete job	2026-12-27T01:25:57.1105643Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830, actions/checkout@11d5960a326750d5838078e36cf38b85af677262. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

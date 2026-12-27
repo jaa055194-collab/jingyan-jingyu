@@ -1,0 +1,41 @@
+﻿release	Materialize protected keystore	﻿2026-12-27T00:09:17.1459238Z ##[group]Run set -euo pipefail
+release	Materialize protected keystore	2026-12-27T00:09:17.1459491Z ^[[36;1mset -euo pipefail^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1459638Z ^[[36;1mfor name in \^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1459792Z ^[[36;1m  JINGYU_RELEASE_KEYSTORE_PASSWORD \^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1459974Z ^[[36;1m  JINGYU_RELEASE_KEY_ALIAS \^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1460139Z ^[[36;1m  JINGYU_RELEASE_KEY_PASSWORD; do^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1460309Z ^[[36;1m  if [ -z "${!name:-}" ]; then^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1460567Z ^[[36;1m    echo "::error::required production signing secret is missing or empty: $name"^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1460804Z ^[[36;1m    exit 1^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1460928Z ^[[36;1m  fi^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1461041Z ^[[36;1mdone^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1461185Z ^[[36;1mif [ -z "${KEYSTORE_B64:-}" ]; then^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1461415Z ^[[36;1m  echo "::error::JINGYU_RELEASE_KEYSTORE_BASE64 is empty; refusing to build"^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1462098Z ^[[36;1m  exit 1^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1462331Z ^[[36;1mfi^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1462503Z ^[[36;1mumask 077^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1462899Z ^[[36;1mif ! printf '%s' "$KEYSTORE_B64" | base64 -d > "$JINGYU_RELEASE_KEYSTORE_FILE"; then^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1463281Z ^[[36;1m  echo "::error::JINGYU_RELEASE_KEYSTORE_BASE64 is not valid base64"^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1463600Z ^[[36;1m  exit 1^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1463818Z ^[[36;1mfi^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1464065Z ^[[36;1mif [ ! -s "$JINGYU_RELEASE_KEYSTORE_FILE" ]; then^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1464343Z ^[[36;1m  echo "::error::materialized keystore is empty"^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1464671Z ^[[36;1m  exit 1^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1464869Z ^[[36;1mfi^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1465069Z ^[[36;1mchmod 600 "$JINGYU_RELEASE_KEYSTORE_FILE"^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1465385Z ^[[36;1mecho "keystore materialized (contents are not printed)"^[[0m
+release	Materialize protected keystore	2026-12-27T00:09:17.1498611Z shell: /usr/bin/bash -e {0}
+release	Materialize protected keystore	2026-12-27T00:09:17.1498871Z env:
+release	Materialize protected keystore	2026-12-27T00:09:17.1499096Z   JINGYU_RELEASE_KEYSTORE_PASSWORD: 
+release	Materialize protected keystore	2026-12-27T00:09:17.1499416Z   JINGYU_RELEASE_KEY_ALIAS: 
+release	Materialize protected keystore	2026-12-27T00:09:17.1517301Z   JINGYU_RELEASE_KEY_PASSWORD: 
+release	Materialize protected keystore	2026-12-27T00:09:17.1517565Z   RELEASE_TARGET_PLATFORMS: android-arm,android-arm64,android-x64
+release	Materialize protected keystore	2026-12-27T00:09:17.1517850Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+release	Materialize protected keystore	2026-12-27T00:09:17.1518140Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+release	Materialize protected keystore	2026-12-27T00:09:17.1518440Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+release	Materialize protected keystore	2026-12-27T00:09:17.1518672Z   PUB_CACHE: /home/runner/.pub-cache
+release	Materialize protected keystore	2026-12-27T00:09:17.1518843Z   KEYSTORE_B64: 
+release	Materialize protected keystore	2026-12-27T00:09:17.1519060Z   JINGYU_RELEASE_KEYSTORE_FILE: /home/runner/work/_temp/jingyu-release.jks
+release	Materialize protected keystore	2026-12-27T00:09:17.1519331Z ##[endgroup]
+release	Materialize protected keystore	2026-12-27T00:09:17.1587611Z ##[error]required production signing secret is missing or empty: JINGYU_RELEASE_KEYSTORE_PASSWORD
+release	Materialize protected keystore	2026-12-27T00:09:17.1594477Z ##[error]Process completed with exit code 1.

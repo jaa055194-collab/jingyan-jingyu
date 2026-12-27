@@ -1,0 +1,739 @@
+﻿android-jvm	UNKNOWN STEP	﻿2026-12-27T00:08:42.0761231Z Current runner version: '2.338.2'
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0784654Z ##[group]Runner Image Provisioner
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0785600Z Hosted Compute Agent
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0786200Z Version: 20261207.648
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0786814Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0787647Z Build Date: 2026-12-07T12:11:09Z
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0788334Z Worker ID: {d0b34001-f807-46e3-95e2-fc03ee0c10e3}
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0789071Z Region: westus
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0789635Z Cloud: Azure
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0790166Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0792131Z ##[group]Operating System
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0792802Z Ubuntu
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0793401Z 26.04.1
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0793939Z LTS
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0794472Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0795122Z ##[group]Runner Image
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0795731Z Image: ubuntu-26.04
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0796275Z Version: 20261214.36.1
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0797600Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0799256Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0800238Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0801613Z ##[group]GITHUB_TOKEN Permissions
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0803471Z Contents: read
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0804444Z Metadata: read
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0805199Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0807220Z Secret source: Actions
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0808243Z Cache mode: write
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.0808931Z Prepare workflow directory
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.1367120Z Prepare all required actions
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.1437489Z Getting action download info
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.5537172Z Download action repository 'actions/checkout@11d5960a326750d5838078e36cf38b85af677262' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:42.7088587Z Download action repository 'actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00' (SHA:c5195efecf7bdfc987ee8bae7a71cb8b11521c00)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.0852790Z Download action repository 'subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2' (SHA:1a449444c387b1966244ae4d4f8c696479add0b2)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.3050044Z Download action repository 'actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830' (SHA:0057852bfaa89a56745cba8c7296529d2fc39830)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.4932913Z Getting action download info
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.6937729Z Download action repository 'actions/cache@v5' (SHA:caa296126883cff596d87d8935842f9db880ef25)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.8497188Z Complete job name: android-jvm
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9469185Z ##[group]Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9471256Z with:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9472307Z   repository: jaa055194-collab/jingyan-jingyu
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9481555Z   token: ***
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9482514Z   ssh-strict: true
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9483479Z   ssh-user: git
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9484470Z   persist-credentials: true
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9485547Z   clean: true
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9486559Z   sparse-checkout-cone-mode: true
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9487757Z   fetch-depth: 1
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9488726Z   fetch-tags: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9489725Z   show-progress: true
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9490843Z   lfs: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9491775Z   submodules: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9492787Z   set-safe-directory: true
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9493910Z   allow-unsafe-pr-checkout: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9495337Z env:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9496602Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:43.9498207Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0649561Z Syncing repository: jaa055194-collab/jingyan-jingyu
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0654192Z ##[group]Getting Git version info
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0656712Z Working directory is '/home/runner/work/jingyan-jingyu/jingyan-jingyu'
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0661887Z [command]/usr/bin/git version
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0686874Z git version 2.56.1
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0715979Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0730944Z Temporarily overriding HOME='/home/runner/work/_temp/413ce370-9377-4c53-8572-df99dbe73617' before making global git config changes
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0734982Z Adding repository directory to the temporary git global config as a safe directory
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0739170Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jingyan-jingyu/jingyan-jingyu
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0806665Z Deleting the contents of '/home/runner/work/jingyan-jingyu/jingyan-jingyu'
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0811273Z ##[group]Initializing the repository
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0817264Z [command]/usr/bin/git init /home/runner/work/jingyan-jingyu/jingyan-jingyu
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0943640Z hint: Using 'master' as the name for the initial branch. This default branch name
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0946420Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0949310Z hint: to use in all of your new repositories, which will suppress this warning,
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0951581Z hint: call:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0952685Z hint:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0953824Z hint: 	git config --global init.defaultBranch <name>
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0956072Z hint:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0958203Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0960932Z hint: 'development'. The just-created branch can be renamed via this command:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0962775Z hint:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0963808Z hint: 	git branch -m <name>
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0964844Z hint:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0966219Z hint: Disable this message with "git config set advice.defaultBranchName false"
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0968527Z Initialized empty Git repository in /home/runner/work/jingyan-jingyu/jingyan-jingyu/.git/
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.0992955Z [command]/usr/bin/git remote add origin https://github.com/jaa055194-collab/jingyan-jingyu
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.1064544Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.1083042Z ##[group]Disabling automatic garbage collection
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.1093312Z [command]/usr/bin/git config --local gc.auto 0
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.1131653Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.1134353Z ##[group]Setting up auth
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.1137945Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.1175389Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.1724672Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.1764075Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.2062611Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.2099298Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.2371025Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.2409359Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.2411305Z ##[group]Fetching the repository
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:44.2419766Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +8d7f0747d755bd56e585345847590bc58a3185ac:refs/remotes/origin/agent/release-v2-e8bc4934e3db
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:55.1761500Z From https://github.com/jaa055194-collab/jingyan-jingyu
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:55.1762619Z  * [new ref]         8d7f0747d755bd56e585345847590bc58a3185ac -> origin/agent/release-v2-e8bc4934e3db
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:55.1768308Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:55.1768783Z ##[group]Determining the checkout info
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:55.1769970Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:55.1776003Z [command]/usr/bin/git sparse-checkout disable
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:55.1828546Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:55.1859401Z ##[group]Checking out the ref
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:55.1863600Z [command]/usr/bin/git checkout --progress --force -B agent/release-v2-e8bc4934e3db refs/remotes/origin/agent/release-v2-e8bc4934e3db
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.4273063Z Updating files:  63% (3878/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.4353473Z Updating files:  64% (3904/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.4408817Z Updating files:  65% (3965/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.4459452Z Updating files:  66% (4026/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.4505837Z Updating files:  67% (4087/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.4552867Z Updating files:  68% (4148/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.4633265Z Updating files:  69% (4209/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.4681333Z Updating files:  70% (4270/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.4727390Z Updating files:  71% (4331/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.4778840Z Updating files:  72% (4392/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.4831789Z Updating files:  73% (4453/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.4890613Z Updating files:  74% (4514/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.4948524Z Updating files:  75% (4575/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5009605Z Updating files:  76% (4636/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5063426Z Updating files:  77% (4697/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5131589Z Updating files:  78% (4758/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5186251Z Updating files:  79% (4819/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5247573Z Updating files:  80% (4880/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5310033Z Updating files:  81% (4941/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5384094Z Updating files:  82% (5002/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5474361Z Updating files:  83% (5063/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5541191Z Updating files:  84% (5124/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5591097Z Updating files:  85% (5185/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5658285Z Updating files:  86% (5246/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5717840Z Updating files:  87% (5307/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5778785Z Updating files:  88% (5368/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5807398Z Updating files:  89% (5429/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5857966Z Updating files:  90% (5490/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5886810Z Updating files:  91% (5551/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5917043Z Updating files:  92% (5612/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.5977012Z Updating files:  93% (5673/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.6544562Z Updating files:  94% (5734/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.6600928Z Updating files:  95% (5795/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.7201654Z Updating files:  96% (5856/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.7861184Z Updating files:  97% (5917/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8184873Z Updating files:  98% (5978/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8224866Z Updating files:  99% (6039/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8225332Z Updating files: 100% (6100/6100)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8226088Z Updating files: 100% (6100/6100), done.
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8301468Z Switched to a new branch 'agent/release-v2-e8bc4934e3db'
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8307847Z branch 'agent/release-v2-e8bc4934e3db' set up to track 'origin/agent/release-v2-e8bc4934e3db'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8381899Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8445308Z [command]/usr/bin/git log -1 --format=%H
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8478969Z 8d7f0747d755bd56e585345847590bc58a3185ac
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8801325Z ##[group]Run actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8801753Z with:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8801956Z   distribution: temurin
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8802170Z   java-version: 17
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8802368Z   java-package: jdk
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8802566Z   check-latest: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8802768Z   server-id: github
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8802970Z   server-username: GITHUB_ACTOR
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8803219Z   server-password: GITHUB_TOKEN
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8803454Z   overwrite-settings: true
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8803673Z   job-status: success
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8805996Z   token: ***
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8806183Z env:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8806487Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:56.8806865Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0418076Z ##[group]Installed distributions
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0607340Z Resolved Java 17.0.21+2 from tool-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0608058Z Setting Java 17.0.21+2 as the default
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0618159Z (node:2350) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0619699Z (Use `node --trace-deprecation ...` to show where the warning was created)
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0623192Z Creating toolchains.xml for JDK version 17 from temurin
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0696039Z Writing to /home/runner/.m2/toolchains.xml
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0696442Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0696618Z Java configuration:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0698869Z   Distribution: temurin
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0699350Z   Version: 17.0.21+2
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0699780Z   Path: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0700147Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0700755Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0718981Z Creating settings.xml with server-id: github
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.0719544Z Writing to /home/runner/.m2/settings.xml
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1107503Z ##[group]Run subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1108252Z with:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1108486Z   flutter-version: 3.50.0
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1108910Z   channel: stable
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1109213Z   cache: true
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1109414Z   cache-key: flutter-3.50.0
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1109768Z   architecture: X64
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1110155Z   pub-cache-path: default
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1110776Z   dry-run: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1111334Z   git-source: https://github.com/flutter/flutter.git
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1111920Z env:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1112378Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1113144Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1113933Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1114554Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1189804Z ##[start-action display=Make yq tool available on Windows runners;id=__subosito_flutter-action.__run]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1202907Z ##[end-action id=__subosito_flutter-action.__run;outcome=skipped;conclusion=skipped;duration_ms=0]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1206216Z ##[start-action display=Make setup script executable;id=__subosito_flutter-action.__run_2]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1253456Z ##[group]Run chmod +x "$GITHUB_ACTION_PATH/setup.sh"
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1253899Z ^[[36;1mchmod +x "$GITHUB_ACTION_PATH/setup.sh"^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1296215Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1296566Z env:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1296870Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1297352Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1297836Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1298206Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1422897Z ##[end-action id=__subosito_flutter-action.__run_2;outcome=success;conclusion=success;duration_ms=21]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1425200Z ##[start-action display=Set action inputs;id=__subosito_flutter-action.flutter-action]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1445301Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh -p \
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1445670Z ^[[36;1m$GITHUB_ACTION_PATH/setup.sh -p \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1445960Z ^[[36;1m  -n '3.50.0' \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1446177Z ^[[36;1m  -f '' \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1446372Z ^[[36;1m  -a 'X64' \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1446590Z ^[[36;1m  -k 'flutter-3.50.0' \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1446826Z ^[[36;1m  -c '' \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1447018Z ^[[36;1m  -l '' \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1447215Z ^[[36;1m  -d 'default' \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1447526Z ^[[36;1m  -g 'https://github.com/flutter/flutter.git' \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1447839Z ^[[36;1m  stable^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1479864Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1480209Z env:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1480696Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1481194Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1481883Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.1482251Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3623542Z ##[end-action id=__subosito_flutter-action.flutter-action;outcome=success;conclusion=success;duration_ms=219]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3628351Z ##[start-action display=Cache Flutter;id=__subosito_flutter-action.cache-flutter]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3681617Z ##[group]Run actions/cache@v5
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3681864Z with:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3682106Z   path: /opt/hostedtoolcache/flutter/stable-3.50.0-x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3682430Z   key: flutter-3.50.0
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3682654Z   enableCrossOsArchive: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3682893Z   fail-on-cache-miss: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3683114Z   lookup-only: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3683316Z   save-always: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3683789Z env:
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3684096Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3684561Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3685036Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.3685402Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:57.7411810Z Cache hit for: flutter-3.50.0
+android-jvm	UNKNOWN STEP	2026-12-27T00:08:59.0231344Z Received 33554432 of 1674341215 (2.0%), 32.0 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:00.0246494Z Received 146800640 of 1674341215 (8.8%), 69.9 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:01.0247409Z Received 268435456 of 1674341215 (16.0%), 85.3 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:02.0254555Z Received 402653184 of 1674341215 (24.0%), 95.9 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:03.0269724Z Received 536870912 of 1674341215 (32.1%), 102.3 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:04.0269320Z Received 666894336 of 1674341215 (39.8%), 105.9 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:05.0278335Z Received 767557632 of 1674341215 (45.8%), 104.5 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:06.0297807Z Received 884998144 of 1674341215 (52.9%), 105.4 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:07.0296796Z Received 989855744 of 1674341215 (59.1%), 104.8 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:08.0286757Z Received 1128267776 of 1674341215 (67.4%), 107.5 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:09.0321644Z Received 1237319680 of 1674341215 (73.9%), 107.2 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:10.0290361Z Received 1346371584 of 1674341215 (80.4%), 106.9 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:11.0290168Z Received 1476395008 of 1674341215 (88.2%), 108.3 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:12.0357406Z Received 1598029824 of 1674341215 (95.4%), 108.8 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:12.7510775Z Received 1674341215 of 1674341215 (100.0%), 108.5 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:12.7512461Z Cache Size: ~1597 MB (1674341215 B)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:12.7565103Z [command]/usr/bin/tar -xf /home/runner/work/_temp/e4e01559-d2dc-4b85-9aae-5c9f566db58b/cache.tzst -P -C /home/runner/work/jingyan-jingyu/jingyan-jingyu --use-compress-program unzstd
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:17.8006496Z Cache restored successfully
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:17.9787201Z Cache restored from key: flutter-3.50.0
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:17.9960706Z ##[end-action id=__subosito_flutter-action.cache-flutter;outcome=success;conclusion=success;duration_ms=20633]
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:17.9963952Z ##[start-action display=Cache pub dependencies;id=__subosito_flutter-action.cache-pub]
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.5285709Z ##[group]Run actions/cache@v5
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.5286262Z with:
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.5286901Z   path: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.5288344Z   key: flutter-pub-linux-stable-3.50.0-x64-ab2912035e160d9cad6306df307576da6128ebdb-7d4a3a3e749e7703cff41e56f141df95bb7477e749dc3acd2c04627d0bd7a67f
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.5289461Z   enableCrossOsArchive: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.5289735Z   fail-on-cache-miss: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.5290001Z   lookup-only: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.5290226Z   save-always: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.5291005Z env:
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.5291345Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.5291841Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.5292318Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.5292951Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:18.9280883Z Cache hit for: flutter-pub-linux-stable-3.50.0-x64-ab2912035e160d9cad6306df307576da6128ebdb-7d4a3a3e749e7703cff41e56f141df95bb7477e749dc3acd2c04627d0bd7a67f
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.2188651Z Received 24232684 of 28426988 (85.2%), 23.1 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.2367398Z Received 28426988 of 28426988 (100.0%), 26.6 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.2368076Z Cache Size: ~27 MB (28426988 B)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.2398363Z [command]/usr/bin/tar -xf /home/runner/work/_temp/29e73762-dac4-4305-8fa9-d739f320767d/cache.tzst -P -C /home/runner/work/jingyan-jingyu/jingyan-jingyu --use-compress-program unzstd
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9221560Z Cache restored successfully
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9314208Z Cache restored from key: flutter-pub-linux-stable-3.50.0-x64-ab2912035e160d9cad6306df307576da6128ebdb-7d4a3a3e749e7703cff41e56f141df95bb7477e749dc3acd2c04627d0bd7a67f
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9434311Z ##[end-action id=__subosito_flutter-action.cache-pub;outcome=success;conclusion=success;duration_ms=2946]
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9437969Z ##[start-action display=Run setup script;id=__subosito_flutter-action.__run_3]
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9475313Z ##[group]Run $GITHUB_ACTION_PATH/setup.sh \
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9475662Z ^[[36;1m$GITHUB_ACTION_PATH/setup.sh \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9475950Z ^[[36;1m  -n '3.50.0' \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9476177Z ^[[36;1m  -a 'x64' \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9476483Z ^[[36;1m  -c '/opt/hostedtoolcache/flutter/stable-3.50.0-x64' \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9476955Z ^[[36;1m  -d '/home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache' \^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9477333Z ^[[36;1m  stable^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9513254Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9513601Z env:
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9513924Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9514415Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9514918Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:20.9515305Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:21.0895849Z ##[end-action id=__subosito_flutter-action.__run_3;outcome=success;conclusion=success;duration_ms=145]
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7021008Z ##[group]Run actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7021455Z with:
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7021756Z   path: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7022267Z   key: pub-002dfbb9fdbec031c060d2b026337fcf9688f115dcc101a622b71b1590cc4c55
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7022675Z   restore-keys: pub-
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7022917Z   enableCrossOsArchive: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7023173Z   fail-on-cache-miss: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7023418Z   lookup-only: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7023645Z   save-always: false
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7023849Z env:
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7024146Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7024657Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7025141Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7025650Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.7026009Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.8069751Z (node:2692) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:22.8070999Z (Use `node --trace-deprecation ...` to show where the warning was created)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:23.0588525Z Cache hit for restore-key: pub-89b941280d79361b758025cfaf7c81516cf2da9f95bdca8dca6ce3b5214f548d
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:23.0706148Z (node:2692) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:24.3448797Z Received 20047585 of 28436193 (70.5%), 19.1 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:24.3803741Z Received 28436193 of 28436193 (100.0%), 26.2 MBs/sec
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:24.3804343Z Cache Size: ~27 MB (28436193 B)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:24.3860979Z [command]/usr/bin/tar -xf /home/runner/work/_temp/c1b64e88-edf6-4419-bb02-6ae5b85b626e/cache.tzst -P -C /home/runner/work/jingyan-jingyu/jingyan-jingyu --use-compress-program unzstd
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.3928706Z Cache restored successfully
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.4023910Z Cache restored from key: pub-89b941280d79361b758025cfaf7c81516cf2da9f95bdca8dca6ce3b5214f548d
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.4173471Z ##[group]Run flutter pub get --enforce-lockfile
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.4173884Z ^[[36;1mflutter pub get --enforce-lockfile^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.4211978Z shell: /usr/bin/bash -e {0}
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.4212251Z env:
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.4212578Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.4213079Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.4213601Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.4214084Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.4214447Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.6262296Z Resolving dependencies...
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.9601746Z Downloading packages...
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.9628464Z   archive 3.6.1 (4.8.3 available)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.9628947Z   cupertino_icons 1.0.9 (2.0.0 available)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.9629350Z   cupertino_ui 1.1.7 (1.1.8 available)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.9629952Z   material_color_utilities 0.13.0 (0.13.1 available)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.9630858Z   material_ui 1.12.0 (1.14.0 available)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.9631579Z   test_api 0.7.14 (0.7.16 available)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.9632281Z Got dependencies!
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.9633122Z 6 packages have newer versions incompatible with dependency constraints.
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:25.9633880Z Try `flutter pub outdated` for more information.
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.1434508Z ##[group]Run flutter build apk --debug --config-only
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.1434973Z ^[[36;1mflutter build apk --debug --config-only^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.1472044Z shell: /usr/bin/bash -e {0}
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.1472319Z env:
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.1472641Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.1473149Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.1473663Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.1474177Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.1474559Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.4169133Z Resolving dependencies...
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.7337627Z Downloading packages...
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.7364882Z   archive 3.6.1 (4.8.3 available)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.7365483Z   cupertino_icons 1.0.9 (2.0.0 available)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.7366098Z   cupertino_ui 1.1.7 (1.1.8 available)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.7366821Z   material_color_utilities 0.13.0 (0.13.1 available)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.7367269Z   material_ui 1.12.0 (1.14.0 available)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.7367918Z   test_api 0.7.14 (0.7.16 available)
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.7368468Z Got dependencies!
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.7369172Z 6 packages have newer versions incompatible with dependency constraints.
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:26.7370098Z Try `flutter pub outdated` for more information.
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:27.0143267Z ##[group]Run ./gradlew :app:testDebugUnitTest :jingyu_street3d_android:testDebugUnitTest --no-daemon
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:27.0144047Z ^[[36;1m./gradlew :app:testDebugUnitTest :jingyu_street3d_android:testDebugUnitTest --no-daemon^[[0m
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:27.0180227Z shell: /usr/bin/bash -e {0}
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:27.0180665Z env:
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:27.0181095Z   PUB_CACHE: /home/runner/work/jingyan-jingyu/jingyan-jingyu/.pub-cache
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:27.0181599Z   JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:27.0182102Z   JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:27.0182804Z   FLUTTER_ROOT: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:27.0183179Z ##[endgroup]
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:28.6568406Z Downloading https://services.gradle.org/distributions/gradle-9.5.0-all.zip
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:31.8403974Z .................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:31.8443344Z Unzipping /home/runner/.gradle/wrapper/dists/gradle-9.5.0-all/aca6g93cdtcf0oapcfka748qh/gradle-9.5.0-all.zip to /home/runner/.gradle/wrapper/dists/gradle-9.5.0-all/aca6g93cdtcf0oapcfka748qh
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:34.8648332Z Set executable permissions for: /home/runner/.gradle/wrapper/dists/gradle-9.5.0-all/aca6g93cdtcf0oapcfka748qh/gradle-9.5.0/bin/gradle
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:35.4713030Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:35.4714329Z Welcome to Gradle 9.5.0!
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:35.4714688Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:35.4715625Z Here are the highlights of this release:
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:35.4723357Z  - Task provenance in reports and failure messages
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:35.4724155Z  - Type-safe accessors for precompiled Kotlin Settings plugins
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:35.4724645Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:35.4725011Z For more details see https://docs.gradle.org/9.5.0/release-notes.html
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:35.4725501Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:35.5719646Z To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.5.0/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+android-jvm	UNKNOWN STEP	2026-12-27T00:09:36.8707404Z Daemon will be stopped at the end of the build 
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:10.8722517Z > Task :gradle:checkKotlinGradlePluginConfigurationErrors SKIPPED
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:22.8709084Z > Task :gradle:pluginDescriptors
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:22.8730978Z > Task :gradle:processResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0718238Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0719063Z > Task :gradle:compileKotlin
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0721278Z w: file:///opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter/packages/flutter_tools/gradle/src/main/kotlin/Deeplink.kt:13:5 This annotation is currently applied to the value parameter only, but in the future it will also be applied to property.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0723966Z - To opt in to applying to both value parameter and property, add '-Xannotation-default-target=param-property' to your compiler arguments.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0725659Z - To keep applying to the value parameter only, use the '@param:' annotation target.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0726533Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0727110Z See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0729433Z w: file:///opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter/packages/flutter_tools/gradle/src/main/kotlin/Deeplink.kt:15:5 This annotation is currently applied to the value parameter only, but in the future it will also be applied to property.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0732429Z - To opt in to applying to both value parameter and property, add '-Xannotation-default-target=param-property' to your compiler arguments.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0734033Z - To keep applying to the value parameter only, use the '@param:' annotation target.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0734826Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0735335Z See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0737527Z w: file:///opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter/packages/flutter_tools/gradle/src/main/kotlin/Deeplink.kt:17:5 This annotation is currently applied to the value parameter only, but in the future it will also be applied to property.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0740140Z - To opt in to applying to both value parameter and property, add '-Xannotation-default-target=param-property' to your compiler arguments.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0773887Z - To keep applying to the value parameter only, use the '@param:' annotation target.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0774650Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0775026Z See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0777028Z w: file:///opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter/packages/flutter_tools/gradle/src/main/kotlin/Deeplink.kt:19:5 This annotation is currently applied to the value parameter only, but in the future it will also be applied to property.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0779495Z - To opt in to applying to both value parameter and property, add '-Xannotation-default-target=param-property' to your compiler arguments.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0781529Z - To keep applying to the value parameter only, use the '@param:' annotation target.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0782164Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0782534Z See https://youtrack.jetbrains.com/issue/KT-73255 for more details.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:37.0784090Z w: file:///opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter/packages/flutter_tools/gradle/src/main/kotlin/FlutterPluginUtils.kt:777:29 Condition is always 'true'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:38.2713666Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:38.2714518Z > Task :gradle:compileJava NO-SOURCE
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:38.2715406Z > Task :gradle:compileGroovy NO-SOURCE
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:38.2716100Z > Task :gradle:classes
+android-jvm	UNKNOWN STEP	2026-12-27T00:10:38.2716709Z > Task :gradle:jar
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1751210Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1811455Z > Configure project :app
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1841353Z WARNING: The option setting 'android.builtInKotlin=false' is deprecated.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1842129Z The current default is 'true'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1842716Z It will be removed in version 10.0 of the Android Gradle plugin.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1843896Z Add android.sync.suppressAgpWarnings=UNSUPPORTED_PROJECT_OPTION_USE to the gradle.properties file to suppress this warning.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1845053Z WARNING: The option setting 'android.newDsl=false' is deprecated.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1845694Z The current default is 'true'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1846280Z It will be removed in version 10.0 of the Android Gradle plugin.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1847412Z Add android.sync.suppressAgpWarnings=UNSUPPORTED_PROJECT_OPTION_USE to the gradle.properties file to suppress this warning.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1848816Z WARNING: API 'applicationVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1849810Z It will be removed in version 10.0 of the Android Gradle plugin.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1850867Z The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1851656Z     android.newDsl=false
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1852121Z to this project's gradle.properties file.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1852872Z For more information, see http://developer.android.com/build/r/new-dsl.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1853407Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1854197Z To determine what is calling applicationVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1855725Z Add android.sync.suppressAgpWarnings=DEPRECATED_DSL to the gradle.properties file to suppress this warning.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1856996Z WARNING: API 'testVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1857943Z It will be removed in version 10.0 of the Android Gradle plugin.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1858827Z The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1859591Z     android.newDsl=false
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1860070Z to this project's gradle.properties file.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1860945Z For more information, see http://developer.android.com/build/r/new-dsl.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1861484Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1862185Z To determine what is calling testVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1863632Z Add android.sync.suppressAgpWarnings=DEPRECATED_DSL to the gradle.properties file to suppress this warning.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1865418Z WARNING: API 'unitTestVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1866423Z It will be removed in version 10.0 of the Android Gradle plugin.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1867307Z The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1868071Z     android.newDsl=false
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1868531Z to this project's gradle.properties file.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1869241Z For more information, see http://developer.android.com/build/r/new-dsl.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1869771Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1870638Z To determine what is calling unitTestVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:02.1872479Z Add android.sync.suppressAgpWarnings=DEPRECATED_DSL to the gradle.properties file to suppress this warning.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:05.9743153Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/build.gradle.kts:56:1: 'fun Project.android(configure: Action<BaseAppModuleExtension>): Unit' is deprecated. Replaced by com.android.build.api.dsl.ApplicationExtension.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:05.9771641Z This class is not used for the public extensions in AGP when android.newDsl=true, which is the default in AGP 9.0, and will be removed in AGP 10.0.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:05.9774231Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/build.gradle.kts:131:22: 'val Project.android: BaseAppModuleExtension' is deprecated. Replaced by com.android.build.api.dsl.ApplicationExtension.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:05.9801671Z This class is not used for the public extensions in AGP when android.newDsl=true, which is the default in AGP 9.0, and will be removed in AGP 10.0.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:05.9832267Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/build.gradle.kts:161:27: 'val Project.android: BaseAppModuleExtension' is deprecated. Replaced by com.android.build.api.dsl.ApplicationExtension.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:05.9839309Z This class is not used for the public extensions in AGP when android.newDsl=true, which is the default in AGP 9.0, and will be removed in AGP 10.0.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:05.9841701Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/build.gradle.kts:220:22: 'val Project.android: BaseAppModuleExtension' is deprecated. Replaced by com.android.build.api.dsl.ApplicationExtension.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:05.9843995Z This class is not used for the public extensions in AGP when android.newDsl=true, which is the default in AGP 9.0, and will be removed in AGP 10.0.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:05.9845424Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/build.gradle.kts:269:42: 'val Project.android: BaseAppModuleExtension' is deprecated. Replaced by com.android.build.api.dsl.ApplicationExtension.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:05.9847282Z This class is not used for the public extensions in AGP when android.newDsl=true, which is the default in AGP 9.0, and will be removed in AGP 10.0.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:05.9848723Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/build.gradle.kts:296:42: 'val Project.android: BaseAppModuleExtension' is deprecated. Replaced by com.android.build.api.dsl.ApplicationExtension.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:05.9850140Z This class is not used for the public extensions in AGP when android.newDsl=true, which is the default in AGP 9.0, and will be removed in AGP 10.0.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:09.1708550Z Checking the license for package NDK (Side by side) 28.2.13676358 in /usr/local/lib/android/sdk/licenses
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:09.2707694Z License for package NDK (Side by side) 28.2.13676358 accepted.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:09.2708845Z Preparing "Install NDK (Side by side) 28.2.13676358 v.28.2.13676358".
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:22.7707563Z "Install NDK (Side by side) 28.2.13676358 v.28.2.13676358" ready.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:22.7708712Z Installing NDK (Side by side) 28.2.13676358 in /usr/local/lib/android/sdk/ndk/28.2.13676358
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:22.7710326Z "Install NDK (Side by side) 28.2.13676358 v.28.2.13676358" complete.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:23.0707302Z "Install NDK (Side by side) 28.2.13676358 v.28.2.13676358" finished.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:23.7718437Z w: ⚠️ Deprecated 'org.jetbrains.kotlin.android' plugin usage
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:23.7744274Z The 'org.jetbrains.kotlin.android' plugin in project ':app' is no longer required for Kotlin support since AGP 9.0.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:23.7746214Z Solution: Remove both `android.builtInKotlin=true` and `android.newDsl=false` from `gradle.properties`, then migrate to built-in Kotlin.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:23.7747677Z See https://kotl.in/gradle/agp-built-in-kotlin for more details.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:23.7748879Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:27.4706427Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:27.4707026Z > Configure project :integration_test
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:27.4708038Z WARNING: API 'libraryVariants' is obsolete and has been replaced with 'AndroidComponentsExtension'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:27.4709017Z It will be removed in version 10.0 of the Android Gradle plugin.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:27.4710046Z The legacy variant API is disabled by default in AGP 9.0, but can be re-enabled by adding 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:27.4711077Z     android.newDsl=false
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:27.4711578Z to this project's gradle.properties file.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:27.4712348Z For more information, see http://developer.android.com/build/r/new-dsl.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:27.4712742Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:27.4713287Z To determine what is calling libraryVariants, use -Pandroid.debug.obsoleteApi=true on the command line to display more information.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:27.4714412Z Add android.sync.suppressAgpWarnings=DEPRECATED_DSL to the gradle.properties file to suppress this warning.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:29.4733017Z w: file:///opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter/packages/integration_test/android/build.gradle.kts:34:1: 'fun Project.android(configure: Action<LibraryExtension>): Unit' is deprecated. Replaced by com.android.build.api.dsl.LibraryExtension.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:29.4780980Z This class is not used for the public extensions in AGP when android.newDsl=true, which is the default in AGP 9.0, and will be removed in AGP 10.0.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:29.7707449Z w: ⚠️ Deprecated 'org.jetbrains.kotlin.android' plugin usage
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:29.7708545Z The 'org.jetbrains.kotlin.android' plugin in project ':integration_test' is no longer required for Kotlin support since AGP 9.0.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:29.7710015Z Solution: Remove both `android.builtInKotlin=true` and `android.newDsl=false` from `gradle.properties`, then migrate to built-in Kotlin.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:29.7711271Z See https://kotl.in/gradle/agp-built-in-kotlin for more details.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:29.7711580Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:31.0706138Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:31.0709909Z > Configure project :jingyu_llama_android
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:31.0711856Z w: ⚠️ Deprecated 'org.jetbrains.kotlin.android' plugin usage
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:31.0713476Z The 'org.jetbrains.kotlin.android' plugin in project ':jingyu_llama_android' is no longer required for Kotlin support since AGP 9.0.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:31.0715547Z Solution: Remove both `android.builtInKotlin=true` and `android.newDsl=false` from `gradle.properties`, then migrate to built-in Kotlin.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:31.0717050Z See https://kotl.in/gradle/agp-built-in-kotlin for more details.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:31.0717757Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:32.7705919Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:32.7706822Z > Configure project :jingyu_street3d_android
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:32.7709210Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/packages/jingyu_street3d_android/android/build.gradle.kts:30:1: 'fun Project.android(configure: Action<LibraryExtension>): Unit' is deprecated. Replaced by com.android.build.api.dsl.LibraryExtension.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:32.7712303Z This class is not used for the public extensions in AGP when android.newDsl=true, which is the default in AGP 9.0, and will be removed in AGP 10.0.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:32.7715103Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/packages/jingyu_street3d_android/android/build.gradle.kts:42:18: 'fun srcDirs(vararg srcDirs: Any): Any' is deprecated. Use `directories` mutable set instead.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:32.7717968Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/packages/jingyu_street3d_android/android/build.gradle.kts:45:18: 'fun srcDirs(vararg srcDirs: Any): Any' is deprecated. Use `directories` mutable set instead.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:32.7719356Z w: ⚠️ Deprecated 'org.jetbrains.kotlin.android' plugin usage
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:32.7720763Z The 'org.jetbrains.kotlin.android' plugin in project ':jingyu_street3d_android' is no longer required for Kotlin support since AGP 9.0.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:32.7721990Z Solution: Remove both `android.builtInKotlin=true` and `android.newDsl=false` from `gradle.properties`, then migrate to built-in Kotlin.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:32.7723366Z See https://kotl.in/gradle/agp-built-in-kotlin for more details.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:32.7723967Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.6706370Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.6707233Z > Task :app:checkKotlinGradlePluginConfigurationErrors SKIPPED
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.6707901Z > Task :app:validateCompileSdkVersion
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.6708633Z > Task :app:preBuild
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.6709275Z > Task :app:preDebugBuild
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.7711586Z > Task :app:generateDebugResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.8722138Z > Task :app:packageDebugResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.8723185Z > Task :integration_test:preBuild UP-TO-DATE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.8724065Z > Task :integration_test:preDebugBuild UP-TO-DATE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.8724786Z > Task :integration_test:processDebugNavigationResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.8725438Z > Task :jingyu_llama_android:preBuild UP-TO-DATE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.8726039Z > Task :jingyu_llama_android:preDebugBuild UP-TO-DATE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.8726752Z > Task :jingyu_llama_android:processDebugNavigationResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.8727429Z > Task :jingyu_street3d_android:preBuild UP-TO-DATE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.8728085Z > Task :jingyu_street3d_android:preDebugBuild UP-TO-DATE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:33.8728802Z > Task :jingyu_street3d_android:processDebugNavigationResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:40.1706781Z > Task :app:processDebugNavigationResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:41.1734702Z > Task :integration_test:checkKotlinGradlePluginConfigurationErrors SKIPPED
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:41.1735907Z > Task :integration_test:generateDebugResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:41.2706676Z > Task :integration_test:packageDebugResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:41.2709643Z > Task :jingyu_llama_android:checkKotlinGradlePluginConfigurationErrors SKIPPED
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:41.2710961Z > Task :jingyu_llama_android:generateDebugResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:41.2711774Z > Task :integration_test:javaPreCompileDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:41.2712537Z > Task :jingyu_llama_android:packageDebugResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:41.2713359Z > Task :integration_test:parseDebugLocalResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:41.2714103Z > Task :app:parseDebugLocalResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:42.2706969Z > Task :jingyu_llama_android:javaPreCompileDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:42.2751641Z > Task :jingyu_street3d_android:checkKotlinGradlePluginConfigurationErrors SKIPPED
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:42.2752766Z > Task :jingyu_street3d_android:generateDebugResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:42.2753605Z > Task :jingyu_llama_android:parseDebugLocalResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:42.2754388Z > Task :jingyu_street3d_android:packageDebugResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:42.2755169Z > Task :integration_test:generateDebugRFile
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:42.2755815Z > Task :app:generateDebugRFile
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:42.2756454Z > Task :jingyu_llama_android:generateDebugRFile
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:42.2757216Z > Task :jingyu_street3d_android:parseDebugLocalResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:42.2758013Z > Task :integration_test:compileDebugKotlin NO-SOURCE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:50.1714599Z > Task :integration_test:compileDebugJavaWithJavac
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:50.1721148Z > Task :jingyu_llama_android:compileDebugKotlin NO-SOURCE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:50.1722344Z > Task :jingyu_llama_android:compileDebugJavaWithJavac NO-SOURCE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:50.1723374Z > Task :integration_test:bundleLibCompileToJarDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:50.1724252Z > Task :jingyu_llama_android:bundleLibCompileToJarDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:50.1725452Z > Task :jingyu_street3d_android:javaPreCompileDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:50.1726295Z > Task :app:javaPreCompileDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:50.1727090Z > Task :jingyu_street3d_android:generateDebugRFile
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:50.1727959Z > Task :integration_test:writeDebugAarMetadata
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:55.4716190Z > Task :jingyu_llama_android:writeDebugAarMetadata
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:55.4741563Z > Task :jingyu_street3d_android:writeDebugAarMetadata
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:55.4774312Z > Task :app:mapDebugSourceSetPaths
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:55.5706696Z > Task :app:checkDebugAarMetadata
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:55.9731991Z > Task :app:compileDebugNavigationResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.6706633Z > Task :app:createDebugCompatibleScreenManifests
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.6721338Z > Task :app:extractDeepLinksDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.6751424Z > Task :integration_test:extractDeepLinksDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.7711673Z > Task :jingyu_llama_android:extractDeepLinksDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.7751292Z > Task :app:mergeDebugResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.7765380Z > Task :jingyu_street3d_android:extractDeepLinksDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.8708929Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.8779908Z > Task :integration_test:processDebugManifest
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.8822390Z package="dev.flutter.integration_test" found in source AndroidManifest.xml: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter/packages/integration_test/android/src/main/AndroidManifest.xml.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.8841637Z Setting the namespace via the package attribute in the source AndroidManifest.xml is no longer supported, and the value is ignored.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.8843452Z Recommendation: remove package="dev.flutter.integration_test" from the source AndroidManifest.xml: /opt/hostedtoolcache/flutter/stable-3.50.0-x64/flutter/packages/integration_test/android/src/main/AndroidManifest.xml.
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.8844950Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.8845393Z > Task :jingyu_llama_android:processDebugManifest
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.8849010Z > Task :jingyu_street3d_android:processDebugManifest
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:56.8850241Z > Task :integration_test:mapDebugSourceSetPaths
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.1740893Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.1771401Z > Task :app:processDebugMainManifest
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.1781587Z /home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/main/AndroidManifest.xml:11:5-71 Warning:
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.1811845Z 	Element uses-permission#android.permission.RECORD_AUDIO at AndroidManifest.xml:11:5-71 duplicated with element declared at AndroidManifest.xml:4:5-71
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.2721053Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.2732281Z > Task :app:outputDebugAppLinkSettings
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.4748040Z > Task :app:processDebugManifest
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.4801656Z > Task :jingyu_llama_android:mapDebugSourceSetPaths
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.4831306Z > Task :integration_test:compileDebugLibraryResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.4861159Z > Task :app:processDebugManifestForPackage
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.4891724Z > Task :jingyu_llama_android:compileDebugLibraryResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.4931264Z > Task :jingyu_street3d_android:mapDebugSourceSetPaths
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.4982408Z > Task :app:preDebugUnitTestBuild
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.4992774Z > Task :jingyu_street3d_android:compileDebugLibraryResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:57.5013631Z > Task :app:javaPreCompileDebugUnitTest
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.0731624Z > Task :integration_test:bundleLibRuntimeToJarDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.0732707Z > Task :integration_test:processDebugJavaRes NO-SOURCE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.1708951Z > Task :jingyu_llama_android:bundleLibRuntimeToJarDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.1709862Z > Task :jingyu_llama_android:processDebugJavaRes NO-SOURCE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.1710868Z > Task :jingyu_street3d_android:preDebugUnitTestBuild UP-TO-DATE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.3721637Z > Task :app:processDebugResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.3735967Z > Task :jingyu_street3d_android:mapDebugUnitTestSourceSetPaths
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.3781110Z > Task :jingyu_street3d_android:checkDebugUnitTestAarMetadata
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.3782097Z > Task :jingyu_street3d_android:generateDebugUnitTestResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.9742096Z > Task :jingyu_street3d_android:mergeDebugUnitTestManifest
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.9801472Z > Task :jingyu_street3d_android:processDebugUnitTestManifest
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.9811304Z > Task :jingyu_street3d_android:generateDebugUnitTestAssets UP-TO-DATE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.9819104Z > Task :jingyu_street3d_android:generateDebugAssets UP-TO-DATE
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:58.9820326Z > Task :jingyu_street3d_android:javaPreCompileDebugUnitTest
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:59.0711534Z > Task :jingyu_street3d_android:mergeDebugAssets
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:59.0736010Z > Task :jingyu_street3d_android:mergeDebugUnitTestResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:59.1711766Z > Task :jingyu_street3d_android:mergeDebugUnitTestAssets
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:59.3707942Z > Task :jingyu_street3d_android:processDebugUnitTestResources
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:59.3709223Z > Task :jingyu_street3d_android:packageDebugUnitTestForUnitTest
+android-jvm	UNKNOWN STEP	2026-12-27T00:11:59.3710388Z > Task :jingyu_street3d_android:generateDebugUnitTestConfig
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:04.0741986Z > Task :jingyu_street3d_android:compileDebugKotlin
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:04.0744692Z > Task :jingyu_street3d_android:compileDebugJavaWithJavac NO-SOURCE
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:04.0745738Z > Task :jingyu_street3d_android:bundleLibCompileToJarDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:04.0746608Z > Task :jingyu_street3d_android:bundleLibRuntimeToJarDebug
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:04.0747427Z > Task :jingyu_street3d_android:processDebugJavaRes
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:14.1721069Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:14.1781742Z > Task :jingyu_street3d_android:compileDebugUnitTestKotlin
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:14.1844419Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/packages/jingyu_street3d_android/android/src/test/kotlin/com/jingyu/jingyu_street3d_android/RoomFilesCheck.kt:15:9 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'File?'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:14.1872566Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/packages/jingyu_street3d_android/android/src/test/kotlin/com/jingyu/jingyu_street3d_android/RoomFilesCheck.kt:16:9 Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type 'File?'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:14.1890889Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:14.1917254Z > Task :jingyu_street3d_android:compileDebugUnitTestJavaWithJavac NO-SOURCE
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:14.1921939Z > Task :jingyu_street3d_android:processDebugUnitTestJavaRes
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:18.0721056Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:18.0751471Z > Task :jingyu_street3d_android:testDebugUnitTest
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:18.0770873Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:18.0781385Z RoomFilesTest > authorizedReadSwitchAndRevoke STANDARD_OUT
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:18.0811413Z     PASS: authorized read, account switch, revoke, source retention
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:18.0830749Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:18.0841272Z RoomFilesTest > authorizedReadSwitchAndRevoke PASSED
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:32.8711467Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:32.8731484Z > Task :app:compileDebugKotlin
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:32.8742423Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/MainActivity.kt:1542:18 'fun canAuthenticate(): Int' is deprecated. Deprecated in Java.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:32.8746045Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/VoiceCallMedia.kt:374:28 'fun createCaptureSession(p0: (Mutable)List<Surface!>, p1: CameraCaptureSession.StateCallback, p2: Handler?): Unit' is deprecated. Deprecated in Java.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:32.8762498Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/official/OfficialWebPlatformView.kt:498:17 Unnecessary non-null assertion (!!) on a non-null receiver of type 'WebView'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:32.8781884Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/push/PushRecoveryPass.kt:124:49 Condition is always 'true'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:32.8802602Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/push/PushRecoveryPass.kt:124:69 Condition is always 'true'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:32.8808425Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/push/PushRecoveryPass.kt:216:35 Condition is always 'true'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:32.8810977Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/main/kotlin/com/jingyu/client_flutter/push/PushRecoveryPass.kt:216:55 Condition is always 'true'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:33.8711264Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:33.8721872Z > Task :app:compileDebugJavaWithJavac
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:33.8722908Z > Task :app:processDebugJavaRes
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:33.8723441Z > Task :app:bundleDebugClassesToRuntimeJar
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:33.8724074Z > Task :app:bundleDebugClassesToCompileJar
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4712811Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4713671Z > Task :app:compileDebugUnitTestKotlin
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4715556Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:79:43 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4718600Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:81:36 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4721475Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:82:29 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4724206Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:83:30 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4726974Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:84:27 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4729767Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:85:35 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4732755Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:416:32 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4735638Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:423:45 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4738489Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:431:29 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4741417Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:437:29 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4744225Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:443:29 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4746875Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:449:29 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4752503Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:455:29 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4755464Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:461:29 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4758268Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:467:29 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4761553Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialAgentBindingTest.kt:473:29 Unchecked cast of 'Any?' to 'MutableMap<String, Any?>'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4764739Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialRuntimeStopExitTest.kt:179:47 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialExitEvidence'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4768049Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:70:30 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionInspection'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4771882Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:71:30 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionInspection'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4775260Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:72:36 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionInspection'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4778566Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:89:27 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionCreateOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4782236Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:90:45 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionCreateOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4785614Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:121:27 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionRetireOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4788905Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:128:31 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionInspection'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4792393Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:129:72 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionInspection'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4795755Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:134:80 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionCreateOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4799079Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:141:79 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionAttachOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4802285Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:154:74 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionInspection'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4804777Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:165:71 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionInspection'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4806912Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:170:65 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionCreateOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4808805Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:175:28 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionCreateOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4810962Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:176:68 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionCreateOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4812867Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:209:28 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionCreateOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4814741Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:210:71 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionCreateOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4816626Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:233:31 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionInspection'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4818477Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:234:72 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionInspection'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4820323Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:246:72 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionInspection'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4822576Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:273:69 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionCreateOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4824458Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:292:75 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionInspection'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4826682Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:302:72 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionCreateOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4828600Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:310:69 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionCreateOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4830691Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:318:73 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionAttachOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4832771Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:326:72 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionRetireOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.4834655Z w: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/android/app/src/test/kotlin/com/jingyu/client_flutter/official/OfficialSessionImportTest.kt:361:29 Unnecessary non-null assertion (!!) on a non-null receiver of type 'OfficialSessionAppendOutcome'.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.5731200Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.5732063Z > Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:40.6706653Z > Task :app:processDebugUnitTestJavaRes
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:48.4741873Z > Task :app:testDebugUnitTest
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:48.5731111Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:48.5751982Z [Incubating] Problems report is available at: file:///home/runner/work/jingyan-jingyu/jingyan-jingyu/apps/client_flutter/build/reports/problems/problems-report.html
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:48.5753097Z 
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:48.5753266Z BUILD SUCCESSFUL in 3m 20s
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:48.5753689Z 88 actionable tasks: 88 executed
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:48.5754736Z Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.5.0/userguide/configuration_cache_enabling.html
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:50.9143553Z Post job cleanup.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:51.0359924Z (node:3394) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:51.0361550Z (Use `node --trace-deprecation ...` to show where the warning was created)
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:51.0601972Z [command]/usr/bin/tar --posix -cf cache.tzst --exclude cache.tzst -P -C /home/runner/work/jingyan-jingyu/jingyan-jingyu --files-from manifest.txt --use-compress-program zstdmt
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:51.9138871Z Failed to save: Unable to reserve cache with key pub-002dfbb9fdbec031c060d2b026337fcf9688f115dcc101a622b71b1590cc4c55, another job may be creating this cache.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:51.9405637Z Post job cleanup.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:51.9409798Z ##[start-action display=Cache pub dependencies;id=__88e81ede-5dff-4c47-8ba5-2406b6fef15b.cache-pub]
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:53.7024493Z Post job cleanup.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:53.8405211Z Cache hit occurred on the primary key flutter-pub-linux-stable-3.50.0-x64-ab2912035e160d9cad6306df307576da6128ebdb-7d4a3a3e749e7703cff41e56f141df95bb7477e749dc3acd2c04627d0bd7a67f, not saving cache.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:53.8479820Z ##[end-action id=__88e81ede-5dff-4c47-8ba5-2406b6fef15b.cache-pub;outcome=success;conclusion=success;duration_ms=1906]
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:53.8482884Z ##[start-action display=Cache Flutter;id=__88e81ede-5dff-4c47-8ba5-2406b6fef15b.cache-flutter]
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:53.8535592Z Post job cleanup.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:53.9890639Z Cache hit occurred on the primary key flutter-3.50.0, not saving cache.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:53.9953977Z ##[end-action id=__88e81ede-5dff-4c47-8ba5-2406b6fef15b.cache-flutter;outcome=success;conclusion=success;duration_ms=147]
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.0026454Z Post job cleanup.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.1379088Z (node:3440) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.1380408Z (Use `node --trace-deprecation ...` to show where the warning was created)
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.1676205Z Post job cleanup.
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.2678048Z [command]/usr/bin/git version
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.2726530Z git version 2.56.1
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.2769878Z Temporarily overriding HOME='/home/runner/work/_temp/945aaf31-6a24-4be4-bed8-711a644339a8' before making global git config changes
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.2771459Z Adding repository directory to the temporary git global config as a safe directory
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.2776933Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/jingyan-jingyu/jingyan-jingyu
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.2881821Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.2894304Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.3326041Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.3355468Z http.https://github.com/.extraheader
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.3368763Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.3413440Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.3811679Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.3883007Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.4321530Z Cleaning up orphan processes
+android-jvm	UNKNOWN STEP	2026-12-27T00:12:54.4846190Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830, actions/checkout@11d5960a326750d5838078e36cf38b85af677262, actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
