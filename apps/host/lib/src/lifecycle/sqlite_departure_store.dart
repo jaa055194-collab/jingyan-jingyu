@@ -1233,6 +1233,42 @@ ORDER BY m.joined_at, m.account_id LIMIT 1
     );
     await tx.execute('DELETE FROM device WHERE account_id = ?', [accountId]);
 
+    // O6 三张状态/回执/动作偏好表都在下面的 _sweep 中清理（owner_id 列 +
+    // ai_profile_id 外键双路命中，无跨表外键互相阻塞）。在清理同事务先推进
+    // O6 作用域的 owner 删除水位（仅留防复活所需的最小凭证，不保留个人数据）；
+    // 既有 e2_evidence_owner_watermark_* 触发器会把水位同步进独立证据日志，
+    // 恢复旧备份时随之重放。advanceInTx 在缩减 schema 缺表时自动跳过。
+    await _watermarks.advanceInTx(
+      tx,
+      ownerId: accountId,
+      scopeKey: 'organism:state',
+      kind: DeleteWatermarkKind.owner,
+      sequence: departureNowMillis,
+    );
+    await _watermarks.advanceInTx(
+      tx,
+      ownerId: accountId,
+      scopeKey: 'organism:preferences',
+      kind: DeleteWatermarkKind.owner,
+      sequence: departureNowMillis,
+    );
+    for (final profileId in aiProfileIds) {
+      await _watermarks.advanceInTx(
+        tx,
+        ownerId: accountId,
+        scopeKey: 'organism:state:$profileId',
+        kind: DeleteWatermarkKind.owner,
+        sequence: departureNowMillis,
+      );
+      await _watermarks.advanceInTx(
+        tx,
+        ownerId: accountId,
+        scopeKey: 'organism:preferences:$profileId',
+        kind: DeleteWatermarkKind.owner,
+        sequence: departureNowMillis,
+      );
+    }
+
     // --- 9) 其它模块的账号引用（表驱动兜底） --------------------------------
     // persona 卡片/不可变历史属于被保留/转交的 AI，不在人类清理阶段删除；
     // delete 处置由 AI 账号删除路径处理，被不可变历史阻塞时显式拒绝。

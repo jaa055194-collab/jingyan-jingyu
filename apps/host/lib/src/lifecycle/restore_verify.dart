@@ -28,6 +28,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite3;
 
+import '../ai/context/organism_instance_ports.dart';
 import '../storage/cipher.dart';
 import '../storage/key_provider.dart';
 import 'backup_models.dart';
@@ -1070,6 +1071,56 @@ final class RestoreVerifyService implements BackupVerifyPort {
             departures[payload['account_id'] as String] =
                 payload['ai_disposition'] as String?;
             break;
+          case EvidenceKind.organismGrantRevoked:
+            check(
+              has('owner_ai_direct_grants') && has('ai_action_preferences'),
+              'organism_tables_missing',
+            );
+            final grantRows = db.select(
+              'SELECT enabled, revision FROM owner_ai_direct_grants '
+              'WHERE owner_account_id = ? AND ai_profile_id = ?',
+              [payload['owner_id'], payload['ai_profile_id']],
+            );
+            // 授权行不存在本身即 fail-closed（无可用授权）；存在则必须已失效
+            // 且代次不小于证据代次。
+            check(
+              grantRows.isEmpty ||
+                  ((grantRows.single['enabled'] as num) == 0 &&
+                      (grantRows.single['revision'] as num).toInt() >=
+                          (payload['auth_epoch'] as num).toInt()),
+              'organism_grant_not_revoked',
+            );
+            break;
+          case EvidenceKind.organismActionRevoked:
+            check(has('ai_action_preferences'), 'organism_tables_missing');
+            final evidencePref = organismPreferenceFromWire(
+              payload['preference'] as String?,
+            );
+            final prefRows = db.select(
+              'SELECT preference, revision FROM ai_action_preferences '
+              'WHERE owner_id = ? AND ai_profile_id = ? '
+              'AND action_id = ? AND scope_id = ?',
+              [
+                payload['owner_id'],
+                payload['ai_profile_id'],
+                payload['action_id'],
+                payload['scope_id'],
+              ],
+            );
+            check(
+              evidencePref != null &&
+                  prefRows.isNotEmpty &&
+                  (organismPreferenceStrictness(
+                        organismPreferenceFromWire(
+                          prefRows.single['preference'] as String?,
+                        )!,
+                      ) >=
+                      organismPreferenceStrictness(evidencePref)) &&
+                  (prefRows.single['revision'] as num).toInt() >=
+                      (payload['revision'] as num).toInt(),
+              'organism_preference_widened',
+            );
+            break;
           default:
             break;
         }
@@ -1336,6 +1387,24 @@ final class RestoreVerifyService implements BackupVerifyPort {
           'evidence_outbox_short',
           'count=$afterSnapshot events=${events.length}',
         );
+        // 证据完整性：事件列表必须严格升序连续且覆盖到独立日志的 evidenceHeadSeq；
+        // 尾部缺事件（列表短于 head - snapshotEvidenceSeq）同样视为证据不足。
+        var expectedSeq = job.snapshotEvidenceSeq + 1;
+        for (final event in events) {
+          check(
+            event.seq == expectedSeq,
+            'evidence_event_sequence',
+            'expected=$expectedSeq got=${event.seq}',
+          );
+          expectedSeq++;
+        }
+        if (head > job.snapshotEvidenceSeq) {
+          check(
+            expectedSeq - 1 == head,
+            'evidence_events_incomplete',
+            'last=${expectedSeq - 1} head=$head',
+          );
+        }
 
         // R3/G7 PR2 恢复屏障核对：快照里的执行权租约不得比独立证据更"新"
         // （旧快照恢复后旧端不能续租/领取/提交）。证据里出现过 read_only 的

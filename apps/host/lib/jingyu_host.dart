@@ -24,6 +24,7 @@ import 'src/composition/lifecycle_modules.dart';
 import 'src/composition/life_modules.dart';
 import 'src/composition/migration_plan.dart';
 import 'src/composition/models_modules.dart';
+import 'src/composition/organism_modules.dart';
 import 'src/references/content_ref_backfill.dart';
 import 'src/brain/owner_direct_history.dart';
 import 'src/composition/owner_about_me_context_adapter.dart';
@@ -69,6 +70,14 @@ export 'src/brain/brain_liveness_settings.dart';
 export 'src/brain/brain_module.dart';
 export 'src/brain/owner_reply_liveness.dart';
 export 'src/ai/life/life_module.dart';
+export 'src/ai/context/organism_instance_ports.dart';
+export 'src/ai/organism/organism_action_preference_store.dart';
+export 'src/ai/organism/organism_instance_service.dart';
+export 'src/ai/organism/organism_module.dart';
+export 'src/ai/organism/organism_state_head_store.dart';
+export 'src/ai/organism/organism_state_migrations.dart';
+export 'src/ai/organism/organism_storage_upgrade.dart';
+export 'src/ai/organism/organism_store_support.dart';
 export 'src/ai/life/life_persona_sync.dart';
 export 'src/ai/life/life_rules.dart';
 export 'src/ai/life/life_service.dart';
@@ -410,6 +419,15 @@ List<HostModule> defaultModules(
     vrm: conversation.vrmModule.assets,
   ));
 
+  // 有机体 O6：实例状态头、初始化回执、动作偏好与撤权/版本存储；追加在末尾，
+  // 不改变既有模块顺序与启动时序。跨域授权读取由组合根适配。
+  final organism = composeOrganism((
+    database: platform.storage.database,
+    clock: clock,
+    autoRun: true,
+    batchSize: 64,
+  ));
+
   return [
     platform.systemModule,
     platform.storageModule,
@@ -486,6 +504,8 @@ List<HostModule> defaultModules(
     // R3/N2：系统推送设备绑定、投递时间线与 M1 推送分发目的地，追加在末尾，
     // 不改既有模块顺序。
     conversation.pushModule,
+    // 有机体 O6：追加在末尾，不重排既有模块。
+    organism.module,
   ];
 }
 

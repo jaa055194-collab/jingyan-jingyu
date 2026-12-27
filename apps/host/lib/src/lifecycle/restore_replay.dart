@@ -25,6 +25,9 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:jingyu_core/organism_capabilities.dart';
+
+import '../ai/context/organism_instance_ports.dart';
 import '../storage/database.dart';
 import '../storage/sqlite_database.dart';
 import 'backup_models.dart';
@@ -62,6 +65,8 @@ final class RestoreReplayCounts {
     required this.checkpointSeq,
     required this.vrmOwnersCleared,
     this.executionLeaseAdvances = 0,
+    this.organismGrantRevocations = 0,
+    this.organismActionTightenings = 0,
   });
 
   final int watermarks;
@@ -82,6 +87,11 @@ final class RestoreReplayCounts {
   /// R3/G7 PR2：重放过的执行权租约推进/撤销行数（证据重放屏障）。
   final int executionLeaseAdvances;
 
+  /// 有机体 O6：本次重放实际收紧/改写的授权行数与动作偏好行数（幂等：
+  /// 已处于同等或更严格状态的行不重复计数）。
+  final int organismGrantRevocations;
+  final int organismActionTightenings;
+
   Map<String, Object?> toJson() => {
     'watermarks': watermarks,
     'tombstones': tombstones,
@@ -98,6 +108,8 @@ final class RestoreReplayCounts {
     'checkpointSeq': checkpointSeq,
     'vrmOwnersCleared': vrmOwnersCleared,
     'executionLeaseAdvances': executionLeaseAdvances,
+    'organismGrantRevocations': organismGrantRevocations,
+    'organismActionTightenings': organismActionTightenings,
   };
 
   @override
@@ -153,10 +165,11 @@ final class RestoreEvidenceReplay {
       }
       expected++;
     }
-    if (evidenceHeadSeq > snapshotEvidenceSeq && events.isEmpty) {
-      throw const RestoreReplayFailure(
+    if (evidenceHeadSeq > snapshotEvidenceSeq &&
+        (events.isEmpty || events.last.seq != evidenceHeadSeq)) {
+      throw RestoreReplayFailure(
         'replay_events_missing',
-        detail: 'evidence head is ahead of snapshot but no events were read',
+        detail: 'expected tail seq $evidenceHeadSeq',
       );
     }
     final nowMs = _now().millisecondsSinceEpoch;
@@ -232,6 +245,8 @@ final class RestoreEvidenceReplay {
       var receiptsInserted = 0;
       var deliveryTombstones = 0;
       var leaseAdvances = 0;
+      var organismRevocations = 0;
+      var organismTightenings = 0;
 
       await db.transaction((tx) async {
         Future<bool> has(String table) async {
@@ -461,6 +476,121 @@ ON CONFLICT(owner_id, ai_id) DO UPDATE SET
                 );
               }
 
+            case EvidenceKind.organismGrantRevoked:
+              // 旧快照早于 O6（没有 O6 表）但有 O6 撤权证据时，证据无法落库，
+              // 不能静默跳过：fail closed，恢复保持只读待核。
+              if (!await has('owner_ai_direct_grants') ||
+                  !await has('ai_action_preferences')) {
+                throw const RestoreReplayFailure('organism_tables_missing');
+              }
+              final epoch = payload['auth_epoch']! as int;
+              organismRevocations += await tx.execute(
+                'UPDATE owner_ai_direct_grants SET enabled = 0, '
+                'revision = MAX(revision, ?), updated_at = MAX(updated_at, ?) '
+                'WHERE owner_account_id = ? AND ai_profile_id = ? '
+                'AND (enabled <> 0 OR revision < ?)',
+                [
+                  epoch,
+                  nowMs,
+                  payload['owner_id'] as String,
+                  payload['ai_profile_id'] as String,
+                  epoch,
+                ],
+              );
+
+            case EvidenceKind.organismActionRevoked:
+              if (!await has('ai_action_preferences')) {
+                throw const RestoreReplayFailure('organism_tables_missing');
+              }
+              final target = organismPreferenceFromWire(
+                payload['preference'] as String?,
+              );
+              if (target == null || target == Preference.allow) {
+                throw RestoreReplayFailure(
+                  'replay_payload_invalid',
+                  detail: 'seq=${event.seq}',
+                );
+              }
+              final ownerId = payload['owner_id'] as String;
+              final profileId = payload['ai_profile_id'] as String;
+              final actionId = payload['action_id'] as String;
+              final scopeId = payload['scope_id'] as String;
+              final revision = payload['revision']! as int;
+              final authEpoch = payload['auth_epoch']! as int;
+              final updatedAt = payload['updated_at'] as String? ?? '';
+              final existing = await tx.query(
+                'SELECT preference, revision, auth_epoch, created_at, updated_at '
+                'FROM ai_action_preferences WHERE owner_id = ? '
+                'AND ai_profile_id = ? AND action_id = ? AND scope_id = ?',
+                [ownerId, profileId, actionId, scopeId],
+              );
+              if (existing.isEmpty) {
+                await tx.execute(
+                  'INSERT INTO ai_action_preferences (owner_id, ai_profile_id, '
+                  'action_id, scope_id, preference, revision, auth_epoch, '
+                  'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                  [
+                    ownerId,
+                    profileId,
+                    actionId,
+                    scopeId,
+                    organismPreferenceWire(target),
+                    revision,
+                    authEpoch,
+                    updatedAt,
+                    updatedAt,
+                  ],
+                );
+                organismTightenings++;
+              } else {
+                final row = existing.single;
+                final currentPref = organismPreferenceFromWire(
+                  row['preference'] as String?,
+                );
+                if (currentPref == null) {
+                  throw RestoreReplayFailure(
+                    'replay_payload_invalid',
+                    detail: 'seq=${event.seq}',
+                  );
+                }
+                final mergedPref = organismStricterPreference(
+                  currentPref,
+                  target,
+                );
+                final currentRev = (row['revision']! as num).toInt();
+                final currentEpoch = (row['auth_epoch']! as num).toInt();
+                final currentUpdated = row['updated_at']! as String;
+                final mergedRev = revision > currentRev ? revision : currentRev;
+                final mergedEpoch = authEpoch > currentEpoch
+                    ? authEpoch
+                    : currentEpoch;
+                final mergedUpdated = updatedAt.compareTo(currentUpdated) > 0
+                    ? updatedAt
+                    : currentUpdated;
+                if (mergedPref != currentPref ||
+                    mergedRev != currentRev ||
+                    mergedEpoch != currentEpoch ||
+                    mergedUpdated != currentUpdated) {
+                  await tx.execute(
+                    'UPDATE ai_action_preferences SET preference = ?, '
+                    'revision = ?, auth_epoch = ?, updated_at = ? '
+                    'WHERE owner_id = ? AND ai_profile_id = ? '
+                    'AND action_id = ? AND scope_id = ?',
+                    [
+                      organismPreferenceWire(mergedPref),
+                      mergedRev,
+                      mergedEpoch,
+                      mergedUpdated,
+                      ownerId,
+                      profileId,
+                      actionId,
+                      scopeId,
+                    ],
+                  );
+                  organismTightenings++;
+                }
+              }
+
             default:
               throw RestoreReplayFailure(
                 'replay_unknown_kind',
@@ -539,6 +669,8 @@ ON CONFLICT(owner_id, ai_id) DO UPDATE SET
         checkpointSeq: checkpointSeq,
         vrmOwnersCleared: vrmOwnersCleared,
         executionLeaseAdvances: leaseAdvances,
+        organismGrantRevocations: organismRevocations,
+        organismActionTightenings: organismTightenings,
       );
     } finally {
       await db.close();
@@ -613,7 +745,7 @@ ON CONFLICT(owner_id, ai_id) DO UPDATE SET
   }) async {
     final departedAt = _parseIso(departure.departedAt) ?? now;
     final rotationDue =
-        _parseIso(departure.rotationDueAt) ?? departedAt.add(const Duration(days: 30));
+          _parseIso(departure.rotationDueAt) ?? departedAt.add(const Duration(days: 30));
     final receiptId = departure.receiptId ?? 'departure-${departure.accountId}';
     final counts = jsonEncode({
       for (final entry in survey.objectCounts.entries)
@@ -653,7 +785,7 @@ ON CONFLICT(owner_id, ai_id) DO UPDATE SET
   }) async {
     final departedAt = _parseIso(departure.departedAt) ?? now;
     final rotationDue =
-        _parseIso(departure.rotationDueAt) ?? departedAt.add(const Duration(days: 30));
+          _parseIso(departure.rotationDueAt) ?? departedAt.add(const Duration(days: 30));
     final counts = jsonEncode({
       for (final entry in survey.objectCounts.entries)
         if (entry.value > 0) entry.key: entry.value,
