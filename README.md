@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-程序框架已搭好：领域原语、线协议、宿主模块框架、客户端插件框架，以及作为参考实现的消息内核。具体功能按 [docs/modules](docs/modules/README.md) 的编写指令分模块实现。
+当前代码已包含领域/协议/宿主与客户端内核、Android 客户端、宿主模块、插件与 3D 世界等大量实现，但**不等于全部需求已验收**。最新候选对账与发布放行边界见 [docs/implementation-status.md](docs/implementation-status.md) 和 [docs/r3/v2/README.md](docs/r3/v2/README.md)；模块约束见 [docs/modules](docs/modules/README.md)。
 
 ## 目录
 

@@ -1,0 +1,19 @@
+{
+  "status": "ok",
+  "checked": 1,
+  "failed": 0,
+  "artifacts": [
+    {
+      "file": "app-debug.apk",
+      "kind": "apk",
+      "ok": true,
+      "forbidden": [],
+      "missingRequired": [],
+      "licensesFound": [
+        "assets/live2d/viewer/vrm/vendor/LICENSE-three.txt",
+        "assets/live2d/viewer/vrm/vendor/LICENSE-three-vrm.txt"
+      ],
+      "entryCount": 250
+    }
+  ]
+}

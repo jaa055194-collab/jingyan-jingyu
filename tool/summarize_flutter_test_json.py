@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Print and enforce a non-empty Flutter/Dart JSON test report.
 
+Counts every real testDone event, without treating the synthetic
+``loading <file>`` entries as test cases and without collapsing reused test IDs.
 Exit codes: 0 = at least one executed case and no failures;
 2 = zero executed cases, failed cases, or unreadable input.
 """
@@ -8,11 +10,16 @@ from __future__ import annotations
 
 import json
 import sys
+from collections import defaultdict, deque
 from pathlib import Path
 
 
 def summarize(path: Path) -> dict[str, int]:
-    done: set[int] = set()
+    # test IDs may be reused across suites. Queue testStart metadata per ID and
+    # consume one entry per testDone, rather than deduplicating by test ID.
+    pending: dict[int, deque[tuple[str, object]]] = defaultdict(deque)
+    last_seen: dict[int, tuple[str, object]] = {}
+    seen_events: set[tuple[object, str, object, object, object]] = set()
     counts = {"executed": 0, "passed": 0, "skipped": 0, "failed": 0}
     with path.open("r", encoding="utf-8-sig", errors="replace") as handle:
         for line in handle:
@@ -23,12 +30,32 @@ def summarize(path: Path) -> dict[str, int]:
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            if event.get("type") != "testDone":
+            event_type = event.get("type")
+            if event_type == "testStart":
+                test = event.get("test", {})
+                info = (str(test.get("name", "")), test.get("suiteID"))
+                pending[test.get("id")].append(info)
+                last_seen[test.get("id")] = info
+                continue
+            if event_type != "testDone":
                 continue
             test_id = event.get("testID")
-            if test_id in done:
+            queue = pending.get(test_id)
+            name, suite_id = queue.popleft() if queue else last_seen.get(test_id, ("", None))
+            # Dart's runner emits a synthetic "loading <file>" test entry.
+            # It is not a user test case and must never make a zero-case run pass.
+            if name.startswith("loading "):
                 continue
-            done.add(test_id)
+            signature = (
+                test_id,
+                name,
+                suite_id,
+                event.get("result"),
+                bool(event.get("skipped")),
+            )
+            if signature in seen_events:
+                continue
+            seen_events.add(signature)
             if event.get("skipped"):
                 counts["skipped"] += 1
                 continue

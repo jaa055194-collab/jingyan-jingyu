@@ -1,0 +1,16 @@
+{
+  "stagedFile": "jingyu-1.1.0+8.apk",
+  "stagedBytes": 224657211,
+  "stageExit": 0,
+  "licenseGateExit": 0,
+  "apksignerExit": 0,
+  "commit": "8d7f0747d755bd56e585345847590bc58a3185ac",
+  "stagedEqualsSource": true,
+  "bytes": 224657211,
+  "signer": "Android Debug (non-release, non-distributable)",
+  "sha256": "6dfa689c211bcb87b27fbad9b6fb0b67006756c32b168f3393c2f7793ae5b0c4",
+  "stagedSha256": "6dfa689c211bcb87b27fbad9b6fb0b67006756c32b168f3393c2f7793ae5b0c4",
+  "file": "apps\\client_flutter\\build\\app\\outputs\\flutter-apk\\app-debug.apk",
+  "apkBinaryCommitted": false,
+  "note": "APK is debug-signed and non-distributable; binaries intentionally not committed. apksigner (APK Signature Scheme) is authoritative; jarsigner applies to AAB/JAR, not APK v2 verification."
+}

@@ -1,0 +1,14 @@
+{
+  "commit": "8d7f0747d755bd56e585345847590bc58a3185ac",
+  "fileName": "jingyu-1.1.0+8.apk",
+  "generatedAt": "2026-12-27T02:23:14Z",
+  "packageName": "com.jingyu.client_flutter",
+  "prefix": "jingyu",
+  "runId": "local-debug-8d7f0747",
+  "schemaVersion": 1,
+  "sha256": "6dfa689c211bcb87b27fbad9b6fb0b67006756c32b168f3393c2f7793ae5b0c4",
+  "sizeBytes": 224657211,
+  "source": "app-debug.apk",
+  "versionCode": 8,
+  "versionName": "1.1.0"
+}

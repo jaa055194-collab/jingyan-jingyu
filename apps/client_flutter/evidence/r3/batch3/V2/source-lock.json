@@ -1,0 +1,38 @@
+{
+  "candidateProductSha": "8d7f0747d755bd56e585345847590bc58a3185ac",
+  "candidateDescription": "main merge of G8 #509; CI run 52029410031 tested this exact SHA. Integration/release dispatches also initially targeted this exact SHA; later branch runs 849e5c78/8ac6c869 only modify verification workflows/scripts/docs, not product Dart/Kotlin code.",
+  "branch": "agent/release-v2-e8bc4934e3db",
+  "localGitShallow": false,
+  "verificationDate": "2026-12-27",
+  "tools": {
+    "dart": "3.14.0",
+    "flutter": "3.50.0 (ab2912035e)",
+    "python": "3.12.10",
+    "node": "22.19.0",
+    "localJdk": "21.0.13 (CI uses Temurin 17 for android-jvm and release)",
+    "androidSdkPlatforms": ["android-34", "android-35", "android-36"],
+    "androidBuildTools": ["36.0.0"]
+  },
+  "spec": {
+    "path": "鲸言鲸语-需求规格-v4.2.md",
+    "contentVersion": "v4.3",
+    "evidence": "spec line 7 explicitly states filename remains v4.2 while content is v4.3"
+  },
+  "r3Schedule": {
+    "sourceFile": "鲸言鲸语-R3-实施排单-2026-12-16.md (not tracked in repo; read at line 156)",
+    "line": 156,
+    "text": "V2（Q）：完整检出跑 CI/架构门禁/Android 单测与两条集成工作流；AAB/通用 APK/分 ABI/更新暂存与许可；追溯表/帮助/私有决策更新。验收：制品签名/版本/资源/运行时摘要、旧版升级/中断恢复/摘要错误/回退、实际用例数非零、§19 AC 全量状态。"
+  },
+  "legacyAudit": {
+    "sourceFile": "gpt-audit-handover-b18fa9c854e0/audit-report.md (external handover document, not tracked in repo)",
+    "auditBaseline": "0a70798dd053f05b16fd38bd281e14e07319d1e3",
+    "items": {
+      "P1-07": "lines 128-138",
+      "P2-12": "lines 274-285",
+      "P3-01": "lines 312-322",
+      "P3-02": "lines 324-334",
+      "P3-03": "lines 336-346"
+    }
+  },
+  "publicGithubSecretsObserved": "Repository secret list and production environment secret list were both empty for JINGYU_RELEASE_* and JINGYU_SMOKE_* (names only queried, no secret values accessed)."
+}

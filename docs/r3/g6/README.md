@@ -139,3 +139,12 @@ CI 说明：仓库 CI 对 `**/*.md` 走 `paths-ignore`；本 PR 因新增 `tool/
 - **无 UI/生产代码改动**：无 Dart/Kotlin/宿主改动，无迁移、无 UI 变化（故无 Before/After 截图需求）；回退即撤销 `docs/r3/g6/`、`tool/audit_r3_g6.py`、`apps/client_flutter/evidence/r3/batch2/G6/`。
 - **未验证清单**：205+ 行未验证项逐项列于 `gaps.md` §2，两个必须联调用例见 §3；真机项待私有集成/G6 后续补验。
 - **更新记录**：2026-12-21 03:15 主群征询 GPT大人；03:28 收到对齐回复并按其口径改造交付；随后完成清点、脚本校验与证据归档。
+
+## 10. V2 候选私有集成决策追记（2026-12-27）
+
+候选 `8d7f0747` 的 V2 只复核既有决策与证据边界，**不扩展私有能力声明**：
+
+- G0 仍是独立 x86_64 私有试验包，不等同鲸言私有集成包；G2 本地 fixture 不是官方 DSH 页面；G3c 固定本地模型哈希/推理、G6 四层清点的私有工具注册与端到端通过项均不能凭公开 CI 升级。
+- 公开仓 V2 证据来自 GitHub CI、公开层自动化、工作流与许可门禁；私有 DSH rootfs、官方页面、真实 session/turn 执行端口、phone MCP、真实 runtime 哈希再推导仍未验证。
+- 保持 G5 默认 `REFUSED` 与上游 `dsh-session-auto-resume=off`、G7 唯一执行权/账号+AI 隔离、G8 宿主 Agent 退役决策；任何私有包放行都须在对应私有构建与真机上重新出证。
+- 最新状态、私有制品与公开制品的分界、补验步骤见 [`../v2/README.md`](../v2/README.md) 与 [`../v2/acceptance-matrix.md`](../v2/acceptance-matrix.md)；G6 gaps 与 device-matrix 保持原有适用范围。

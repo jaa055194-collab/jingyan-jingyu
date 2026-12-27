@@ -26,13 +26,15 @@ class SummarizeFlutterTestJsonTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             report = Path(temp) / 'report.json'
             events = [
-                {'type': 'testStart', 'test': {'id': 1, 'name': 'ok'}},
-                {'type': 'testStart', 'test': {'id': 2, 'name': 'skip'}},
-                {'type': 'testStart', 'test': {'id': 3, 'name': 'fail'}},
+                {'type': 'testStart', 'test': {'id': 1, 'name': 'loading test/a_test.dart'}},
+                {'type': 'testStart', 'test': {'id': 2, 'name': 'ok'}},
+                {'type': 'testStart', 'test': {'id': 3, 'name': 'skip'}},
+                {'type': 'testStart', 'test': {'id': 4, 'name': 'fail'}},
                 {'type': 'testDone', 'testID': 1, 'result': 'success', 'skipped': False},
-                {'type': 'testDone', 'testID': 1, 'result': 'success', 'skipped': False},
-                {'type': 'testDone', 'testID': 2, 'result': 'success', 'skipped': True},
-                {'type': 'testDone', 'testID': 3, 'result': 'error', 'skipped': False},
+                {'type': 'testDone', 'testID': 2, 'result': 'success', 'skipped': False},
+                {'type': 'testDone', 'testID': 2, 'result': 'success', 'skipped': False},
+                {'type': 'testDone', 'testID': 3, 'result': 'success', 'skipped': True},
+                {'type': 'testDone', 'testID': 4, 'result': 'error', 'skipped': False},
             ]
             write_report(report, events)
             result = run_tool(report)
@@ -55,14 +57,33 @@ class SummarizeFlutterTestJsonTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             report = Path(temp) / 'pass.json'
             write_report(report, [
+                {'type': 'testStart', 'test': {'id': 1, 'name': 'loading test/a_test.dart'}},
                 {'type': 'testDone', 'testID': 1, 'result': 'success', 'skipped': False},
-                {'type': 'testDone', 'testID': 2, 'result': 'success', 'skipped': True},
+                {'type': 'testStart', 'test': {'id': 2, 'name': 'real case'}},
+                {'type': 'testDone', 'testID': 2, 'result': 'success', 'skipped': False},
             ])
             result = run_tool(report)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(
             json.loads(result.stdout),
-            {'executed': 1, 'passed': 1, 'skipped': 1, 'failed': 0},
+            {'executed': 1, 'passed': 1, 'skipped': 0, 'failed': 0},
+        )
+    def test_reused_test_ids_with_different_test_names_count_separately(self):
+        with tempfile.TemporaryDirectory() as temp:
+            report = Path(temp) / 'reused.json'
+            write_report(report, [
+                {'type': 'testStart', 'test': {'id': 7, 'name': 'loading test/a_test.dart'}},
+                {'type': 'testDone', 'testID': 7, 'result': 'success', 'skipped': False},
+                {'type': 'testStart', 'test': {'id': 7, 'name': 'real one'}},
+                {'type': 'testDone', 'testID': 7, 'result': 'success', 'skipped': False},
+                {'type': 'testStart', 'test': {'id': 7, 'name': 'real two'}},
+                {'type': 'testDone', 'testID': 7, 'result': 'success', 'skipped': False},
+            ])
+            result = run_tool(report)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(
+            json.loads(result.stdout),
+            {'executed': 2, 'passed': 2, 'skipped': 0, 'failed': 0},
         )
 
 

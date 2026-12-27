@@ -137,6 +137,16 @@ The release job runs, in order:
 
 Local dry runs still require the four build environment variables (`keytool`
 and Gradle read them). Do not use a production keystore on a developer machine
-without the same protected-environment controls. The workflow has only been
-validated statically in this workspace; the first real execution is on a tag or
-manual dispatch, followed by the manual fingerprint check in the runbook.
+without the same protected-environment controls.
+
+V2 actual-run update (2026-12-27, product candidate `8d7f0747`): manual
+`workflow_dispatch` run `52029425661` reached the `production` job and failed
+at **Materialize protected keystore** before any build because the
+`JINGYU_RELEASE_*` environment secrets are not configured. This is an expected
+fail-closed result, not evidence of a signed release artifact. The original
+failure log is retained under `apps/client_flutter/evidence/r3/batch3/V2/integration/`.
+The first successful signed pipeline execution therefore remains outstanding:
+configure the four protected secrets, dispatch on the intended candidate, verify
+the manual certificate fingerprint, download the complete artifact set and check
+`SHA256SUMS`. The V2 local universal APK is debug-signed/non-distributable and
+must never substitute for that production run.
