@@ -81,6 +81,8 @@ if (-not $python) {
     if ($LASTEXITCODE -ne 0) { $failed += 'tool (unsigned Android release tests)' }
     & $python.Source -m unittest discover -s tool -p 'test_android_integration_scripts.py'
     if ($LASTEXITCODE -ne 0) { $failed += 'tool (Android integration script tests)' }
+    & $python.Source -m unittest discover -s tool -p 'test_*private_dsh*.py'
+    if ($LASTEXITCODE -ne 0) { $failed += 'tool (private DSH staging/build/APK gate tests)' }
   } finally {
     Pop-Location
   }

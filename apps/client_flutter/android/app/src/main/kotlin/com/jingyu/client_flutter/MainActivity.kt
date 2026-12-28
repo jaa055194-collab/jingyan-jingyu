@@ -25,6 +25,7 @@ import com.jingyu.client_flutter.official.AgentTaskNotifications
 import com.jingyu.client_flutter.official.AgentTaskRecoveryChannel
 import com.jingyu.client_flutter.official.AgentTaskRecoveryScheduler
 import com.jingyu.client_flutter.official.OfficialRuntimeChannel
+import com.jingyu.client_flutter.official.OfficialRuntimeIntegration
 import com.jingyu.client_flutter.official.OfficialWebViewPlugin
 import com.jingyu.client_flutter.push.PushChannel
 import com.jingyu.client_flutter.push.PushRecoveryScheduler
@@ -150,6 +151,10 @@ private const val REQUEST_RECORD_AUDIO = 1203
         pinStore = PinStore(this)
         pendingShare = readShare(intent)
         pendingNotificationTarget = readNotificationTarget(intent)
+        // Private DSH builds inject their real runtime driver before the
+        // official runtime channel obtains the process-wide host. Public builds
+        // compile a no-op here and keep UnavailableOfficialRuntimeDriver.
+        OfficialRuntimeIntegration.install(applicationContext)
         officialRuntimeChannel?.detach()
         officialRuntimeChannel = OfficialRuntimeChannel(
             flutterEngine.dartExecutor.binaryMessenger,

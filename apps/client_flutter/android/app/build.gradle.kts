@@ -60,6 +60,56 @@ val releaseSigning = resolveReleaseSigning()
 val unsignedReleaseMode: Boolean =
     System.getenv("JINGYU_UNSIGNED_RELEASE")?.trim() == "true"
 
+// --- Opt-in private DSH integration -----------------------------------------
+// Public builds (the default, including every CI release) compile the no-op
+// integration and never package DSH. Only an explicit private build supplies a
+// verified official runtime payload and the matching dsh-Go source checkout.
+val privateDsh: Boolean =
+    System.getenv("JINGYU_PRIVATE_DSH")?.trim() == "true"
+val privateDshAbi: String =
+    System.getenv("JINGYU_DSH_ABI")?.trim().orEmpty()
+val privateDshRuntimeDir: File? =
+    System.getenv("JINGYU_DSH_RUNTIME_DIR")?.trim()?.takeIf { it.isNotEmpty() }?.let(::File)
+val privateDshGoHome: File? =
+    System.getenv("JINGYU_DSH_GO_HOME")?.trim()?.takeIf { it.isNotEmpty() }?.let(::File)
+val privateDshGeneratedSourceRoot: File =
+    layout.buildDirectory.dir("generated/privateDshRuntimeSources/app/android/app/src/main/kotlin/io/github").get().asFile
+
+if (privateDsh) {
+    require(privateDshAbi in listOf("arm64-v8a", "x86_64")) {
+        "JINGYU_DSH_ABI must be arm64-v8a or x86_64 for a private DSH build"
+    }
+    val runtime = requireNotNull(privateDshRuntimeDir) {
+        "JINGYU_DSH_RUNTIME_DIR is required for a private DSH build"
+    }
+    require(File(runtime, "assets/runtime/manifest.json").isFile) {
+        "JINGYU_DSH_RUNTIME_DIR has no assets/runtime/manifest.json: ${runtime.path}"
+    }
+    require(File(runtime, "jniLibs/$privateDshAbi").isDirectory) {
+        "JINGYU_DSH_RUNTIME_DIR has no jniLibs/$privateDshAbi: ${runtime.path}"
+    }
+    val goHome = requireNotNull(privateDshGoHome) {
+        "JINGYU_DSH_GO_HOME is required for a private DSH build"
+    }
+    require(File(goHome, "app/android/app/src/main/kotlin").isDirectory) {
+        "JINGYU_DSH_GO_HOME is not a dsh-Go checkout: ${goHome.path}"
+    }
+}
+
+val stagePrivateDshRuntimeSources = tasks.register<Copy>("stagePrivateDshRuntimeSources") {
+    onlyIf { privateDsh }
+    if (privateDsh && privateDshGoHome != null) {
+        from(privateDshGoHome) {
+            include(
+                "app/android/app/src/main/kotlin/io/github/*/dsh_app/runtime/TarExtractor.kt",
+                "app/android/app/src/main/kotlin/io/github/*/dsh_app/runtime/ParallelXZInputStream.kt",
+                "app/android/app/src/main/kotlin/io/github/*/dsh_app/runtime/AssetSeekableInputStream.kt",
+            )
+        }
+        into(layout.buildDirectory.dir("generated/privateDshRuntimeSources"))
+    }
+}
+
 android {
     namespace = "com.jingyu.client_flutter"
     compileSdk = flutter.compileSdkVersion
@@ -70,6 +120,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        buildConfig = privateDsh
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.jingyu.client_flutter"
@@ -77,12 +131,63 @@ android {
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 26
         targetSdk = flutter.targetSdkVersion
+        manifestPlaceholders["extractNativeLibs"] = privateDsh.toString()
+        if (privateDsh) {
+            ndk {
+                abiFilters.clear()
+                abiFilters += privateDshAbi
+            }
+        }
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    sourceSets {
+        getByName("main") {
+            if (privateDsh) {
+                java.srcDir("src/privateDsh/kotlin")
+                java.srcDir(privateDshGeneratedSourceRoot)
+            } else {
+                java.srcDir("src/publicRuntime/kotlin")
+            }
+            privateDshRuntimeDir?.let { runtime ->
+                if (privateDsh) {
+                    assets.srcDir(File(runtime, "assets"))
+                    jniLibs.srcDir(File(runtime, "jniLibs"))
+                }
+            }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            if (privateDsh) {
+                // proot and its loaders are executed from nativeLibraryDir, so
+                // they must be extracted instead of loaded from the APK.
+                useLegacyPackaging = true
+                // Keep the pinned Termux binaries byte-identical to the hashes
+                // carried in the DSH runtime manifest.
+                keepDebugSymbols += listOf(
+                    "**/libproot.so",
+                    "**/libproot-loader.so",
+                    "**/libtalloc.so",
+                    "**/libandroid-shmem.so",
+                    "**/libtawcroot.so",
+                )
+            }
+        }
+    }
+
+    androidResources {
+        if (privateDsh) {
+            // RuntimeInstaller reads xz through AssetFileDescriptor; compressed
+            // assets have no seekable descriptor.
+            noCompress += listOf("gz", "xz", "zst", "tar")
+        }
     }
 
     signingConfigs {
@@ -107,6 +212,11 @@ android {
             }
             if (unsignedReleaseMode) {
                 signingConfig = null
+            }
+            if (privateDsh) {
+                // Preserve the private driver identity for the final-APK gate
+                // and keep the upstream helper classes used by the installer.
+                proguardFiles("private-dsh-rules.pro")
             }
         }
         // Convenience variant for LOCAL release-mode runs only: release-mode
@@ -473,7 +583,22 @@ androidComponents {
     }
 }
 
+if (privateDsh) {
+    android.sourceSets.getByName("test").java.srcDir("src/testPrivateDsh/kotlin")
+    tasks.configureEach {
+        if (name.startsWith("compile") && name.endsWith("Kotlin")) {
+            dependsOn(stagePrivateDshRuntimeSources)
+        }
+    }
+}
+
 dependencies {
+    if (privateDsh) {
+        // The official rootfs is tar.xz. The three upstream helper sources are
+        // staged from the matching dsh-Go checkout, not vendored into this repo.
+        implementation("org.tukaani:xz:1.10")
+        testImplementation("org.json:json:20240303")
+    }
     // WebViewAssetLoader and WebViewCompat.addWebMessageListener for the Live2D preview.
     implementation("androidx.webkit:webkit:1.18.0")
     // RAR4/RAR5 reading for the device-local Live2D import (read-only; the UnRAR licence text
