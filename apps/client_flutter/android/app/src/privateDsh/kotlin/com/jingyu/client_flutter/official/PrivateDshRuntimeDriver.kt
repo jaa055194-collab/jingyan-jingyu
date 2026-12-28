@@ -221,7 +221,12 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
                         )
                     }
                 }, TOKEN_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            } catch (error: Exception) {
+            } catch (error: Throwable) {
+                // Driver class initialization failures (for example an ICU regex
+                // PatternSyntaxException escaping as ExceptionInInitializerError)
+                // are Errors, not Exceptions. They must reach the coordinator as
+                // an honest failed start instead of killing the app process from
+                // this background worker's uncaught exception handler.
                 failStart(operation, startError(error), stopAfter = true)
             }
         }
@@ -541,7 +546,7 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
         else -> OfficialRuntimeError("install_failed", "运行环境安装失败")
     }
 
-    private fun startError(error: Exception): OfficialRuntimeError = when (error) {
+    private fun startError(error: Throwable): OfficialRuntimeError = when (error) {
         is PrivateDshManifestException -> OfficialRuntimeError("runtime_manifest_invalid", "运行时清单校验失败")
         is PrivateDshInstallException -> OfficialRuntimeError(error.code, error.message)
         else -> OfficialRuntimeError("start_failed", "DSH 引擎启动失败")

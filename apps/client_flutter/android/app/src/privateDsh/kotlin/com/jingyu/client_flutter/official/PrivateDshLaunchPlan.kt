@@ -13,7 +13,11 @@ internal data class PrivateDshLaunchPlan(
 ) {
     companion object {
         private val GUEST_ENV = "{GUEST_ENV}"
-        private val PLACEHOLDER = Regex("""\{[A-Z][A-Z0-9_]*}""")
+        // Android uses the ICU regex engine, which rejects an unescaped closing
+        // brace (`PatternSyntaxException` from `PatternNative.compileImpl`) even
+        // though the host JVM accepts it. Escape both braces so the placeholder
+        // pattern compiles on-device as well as in host-side JUnit tests.
+        private val PLACEHOLDER = Regex("""\{[A-Z][A-Z0-9_]*\}""")
         private val ENV_KEY = Regex("""[A-Za-z_][A-Za-z0-9_]*""")
         private val READY_LINE = Regex("""^dsh web: http://127\.0\.0\.1:(\d+)/\?token=([A-Za-z0-9_-]+)[ \t]*$""")
 
