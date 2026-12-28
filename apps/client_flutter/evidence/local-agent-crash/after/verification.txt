@@ -1,0 +1,3 @@
+app_pid=4200
+top_resumed_activity=topResumedActivity=ActivityRecord{196951513 u0 com.jingyu.client_flutter/.MainActivity t147}
+crash_buffer_lines=0
