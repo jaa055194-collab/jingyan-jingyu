@@ -161,14 +161,21 @@ void main() {
         find.byKey(const Key('plugin-activation-honest-note')),
         findsOneWidget,
       );
-      expect(
-        find.textContaining('Agent 能力默认关闭'),
-        findsOneWidget,
-      );
+      final honestNote = tester
+          .widget<Text>(find.byKey(const Key('plugin-activation-honest-note')))
+          .data!;
+      expect(honestNote, contains('当前客户端不提供模型工具调用开关'));
+      expect(honestNote, contains('不代表模型已获得工具调用权限'));
+      expect(honestNote, contains('page runtime'));
+      expect(honestNote, isNot(contains('Agent 能力')));
+      expect(honestNote, isNot(contains('设置')));
       expect(find.byKey(const Key('plugin-tool-list')), findsOneWidget);
       expect(find.text('demo_tool'), findsOneWidget);
       expect(find.text('mcp__demo__echo'), findsOneWidget);
       expect(find.text('MCP 工具'), findsOneWidget);
+      expect(find.textContaining('仅在 Agent 能力开启时'), findsNothing);
+      expect(find.textContaining('工具调用权限设置'), findsNothing);
+      expect(find.textContaining('当前客户端不提供模型工具调用开关'), findsWidgets);
       expect(
         find.byKey(const Key('plugin-activation-error')),
         findsOneWidget,
@@ -283,6 +290,9 @@ void main() {
       expect(find.text('Agent 扩展'), findsOneWidget);
       expect(find.text('MCP'), findsOneWidget);
       expect(find.text('已激活'), findsNWidgets(2));
+      expect(find.textContaining('Agent 能力'), findsNothing);
+      expect(find.textContaining('不代表模型已获得工具调用权限'), findsOneWidget);
+      expect(find.textContaining('工具调用仍须经过宿主权限检查'), findsOneWidget);
       expect(
         find.byKey(const Key('plugin-activation-empty')),
         findsNothing,

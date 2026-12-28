@@ -87,7 +87,7 @@ class SettingsScreen extends StatelessWidget {
   final PluginController? plugins;
 
   /// 本机 Agent（官方 DSH 界面）入口宿主；为空时（非真实运行时/旧调用方）
-  /// 只显示诚实的不可用开关。它与插件「Agent 能力」分区互相独立。
+  /// 只显示诚实的不可用开关。
   final OfficialAgentController? officialAgent;
 
   /// Builds the existing lifecycle screen for the current account session.
@@ -954,45 +954,19 @@ class SettingsScreen extends StatelessWidget {
             const JySectionHeader(title: '插件'),
             JyGroup(
               children: [
-                if (plugins != null)
-                  ListenableBuilder(
-                    listenable: plugins!,
-                    builder: (context, _) {
-                      final controller = plugins!;
-                      final error = controller.agentSettingsError;
-                      final tile = SwitchListTile(
-                        key: const Key('settings-agent-capability'),
-                        title: const Text('Agent 能力'),
-                        subtitle: Text(error ?? '允许模型在逐次确认后调用已激活的受信任工具；默认关闭'),
-                        value: controller.agentEnabled,
-                        onChanged: controller.agentSettingsCanChange
-                            ? (value) {
-                                unawaited(controller.setAgentEnabled(value));
-                              }
-                            : null,
-                      );
-                      if (!controller.agentEnabled) return tile;
-                      return Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          tile,
-                          ListTile(
-                            key: const Key('open-agent-switch-center'),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: JySpace.lg,
-                            ),
-                            dense: true,
-                            visualDensity: VisualDensity.compact,
-                            leading: const JyIconTile(icon: Icons.history),
-                            title: const Text('Agent 历史与用量'),
-                            subtitle: const Text('查看宿主 Agent 退役前的运行历史与用量'),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => _openAgentSwitchCenter(context),
-                          ),
-                        ],
-                      );
-                    },
+                ListTile(
+                  key: const Key('open-agent-switch-center'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
                   ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.history),
+                  title: const Text('Agent 历史与用量'),
+                  subtitle: const Text('查看宿主 Agent 退役前的运行历史与用量'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _openAgentSwitchCenter(context),
+                ),
                 ListTile(
                   key: const Key('open-plugin-center'),
                   contentPadding: const EdgeInsets.symmetric(
@@ -1157,7 +1131,7 @@ class SettingsScreen extends StatelessWidget {
 
 /// 独立「本机 Agent」分区（R3/G2）：官方 DSH 界面开关、运行状态与任务计数、
 /// 打开/进入、关闭（需要时先确认）与停止超时重试。它只读
-/// [OfficialAgentController] 的状态，不触碰既有「Agent 能力」插件开关。
+/// [OfficialAgentController] 的状态。
 class _OfficialAgentSection extends StatelessWidget {
   const _OfficialAgentSection({required this.controller});
 

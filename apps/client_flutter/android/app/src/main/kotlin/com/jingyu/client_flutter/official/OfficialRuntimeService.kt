@@ -32,37 +32,48 @@ class OfficialRuntimeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val host = OfficialRuntimeHost.get(applicationContext)
         val command = OfficialRuntimeActions.parse(intent?.action, readTaskId(intent))
+        val foregroundStart = intent?.getBooleanExtra(EXTRA_LAUNCH_GATE_START, false) == true
+        val initialStatus = host.coordinator.status()
+        // `sync` starts this service with startForegroundService(). Android
+        // requires startForeground() for that launch even when a fast install
+        // or start failure changed the status to OFF/FAILED before this command
+        // ran. Other commands are normal service starts and keep the historical
+        // active-only foreground guard.
+        if (foregroundStart || isActive(initialStatus)) {
+            try {
+                startForegroundCompat(initialStatus)
+            } finally {
+                // Release the queued-start slot even if entering the foreground
+                // throws, so a later inactive status is never suppressed.
+                if (foregroundStart) launchGate.recordCommandStarted()
+            }
+        }
+        // The coordinator runs on another thread. Re-read after releasing the
+        // gate: an OFF/FAILED status emitted while this command was pending was
+        // deliberately not allowed to stopService, so this command owns it.
+        val currentStatus = host.coordinator.status()
         return when (command) {
             OfficialRuntimeActions.Command.Sync -> {
-                val status = host.coordinator.status()
-                if (!isActive(status)) {
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
-                startForegroundCompat(status)
+                if (!isActive(currentStatus)) stopSelf(startId)
                 START_NOT_STICKY
             }
             OfficialRuntimeActions.Command.StopEngine -> {
-                val status = host.coordinator.status()
-                if (isActive(status)) startForegroundCompat(status)
-                val account = status.account?.takeIf { it.isNotBlank() }
+                val account = currentStatus.account?.takeIf { it.isNotBlank() }
                 if (account != null) {
                     host.coordinator.setEnabled(false, account)
                 } else {
-                    stopSelf()
+                    stopSelf(startId)
                 }
                 START_NOT_STICKY
             }
             is OfficialRuntimeActions.Command.StopPhoneTask -> {
                 // Stops only this phone task; the engine, notification and
                 // generation stay untouched. Sync updates the foreground state.
-                val status = host.coordinator.status()
-                if (isActive(status)) startForegroundCompat(status)
                 host.coordinator.stopPhoneTask(command.taskId)
                 START_NOT_STICKY
             }
             OfficialRuntimeActions.Command.Invalid -> {
-                stopSelf()
+                stopSelf(startId)
                 START_NOT_STICKY
             }
         }
@@ -90,6 +101,9 @@ class OfficialRuntimeService : Service() {
     companion object {
         const val CHANNEL_ID = "jingyu_official_agent"
         private const val NOTIFICATION_ID = 3100
+        private const val EXTRA_LAUNCH_GATE_START =
+            "com.jingyu.client_flutter.official.LAUNCH_GATE_START"
+        private val launchGate = OfficialForegroundServiceLaunchGate()
 
         fun isActive(status: OfficialRuntimeStatus): Boolean =
             status.phase == OfficialPhase.INSTALLING ||
@@ -101,9 +115,14 @@ class OfficialRuntimeService : Service() {
         fun sync(context: Context, status: OfficialRuntimeStatus) {
             val intent = Intent(context, OfficialRuntimeService::class.java)
                 .setAction(OfficialRuntimeActions.ACTION_SYNC)
+                .putExtra(EXTRA_LAUNCH_GATE_START, true)
             if (isActive(status)) {
-                runCatching { context.startForegroundService(intent) }
-            } else {
+                launchGate.recordStartRequest()
+                val started = runCatching { context.startForegroundService(intent) }
+                if (started.isFailure) launchGate.recordStartFailure()
+            } else if (launchGate.shouldStopWhenInactive()) {
+                // A queued startForegroundService must still receive
+                // onStartCommand and enter the foreground before it may stop.
                 runCatching { context.stopService(intent) }
             }
         }
