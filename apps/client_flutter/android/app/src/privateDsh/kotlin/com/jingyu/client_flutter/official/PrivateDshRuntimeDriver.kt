@@ -1,0 +1,574 @@
+package com.jingyu.client_flutter.official
+
+import android.content.Context
+import android.os.Process as AndroidProcess
+import android.system.Os
+import android.system.OsConstants
+import java.io.File
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+
+/**
+ * Real PRoot-only adapter for the pinned DSH schema-1 runtime.
+ *
+ * The account argument is used only for public status ownership; this adapter
+ * does not inject credentials or persona material into the guest. Inherited
+ * persona-binding, native-session and phone-task hooks are intentionally not
+ * overridden: their public defaults stay honest (unsupported/unavailable/no-op),
+ * and this driver never fabricates sessions, approvals, task counts or health.
+ */
+class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
+    private val app = context.applicationContext
+    private val installer = PrivateDshRuntimeInstaller(app)
+    @Volatile private var cachedManifest: PrivateDshRuntimeManifest? = null
+    private val state = PrivateDshRuntimeState(initialInstalledVersion())
+    private val lock = Any()
+    private val worker = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "jingyu-private-dsh").apply { isDaemon = true }
+    }
+    private val timers = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "jingyu-private-dsh-timer").apply { isDaemon = true }
+    }
+
+    @Volatile private var session: ProcessSession? = null
+    @Volatile private var newestGeneration: Int = 0
+    @Volatile private var stoppingGeneration: Int? = null
+    @Volatile private var canceledGeneration: Int? = null
+    @Volatile private var blockedGeneration: Int? = null
+
+    private data class StartOperation(
+        val generation: Int,
+        val onReady: (OfficialReadyInfo) -> Unit,
+        val onFailed: (OfficialRuntimeError) -> Unit,
+        val finished: AtomicBoolean = AtomicBoolean(false),
+        val tokenSeen: AtomicBoolean = AtomicBoolean(false),
+        val readyDelivered: AtomicBoolean = AtomicBoolean(false),
+    )
+
+    private class ProcessSession(
+        val generation: Int,
+        val process: Process,
+        val rootfs: File,
+        val plan: PrivateDshLaunchPlan,
+        val operation: StartOperation,
+    ) {
+        val stopStarted = AtomicBoolean(false)
+        val exited = AtomicBoolean(false)
+        val readers = CopyOnWriteArrayList<Thread>()
+    }
+
+    override fun inspect(): OfficialRuntimeSnapshot = state.snapshot()
+
+    override fun install(generation: Int, onDone: (OfficialInstallOutcome) -> Unit) {
+        noteGeneration(generation)
+        worker.execute {
+            if (isGenerationWithdrawn(generation)) {
+                state.cancelPending(generation)
+                return@execute
+            }
+            try {
+                val manifest = loadManifest()
+                if (installer.isCurrent(manifest)) {
+                    state.completeInstall(manifest.runtimeVersion)
+                    deliverInstall(generation, OfficialInstallOutcome(ok = true, runtimeVersion = manifest.runtimeVersion), onDone)
+                    return@execute
+                }
+                state.beginInstall(generation)
+                installer.install(
+                    manifest = manifest,
+                    onProgress = { done, total ->
+                        if (!isGenerationWithdrawn(generation)) state.installProgress(done, total)
+                    },
+                    isCancelled = { isGenerationWithdrawn(generation) },
+                )
+                if (isGenerationWithdrawn(generation)) {
+                    state.cancelPending(generation)
+                    return@execute
+                }
+                state.completeInstall(manifest.runtimeVersion, generation = generation)
+                deliverInstall(generation, OfficialInstallOutcome(ok = true, runtimeVersion = manifest.runtimeVersion), onDone)
+            } catch (cancelled: PrivateDshCancelledException) {
+                state.cancelPending(generation)
+            } catch (error: Throwable) {
+                val failure = installError(error)
+                state.failInstall(generation, failure)
+                deliverInstall(
+                    generation,
+                    OfficialInstallOutcome(ok = false, error = failure),
+                    onDone,
+                )
+            }
+        }
+    }
+
+    override fun start(
+        generation: Int,
+        account: String,
+        runtimeVersion: String,
+        onReady: (OfficialReadyInfo) -> Unit,
+        onFailed: (OfficialRuntimeError) -> Unit,
+    ) {
+        noteGeneration(generation)
+        val operation = StartOperation(generation, onReady, onFailed)
+        worker.execute {
+            if (isGenerationWithdrawn(generation)) {
+                state.cancelPending(generation)
+                return@execute
+            }
+            // The public coordinator normally serializes stops/starts. If a
+            // direct caller left an older process, retire that exact session
+            // synchronously before allocating a new one.
+            val existing = session
+            if (existing != null && existing.process.isAlive) stopSession(existing)
+            synchronized(lock) {
+                if (session != null && session?.process?.isAlive != true) session = null
+            }
+            if (isGenerationWithdrawn(generation)) {
+                state.cancelPending(generation)
+                return@execute
+            }
+            state.beginStart(generation, account)
+            try {
+                val manifest = loadManifest()
+                installer.verifyDeviceAbi(manifest)
+                installer.verifyNativeLibraries()
+                if (runtimeVersion != manifest.runtimeVersion ||
+                    installer.installedVersion() != runtimeVersion ||
+                    !installer.isCurrent(manifest)
+                ) {
+                    throw PrivateDshInstallException(
+                        "runtime_not_installed",
+                        "已安装运行时与安装包锁定版本不一致",
+                    )
+                }
+
+                val tmp = File(app.cacheDir, "proot-tmp")
+                if (!tmp.isDirectory && !tmp.mkdirs()) {
+                    throw PrivateDshInstallException("proot_tmp_unavailable", "无法创建 PRoot 临时目录")
+                }
+                val port = pickPort()
+                val rootfs = installer.rootfs.canonicalPath
+                // GUEST_ENV is reserved for non-secret launch metadata. These two
+                // assignments mirror upstream DshProcess: bridge discovery of the
+                // installed rootfs and PRoot's guest-side resolver for Node glibc.
+                val guestEnv = linkedMapOf("DSH_GO_RUNTIME_ROOT" to rootfs)
+                if (File(installer.rootfs, "opt/dsh-go/direct/proot-dns.mjs").isFile) {
+                    val fixedOptions = manifest.launchArgv
+                        .firstOrNull { it.startsWith("NODE_OPTIONS=") }
+                        ?.removePrefix("NODE_OPTIONS=")
+                        ?.takeIf { it.isNotEmpty() }
+                    guestEnv["NODE_OPTIONS"] =
+                        (listOfNotNull(fixedOptions) + "--import=/opt/dsh-go/direct/proot-dns.mjs").joinToString(" ")
+                }
+                val plan = PrivateDshLaunchPlan.from(
+                    launchArgv = manifest.launchArgv,
+                    launchEnv = manifest.launchEnv,
+                    nativeLibDir = app.applicationInfo.nativeLibraryDir,
+                    rootfs = rootfs,
+                    tmp = tmp.absolutePath,
+                    port = port,
+                    guestEnv = guestEnv,
+                )
+                val pidFile = File(installer.rootfs, "tmp/dsh-web.pid").toPath()
+                if (Files.exists(pidFile, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(pidFile)) {
+                    Files.delete(pidFile)
+                }
+                if (Files.exists(pidFile, LinkOption.NOFOLLOW_LINKS)) {
+                    throw PrivateDshInstallException("stale_pid_cleanup_failed", "无法清理上一次运行时 PID 文件")
+                }
+
+                val builder = ProcessBuilder(plan.argv).directory(app.filesDir)
+                val environment = builder.environment()
+                environment.clear()
+                environment["PATH"] = "/system/bin:/system/xbin"
+                environment["HOME"] = app.filesDir.absolutePath
+                environment["TMPDIR"] = tmp.absolutePath
+                environment["ANDROID_ROOT"] = System.getenv("ANDROID_ROOT") ?: "/system"
+                environment["ANDROID_DATA"] = System.getenv("ANDROID_DATA") ?: "/data"
+                environment["PROOT_TMP_DIR"] = tmp.absolutePath
+                environment.putAll(plan.environment)
+
+                var created: ProcessSession? = null
+                synchronized(lock) {
+                    if (isGenerationWithdrawnLocked(generation)) {
+                        state.cancelPending(generation)
+                        return@execute
+                    }
+                    val process = builder.start()
+                    val next = ProcessSession(generation, process, installer.rootfs, plan, operation)
+                    session = next
+                    state.markProcessStarted(generation)
+                    created = next
+                }
+                val active = created ?: return@execute
+                startReaders(active)
+                startWaiter(active)
+                timers.schedule({
+                    if (!operation.finished.get()) {
+                        failStart(
+                            operation,
+                            OfficialRuntimeError("start_timeout", "DSH 引擎启动超时，未收到有效就绪信息"),
+                            stopAfter = true,
+                        )
+                    }
+                }, TOKEN_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            } catch (error: Exception) {
+                failStart(operation, startError(error), stopAfter = true)
+            }
+        }
+    }
+
+    override fun blockAdmission(generation: Int) {
+        synchronized(lock) { blockedGeneration = generation }
+    }
+
+    override fun cancelPendingStart(generation: Int) {
+        synchronized(lock) {
+            canceledGeneration = generation
+            state.cancelPending(generation)
+        }
+        stopProcessAsync(generation)
+    }
+
+    override fun requestStop(request: OfficialStopRequest) {
+        synchronized(lock) {
+            stoppingGeneration = request.generation
+            state.submitStop(request.generation)
+            state.cancelPending(request.generation)
+        }
+        // cancelTasks is honored conservatively: the whole engine is stopped,
+        // never reported as a separately drained task set we cannot observe.
+        stopProcessAsync(request.generation)
+    }
+
+    override fun attachPage(generation: Int) = state.attachPage(generation)
+
+    override fun releasePage(generation: Int) = state.releasePage(generation)
+
+    private fun startReaders(active: ProcessSession) {
+        val stdout = thread(name = "jingyu-dsh-stdout", isDaemon = true) {
+            try {
+                active.process.inputStream.bufferedReader().use { reader ->
+                    reader.forEachLine { line ->
+                        if (active.exited.get() || active.operation.tokenSeen.get()) return@forEachLine
+                        val ready = PrivateDshLaunchPlan.parseReadyLine(line) ?: return@forEachLine
+                        if (ready.baseUrl != active.plan.baseUrl) return@forEachLine
+                        if (active.operation.tokenSeen.compareAndSet(false, true)) {
+                            thread(name = "jingyu-dsh-ready", isDaemon = true) {
+                                finishReady(active, ready)
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // The waiter reports the process result; output is never logged,
+                // because even neighboring lines can contain user secrets.
+            }
+        }
+        val stderr = thread(name = "jingyu-dsh-stderr", isDaemon = true) {
+            try {
+                active.process.errorStream.bufferedReader().use { reader ->
+                    reader.forEachLine { }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        active.readers.add(stdout)
+        active.readers.add(stderr)
+    }
+
+    private fun startWaiter(active: ProcessSession) {
+        thread(name = "jingyu-dsh-wait", isDaemon = true) {
+            val code = try {
+                active.process.waitFor()
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                -1
+            }
+            active.exited.set(true)
+            for (reader in active.readers) {
+                try {
+                    reader.join(1_500)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
+            handleProcessExit(active, code)
+        }
+    }
+
+    private fun finishReady(active: ProcessSession, ready: PrivateDshReadyLine) {
+        val deadline = System.nanoTime() + PORT_READY_TIMEOUT_NS
+        while (System.nanoTime() < deadline) {
+            if (active.exited.get() || !active.process.isAlive || isGenerationWithdrawn(active.generation)) return
+            if (canConnect(active.plan.port)) {
+                val deliver = synchronized(lock) {
+                    if (session !== active || active.exited.get() || isGenerationWithdrawnLocked(active.generation)) {
+                        false
+                    } else if (!active.operation.finished.compareAndSet(false, true)) {
+                        false
+                    } else {
+                        state.markReady(active.generation, active.plan.baseUrl, ready.token)
+                        active.operation.readyDelivered.set(true)
+                        true
+                    }
+                }
+                if (deliver) {
+                    runCatching {
+                        active.operation.onReady(
+                            OfficialReadyInfo(
+                                generation = active.generation,
+                                baseUrl = active.plan.baseUrl,
+                                launchToken = ready.token,
+                                serviceAvailable = true,
+                                // Launch-token loopback grant confirmed; this is
+                                // not a claim of account/provider authentication.
+                                authenticated = true,
+                            ),
+                        )
+                    }
+                }
+                return
+            }
+            try {
+                Thread.sleep(100)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+        }
+        failStart(
+            active.operation,
+            OfficialRuntimeError("port_timeout", "DSH 引擎已发出启动信息，但本机回环端口未就绪"),
+            stopAfter = true,
+        )
+    }
+
+    private fun handleProcessExit(active: ProcessSession, code: Int) {
+        val unexpected = synchronized(lock) {
+            if (session === active) session = null
+            !isGenerationWithdrawnLocked(active.generation)
+        }
+        val error = if (unexpected) {
+            OfficialRuntimeError(
+                "engine_exited",
+                if (code == 0) "DSH 引擎已退出" else "DSH 引擎意外退出",
+            )
+        } else {
+            null
+        }
+        state.processExited(active.generation, error)
+        if (error != null && !active.operation.readyDelivered.get() &&
+            active.operation.finished.compareAndSet(false, true)
+        ) {
+            state.failStart(active.generation, error)
+            runCatching { active.operation.onFailed(error) }
+        }
+        runCatching { OfficialRuntimeHost.get(app).coordinator.onNativeStateChanged() }
+    }
+
+    private fun failStart(operation: StartOperation, error: OfficialRuntimeError, stopAfter: Boolean) {
+        val shouldNotify = synchronized(lock) {
+            if (!operation.finished.compareAndSet(false, true)) return
+            val withdrawn = isGenerationWithdrawnLocked(operation.generation)
+            if (!withdrawn) stoppingGeneration = operation.generation
+            !withdrawn
+        }
+        if (shouldNotify) {
+            state.failStart(operation.generation, error)
+            runCatching { operation.onFailed(error) }
+        } else {
+            state.cancelPending(operation.generation)
+        }
+        if (stopAfter) stopProcessAsync(operation.generation)
+    }
+
+    private fun stopProcessAsync(generation: Int) {
+        val target = synchronized(lock) {
+            session?.takeIf { it.generation == generation }
+        } ?: return
+        worker.execute { stopSession(target) }
+    }
+
+    private fun stopSession(active: ProcessSession) {
+        if (!active.stopStarted.compareAndSet(false, true)) return
+        val plan = PrivateDshStopPlan.default()
+        val process = active.process
+        val nodePid = ownedNodePid(active.rootfs)
+        val prootPid = ownedProotPid(active.rootfs, nodePid)
+        if (process.isAlive && nodePid != null) signalOwned(nodePid, OsConstants.SIGTERM)
+        if (!waitForExit(process, plan.nodeGraceMs)) {
+            if (process.isAlive && prootPid != null) {
+                signalOwned(prootPid, OsConstants.SIGQUIT)
+            }
+        }
+        if (!waitForExit(process, plan.quitGraceMs)) {
+            // Last-resort after SIGQUIT: never call plain Process.destroy(),
+            // which PRoot ignores and which would orphan Node tracees.
+            runCatching { if (process.isAlive) process.destroyForcibly() }
+        }
+        try {
+            process.waitFor()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+    }
+
+    private fun ownedNodePid(rootfs: File): Int? {
+        return try {
+            val path = File(rootfs, "tmp/dsh-web.pid").toPath()
+            if (Files.isSymbolicLink(path) || !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) return null
+            if (Files.size(path) > 64) return null
+            val pid = path.toFile().readText().trim().toIntOrNull() ?: return null
+            if (!isOwnedPid(pid)) return null
+            val command = File("/proc/$pid/cmdline").readBytes().toString(Charsets.UTF_8)
+            if (command.contains("dsh")) pid else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun ownedProotPid(rootfs: File, nodePid: Int?): Int? {
+        if (nodePid != null) {
+            val parent = parentPid(nodePid)
+            if (parent != null && isOwnedPid(parent) && readCommand(parent).contains("proot", ignoreCase = true)) {
+                return parent
+            }
+        }
+        val root = runCatching { rootfs.canonicalPath }.getOrDefault(rootfs.absolutePath)
+        val entries = File("/proc").listFiles() ?: return null
+        for (entry in entries) {
+            val pid = entry.name.toIntOrNull() ?: continue
+            if (!isOwnedPid(pid)) continue
+            val command = readCommand(pid)
+            if (command.contains("proot", ignoreCase = true) && command.contains(root)) return pid
+        }
+        return null
+    }
+
+    private fun parentPid(pid: Int): Int? = try {
+        val stat = File("/proc/$pid/stat").readText()
+        val end = stat.lastIndexOf(')')
+        if (end < 0) null else stat.substring(end + 1).trim().split(Regex("\\s+")).getOrNull(1)?.toIntOrNull()
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun readCommand(pid: Int): String = try {
+        File("/proc/$pid/cmdline").readBytes().toString(Charsets.UTF_8).replace('\u0000', ' ')
+    } catch (_: Exception) {
+        ""
+    }
+
+    private fun signalOwned(pid: Int, signal: Int) {
+        if (!isOwnedPid(pid)) return
+        runCatching { Os.kill(pid, signal) }
+    }
+
+    private fun isOwnedPid(pid: Int): Boolean {
+        if (pid <= 1 || pid == AndroidProcess.myPid()) return false
+        return try {
+            Os.stat("/proc/$pid").st_uid == AndroidProcess.myUid()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun waitForExit(process: Process, millis: Long): Boolean {
+        val deadline = System.nanoTime() + millis * 1_000_000L
+        while (process.isAlive && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(50)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            }
+        }
+        return !process.isAlive
+    }
+
+    private fun deliverInstall(
+        generation: Int,
+        outcome: OfficialInstallOutcome,
+        onDone: (OfficialInstallOutcome) -> Unit,
+    ) {
+        if (isGenerationWithdrawn(generation)) return
+        runCatching { onDone(outcome) }
+    }
+
+    private fun noteGeneration(generation: Int) {
+        synchronized(lock) {
+            if (generation > newestGeneration) newestGeneration = generation
+        }
+    }
+
+    private fun isGenerationWithdrawn(generation: Int): Boolean = synchronized(lock) {
+        isGenerationWithdrawnLocked(generation)
+    }
+
+    private fun isGenerationWithdrawnLocked(generation: Int): Boolean =
+        generation < newestGeneration ||
+            stoppingGeneration == generation ||
+            canceledGeneration == generation ||
+            blockedGeneration == generation
+
+    private fun loadManifest(): PrivateDshRuntimeManifest {
+        cachedManifest?.let { return it }
+        val json = app.assets.open("runtime/manifest.json").bufferedReader().use { it.readText() }
+        return PrivateDshRuntimeManifest.parse(json).also { cachedManifest = it }
+    }
+
+    private fun initialInstalledVersion(): String? = try {
+        val manifest = loadManifest()
+        if (installer.isCurrent(manifest)) manifest.runtimeVersion else null
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun installError(error: Throwable): OfficialRuntimeError = when (error) {
+        is PrivateDshManifestException -> OfficialRuntimeError("runtime_manifest_invalid", "运行时清单校验失败")
+        is PrivateDshInstallException -> OfficialRuntimeError(error.code, error.message)
+        else -> OfficialRuntimeError("install_failed", "运行环境安装失败")
+    }
+
+    private fun startError(error: Exception): OfficialRuntimeError = when (error) {
+        is PrivateDshManifestException -> OfficialRuntimeError("runtime_manifest_invalid", "运行时清单校验失败")
+        is PrivateDshInstallException -> OfficialRuntimeError(error.code, error.message)
+        else -> OfficialRuntimeError("start_failed", "DSH 引擎启动失败")
+    }
+
+    companion object {
+        private const val TOKEN_TIMEOUT_MS = 180_000L
+        private const val PORT_READY_TIMEOUT_NS = 90_000L * 1_000_000L
+
+        fun canConnect(port: Int): Boolean = try {
+            Socket().use {
+                it.connect(InetSocketAddress("127.0.0.1", port), 500)
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+
+        fun pickPort(): Int {
+            for (candidate in 3080..3100) {
+                try {
+                    ServerSocket(candidate, 1, InetAddress.getByName("127.0.0.1")).close()
+                    return candidate
+                } catch (_: Exception) {
+                }
+            }
+            return ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        }
+    }
+}
