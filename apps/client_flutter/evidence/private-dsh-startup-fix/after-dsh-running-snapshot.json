@@ -1,0 +1,95 @@
+{
+  "tag": "dsh-running-01",
+  "ts": "2026-12-29T02:04:26",
+  "props": [
+    "1",
+    "36",
+    "Enforcing",
+    "0"
+  ],
+  "appPid": "7241",
+  "topActivity": "topResumedActivity=ActivityRecord{12307485 u0 com.jingyu.client_flutter/.MainActivity t151}",
+  "windowFocus": "mCurrentFocus=Window{bdc3af u0 com.jingyu.client_flutter/com.jingyu.client_flutter.MainActivity}\n  mFocusedApp=ActivityRecord{12307485 u0 com.jingyu.client_flutter/.MainActivity t151}",
+  "package": [
+    "legacyNativeLibraryDir=/data/app/~~aqBAP8EoJSa0H8nazI_XkA==/com.jingyu.client_flutter-AKF0ecvqUBsLIEheDr6CgQ==/lib",
+    "    extractNativeLibs=true",
+    "    primaryCpuAbi=x86_64",
+    "    versionCode=13 minSdk=26 targetSdk=36",
+    "    versionName=1.3.0"
+  ],
+  "dshProcesses": [
+    "7430  7241 u0_a228      libproot.so --kill-on-exit --link2symlink --sysvipc -L -0 --rootfs=/data/data/com.jingyu.client_flutter/files/private-dsh/rootfs --cwd=/root -b /dev -b /dev/urandom:/dev/random -b /proc -b /proc/self/fd:/dev/fd -b /proc/self/fd/0:/dev/stdin -b /proc/self/fd/1:/dev/stdout -b /proc/self/fd/2:/dev/stderr -b /sys -b /data/data/com.jingyu.client_flutter/files/private-dsh/rootfs/var/lib/dsh-app/empty:/sys/fs/selinux -b /data/data/com.jingyu.client_flutter/files/private-dsh/rootfs/var/lib/dsh-app/shm:/dev/shm -b /system -b /apex /usr/bin/env -i HOME=/root USER=root LOGNAME=root SHELL=/bin/bash PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 TERM=xterm-256color TMPDIR=/tmp DSH_HOME=/root/.dsh XDG_DATA_DIRS=/usr/local/share:/usr/share:/system pnpm_config_registry=https://registry.npmmirror.com/ UV_USE_IO_URING=0 NARB_DISABLE_NATIVE_CACHE=1 NODE_OPTIONS=--dns-result-order=ipv4first DSH_GO_RUNTIME_ROOT=/data/data/com.jingyu.client_flutter/files/private-dsh/rootfs NODE_OPTIONS=--dns-result-order=ipv4first --import=/opt/dsh-go/direct/proot-dns.mjs /bin/sh -c echo $$ > /tmp/dsh-web.pid; exec /usr/local/bin/dsh web --patch /etc/dsh-app/dsh-web.patch.yml --host 127.0.0.1 --port 3080 --no-open",
+    " 7437  7430 u0_a228      node --import=/opt/dsh-go/local-web.mjs /opt/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js web --patch /etc/dsh-app/dsh-web.patch.yml --host 127.0.0.1 --port 3080 --no-open"
+  ],
+  "services": [
+    "* ServiceRecord{a13fb30 u0 com.jingyu.client_flutter/.official.OfficialRuntimeService c:com.jingyu.client_flutter}",
+    "    intent={act=com.jingyu.client_flutter.official.SYNC cmp=com.jingyu.client_flutter/.official.OfficialRuntimeService}",
+    "    startForegroundCount=1",
+    "    infoAllowStartForeground=[callingPackage: com.jingyu.client_flutter; callingUid: 10228; uidState: TOP ; uidBFSL: [BFSL]; intent: Intent { act=com.jingyu.client_flutter.official.SYNC xflg=0x4 cmp=com.jingyu.client_flutter/.official.OfficialRuntimeService (has extras) }; code:PROC_STATE_TOP; tempAllowListReason:<null>; allowWiu:12; targetSdkVersion:36; callerTargetSdkVersion:36; startForegroundCount:0; bindFromPackage:null: isBindService:false]",
+    "    isForeground=true foregroundId=3100 types=0x40000000 foregroundNoti=Notification(channel=jingyu_official_agent shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 actions=1 vis=PRIVATE)"
+  ],
+  "notification": [],
+  "listeningPorts": [
+    {
+      "addrHex": "0100007F",
+      "port": 3080
+    },
+    {
+      "addrHex": "0100007F",
+      "port": 43917
+    },
+    {
+      "addrHex": "00000000000000000000000000000000",
+      "port": 5555
+    }
+  ],
+  "diskMem": [
+    "Filesystem       Size Used Avail Use% Mounted on",
+    "/dev/block/dm-55  10G 3.3G  6.3G  35% /mnt/pass_through/0/emulated",
+    "MemTotal:        3047928 kB",
+    "MemFree:          132832 kB",
+    "MemAvailable:    1424908 kB"
+  ],
+  "runtimeFiles": [
+    "total 16",
+    "drwx------ 19 u0_a228 u0_a228 4096 2026-12-28 18:02 rootfs",
+    "-rw-------  1 u0_a228 u0_a228   57 2026-12-28 17:26 rootfs.version",
+    "---marker---",
+    "r17-dsh0.3.0-rc.2-node24.22.3-ubuntu24.04.5-9160fccc425a",
+    "---rootfs-top---",
+    "apex",
+    "bin",
+    "boot",
+    "dev",
+    "etc",
+    "home",
+    "lib",
+    "lib64",
+    "media",
+    "mnt",
+    "opt",
+    "proc",
+    "root",
+    "run",
+    "sbin",
+    "srv",
+    "sys",
+    "system",
+    "tmp",
+    "usr",
+    "var",
+    "---pidfile---",
+    "7437"
+  ],
+  "nativeLibs": [
+    "total 27644",
+    "-rwxr-xr-x 1 system system u:object_r:apk_data_file:s0     14368 1981-01-01 01:01 libandroid-shmem.so",
+    "-rwxr-xr-x 1 system system u:object_r:apk_data_file:s0  15533016 2026-12-28 17:58 libapp.so",
+    "-rwxr-xr-x 1 system system u:object_r:apk_data_file:s0  12467088 1981-01-01 01:01 libflutter.so",
+    "-rwxr-xr-x 1 system system u:object_r:apk_data_file:s0     18368 2026-12-28 17:58 libproot-loader.so",
+    "-rwxr-xr-x 1 system system u:object_r:apk_data_file:s0    313816 1981-01-01 01:01 libproot.so",
+    "-rwxr-xr-x 1 system system u:object_r:apk_data_file:s0     32536 1981-01-01 01:01 libtalloc.so"
+  ],
+  "crashBufferLines": 0,
+  "logcatFilteredLines": 36
+}

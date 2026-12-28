@@ -1,0 +1,12 @@
+[
+  {
+    "path": "/?token=wrongtoken-should-be-rejected",
+    "method": "GET",
+    "authenticated": false,
+    "status": 401,
+    "headers": {
+      "content-type": "text/plain; charset=utf-8"
+    },
+    "bodyPreview": "dsh web authentication required; reopen the URL printed by dsh web.\n"
+  }
+]
