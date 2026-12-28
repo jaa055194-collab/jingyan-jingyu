@@ -6,7 +6,7 @@
 /// 「Agent/MCP 已运行」。
 ///
 /// 工具调用边界：
-/// - Agent 总开关默认关闭；开启后模型只能看到当前已激活的受信任工具；
+/// - 插件入口激活只更新插件运行状态，不等同于模型已获工具调用权限；
 /// - 实际调用仍经过 `PluginActivationService.tools` / `callTool` 的权限检查；
 /// - 工具说明与 inputSchema 来自插件，只作为不可信元数据。
 library;
@@ -125,8 +125,9 @@ class _ActivationOverview extends StatelessWidget {
               ),
               const SizedBox(height: JySpace.sm),
               Text(
-                'Agent 能力默认关闭，可在“设置 → 插件”中开启。'
-                '开启后，模型只能调用当前已激活的受信任工具；'
+                '当前客户端不提供模型工具调用开关；'
+                '插件入口激活不代表模型已获得工具调用权限；'
+                '工具调用仍须经过宿主权限检查；'
                 '页面插件（page runtime）不等于 Agent/MCP 已运行。',
                 key: const Key('plugin-activation-honest-note'),
                 style: text.bodySmall?.copyWith(color: palette.text3),
@@ -190,7 +191,8 @@ class _ActivationOverview extends StatelessWidget {
             padding: const EdgeInsets.only(top: JySpace.xs),
             child: Text(
               '工具名与 inputSchema 来自插件，只作为不可信元数据；'
-              '仅在 Agent 能力开启时提供给模型。',
+              '当前客户端不提供模型工具调用开关，工具不会因插件激活自动提供给模型；'
+              '调用仍须经过宿主权限检查。',
               style: text.bodySmall?.copyWith(color: palette.text3),
             ),
           ),
@@ -293,7 +295,9 @@ class _BundleActivation extends StatelessWidget {
         ],
         const SizedBox(height: JySpace.sm),
         Text(
-          'Agent 能力默认关闭；开启后，工具调用仍经过宿主权限检查。'
+          '当前客户端不提供模型工具调用开关；'
+          '插件激活不代表模型已获得工具调用权限；'
+          '工具调用仍须经过宿主权限检查。'
           '页面插件（page runtime）不等于 Agent/MCP 已运行。',
           style: text.bodySmall?.copyWith(color: palette.text3),
         ),

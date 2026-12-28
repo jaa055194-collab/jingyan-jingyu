@@ -18,6 +18,7 @@ import 'package:client_flutter/features/official_agent/official_runtime_models.d
 import 'package:client_flutter/features/official_agent/official_web_controller.dart';
 import 'package:client_flutter/features/official_agent/official_web_entry.dart';
 import 'package:client_flutter/features/official_agent/official_web_screen.dart';
+import 'package:client_flutter/features/plugins/plugin_controller.dart';
 import 'package:client_flutter/features/settings/settings_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +35,7 @@ import 'official_web_screen_test.dart'
         fakeRuntimeStatus,
         pumpFrames,
         pumpUntilPhase;
+import 'plugin_test_support.dart';
 import 'ui_test.dart' show TestShellModel;
 
 // ---------------------------------------------------------------------------
@@ -175,7 +177,11 @@ Widget entrySettingsApp(EntryRig rig) => entrySettingsAppFor(
 );
 
 /// Same stack for a controller assembled outside [EntryRig] (G3a integration).
-Widget entrySettingsAppFor(EntryModel model, OfficialAgentController entry) =>
+Widget entrySettingsAppFor(
+  EntryModel model,
+  OfficialAgentController entry, {
+  PluginController? plugins,
+}) =>
     MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(Brightness.light),
@@ -194,6 +200,7 @@ Widget entrySettingsAppFor(EntryModel model, OfficialAgentController entry) =>
                     SettingsScreen(
                       model: model,
                       onBack: () {},
+                      plugins: plugins,
                       officialAgent: entry,
                     ),
                     if (overlay != null) Positioned.fill(child: overlay),
@@ -269,9 +276,8 @@ void main() {
       expect(find.byKey(OfficialAgentKeys.open), findsNothing);
       expect(find.byKey(OfficialAgentKeys.close), findsNothing);
       expect(find.byKey(OfficialWebKeys.screen), findsNothing);
-      // The existing plugin 「Agent 能力」 section is untouched/independent.
-      expect(find.text('Agent 能力'), findsNothing,
-          reason: 'the plugin switch lives in the plugins group, not this entry');
+      // This official entry does not rely on the removed legacy plugin switch.
+      expect(find.text('Agent 能力'), findsNothing);
 
       // 1) Enable: the runtime walks starting → running for generation 4 and
       //    the entry opens the overlay for exactly that intent.
@@ -2417,27 +2423,61 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the 「本机 Agent」 section stays independent from the plugin 「Agent 能力」 switch', (
+    testWidgets('the 「本机 Agent」 section stays independent of plugin capability state without the removed switch', (
       tester,
     ) async {
       usePhoneViewport(tester);
       final rig = EntryRig();
+      final pluginRig = PluginTestRig(memory: true);
+      addTearDown(pluginRig.dispose);
       addTearDown(() async {
         rig.dispose();
         await rig.runtime.close();
       });
       await rig.entry.initialize();
-      await tester.pumpWidget(entrySettingsApp(rig));
+      await pluginRig.initialize();
+      await tester.pumpWidget(
+        entrySettingsAppFor(
+          rig.model,
+          rig.entry,
+          plugins: pluginRig.controller,
+        ),
+      );
       await pumpFrames(tester, count: 3);
 
       // Enabling the local Agent leaves the plugin capability state alone.
       await toggleOn(tester, rig);
       await waitOverlayReady(tester, rig);
       expect(rig.entry.running, isTrue);
-      // The plugin switch is only present with a PluginController; without
-      // one the section answers honestly and the local Agent still works.
+      expect(pluginRig.controller.agentEnabled, isFalse);
+      expect(find.byKey(OfficialAgentKeys.sectionSwitch), findsOneWidget);
+
+      await tester.tap(find.byKey(OfficialWebKeys.returnToJingyan));
+      await pumpFrames(tester, count: 6);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('open-plugin-center')),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await pumpFrames(tester, count: 3);
       expect(find.byKey(const Key('settings-agent-capability')), findsNothing);
       expect(find.text('Agent 能力'), findsNothing);
+
+      // A retained legacy preference also cannot bring back the old switch or
+      // interfere with the official local-only entry.
+      await pluginRig.controller.setAgentEnabled(true);
+      await pumpFrames(tester, count: 3);
+      expect(pluginRig.controller.agentEnabled, isTrue);
+      expect(rig.entry.running, isTrue);
+      expect(find.byKey(const Key('settings-agent-capability')), findsNothing);
+      expect(find.text('Agent 能力'), findsNothing);
+
+      await tester.scrollUntilVisible(
+        find.byKey(OfficialAgentKeys.sectionSwitch),
+        -300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await pumpFrames(tester, count: 3);
       expect(find.byKey(OfficialAgentKeys.sectionSwitch), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

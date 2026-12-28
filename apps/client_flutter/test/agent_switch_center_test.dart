@@ -48,47 +48,86 @@ void main() {
     }
   });
 
-  testWidgets('local Agent capability setting still gates the history entry', (
+  testWidgets(
+    'history entry opens the read-only center while capability is off',
+    (tester) async {
+      final plugins = PluginController(
+        manager: PluginManager(
+          store: InMemoryPluginManagerStore(),
+          platform: 'android',
+        ),
+        market: PrivatePluginMarket(
+          store: InMemoryPrivatePluginMarketStore(),
+          platform: 'android',
+        ),
+        packages: InMemoryMarketPackageRepository(),
+        platform: 'android',
+      );
+      addTearDown(plugins.dispose);
+      await plugins.initialize();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SettingsScreen(
+              model: TestShellModel(),
+              onBack: () {},
+              plugins: plugins,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('open-plugin-center')),
+        280,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      final entry = find.byKey(const Key('open-agent-switch-center'));
+      expect(plugins.agentEnabled, isFalse);
+      expect(entry, findsOneWidget);
+      expect(find.byKey(const Key('settings-agent-capability')), findsNothing);
+
+      await tester.ensureVisible(entry);
+      await tester.pumpAndSettle();
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AgentSwitchCenterScreen), findsOneWidget);
+      expect(find.byKey(const Key('agent-retirement-banner')), findsOneWidget);
+      expect(find.text('Agent 历史与用量'), findsOneWidget);
+    },
+  );
+
+  testWidgets('history entry remains reachable without a plugin controller', (
     tester,
   ) async {
-    final plugins = PluginController(
-      manager: PluginManager(
-        store: InMemoryPluginManagerStore(),
-        platform: 'android',
-      ),
-      market: PrivatePluginMarket(
-        store: InMemoryPrivatePluginMarketStore(),
-        platform: 'android',
-      ),
-      packages: InMemoryMarketPackageRepository(),
-      platform: 'android',
-    );
-    addTearDown(plugins.dispose);
-    await plugins.initialize();
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SettingsScreen(
-            model: TestShellModel(),
-            onBack: () {},
-            plugins: plugins,
-          ),
+          body: SettingsScreen(model: TestShellModel(), onBack: () {}),
         ),
       ),
     );
-    await tester.pump();
-    expect(find.byKey(const Key('open-agent-switch-center')), findsNothing);
-
-    await plugins.setAgentEnabled(true);
-    await tester.pump();
-    final entry = find.byKey(const Key('open-agent-switch-center'));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      entry,
+      find.byKey(const Key('open-plugin-center')),
       280,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.pumpAndSettle();
+
+    final entry = find.byKey(const Key('open-agent-switch-center'));
     expect(entry, findsOneWidget);
-    expect(find.text('Agent 历史与用量'), findsOneWidget);
-    expect(find.text('Agent 能力'), findsOneWidget);
+    expect(find.byKey(const Key('settings-agent-capability')), findsNothing);
+
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AgentSwitchCenterScreen), findsOneWidget);
+    expect(find.byKey(const Key('agent-retirement-banner')), findsOneWidget);
   });
 }

@@ -101,11 +101,12 @@ void main() {
     expect(store.value, isTrue);
   });
 
-  testWidgets('设置页提供默认关闭的中文 Agent 开关并持久化切换', (tester) async {
+  testWidgets('设置页移除旧 Agent 能力开关但保留插件入口', (tester) async {
     final store = _MemoryAgentCapabilityStore();
     final controller = _controller(store);
     addTearDown(controller.dispose);
     await controller.initialize();
+    await controller.setAgentEnabled(true);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -118,17 +119,20 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final tile = find.byKey(const Key('settings-agent-capability'));
-    await tester.scrollUntilVisible(tile, 300);
+    final pluginCenter = find.byKey(const Key('open-plugin-center'));
+    await tester.scrollUntilVisible(pluginCenter, 300);
     await tester.pumpAndSettle();
 
-    expect(find.text('Agent 能力'), findsOneWidget);
-    expect(find.textContaining('逐次确认'), findsOneWidget);
-    expect(tester.widget<SwitchListTile>(tile).value, isFalse);
-    await tester.tap(tile);
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('settings-agent-capability')), findsNothing);
+    expect(find.text('Agent 能力'), findsNothing);
+    expect(find.textContaining('逐次确认'), findsNothing);
+    expect(find.byKey(const Key('open-plugin-market')), findsOneWidget);
+    expect(controller.agentEnabled, isTrue);
+    expect(store.writes, 1, reason: '渲染设置页不得改写插件能力状态');
 
-    expect(store.value, isTrue);
-    expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+    await tester.tap(pluginCenter);
+    await tester.pumpAndSettle();
+    expect(find.text('插件中心'), findsOneWidget);
+    expect(find.byKey(const Key('plugin-installed-empty')), findsOneWidget);
   });
 }
