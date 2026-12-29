@@ -22,15 +22,29 @@ async function fixture(t) {
   const presets = new Map()
   const logs = new Map()
   const pending = new Map()
+  const agents = new Map()
+  const selections = []
+  const projected = new Map()
   const workspace = {
     id: 'local', path: '/root/workspace', sessionIds: [],
     async attachSession(sid) { if (!this.sessionIds.includes(sid)) this.sessionIds.push(sid) },
     async detachSession(sid) { this.sessionIds = this.sessionIds.filter(s => s !== sid) },
   }
   const ctx = {
+    agents: {
+      get: sid => agents.get(sid),
+      turnBoundaryOf: () => ({ lastTurn: 0, openTurnStartSeq: null }),
+    },
     agentPresets: {
       register(p) { presets.set(p.id, p); return () => presets.delete(p.id) },
       resolve(key) { return { id: key } },
+      composedPreset(liveCtx) { return liveCtx.preset },
+      async select(agent, preset) {
+        selections.push([agent.id, preset])
+        agent.ctx.preset = preset
+        projected.set(agent.id, preset)
+        return preset
+      },
     },
     workspaceRegistry: { list: () => [workspace], get: key => key === workspace.id ? workspace : null, archivedSessionIds: [], async archiveSession(id, opts) { assert.equal(opts.stopActivity, true); this.archivedSessionIds.push(id) } },
     sessionPersistence: {
@@ -52,6 +66,17 @@ async function fixture(t) {
     },
     sessionQuery: { listSessions: () => [...logs.values()].map(row => ({ ...row, persisted: true })) },
     sessionController: {
+      async projections({ sessionId }) {
+        return { kind: 'sequenced', values: {
+          agentPreset: projected.get(sessionId) ?? logs.get(sessionId).header.agentPreset,
+          agentPresetSelectable: true, sessionListMetadata: { blank: true },
+        } }
+      },
+      async resolveAgent(sid) {
+        const agent = { id: sid, session: logs.get(sid), ctx: { preset: projected.get(sid) } }
+        agents.set(sid, agent)
+        return { agent }
+      },
       async *follow({ address }, signal) {
         try { yield { type: 'snapshot', header: logs.get(address.sessionId).header, records: [], cursor: -1 } }
         finally { assert.ok(signal instanceof AbortSignal) }
@@ -60,8 +85,66 @@ async function fixture(t) {
   }
   const sessions = localSessions(ctx, root)
   const call = (op, options = {}) => sessions.handle({ ...base, op, ...options })
-  return { sessions, root, call, logs, ctx, presets, workspace }
+  return { sessions, root, call, logs, ctx, presets, workspace, agents, projected, selections }
 }
+
+test('inspect detects default mode after a restart and only attach restores the same blank session', async t => {
+  const { sessions, call, ctx, logs, projected, selections, agents } = await fixture(t)
+  await sessions.handle(material)
+  await call('create', { digest })
+  assert.equal((await call('attach')).ready, true)
+  const preset = logs.get(id).header.agentPreset
+  projected.set(id, 'standard')
+  const { agent } = await ctx.sessionController.resolveAgent(id)
+  assert.equal((await call('inspect')).ready, false)
+  assert.deepEqual(selections, [])
+  assert.equal((await call('attach')).ready, true)
+  assert.deepEqual(selections, [[id, preset]])
+  assert.equal(agent.ctx.preset, preset)
+  assert.equal(projected.get(id), preset)
+  assert.equal((await call('inspect')).ready, true)
+  assert.equal((await call('attach')).ready, true)
+  assert.equal(selections.length, 1)
+  agent.ctx.preset = 'standard'
+  assert.equal((await call('inspect')).ready, false)
+  agents.clear()
+  projected.set(id, 'standard')
+  assert.equal((await call('attach')).ready, true)
+  assert.equal(agents.get(id).ctx.preset, preset)
+  assert.equal(logs.size, 1)
+  await sessions.close()
+})
+
+test('a locked, busy or unverified session cannot be silently assigned another preset', async t => {
+  const { sessions, call, projected, selections, ctx } = await fixture(t)
+  await sessions.handle(material)
+  await call('create', { digest })
+  projected.set(id, 'standard')
+  const fresh = ctx.sessionController.projections
+  for (const change of [
+    { agentPresetSelectable: false }, { sessionListMetadata: { blank: false } },
+    { agentPreset: null }, { agentPreset: 'jingyu-' + 'c'.repeat(64) },
+  ]) {
+    ctx.sessionController.projections = async arg => ({
+      kind: 'sequenced', values: { ...(await fresh(arg)).values, ...change },
+    })
+    assert.equal((await call('attach')).ready, false)
+  }
+  ctx.sessionController.projections = fresh
+  const boundary = ctx.agents.turnBoundaryOf
+  ctx.agents.turnBoundaryOf = () => ({ lastTurn: 1, openTurnStartSeq: 1 })
+  assert.equal((await call('attach')).ready, false)
+  assert.deepEqual(selections, [])
+  ctx.agents.turnBoundaryOf = boundary
+  ctx.sessionController.projections = async arg => ({ ...await fresh(arg), kind: 'migration-required' })
+  assert.equal((await call('attach')).ready, false)
+  assert.deepEqual(selections, [])
+  ctx.sessionController.projections = fresh
+  ctx.agentPresets.select = async (_, preset) => preset
+  assert.equal((await call('attach')).ready, false)
+  assert.equal((await call('inspect')).ready, false)
+  await sessions.close()
+})
 
 test('empty session flush, read-back, real snapshot check, restart and revocation', async t => {
   const { sessions, root, call, logs, ctx, presets, workspace } = await fixture(t)

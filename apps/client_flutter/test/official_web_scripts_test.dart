@@ -338,6 +338,19 @@ void main() {
     });
   });
 
+  test('standalone probe keeps stale roster labels and unrelated ids private', () {
+    final script = scripts.standaloneHomeProbeScript(localSessionId: 'local-1');
+    expect(script, contains('!staleRoster'));
+    expect(script, contains('label.length === 71'));
+    final report = script.substring(script.lastIndexOf('__jyPost({'));
+    expect(report, contains('hasBoundMain: hasBoundMain'));
+    expect(report, contains('visibleSessionId: visibleSessionId'));
+    expect(report, isNot(contains('label')));
+    expect(report, isNot(contains('staleRoster')));
+    expect(report, isNot(contains('textContent')));
+    expect(report, isNot(contains('bound,')));
+  });
+
   group('cleanUrlScript', () {
     final String script = scripts.cleanUrlScript();
 

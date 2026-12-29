@@ -306,7 +306,19 @@ $_postHelper$_pageContextHelper
         if (visible.length === 1) {
           var bound = visible[0].getAttribute('data-conversation-session');
           hasBoundMain = !!(bound && bound.trim());
-          if (bound === target) visibleSessionId = target;
+          if (bound === target) {
+            // A retained home can receive the repaired selection before it
+            // knows the newly registered name. Use the same one-shot restore
+            // to refresh that roster. No label or preset id leaves the page.
+            var staleRoster = Array.prototype.some.call(
+              visible[0].querySelectorAll('button'), function(button) {
+                if (!button.getClientRects().length || button.closest('[hidden], [aria-hidden="true"]') ||
+                    getComputedStyle(button).visibility !== 'visible') return false;
+                var label = (button.textContent || '').trim();
+                return label.length === 71 && /^jingyu-[a-f0-9]{64}/.test(label);
+              });
+            if (!staleRoster) visibleSessionId = target;
+          }
         }
       } catch (e) {}
     }

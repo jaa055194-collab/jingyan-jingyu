@@ -110,6 +110,33 @@ export function localSessions(ctx, root) {
       abort.abort()
     }
   }
+  async function currentPreset(id) {
+    const result = await ctx.sessionController.projections({ sessionId: id }, AbortSignal.timeout(4000))
+    // A migration cache may still describe the original creation header.
+    return result?.kind === 'sequenced' ? result.values : undefined
+  }
+  async function personaReady(id, preset, attach) {
+    // The generic DSH home can reuse a blank session under Standard mode
+    // after a restart. Its immutable header still names the original preset.
+    const values = await currentPreset(id)
+    let agent = ctx.agents.get(id)
+    const matches = live => live?.id === id && ctx.agentPresets.composedPreset(live.ctx) === preset
+    if (values?.agentPreset === preset && (!agent || matches(agent))) return true
+    // Keep inspect read-only. Only a verified same-session attach can
+    // recover the default fallback, never another profile or a started turn.
+    if (!attach || values?.sessionListMetadata?.blank !== true ||
+        values.agentPresetSelectable !== true ||
+        (values.agentPreset !== 'standard' && values.agentPreset !== preset)) return false
+    if (!agent) agent = (await ctx.sessionController.resolveAgent(id)).agent
+    if (agent?.id !== id || agent.session.header.id !== id) return false
+    const active = ctx.agentPresets.composedPreset(agent.ctx)
+    if (active !== 'standard' && active !== preset) return false
+    const boundary = ctx.agents.turnBoundaryOf(agent.session)
+    if (boundary.lastTurn !== 0 || boundary.openTurnStartSeq !== null) return false
+    if (await ctx.agentPresets.select(agent, preset) !== preset) return false
+    const updated = await currentPreset(id)
+    return updated?.agentPreset === preset && matches(ctx.agents.get(id))
+  }
   async function handle(q) {
     if (q.op === 'bind') return bind(q)
     if (q.op === 'revoke') {
@@ -176,7 +203,7 @@ export function localSessions(ctx, root) {
     const attached = workspace.sessionIds.includes(q.id)
     const listed = attached && (await ctx.sessionQuery.listSessions()).some(
       row => row.header.id === q.id && row.persisted)
-    const ready = listed && await follow(q.id)
+    const ready = listed && await follow(q.id) && await personaReady(q.id, b.preset, q.op === 'attach')
     return { ok: true, exists: true, digest: meta.digest, attached, listed, ready }
   }
   return { handle, close: async () => {
@@ -185,7 +212,7 @@ export function localSessions(ctx, root) {
 }
 
 export function apply(ctx) {
-  ctx.inject(['agentPresets', 'sessionData', 'sessionPersistence', 'sessionQuery', 'workspaceRegistry', 'sessionController'], scope => {
+  ctx.inject(['agents', 'agentPresets', 'sessionData', 'sessionPersistence', 'sessionQuery', 'workspaceRegistry', 'sessionController'], scope => {
     const sessions = localSessions(scope, '/root/.dsh/jingyu-session-receipts')
     const lines = createInterface({ input: process.stdin, terminal: false })
     let queue = Promise.resolve()
