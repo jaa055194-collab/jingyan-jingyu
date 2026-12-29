@@ -36,8 +36,18 @@ final class ClientDiagnosticEvent {
     'runtime',
     'other',
   };
-  static const _keys = {
+
+  /// Fields retained in the device-local journal. [atMs] is deliberately
+  /// excluded from the upload contract and is never sent to a host.
+  static const _localKeys = {
     'atMs',
+    'module',
+    'code',
+    'version',
+    'elapsedMs',
+    'location',
+  };
+  static const _uploadKeys = {
     'module',
     'code',
     'version',
@@ -64,13 +74,45 @@ final class ClientDiagnosticEvent {
     'location': ?location,
   };
 
-  /// Reject the entire event when a field is unknown or malformed. Host
-  /// clock-skew and retention checks are applied at the ingestion boundary.
+  /// The authenticated host receives only the five approved diagnostic
+  /// fields. The local event time remains in the device journal for expiry and
+  /// duplicate suppression and is never encoded into an upload field.
+  Map<String, Object> toUploadJson() => {
+    'module': module,
+    'code': code,
+    'version': version,
+    'elapsedMs': ?elapsedMs,
+    'location': ?location,
+  };
+
+  /// Reject the entire local event when a field is unknown or malformed.
   static ClientDiagnosticEvent? tryParse(Object? json) {
-    if (json is! Map || json.keys.any((key) => !_keys.contains(key))) {
+    return _parse(
+      json,
+      keys: _localKeys,
+      atMs: json is Map ? json['atMs'] : null,
+    );
+  }
+
+  /// Parses the five-field host upload contract and assigns the host's
+  /// receipt time locally. A client-supplied [atMs] field is rejected as an
+  /// unknown field, so older clients cannot smuggle a local timestamp into the
+  /// host store.
+  static ClientDiagnosticEvent? tryParseUpload(
+    Object? json, {
+    required int atMs,
+  }) {
+    return _parse(json, keys: _uploadKeys, atMs: atMs);
+  }
+
+  static ClientDiagnosticEvent? _parse(
+    Object? json, {
+    required Set<String> keys,
+    required Object? atMs,
+  }) {
+    if (json is! Map || json.keys.any((key) => !keys.contains(key))) {
       return null;
     }
-    final atMs = json['atMs'];
     final module = json['module'];
     final code = json['code'];
     final version = json['version'];

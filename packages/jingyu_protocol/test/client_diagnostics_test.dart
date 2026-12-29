@@ -24,6 +24,25 @@ void main() {
     }
   });
 
+  test('upload contract contains only the five approved fields', () {
+    final payload =
+        jsonDecode(jsonEncode(sample.toUploadJson())) as Map<String, Object?>;
+    expect(payload, {'module': 'app', 'code': 'ready', 'version': '1.3.1+14'});
+    final parsed = ClientDiagnosticEvent.tryParseUpload(
+      payload,
+      atMs: sample.atMs,
+    );
+    expect(parsed?.toUploadJson(), payload);
+    expect(
+      ClientDiagnosticEvent.tryParseUpload({
+        ...payload,
+        'atMs': sample.atMs,
+      }, atMs: sample.atMs),
+      isNull,
+      reason: 'local event time must never cross the upload boundary',
+    );
+  });
+
   test(
     'reject invalid types, extra fields, stack fragments and arbitrary strings',
     () {

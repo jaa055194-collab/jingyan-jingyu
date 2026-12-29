@@ -76,12 +76,11 @@ final class RuntimeDiagnostics extends ChangeNotifier {
       final installed = await appVersion();
       if (_closed) return;
       _version = '${installed.versionName}+${installed.versionCode}';
-      if (ClientDiagnosticEvent.tryParse({
+      if (ClientDiagnosticEvent.tryParseUpload({
             'version': _version,
-            'atMs': 0,
             'module': 'app',
             'code': 'startup',
-          }) ==
+          }, atMs: 0) ==
           null) {
         throw const FormatException();
       }
@@ -310,7 +309,7 @@ final class RuntimeDiagnostics extends ChangeNotifier {
         'POST',
         Routes.clientDiagnostics,
         body: {
-          'events': [for (final event in batch) event.toJson()],
+          'events': [for (final event in batch) event.toUploadJson()],
         },
         maxResponseBytes: 1024,
         expectedStatus: 200,
