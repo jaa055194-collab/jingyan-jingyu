@@ -499,6 +499,17 @@ class FakeOfficialWebSurface implements OfficialWebSurface {
       return;
     }
     if (!answerProbes) return;
+    if (script.contains("kind: 'standaloneHome'")) {
+      post('JingyuOfficialWebState', <String, Object?>{
+        'kind': 'standaloneHome',
+        'requestId': requestId,
+        'pageGeneration': pageGeneration,
+        'pageLoaded': true,
+        'interactive': true,
+        'tokenCleared': true,
+      });
+      return;
+    }
     if (script.contains("kind: 'capabilities'")) {
       post('JingyuOfficialWebState', <String, Object?>{
         'kind': 'capabilities',

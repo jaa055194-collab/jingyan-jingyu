@@ -180,6 +180,12 @@ data class OfficialExitEvidence(
     }
 }
 
+/** Explicit driver declarations; defaults never infer support from a running port. */
+data class OfficialStandaloneHomeCapability(
+    val standaloneHome: Boolean = false,
+    val standaloneHomeIsolation: Boolean = false,
+)
+
 /** Public status projection of the runtime layer. Never persisted as a whole. */
 data class OfficialRuntimeStatus(
     val phase: OfficialPhase,
@@ -208,6 +214,8 @@ data class OfficialRuntimeStatus(
      * neutral count on the task page and never invents a run id.
      */
     val pendingApprovalRefs: List<AgentApprovalRef> = emptyList(),
+    val standaloneHomeCapability: OfficialStandaloneHomeCapability =
+        OfficialStandaloneHomeCapability(),
 ) {
     /**
      * B1 `ServiceReceipt` projection: active until the exit is verified, so
@@ -245,6 +253,10 @@ data class OfficialRuntimeStatus(
         },
         "queuedTasks" to queuedTasks,
         "updatedAtMs" to updatedAtMs,
+        "capabilities" to mapOf(
+            "standaloneHome" to standaloneHomeCapability.standaloneHome,
+            "standaloneHomeIsolation" to standaloneHomeCapability.standaloneHomeIsolation,
+        ),
     )
 }
 
@@ -276,6 +288,10 @@ data class OfficialStopRequest(
  * their generation no longer matches.
  */
 interface OfficialRuntimeDriver : OfficialSessionNativeDriver {
+    /** Explicit standalone-home and data-isolation declaration; false by default. */
+    fun standaloneHomeCapability(): OfficialStandaloneHomeCapability =
+        OfficialStandaloneHomeCapability()
+
     fun inspect(): OfficialRuntimeSnapshot
 
     fun install(generation: Int, onDone: (OfficialInstallOutcome) -> Unit)

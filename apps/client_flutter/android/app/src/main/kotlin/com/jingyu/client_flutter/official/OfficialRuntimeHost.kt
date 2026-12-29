@@ -58,6 +58,9 @@ private class SwitchableOfficialRuntimeDriver : OfficialRuntimeDriver {
     @Volatile
     var delegate: OfficialRuntimeDriver = UnavailableOfficialRuntimeDriver()
 
+    override fun standaloneHomeCapability(): OfficialStandaloneHomeCapability =
+        delegate.standaloneHomeCapability()
+
     override fun inspect(): OfficialRuntimeSnapshot = delegate.inspect()
 
     override fun install(generation: Int, onDone: (OfficialInstallOutcome) -> Unit) =

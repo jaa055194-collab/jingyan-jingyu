@@ -212,6 +212,51 @@ $_postHelper$_pageContextHelper
 })();
 ''';
 
+  /// Read-only proof for a standalone local-only DSH home page. It reports
+  /// structural facts only (loaded document, enabled interactive controls and
+  /// whether the launch token was removed); no page text, URL, storage value
+  /// or session id is included. The controller maps these facts onto the
+  /// common page readiness evidence only after the current runtime/token have
+  /// already been verified.
+  String standaloneHomeProbeScript() =>
+      '''
+(function(){
+$_postHelper$_pageContextHelper
+  function report() {
+    var ctx = __jyPageContext();
+    var root = null;
+    try {
+      root = document.getElementById('root') || document.querySelector('main') || document.body;
+    } catch (e) { root = null; }
+    var loaded = false;
+    try {
+      loaded = document.readyState === 'interactive' || document.readyState === 'complete';
+    } catch (e) { loaded = false; }
+    var interactive = false;
+    try {
+      interactive = !!(root && root.children && root.children.length > 0 && root.querySelector(
+        'textarea:not([disabled]), input:not([disabled]), [contenteditable="true"], button:not([disabled]), a[href], [role="button"]:not([aria-disabled="true"])'
+      ));
+    } catch (e) { interactive = false; }
+    var tokenCleared = false;
+    try {
+      var url = new URL(window.location.href);
+      tokenCleared = !url.searchParams.has('token');
+    } catch (e) { tokenCleared = false; }
+    __jyPost({
+      kind: 'standaloneHome',
+      requestId: ctx.requestId,
+      pageGeneration: ctx.pageGeneration,
+      pageLoaded: loaded,
+      interactive: interactive,
+      tokenCleared: tokenCleared
+    });
+  }
+  window.__jyProbeStandaloneHome = report;
+  report();
+})();
+''';
+
   /// Locates [sessionId] through the trusted extension only. Never touches the
   /// Go bridge, never writes storage and never simulates input.
   String openSessionScript(String sessionId, {String requestId = ''}) {

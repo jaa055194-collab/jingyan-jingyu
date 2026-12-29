@@ -707,6 +707,10 @@ class OfficialAgentController extends ChangeNotifier {
     _entering = true;
     _notify();
     try {
+      if (_standaloneHomeDeclared) {
+        await _openStandaloneHome(account);
+        return;
+      }
       OfficialUiSessionTarget? target;
       final resolver = sessionTargetResolver;
       if (resolver != null) {
@@ -872,6 +876,12 @@ class OfficialAgentController extends ChangeNotifier {
 
   void _applyStatus(OfficialRuntimeStatus status) {
     _status = status;
+    if (_pageExpectation?.isStandaloneHome == true &&
+        (!status.standaloneHomeSupported ||
+            !status.standaloneHomeDataIsolated)) {
+      _pageExpectation = null;
+      _controller.clearSurfaceForIdentityChange();
+    }
   }
 
   void _onStatus(OfficialRuntimeStatus status) {
@@ -923,9 +933,21 @@ class OfficialAgentController extends ChangeNotifier {
       _notify();
       return;
     }
-    final OfficialUiExpectation? nextExpectation = _resolveExpectation(
-      account,
-    );
+    final standalonePage = _pageExpectation?.isStandaloneHome == true;
+    if (standalonePage) {
+      // Standalone uses no host AI/persona binding. Local binding/model-list
+      // notifications must not tear it down; owner, mode, runtime and
+      // generation changes are handled by the gates above and on statuses.
+      if (_model.officialLocalOnly) {
+        _notify();
+        return;
+      }
+      _pageExpectation = null;
+      _controller.clearSurfaceForIdentityChange();
+      _notify();
+      return;
+    }
+    final OfficialUiExpectation? nextExpectation = _resolveExpectation(account);
     final OfficialUiExpectation? previous = _pageExpectation;
     final bool identityChanged = previous != null &&
         (nextExpectation == null
@@ -1021,6 +1043,10 @@ class OfficialAgentController extends ChangeNotifier {
     _entering = true;
     _actionError = null;
     try {
+      if (_standaloneHomeDeclared) {
+        await _openStandaloneHome(account, runtimeGeneration: generation);
+        return;
+      }
       OfficialUiSessionTarget? target;
       final resolver = sessionTargetResolver;
       if (resolver != null) {
@@ -1213,6 +1239,71 @@ class OfficialAgentController extends ChangeNotifier {
       sessionGeneration: target?.sessionGeneration,
       expectedBoundary: target?.expectedBoundary ?? 0,
     );
+  }
+
+  bool get _standaloneHomeDeclared {
+    final status = _status;
+    return _model.officialLocalOnly &&
+        status != null &&
+        status.standaloneHomeSupported;
+  }
+
+  bool _standaloneHomeAllowed(String account, {int? runtimeGeneration}) {
+    final status = _status;
+    if (status == null || !_model.officialLocalOnly) return false;
+    if (account != _model.officialOwnerAccountId ||
+        account != _account ||
+        status.account != account) {
+      return false;
+    }
+    final int? active = status.activeGeneration;
+    if (active == null || status.generation != active) return false;
+    if (runtimeGeneration != null && runtimeGeneration != active) return false;
+    if (!status.standaloneHomeSupported ||
+        !status.standaloneHomeDataIsolated ||
+        status.phase != OfficialRuntimePhase.running) {
+      return false;
+    }
+    final String? baseUrl = status.baseUrl?.trim();
+    final String? token = status.launchToken?.trim();
+    if (baseUrl == null || token == null || baseUrl.isEmpty || token.isEmpty) {
+      return false;
+    }
+    try {
+      OfficialUiUrl.launchUri(baseUrl, token);
+    } catch (_) {
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _openStandaloneHome(
+    String account, {
+    int? runtimeGeneration,
+  }) async {
+    if (!_standaloneHomeAllowed(account, runtimeGeneration: runtimeGeneration)) {
+      _actionError = '本机官方界面暂不可用，请稍后重试。';
+      if (overlayPresent || _pageExpectation != null) {
+        _pageExpectation = null;
+        _controller.clearSurfaceForIdentityChange();
+      }
+      return;
+    }
+    final OfficialRuntimeStatus status = _status!;
+    final OfficialUiExpectation expectation = OfficialUiExpectation(
+      accountId: account,
+      aiId: '',
+      aiName: '本机 DSH',
+      authGeneration: 0,
+      runtimeGeneration: status.activeGeneration,
+      sessionId: null,
+      sessionGeneration: null,
+      expectedBoundary: 0,
+      entryMode: OfficialWebEntryMode.standaloneHome,
+    );
+    // No host session target and no persona/binding delivery participate here.
+    _pageExpectation = expectation;
+    await _controller.open(expectation);
   }
 
   static const String _sessionPrepareError = '本机会话暂不可用，请稍后重试。';

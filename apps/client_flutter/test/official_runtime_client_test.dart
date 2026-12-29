@@ -389,6 +389,35 @@ void main() {
     expect(calls.last.method, 'notifyNativeChanged');
   });
 
+  test('standalone home capabilities are additive and fail closed', () async {
+    final client = OfficialRuntimeClient();
+    addTearDown(client.dispose);
+
+    messenger.setMockMethodCallHandler(channel, (call) async => _statusMap());
+    final legacy = await client.refresh();
+    expect(legacy.standaloneHomeSupported, isFalse);
+    expect(legacy.standaloneHomeDataIsolated, isFalse);
+
+    messenger.setMockMethodCallHandler(channel, (call) async => _statusMap(
+          extra: <String, Object?>{
+            'capabilities': <String, Object?>{
+              'standaloneHome': true,
+              'standaloneHomeIsolation': true,
+            },
+          },
+        ));
+    final declared = await client.refresh();
+    expect(declared.standaloneHomeSupported, isTrue);
+    expect(declared.standaloneHomeDataIsolated, isTrue);
+
+    messenger.setMockMethodCallHandler(channel, (call) async => _statusMap(
+          extra: <String, Object?>{
+            'capabilities': <String, Object?>{'standaloneHome': 'yes'},
+          },
+        ));
+    await expectLater(client.refresh(), throwsA(isA<FormatException>()));
+  });
+
   test('timeout status keeps honest stopping evidence and pending resources', () async {
     final client = OfficialRuntimeClient();
     addTearDown(client.dispose);

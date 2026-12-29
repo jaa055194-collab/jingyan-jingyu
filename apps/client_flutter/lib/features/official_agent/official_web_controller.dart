@@ -607,7 +607,7 @@ class OfficialWebController extends ChangeNotifier {
   /// the structured code; the mask stays up until the user re-enters/rebuilds.
   Future<void> _reverifyReadyGate() async {
     final OfficialIdentityGate? gate = identityGate;
-    if (gate == null) return;
+    if (gate == null || _expectation.isStandaloneHome) return;
     if (_disposed || _closing) return;
     final int attempt = _attempt;
     final models.OfficialUiExpectation working = _expectation;
@@ -763,12 +763,18 @@ class OfficialWebController extends ChangeNotifier {
         await _failEngineUnavailable(detail: '官方界面运行代次不可用。');
         return;
       }
+      if (working.isStandaloneHome &&
+          (!_standaloneRuntimeUsable(status) || working.sessionId != null)) {
+        release();
+        await _failEngineUnavailable(detail: '本机独立界面当前未声明可用隔离。');
+        return;
+      }
       // R3/G7: identity/permission gate re-check before the page route is
       // opened or loaded. A refusal is a structured stop: no openOfficialUi,
       // no page load, no locate dispatch and no reveal.
-      final OfficialIdentityDecision? gateDecision = await _gateCheckFor(
-        working,
-      );
+      final OfficialIdentityDecision? gateDecision = working.isStandaloneHome
+          ? null
+          : await _gateCheckFor(working);
       if (_disposed || attempt != _attempt) return;
       if (gateDecision != null && !gateDecision.allowed) {
         release();
@@ -803,6 +809,12 @@ class OfficialWebController extends ChangeNotifier {
       if (effective.account != working.accountId) {
         release();
         await _failAccountMismatch();
+        return;
+      }
+      if (working.isStandaloneHome &&
+          (!_standaloneRuntimeUsable(effective) || working.sessionId != null)) {
+        release();
+        await _failEngineUnavailable(detail: '本机独立界面当前未声明可用隔离。');
         return;
       }
       if (effective.baseUrl == null || effective.launchToken == null) {
@@ -919,7 +931,11 @@ class OfficialWebController extends ChangeNotifier {
             !identical(surface, _surface)) {
           return;
         }
-        await _safeEvaluate(surface, _scripts.probeCapabilitiesScript());
+        if (_expectation.isStandaloneHome) {
+          await _safeEvaluate(surface, _scripts.standaloneHomeProbeScript());
+        } else {
+          await _safeEvaluate(surface, _scripts.probeCapabilitiesScript());
+        }
         return;
       }
       // Rebuild: a new page generation, storage cleared on the new surface.
@@ -1202,12 +1218,18 @@ class OfficialWebController extends ChangeNotifier {
         await _failEngineUnavailable(detail: '官方界面运行代次不可用。');
         return;
       }
+      if (working.isStandaloneHome &&
+          (!_standaloneRuntimeUsable(status) || working.sessionId != null)) {
+        release();
+        await _failEngineUnavailable(detail: '本机独立界面当前未声明可用隔离。');
+        return;
+      }
       // R3/G7: identity/permission gate re-check before the page route is
       // opened or loaded. A refusal is a structured stop: no openOfficialUi,
       // no page load, no locate dispatch and no reveal.
-      final OfficialIdentityDecision? gateDecision = await _gateCheckFor(
-        working,
-      );
+      final OfficialIdentityDecision? gateDecision = working.isStandaloneHome
+          ? null
+          : await _gateCheckFor(working);
       if (_disposed || attempt != _attempt) return;
       if (gateDecision != null && !gateDecision.allowed) {
         release();
@@ -1243,6 +1265,12 @@ class OfficialWebController extends ChangeNotifier {
       if (effective.account != working.accountId) {
         release();
         await _failAccountMismatch();
+        return;
+      }
+      if (working.isStandaloneHome &&
+          (!_standaloneRuntimeUsable(effective) || working.sessionId != null)) {
+        release();
+        await _failEngineUnavailable(detail: '本机独立界面当前未声明可用隔离。');
         return;
       }
       if (effective.baseUrl == null || effective.launchToken == null) {
@@ -1557,11 +1585,15 @@ class OfficialWebController extends ChangeNotifier {
     if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
       return;
     }
-    await _safeEvaluate(surface, _scripts.probeCapabilitiesScript());
-    if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
-      return;
+    if (_expectation.isStandaloneHome) {
+      await _safeEvaluate(surface, _scripts.standaloneHomeProbeScript());
+    } else {
+      await _safeEvaluate(surface, _scripts.probeCapabilitiesScript());
+      if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
+        return;
+      }
+      await _safeEvaluate(surface, _scripts.probeStateScript());
     }
-    await _safeEvaluate(surface, _scripts.probeStateScript());
   }
 
   void _beginLocating(int attempt) {
@@ -1672,6 +1704,8 @@ class OfficialWebController extends ChangeNotifier {
           _onStatePayload(payload);
         case 'openResult':
           _onOpenResultPayload(payload);
+        case 'standaloneHome':
+          _onStandaloneHomePayload(payload);
         default:
           break;
       }
@@ -2199,6 +2233,7 @@ class OfficialWebController extends ChangeNotifier {
   }
 
   void _onCapabilitiesPayload(Map<String, Object?> payload) {
+    if (_expectation.isStandaloneHome) return;
     if (_state.phase != OfficialWebPhase.locating) return;
     if (!_matchesCurrentRequest(payload)) return;
     _onCapabilities(
@@ -2215,6 +2250,7 @@ class OfficialWebController extends ChangeNotifier {
   }
 
   void _onStatePayload(Map<String, Object?> payload) {
+    if (_expectation.isStandaloneHome) return;
     if (_state.phase != OfficialWebPhase.locating) return;
     final models.OfficialUiExpectation exp = _expectation;
     models.OfficialUiObservation observation;
@@ -2234,7 +2270,33 @@ class OfficialWebController extends ChangeNotifier {
     _onObservationUpdated();
   }
 
+  void _onStandaloneHomePayload(Map<String, Object?> payload) {
+    if (!_expectation.isStandaloneHome ||
+        _state.phase != OfficialWebPhase.locating) {
+      return;
+    }
+    final exp = _expectation;
+    if (payload['requestId'] != exp.requestId ||
+        payload['pageGeneration'] != exp.pageGeneration) {
+      return;
+    }
+    final loaded = payload['pageLoaded'];
+    final interactive = payload['interactive'];
+    final tokenCleared = payload['tokenCleared'];
+    if (loaded is! bool || interactive is! bool || tokenCleared is! bool) return;
+    _observationReported = true;
+    _observation = models.OfficialUiObservation(
+      requestId: exp.requestId,
+      pageGeneration: exp.pageGeneration,
+      workspaceReady: loaded,
+      historyReady: interactive && tokenCleared,
+      observedBoundary: 0,
+    );
+    _onObservationUpdated();
+  }
+
   void _onOpenResultPayload(Map<String, Object?> payload) {
+    if (_expectation.isStandaloneHome) return;
     if (_state.phase != OfficialWebPhase.locating) return;
     final models.OfficialUiExpectation exp = _expectation;
     final Object? rid = payload['requestId'];
@@ -2415,6 +2477,15 @@ class OfficialWebController extends ChangeNotifier {
   // Readiness
   // ---------------------------------------------------------------------
 
+  bool _standaloneRuntimeUsable(OfficialRuntimeStatus status) =>
+      status.phase == OfficialRuntimePhase.running &&
+      status.activeGeneration != null &&
+      status.activeGeneration == status.generation &&
+      status.standaloneHomeSupported &&
+      status.standaloneHomeDataIsolated &&
+      status.baseUrl?.trim().isNotEmpty == true &&
+      status.launchToken?.trim().isNotEmpty == true;
+
   /// Live-runtime half of the reveal proof: the engine must still be running
   /// for the expected account and the bound runtime generation, and the
   /// expectation's identity must not have changed since the page was opened.
@@ -2502,10 +2573,11 @@ class OfficialWebController extends ChangeNotifier {
           observation: _observation,
         );
     if (!result.ready || !_runtimeConfirms()) return;
+    if (_expectation.isStandaloneHome && !_standaloneRuntimeUsable(fresh)) return;
     // R3/G7: every reveal re-checks the identity gate against the live
     // mapping state (revoked/retired/stale/cross-account since the page was
     // opened blocks the unmask and shows the structured retry page).
-    if (identityGate != null) {
+    if (identityGate != null && !_expectation.isStandaloneHome) {
       OfficialIdentityDecision? gateDecision;
       try {
         gateDecision = await _gateCheckFor(_expectation);
@@ -2721,15 +2793,19 @@ class OfficialWebController extends ChangeNotifier {
       return;
     }
     try {
-      if (!_capsSeen) {
-        await surface.evaluate(_scripts.probeCapabilitiesScript());
-        if (_disposed ||
-            attempt != _attempt ||
-            _state.phase != OfficialWebPhase.locating) {
-          return;
+      if (_expectation.isStandaloneHome) {
+        await surface.evaluate(_scripts.standaloneHomeProbeScript());
+      } else {
+        if (!_capsSeen) {
+          await surface.evaluate(_scripts.probeCapabilitiesScript());
+          if (_disposed ||
+              attempt != _attempt ||
+              _state.phase != OfficialWebPhase.locating) {
+            return;
+          }
         }
+        await surface.evaluate(_scripts.probeStateScript());
       }
-      await surface.evaluate(_scripts.probeStateScript());
     } catch (_) {
       // A failed probe is retried on the next tick; the locate timeout bounds
       // how long the shell can stay masked.
@@ -2804,6 +2880,14 @@ class OfficialWebController extends ChangeNotifier {
     }
     if (!hasSession) {
       _setState(_state);
+      return;
+    }
+    if (exp.isStandaloneHome && !_standaloneRuntimeUsable(status)) {
+      if (phase == OfficialWebPhase.returned) {
+        unawaited(_abandonSurfaceAndClose());
+      } else if (overlayActive) {
+        unawaited(_failEngineUnavailable(detail: '本机独立界面能力或隔离已失效。'));
+      }
       return;
     }
     final bool accountChanged =
@@ -3186,6 +3270,7 @@ class OfficialWebController extends ChangeNotifier {
       requestId: base.requestId,
       pageGeneration: base.pageGeneration,
       expectedPresetId: base.expectedPresetId,
+      entryMode: base.entryMode,
     );
   }
 

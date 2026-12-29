@@ -15,12 +15,21 @@ import 'package:client_flutter/features/official_agent/official_session_mapping.
 import 'package:client_flutter/features/official_agent/official_settings_policy.dart';
 import 'package:client_flutter/features/official_agent/official_web_controller.dart';
 import 'package:client_flutter/features/official_agent/official_web_entry.dart';
+import 'package:client_flutter/features/official_agent/official_web_screen.dart';
 import 'package:client_flutter/features/onboarding/onboarding_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_core/jingyu_core.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'official_web_screen_test.dart' show FakeOfficialRuntime, fakeRuntimeStatus;
+import 'official_standalone_home_entry_test.dart' show standaloneStatus;
+import 'official_web_screen_test.dart'
+    show
+        FakeOfficialRuntime,
+        FakeOfficialWebSurface,
+        FakeSurfaceHost,
+        fakeRuntimeStatus,
+        pumpFrames,
+        pumpUntilPhase;
 import 'ui_test.dart' show TestShellModel;
 
 const String _localOwner = 'local_testdevice';
@@ -417,5 +426,63 @@ void main() {
     // No local profile yet: no expectation and no active identity (fail closed).
     expect(controller.currentExpectation, isNull);
     expect(activeIdentity(), isNull);
+  });
+
+  testWidgets('returned standalone page stays mounted offstage and re-enters without reload', (
+    tester,
+  ) async {
+    // Break caught: the standalone screen returned only its control panel when
+    // the overlay was hidden, unmounting the WebView and breaking re-entry.
+    final model = _LocalModel(
+      account: null,
+      localOnly: true,
+      localOwner: _localOwner,
+    );
+    final runtime = FakeOfficialRuntime()
+      ..emit(
+        standaloneStatus(account: _localOwner, generation: 3, activeGeneration: 3),
+      );
+    final surfaces = <FakeOfficialWebSurface>[];
+    final controller = OfficialAgentController(
+      model: model,
+      runtime: runtime,
+      surfaceBuilder:
+          (BuildContext context, ValueChanged<OfficialWebSurface> onCreated) =>
+              FakeSurfaceHost(onSurfaceCreated: onCreated, onCreated: surfaces.add),
+    );
+    final host = OfficialAgentHost.injected(model, controller);
+    addTearDown(() async {
+      host.dispose();
+      await runtime.close();
+    });
+    await tester.pumpWidget(
+      MaterialApp(home: OfficialLocalAgentScreen(host: host)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(OfficialLocalAgentScreen.openKey));
+    await pumpUntilPhase(tester, controller.controller, OfficialWebPhase.ready);
+    await pumpFrames(tester, count: 4);
+    expect(surfaces, hasLength(1));
+    expect(surfaces.single.loads, hasLength(1));
+
+    await tester.tap(find.byKey(OfficialWebKeys.returnToJingyan));
+    await pumpFrames(tester, count: 4);
+    expect(find.byKey(OfficialAgentKeys.overlay), findsOneWidget);
+    expect(
+      tester.widget<Offstage>(find.byKey(OfficialAgentKeys.overlay)).offstage,
+      isTrue,
+    );
+    expect(surfaces.single.disposes, 0);
+    expect(surfaces.single.pauses, 1);
+
+    await tester.tap(find.byKey(OfficialLocalAgentScreen.openKey));
+    await pumpUntilPhase(tester, controller.controller, OfficialWebPhase.ready);
+    await pumpFrames(tester, count: 4);
+    expect(surfaces, hasLength(1));
+    expect(surfaces.single.loads, hasLength(1));
+    expect(surfaces.single.resumes, 1);
+    expect(surfaces.single.disposes, 0);
+    expect(tester.takeException(), isNull);
   });
 }
