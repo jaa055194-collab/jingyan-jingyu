@@ -431,6 +431,8 @@ class OfficialWebController extends ChangeNotifier {
   /// (API < 33); after the next PageFinished the controller clears inside the
   /// document and reloads once before locating.
   bool _pendingDocumentClear = false;
+  bool _documentClearInFlight = false;
+  bool _awaitingCleanNavigation = false;
 
   /// A surface was released without its clearStorage confirming clean (it
   /// returned needsDocumentClear or threw). The next surface is not trusted
@@ -1511,8 +1513,9 @@ class OfficialWebController extends ChangeNotifier {
       // A surface released without a confirmed clean is never trusted even
       // when the new surface's native clear reports false.
       _pendingDocumentClear = needsDocumentClear || _assumeDirtyNextSurface;
-      _assumeDirtyNextSurface = false;
-      _needsStorageClear = false;
+      // A timeout or replacement can interrupt the document-side pass. Keep
+      // the obligation across attempts until that clear is actually confirmed.
+      _needsStorageClear = _pendingDocumentClear;
     }
     _viewPageGeneration = _expectation.pageGeneration;
     _startPageLoadTimer(attempt);
@@ -1541,6 +1544,7 @@ class OfficialWebController extends ChangeNotifier {
       _standaloneNavigationStarted = origin != null &&
           models.OfficialUiUrl.isAllowedNavigation(origin, event.uri);
       if (_standaloneNavigationStarted && _state.phase == OfficialWebPhase.loading) {
+        _awaitingCleanNavigation = false;
         _schedulePoll(_attempt);
       }
     } else if (event is OfficialWebPageFinished) {
@@ -1583,16 +1587,17 @@ class OfficialWebController extends ChangeNotifier {
     }
     final int attempt = _attempt;
     final OfficialWebSurface surface = _surface!;
+    if (_documentClearInFlight || _awaitingCleanNavigation) return;
     _standaloneNavigationStarted = false;
-    if (!_waitingForLocalMain) {
+    if (!_waitingForLocalMain && !_pendingDocumentClear) {
       _cancelTimer(_pageLoadTimer);
       _pageLoadTimer = null;
     }
     if (_pendingDocumentClear) {
-      // API < 33: the first clearStorage could only clear native caches. Now
-      // that the same-origin document has loaded, clear inside it and reload
-      // once; locating, readiness and the reveal continue on that new page.
-      _pendingDocumentClear = false;
+      // A prior surface could have been released before its clear completed,
+      // even on API 33+. Hold the mask and the original load deadline through
+      // the native acknowledgement, including duplicate PageFinished events.
+      _documentClearInFlight = true;
       final bool needsMore;
       try {
         needsMore = await _needsDocumentClear(surface);
@@ -1620,12 +1625,29 @@ class OfficialWebController extends ChangeNotifier {
         );
         return;
       }
+      _documentClearInFlight = false;
+      _pendingDocumentClear = false;
+      _assumeDirtyNextSurface = false;
+      _needsStorageClear = false;
+      _standaloneNavigationStarted = false;
+      _awaitingCleanNavigation = _expectation.isStandaloneHome;
       _pageLoaded = false;
       _observation = models.OfficialUiObservation.empty;
       _observationReported = false;
       _setState(_state.copyWith(phase: OfficialWebPhase.loading));
+      _startPageLoadTimer(attempt);
       try {
-        await surface.reload();
+        if (_expectation.isStandaloneHome) {
+          // The clear also expired the cookie issued by the local redirect.
+          // Relaunch only the verified in-memory URL for this attempt, once.
+          final launch = _launchUri;
+          if (launch == null || !models.OfficialUiUrl.isAllowedNavigation(origin, launch)) {
+            throw StateError('Missing local launch origin');
+          }
+          await surface.load(launch);
+        } else {
+          await surface.reload();
+        }
       } catch (_) {
         if (!_disposed &&
             attempt == _attempt &&
@@ -1637,10 +1659,6 @@ class OfficialWebController extends ChangeNotifier {
         }
         return;
       }
-      if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
-        return;
-      }
-      _startPageLoadTimer(attempt);
       return;
     }
     _pageLoaded = true;
@@ -3413,6 +3431,8 @@ class OfficialWebController extends ChangeNotifier {
     _goAttempt = null;
     _goStateSession = null;
     _pendingDocumentClear = false;
+    _documentClearInFlight = false;
+    _awaitingCleanNavigation = false;
     _locateGateInFlight = false;
     // Invalidate any in-flight reveal verification for the previous attempt.
     _revealSeq++;

@@ -376,6 +376,7 @@ class FakeOfficialWebSurface implements OfficialWebSurface {
   int pauses = 0;
   int resumes = 0;
   int clearStorages = 0;
+  Completer<void>? clearGate;
   int disposes = 0;
   int systemBacks = 0;
   OfficialWebBackOutcome backOutcome = OfficialWebBackOutcome.unhandled;
@@ -581,6 +582,8 @@ class FakeOfficialWebSurface implements OfficialWebSurface {
   @override
   Future<bool> clearStorage() async {
     clearStorages++;
+    final gate = clearGate;
+    if (gate != null) await gate.future;
     // `true` = the platform needs a second pass (no same-origin document yet);
     // by default the fake reports the origin storage already cleared.
     final bool needsSecondPass = storageNeedsSecondPass;

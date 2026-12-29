@@ -105,10 +105,28 @@ void main() {
     expect(h.state.phase, OfficialWebPhase.loading);
     expect(surface.reloadCount, 0);
 
-    // The native callback permits the second clear and exactly one reload.
+    // The native clear expires the origin cookie too. A bare reload on the
+    // redirected page would now be anonymous, so relaunch the same origin.
+    final release = surface.clearGate = Completer<void>();
     await h.pageFinished();
+    await h.scheduler.advance(const Duration(seconds: 2));
+    // A repeated finish must not allow an uncleared document to be probed.
+    await h.pageFinished();
+    signal();
+    await pumpEventQueue();
     expect(surface.clearStorageCount, 2);
-    expect(surface.reloadCount, 1);
+    expect(surface.loads, hasLength(1));
+    expect(surface.scripts, isEmpty);
+    expect(h.state.masked, isTrue);
+    expect(h.state.phase, OfficialWebPhase.loading);
+    release.complete();
+    await pumpEventQueue();
+    expect(surface.reloadCount, 0);
+    expect(surface.loads, hasLength(2));
+    expect(surface.loads.last, surface.loads.first);
+    expect(surface.loads.last.queryParameters.containsKey('token'), isTrue);
+    // A stale finish from the just-cleared page cannot prove the new load.
+    await h.pageFinished();
     expect(h.state.phase, OfficialWebPhase.loading);
     signal();
     await pumpEventQueue();
@@ -123,7 +141,67 @@ void main() {
     expect(h.state.masked, isTrue);
     await sendStandaloneEvidence(h);
     expect(h.state.phase, OfficialWebPhase.ready);
-    expect(surface.reloadCount, 1);
+    expect(surface.reloadCount, 0);
+    expect(surface.loads, hasLength(2));
+  });
+
+  test('failed local document cleanup stays masked through duplicate callbacks', () async {
+    final h = _coldBootHarness();
+    final surface = h.surface!..needsDocumentClearTimes = 1;
+    await h.openWith(standaloneExpectation());
+    surface.pageStarted();
+    final release = surface.clearGate = Completer<void>();
+    await h.pageFinished();
+    await h.pageFinished();
+    await sendStandaloneEvidence(h);
+    expect(h.state.inputAllowed, isFalse);
+    surface.failClear = true;
+    release.complete();
+    await pumpEventQueue();
+    expect(h.state.phase, OfficialWebPhase.loadFailed);
+    expect(h.state.masked, isTrue);
+    expect(surface.loads, hasLength(1));
+    expect(surface.scripts, isEmpty);
+    expect(surface.clearStorageCount, 2);
+  });
+
+  test('an unfinished document clear stays required after timeout and retry', () async {
+    final h = _coldBootHarness();
+    final surface = h.surface!..needsDocumentClearTimes = 1;
+    await h.openWith(standaloneExpectation());
+    surface.pageStarted();
+    final release = surface.clearGate = Completer<void>();
+    await h.pageFinished();
+    await h.scheduler.advance(_bootTimings.standalonePageLoadTimeout);
+    final timedOut = h.state.phase;
+    release.complete();
+    await pumpEventQueue();
+    expect(timedOut, OfficialWebPhase.loadFailed);
+    expect(surface.loads, hasLength(1));
+    expect(surface.scripts, isEmpty);
+    await h.controller.retry();
+    await pumpEventQueue();
+    expect(surface.clearStorageCount, 3);
+    expect(surface.loads, hasLength(2));
+    expect(h.state.phase, OfficialWebPhase.loading);
+    expect(h.state.masked, isTrue);
+  });
+
+  test('a late document cleanup result never relaunches a closed view', () async {
+    final h = _coldBootHarness();
+    final surface = h.surface!..needsDocumentClearTimes = 1;
+    await h.openWith(standaloneExpectation());
+    surface.pageStarted();
+    final release = surface.clearGate = Completer<void>();
+    await h.pageFinished();
+    final closing = h.controller.close();
+    release.complete();
+    await closing;
+    await pumpEventQueue();
+    expect(h.state.phase, OfficialWebPhase.closed);
+    expect(surface.loads, hasLength(1));
+    expect(surface.reloadCount, 0);
+    expect(surface.scripts, isEmpty);
   });
 
   test('a slow first local document can become ready without a second load', () async {

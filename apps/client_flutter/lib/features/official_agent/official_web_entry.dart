@@ -323,8 +323,8 @@ class OfficialAgentController extends ChangeNotifier {
   /// True when the stop was not confirmed within its deadline.
   bool get stopTimedOut => stopping && _status!.stopTimedOut;
 
-  /// True while the page is mounted in the shell (including offstage after
-  /// returning to 鲸言, so the WebView and draft are kept).
+  /// True while the page is available for use, including a return to 鲸言.
+  /// A closing view is retained only for cleanup and cannot be re-entered.
   bool get overlayPresent {
     final OfficialWebPhase phase = _controller.state.phase;
     return phase != OfficialWebPhase.closed &&
@@ -932,9 +932,10 @@ class OfficialAgentController extends ChangeNotifier {
 
   /// Builds the overlay layer for the shell's root stack, or null when no
   /// page should be mounted. After "返回鲸言" the screen stays mounted offstage
-  /// so the WebView and draft survive re-entry; closing removes it.
+  /// so the WebView and draft survive re-entry. Closing also hides it offstage
+  /// until the native storage clear finishes, then closed removes it.
   Widget? buildOverlay(BuildContext context) {
-    if (!overlayPresent) return null;
+    if (_controller.state.phase == OfficialWebPhase.closed) return null;
     final bool visible = overlayVisible;
     return Offstage(
       key: OfficialAgentKeys.overlay,

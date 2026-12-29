@@ -550,6 +550,73 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    for (final scenario in ['returned', 'rebuilding', 'already unmounted']) {
+      testWidgets('closing preserves only the mounted view during cleanup ($scenario)', (
+        tester,
+      ) async {
+        usePhoneViewport(tester);
+        final rig = EntryRig();
+        final gate = Completer<void>();
+        addTearDown(() async {
+          if (!gate.isCompleted) gate.complete();
+          rig.dispose();
+          await rig.runtime.close();
+        });
+        await rig.entry.initialize();
+        await tester.pumpWidget(entrySettingsApp(rig));
+        await pumpFrames(tester, count: 3);
+        await toggleOn(tester, rig);
+        await waitOverlayReady(tester, rig);
+        final host = find.byType(FakeSurfaceHost, skipOffstage: false);
+        final original = tester.element(host);
+        final surface = rig.surfaces.single;
+        final clears = surface.clearStorages;
+        surface.clearGate = gate;
+
+        if (scenario == 'returned') {
+          await tester.tap(find.byKey(OfficialWebKeys.returnToJingyan));
+          await pumpFrames(tester, count: 3);
+          expect(rig.entry.pageReturned, isTrue);
+        } else if (scenario == 'rebuilding') {
+          // The controller has detached the surface and advanced its epoch,
+          // but the old AndroidView is still waiting for its clear reply.
+          rig.runtime.emit(fakeRuntimeStatus(phase: 'running', generation: 5));
+          await pumpFrames(tester, count: 3);
+          expect(rig.entry.controller.surface, isNull);
+          expect(original.mounted, isTrue);
+        } else {
+          rig.entry.controller.clearSurfaceForIdentityChange();
+          await pumpFrames(tester, count: 3);
+          expect(original.mounted, isFalse);
+        }
+
+        final closing = rig.entry.close();
+        await pumpFrames(tester, count: 4);
+        expect(rig.entry.controller.state.phase, OfficialWebPhase.closing);
+        expect(rig.entry.overlayVisible, isFalse);
+        expect(find.byType(FakeSurfaceHost), findsNothing);
+        expect(rig.surfaces, hasLength(1));
+        if (scenario == 'already unmounted') {
+          expect(host, findsNothing);
+        } else {
+          expect(host, findsOneWidget);
+          expect(tester.element(host), same(original));
+        }
+        expect(surface.clearStorages, clears + 1);
+        expect(surface.disposes, 0);
+        expect(rig.runtime.setEnabledCalls, hasLength(1));
+
+        gate.complete();
+        await closing;
+        await pumpFrames(tester, count: 3);
+        expect(rig.entry.controller.state.phase, OfficialWebPhase.closed);
+        expect(host, findsNothing);
+        expect(rig.surfaces, hasLength(1));
+        expect(surface.disposes, 1);
+        expect(rig.runtime.setEnabledCalls.last.desired, isFalse);
+      });
+    }
+
     testWidgets('closing with unfinished tasks shows counts; cancel keeps it; both stop modes are sent', (
       tester,
     ) async {
