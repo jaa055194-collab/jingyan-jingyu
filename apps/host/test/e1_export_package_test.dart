@@ -400,7 +400,14 @@ void main() {
     final unsupported = (plan['unsupportedDomains']! as List)
         .map((item) => (item as Map)['id'])
         .toList();
-    expect(unsupported, ['accountSettings', 'deviceLocalModels']);
+    // O6 追加两个显式不支持迁移的有机体域（动作偏好需重新授权、实例头只重建），
+    // 其余既有声明不变。
+    expect(unsupported, [
+      'accountSettings',
+      'deviceLocalModels',
+      'organismInstanceState',
+      'organismActionPreferences',
+    ]);
   });
 
   test('授权变化后旧导出任务与清单立即失效', () async {

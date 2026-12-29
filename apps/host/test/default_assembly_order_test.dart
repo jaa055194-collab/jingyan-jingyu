@@ -80,6 +80,8 @@ void main() {
       'document_delivery',
       // R3/N2 push bindings, delivery timeline and receipts.
       'push',
+      // 有机体 O6（实例状态/动作偏好/撤权存储与回填），追加在末尾。
+      'organism',
     ]);
     expect(
       modules
@@ -268,6 +270,7 @@ void main() {
         1335,
         1336,
         1337,
+        1338,
       ],
     );
   });

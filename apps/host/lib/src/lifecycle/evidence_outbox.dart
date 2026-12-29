@@ -33,6 +33,15 @@ abstract final class EvidenceKind {
   /// 凭据；恢复重放据此把旧快照的租约推进到最新代次或只读，旧端永远无法复活。
   static const String agentExecutionLease = 'agent_execution_lease';
 
+  /// 有机体 O6：直连授权失效（显式撤权、307/505 触发器失效、拉黑/改绑/停用）。
+  /// payload 只含 owner_id/ai_profile_id/auth_epoch；恢复重放把目标库授权行置为
+  /// 失效且代次只增不减。
+  static const String organismGrantRevoked = 'organism_grant_revoked';
+
+  /// 有机体 O6：同一授权代次内动作偏好收紧（只含 ask/disabled，绝不含 allow）。
+  /// payload 只含 id/键/修订/代次/时间；恢复重放只收紧，绝不恢复旧 allow。
+  static const String organismActionRevoked = 'organism_action_revoked';
+
   /// `delivery_receipt` 的 payload `kind` 取值。
   static const String receiptProactive = 'proactive';
   static const String receiptAgentWriteback = 'agent_writeback';
@@ -49,6 +58,8 @@ abstract final class EvidenceKind {
     refreshTokenRevoked,
     deliveryReceipt,
     agentExecutionLease,
+    organismGrantRevoked,
+    organismActionRevoked,
   };
 }
 
@@ -116,7 +127,9 @@ EvidencePayloadProblem? validateEvidenceEvent(String kind, String payloadJson) {
   bool str(String key) => payload[key] is String;
   bool intValue(String key) => payload[key] is int;
   bool strOrNull(String key) =>
-      !payload.containsKey(key) || payload[key] == null || payload[key] is String;
+      !payload.containsKey(key) ||
+      payload[key] == null ||
+      payload[key] is String;
 
   switch (kind) {
     case EvidenceKind.messageTombstone:
@@ -160,6 +173,39 @@ EvidencePayloadProblem? validateEvidenceEvent(String kind, String payloadJson) {
     case EvidenceKind.refreshTokenRevoked:
       if (!str('device_id')) {
         return const EvidencePayloadProblem('refresh_token_fields');
+      }
+      return null;
+    case EvidenceKind.organismGrantRevoked:
+      if (!str('owner_id') ||
+          !str('ai_profile_id') ||
+          !intValue('auth_epoch')) {
+        return const EvidencePayloadProblem('organism_grant_revoked_fields');
+      }
+      if ((payload['auth_epoch'] as int) < 0) {
+        return const EvidencePayloadProblem('organism_grant_revoked_fields');
+      }
+      return null;
+    case EvidenceKind.organismActionRevoked:
+      if (!str('owner_id') ||
+          !str('ai_profile_id') ||
+          !str('action_id') ||
+          !str('scope_id') ||
+          !intValue('revision') ||
+          !intValue('auth_epoch')) {
+        return const EvidencePayloadProblem('organism_action_revoked_fields');
+      }
+      final preference = payload['preference'];
+      if (preference != 'ask' && preference != 'disabled') {
+        return const EvidencePayloadProblem(
+          'organism_action_revoked_preference',
+        );
+      }
+      if ((payload['revision'] as int) < 1 ||
+          (payload['auth_epoch'] as int) < 0) {
+        return const EvidencePayloadProblem('organism_action_revoked_fields');
+      }
+      if (!strOrNull('updated_at')) {
+        return const EvidencePayloadProblem('organism_action_revoked_fields');
       }
       return null;
     case EvidenceKind.agentExecutionLease:
@@ -245,7 +291,9 @@ final class EvidenceOutbox {
 
   /// outbox 最大序号；空表为 0。
   int maxSeq() {
-    final rows = _db.select('SELECT COALESCE(MAX(seq), 0) AS m FROM evidence_outbox');
+    final rows = _db.select(
+      'SELECT COALESCE(MAX(seq), 0) AS m FROM evidence_outbox',
+    );
     return (rows.single['m']! as num).toInt();
   }
 
@@ -333,10 +381,8 @@ final class EvidenceOutbox {
         .toInt();
   }
 
-  static bool _hasTable(sqlite3.Database db, String name) => db
-      .select(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
-        [name],
-      )
-      .isNotEmpty;
+  static bool _hasTable(sqlite3.Database db, String name) => db.select(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+    [name],
+  ).isNotEmpty;
 }
