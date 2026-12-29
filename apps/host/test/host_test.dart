@@ -160,26 +160,28 @@ void main() {
         pattern.replaceFirst('{conversationId}', conv);
 
     test('默认宿主只接受已登录设备提交的诊断事件', () async {
-      Future<HostResponse> send(Map<String, String> headers) =>
-          host.pipeline.handle(
-            HostRequest(
-              method: 'POST',
-              path: Routes.clientDiagnostics,
-              headers: headers,
-              body: {
-                'events': [
-                  ClientDiagnosticEvent(
-                    atMs: DateTime.utc(2026, 11, 13, 6).millisecondsSinceEpoch,
-                    module: 'app',
-                    code: 'ready',
-                    version: '1.3.1+14',
-                  ).toJson(),
-                ],
-              },
-            ),
-          );
-      expect((await send({})).status, 401);
-      expect((await send(authed())).json, {'accepted': 1});
+      final event = ClientDiagnosticEvent(
+        atMs: DateTime.utc(2026, 11, 13, 6).millisecondsSinceEpoch,
+        module: 'app',
+        code: 'ready',
+        version: '1.3.2+15',
+      );
+      Future<HostResponse> send(
+        Map<String, String> headers,
+        Map<String, Object> payload,
+      ) => host.pipeline.handle(
+        HostRequest(
+          method: 'POST',
+          path: Routes.clientDiagnostics,
+          headers: headers,
+          body: {
+            'events': [payload],
+          },
+        ),
+      );
+      expect((await send({}, event.toUploadJson())).status, 401);
+      expect((await send(authed(), event.toJson())).status, 400);
+      expect((await send(authed(), event.toUploadJson())).json, {'accepted': 1});
     });
 
     test('health 公开可用', () async {
