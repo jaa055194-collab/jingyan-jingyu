@@ -159,6 +159,29 @@ void main() {
     String path(String pattern, String conv) =>
         pattern.replaceFirst('{conversationId}', conv);
 
+    test('默认宿主只接受已登录设备提交的诊断事件', () async {
+      Future<HostResponse> send(Map<String, String> headers) =>
+          host.pipeline.handle(
+            HostRequest(
+              method: 'POST',
+              path: Routes.clientDiagnostics,
+              headers: headers,
+              body: {
+                'events': [
+                  ClientDiagnosticEvent(
+                    atMs: DateTime.utc(2026, 11, 13, 6).millisecondsSinceEpoch,
+                    module: 'app',
+                    code: 'ready',
+                    version: '1.3.1+14',
+                  ).toJson(),
+                ],
+              },
+            ),
+          );
+      expect((await send({})).status, 401);
+      expect((await send(authed())).json, {'accepted': 1});
+    });
+
     test('health 公开可用', () async {
       final res = await host.pipeline.handle(
         HostRequest(method: 'GET', path: Routes.health),
@@ -312,6 +335,7 @@ void main() {
         // R3/N2 push bindings, delivery timeline and receipts.
         'push',
         'organism',
+        'client_diagnostics',
       ]);
       final metadata = await host.pipeline.handle(
         HostRequest(

@@ -8,6 +8,8 @@ import '../app_update/app_update_module.dart';
 import '../app_update/directory_app_release_store.dart';
 import '../audit/admin_audit_module.dart';
 import '../audit/admin_audit_reader.dart';
+import '../client_diagnostics/client_diagnostics_module.dart';
+import '../client_diagnostics/client_diagnostics_store.dart';
 import '../config.dart';
 import '../models/admin_usage_module.dart';
 import '../models/admin_usage_reader.dart';
@@ -36,6 +38,7 @@ typedef PlatformComposition = ({
   AdminAuditModule adminAuditModule,
   AdminUsageModule adminUsageModule,
   AppUpdateModule appUpdateModule,
+  ClientDiagnosticsModule clientDiagnosticsModule,
 });
 
 /// Composes only platform capabilities and their real modules. The account
@@ -79,6 +82,12 @@ PlatformComposition composePlatform(PlatformInputs inputs) {
     ),
     appUpdateModule: AppUpdateModule(
       store: DirectoryAppReleaseStore(inputs.config.appReleasesDirectory),
+    ),
+    clientDiagnosticsModule: ClientDiagnosticsModule(
+      clock: inputs.clock,
+      store: ClientDiagnosticsStore(
+        '${inputs.config.dataDir}/client-diagnostics.sqlite',
+      ),
     ),
   );
 }

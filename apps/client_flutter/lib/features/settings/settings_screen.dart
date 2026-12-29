@@ -47,6 +47,7 @@ import 'connection_security_notice.dart';
 import 'developer_settings_screen.dart';
 import 'device_sessions_screen.dart';
 import 'model_access_route.dart';
+import 'runtime_diagnostics_screen.dart';
 import 'owner_rule_greeting_settings_panel.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -777,6 +778,26 @@ class SettingsScreen extends StatelessWidget {
                       ? null
                       : model.setAiConsent,
                 ),
+                if (model case ClientRuntime(diagnostics: final diagnostics?))
+                  ListTile(
+                    key: const Key('open-runtime-diagnostics'),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: JySpace.lg,
+                    ),
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    leading: const JyIconTile(icon: Icons.assignment_outlined),
+                    title: const Text('运行日志'),
+                    subtitle: const Text('管理本机记录、自动上传和手动上传'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => RuntimeDiagnosticsScreen(
+                          diagnostics: diagnostics,
+                        ),
+                      ),
+                    ),
+                  ),
                 ListTile(
                   key: const Key('open-device-sessions'),
                   contentPadding: const EdgeInsets.symmetric(

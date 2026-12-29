@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:jingyu_host_kit/jingyu_host_kit.dart';
+import 'package:jingyu_protocol/jingyu_protocol.dart';
 
 import 'app_update/app_release_response.dart';
 import 'stream/stream_hub.dart';
@@ -52,16 +53,19 @@ Future<void> _handle(HttpRequest request, Pipeline pipeline) async {
   try {
     Object? body;
     if (request.method != 'GET' && request.method != 'HEAD') {
+      final limit = request.uri.path == Routes.clientDiagnostics
+          ? ClientDiagnosticEvent.maxBodyBytes
+          : maxJsonBodyBytes;
       final bytes = <int>[];
       await for (final chunk in request) {
-        bytes.addAll(chunk);
-        if (bytes.length > maxJsonBodyBytes) {
+        if (bytes.length + chunk.length > limit) {
           await _write(
             response,
             const HostResponse(413, json: {'error': 'invalid_argument'}),
           );
           return;
         }
+        bytes.addAll(chunk);
       }
       if (bytes.isNotEmpty) {
         try {
