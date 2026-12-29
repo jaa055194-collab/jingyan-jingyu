@@ -218,6 +218,27 @@ const List<ExportDomainCapability> exportDomainCapabilitiesV2 = [
     summary: '设备本地模型（本机模型文件与 local_model_configs 登记）',
     boundary: '设备本地 Live2D/模型文件不进入共享备份，也不随账号导出（FR-64）；各设备独立管理。',
   ),
+  ExportDomainCapability(
+    id: 'organismInstanceState',
+    version: 2,
+    exportSupported: false,
+    importSupported: false,
+    summary: '有机体实例版本头、来源游标与初始化回执',
+    boundary:
+        'O6 实例头、来源游标与初始化回执属于宿主运行期投影，不随 v2 包导出或导入；'
+        '导入/换机后在目标实例上按当前账号归属与授权代次重新建立，不沿用旧来源水位。',
+  ),
+  ExportDomainCapability(
+    id: 'organismActionPreferences',
+    version: 2,
+    exportSupported: false,
+    importSupported: false,
+    summary: '有机体动作偏好（语音输入、朗读、收藏读取、落座的 allow/ask/disabled）',
+    boundary:
+        '动作偏好默认不随 v2 包导出或导入：新实例按安全默认（需确认 ask）初始化，'
+        '主人需在目标端重新设置并重新授权；敏感操作仍需重新审批。'
+        '日常撤权与收紧会写入独立证据日志，恢复旧备份时只收紧重放，不恢复旧 allow。',
+  ),
 ];
 
 /// 按 id 查 v2 能力声明；未知域返回 null。

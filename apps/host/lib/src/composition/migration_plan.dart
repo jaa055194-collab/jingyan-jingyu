@@ -13,6 +13,7 @@ import '../ai/organism/organism_memory_migration.dart';
 import '../ai/organism/organism_preference_migrations.dart';
 import '../ai/organism/organism_proactive_migrations.dart';
 import '../ai/organism/organism_migrations.dart';
+import '../ai/organism/organism_state_migrations.dart';
 import '../ai/life/life_migrations.dart';
 import '../ai/life/life_persona_sync_migration.dart';
 import '../ai/life/life_scheduler_migration.dart';
@@ -189,4 +190,6 @@ List<Migration> defaultMigrationPlan() => <Migration>[
   organismMemoryMigration,
   organismProactiveReasonMigration,
   organismPreferenceIncrementMigration,
+  // 有机体 O6（集成·装配、存储、撤权与迁移）：1338，仅追加。
+  organismStateMigration,
 ];
