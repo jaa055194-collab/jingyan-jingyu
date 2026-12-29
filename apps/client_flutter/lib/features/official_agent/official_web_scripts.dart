@@ -277,12 +277,28 @@ $_postHelper$_pageContextHelper
     var visibleSessionId = null;
     if (target && root) {
       try {
-        var views = root.querySelectorAll('[data-conversation-content][data-conversation-session]');
+        // The first-run notice is portaled outside #root and temporarily
+        // marks the entire app inert. Leave it for the user to acknowledge.
+        // Only the inert flag on the root may be explained by that notice. An
+        // inactive conversation, another modal or a hidden tab is not proof.
+        var notice = false;
+        if (root.id === 'root' && root.inert) {
+          var dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+          var dialog = dialogs.length === 1 ? dialogs[0] : null;
+          notice = !!(dialog && dialog.matches('body > [role="presentation"] > [role="dialog"]') &&
+            !dialog.closest('[hidden], [inert], [aria-hidden="true"]') &&
+            dialog.getClientRects().length && getComputedStyle(dialog).visibility === 'visible' &&
+            dialog.querySelector('h2[tabindex="-1"]') && dialog.querySelector('p') &&
+            dialog.querySelectorAll('button').length === 1 && dialog.querySelector('button:enabled') &&
+            !dialog.querySelector('input, textarea, select, [contenteditable], [role="textbox"]'));
+        }
+        var views = root.querySelectorAll('[data-conversation-content][data-conversation-variant="main"]');
         var visible = [];
         for (var i = 0; i < views.length; ++i) {
           var view = views[i];
-          if (view.getAttribute('data-conversation-variant') === 'embedded' ||
-              view.closest('[hidden], [inert], [aria-hidden="true"]') ||
+          var inert = view.closest('[inert]');
+          if ((inert && !(inert === root && notice)) ||
+              view.closest('[hidden], [aria-hidden="true"]') ||
               !view.getClientRects().length || getComputedStyle(view).visibility !== 'visible') continue;
           visible.push(view);
         }

@@ -126,6 +126,24 @@ void main() {
     expect(surface.reloadCount, 1);
   });
 
+  test('a slow first local document can become ready without a second load', () async {
+    final h = _coldBootHarness();
+    await h.openWith(standaloneExpectation());
+    final surface = h.surface!;
+    surface.pageStarted();
+    await pumpEventQueue();
+    await h.scheduler.advance(const Duration(seconds: 25));
+    expect(h.state.phase, OfficialWebPhase.loading);
+    expect(h.state.inputAllowed, isFalse);
+    await h.pageFinished();
+    expect(h.state.phase, OfficialWebPhase.locating);
+    expect(h.state.masked, isTrue);
+    await sendStandaloneEvidence(h);
+    expect(h.state.phase, OfficialWebPhase.ready);
+    expect(surface.loads, hasLength(1));
+    expect(surface.reloadCount, 0);
+  });
+
   test('local boot probe stops on 401 and does not invent readiness on timeout', () async {
     for (final unauthorized in [true, false]) {
       final h = standaloneHarness();
@@ -137,7 +155,10 @@ void main() {
         surface.pageFailed('http_401', description: 'HTTP 401');
         await pumpEventQueue();
       } else {
-        await h.scheduler.advance(const Duration(seconds: 21));
+        await h.scheduler.advance(const Duration(seconds: 59));
+        expect(h.state.phase, OfficialWebPhase.loading);
+        expect(h.state.inputAllowed, isFalse);
+        await h.scheduler.advance(const Duration(seconds: 1));
       }
       final exp = h.state.expectation;
       surface.bridge('JingyuOfficialWebState', {

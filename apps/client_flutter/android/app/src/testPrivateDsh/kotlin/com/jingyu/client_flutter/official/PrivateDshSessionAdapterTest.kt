@@ -55,7 +55,13 @@ class PrivateDshSessionAdapterTest {
             assertTrue(result.last().contains("--patch /etc/dsh-app/jingyu-web.patch.yml "))
             assertEquals("- id: upstream\n", original.readText())
             assertEquals("""{"dependencies":{"example":"1.0.0"}}""", profile.readText())
-            assertEquals(1, File(base, "jingyu-web.patch.yml").readLines().count { it.contains("id: jingyu-local") })
+            val patch = File(base, "jingyu-web.patch.yml").readText().replace("\r\n", "\n")
+            assertEquals(1, patch.lines().count { it.contains("id: jingyu-local") })
+            // Only suppress the automatic dialog. The existing settings and
+            // plugin configuration must survive repeated local starts.
+            assertTrue(patch.startsWith(original.readText()))
+            assertTrue(patch.contains("\n- id: ui-settings-models\n  name: '@deepseek-ai/dsh-client-ui-settings-models'\n  config:\n    credentialOnboarding: false\n"))
+            assertEquals(1, patch.lines().count { it.trim().startsWith("credentialOnboarding:") })
         }
     }
 

@@ -107,12 +107,16 @@ class _TimerHandle implements OfficialWebTimer {
 class OfficialWebTimings {
   const OfficialWebTimings({
     this.pageLoadTimeout = const Duration(seconds: 20),
+    this.standalonePageLoadTimeout = const Duration(seconds: 60),
     this.locateTimeout = const Duration(seconds: 12),
     this.statePollInterval = const Duration(milliseconds: 400),
   });
 
   /// How long a page load may take before the load-failed page is shown.
   final Duration pageLoadTimeout;
+
+  /// The local runtime announces its port before its first document is ready.
+  final Duration standalonePageLoadTimeout;
 
   /// How long locating + readiness verification may take before the retry
   /// page is shown.
@@ -513,9 +517,16 @@ class OfficialWebController extends ChangeNotifier {
     }
     if (_observation.historyReady) return; // Already on the requested page.
     _openDispatched = true;
+    _cancelTimers();
+    _standaloneNavigationStarted = false;
     _pageLoaded = false;
     _observation = models.OfficialUiObservation.empty;
     _observationReported = false;
+    // Restoring a local selection performs a same-origin full-document hop.
+    // Keep that hop under the page-load budget instead of spending the
+    // remaining locate budget while the new DSH document is still booting.
+    _setState(_state.copyWith(phase: OfficialWebPhase.loading));
+    _startPageLoadTimer(attempt);
     // One same-origin document hop, just like DSH Go. No click, message,
     // model request, or retry loop. Re-probe the rendered conversation after
     // the hop instead of accepting the stored selection as evidence.
@@ -1692,7 +1703,10 @@ class OfficialWebController extends ChangeNotifier {
   /// the timeout is a load failure (never a reveal).
   void _startPageLoadTimer(int attempt) {
     _cancelTimer(_pageLoadTimer);
-    _pageLoadTimer = _scheduler.schedule(_timings.pageLoadTimeout, () {
+    final timeout = _expectation.isStandaloneHome
+        ? _timings.standalonePageLoadTimeout
+        : _timings.pageLoadTimeout;
+    _pageLoadTimer = _scheduler.schedule(timeout, () {
       _pageLoadTimer = null;
       if (_disposed ||
           attempt != _attempt ||
@@ -2402,7 +2416,9 @@ class OfficialWebController extends ChangeNotifier {
   void _onOpenResultPayload(Map<String, Object?> payload) {
     if (_expectation.isStandaloneHome) {
       if (_localSelection != null &&
-          _state.phase == OfficialWebPhase.locating &&
+          _openDispatched &&
+          (_state.phase == OfficialWebPhase.locating ||
+              _state.phase == OfficialWebPhase.loading) &&
           _matchesCurrentRequest(payload) &&
           payload['via'] == 'localRestore' &&
           payload['ok'] == false) {

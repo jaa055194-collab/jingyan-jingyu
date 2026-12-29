@@ -40,7 +40,13 @@ internal object PrivateDshGuestFiles {
         require(argv.last().contains("--patch $original "))
         val upstream = child(root, original.drop(1))
         require(upstream.isFile && upstream.length() in 1..1048576)
-        val extra = "\n- insert:\n    - id: jingyu-local-sessions\n      name: /opt/jingyu-local-sessions.mjs\n"
+        // An automatic credential dialog makes the selected conversation
+        // inert while the local shell is still verifying it. Keep explicit
+        // model settings available without simulating a desktop bridge.
+        val extra = "\n- id: ui-settings-models\n" +
+            "  name: '@deepseek-ai/dsh-client-ui-settings-models'\n" +
+            "  config:\n    credentialOnboarding: false\n" +
+            "- insert:\n    - id: jingyu-local-sessions\n      name: /opt/jingyu-local-sessions.mjs\n"
         publish(child(root, "opt/jingyu-persona.mjs"), persona)
         publish(child(root, "opt/jingyu-local-sessions.mjs"), source)
         publish(child(root, overlay.drop(1)), upstream.readBytes() + extra.toByteArray())

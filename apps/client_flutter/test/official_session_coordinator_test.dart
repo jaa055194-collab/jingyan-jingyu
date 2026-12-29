@@ -854,11 +854,25 @@ void main() {
     surface.finishRestore = false;
     await tester.pump();
     await tester.tap(find.byKey(OfficialWebKeys.retryButton));
-    await pumpUntilPhase(tester, entry.controller, OfficialWebPhase.locating);
-    await tester.pump();
+    for (var i = 0; i < 120 && surface.restored.length < 3; ++i) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
     expect(surface.restored, hasLength(3));
+    // A same-origin restore can take longer than the entire locate budget.
+    // No stale proof or input is accepted while the document is in flight.
+    scheduler.advance(const Duration(seconds: 25));
+    await tester.pump();
+    expect(entry.controller.state.phase, OfficialWebPhase.loading);
+    expect(entry.controller.state.inputAllowed, isFalse);
+    surface.report(request: firstRequest);
+    await tester.pump();
+    expect(entry.controller.state.masked, isTrue);
     surface.finishLoad();
     await tester.pump();
+    scheduler.advance(const Duration(seconds: 11));
+    await tester.pump();
+    expect(entry.controller.state.phase, OfficialWebPhase.locating);
+    expect(surface.restored, hasLength(3));
     surface.visible = driver.created.single;
     surface.report(request: firstRequest);
     surface.post('DshAppState', {'session': driver.created.single});

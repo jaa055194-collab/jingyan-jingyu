@@ -45,6 +45,12 @@ final RegExp _oldStateChannel = RegExp(r'JingyuOfficialWeb(?!State)');
 
 List<String> _allScripts(OfficialWebScripts scripts) => <String>[
   scripts.pageContextScript(requestId: 'req-1', pageGeneration: 3),
+  scripts.standaloneDocumentProbeScript(
+    origin: 'http://127.0.0.1:9000',
+    requestId: 'req-1',
+    pageGeneration: 3,
+  ),
+  scripts.standaloneHomeProbeScript(localSessionId: 'local-1'),
   scripts.probeCapabilitiesScript(),
   scripts.probeStateScript(),
   scripts.openSessionScript('sess-1', requestId: 'req-1'),
@@ -60,7 +66,7 @@ void main() {
   group('safety audit: no input, no send, no model trigger', () {
     test('every script is an IIFE with no forbidden call', () {
       final List<String> all = _allScripts(scripts);
-      expect(all, hasLength(8));
+      expect(all, hasLength(10));
       for (final String script in all) {
         expect(script.trimLeft(), startsWith('(function(){'));
         expect(script.trimRight(), endsWith('})();'));
