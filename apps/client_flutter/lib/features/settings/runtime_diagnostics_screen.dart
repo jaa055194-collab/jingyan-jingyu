@@ -34,7 +34,9 @@ class RuntimeDiagnosticsScreen extends StatelessWidget {
         builder: (context, _) => ListView(
           padding: const EdgeInsets.all(JySpace.lg),
           children: [
-            const Text('日志帮助定位启动、连接和界面异常。只记录时间、模块、版本、错误码、耗时和发生异常的功能区域。'),
+            const Text(
+              '日志帮助定位启动、连接和界面异常。只记录本机时间、模块、版本、错误码、耗时和发生异常的功能区域，时间不会上传给宿主。',
+            ),
             const SizedBox(height: JySpace.md),
             const Text(
               '不记录聊天内容、文件、密钥、请求正文或完整错误堆栈。日志在本机加密保留最多 7 天，宿主收到后保留 14 天。',

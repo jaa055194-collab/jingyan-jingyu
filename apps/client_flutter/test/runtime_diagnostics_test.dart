@@ -196,9 +196,17 @@ void main() {
     expect(body.keys, ['events']);
     final events = body['events'] as List;
     expect(
-      events.every((row) => ClientDiagnosticEvent.tryParse(row) != null),
+      events.every(
+        (row) =>
+            ClientDiagnosticEvent.tryParseUpload(
+              row,
+              atMs: clock.now().millisecondsSinceEpoch,
+            ) !=
+            null,
+      ),
       isTrue,
     );
+    expect(events.every((row) => !row.containsKey('atMs')), isTrue);
     expect(events.any((row) => row['location'] == 'chat'), isTrue);
     expect(events.any((row) => row['code'] == 'init_failed'), isFalse);
     expect(events.every((row) => row['version'] == '1.3.1+14'), isTrue);

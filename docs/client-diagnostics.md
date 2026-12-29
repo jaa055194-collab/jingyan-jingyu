@@ -10,7 +10,6 @@
 {
   "events": [
     {
-      "atMs": 1798545600123,
       "module": "flutter",
       "code": "framework_error",
       "version": "1.3.1+14",
@@ -23,16 +22,15 @@
 
 | 字段 | 允许值 |
 | --- | --- |
-| `atMs` | UTC 毫秒整数。最多早于宿主 14 天或晚于宿主 24 小时 |
 | `module` | `app`、`network`、`flutter` |
 | `code` | `startup`、`ready`、`init_failed`、`framework_error`、`unhandled_error`、`timeout`、`transport_error`、`server_error` |
 | `version` | 三段数字版本加构建号，如 `1.3.1+14` |
 | `elapsedMs` | 可省略。0 至 86,400,000 的整数 |
 | `location` | 可省略。仅限 `bootstrap`、`framework`、`dispatcher`、`chat`、`settings`、`world`、`official_agent`、`network`、`runtime`、`other` |
 
-客户端和宿主共用 `ClientDiagnosticEvent`。禁止上传正文、文件及路径、模型输入输出、请求与响应、URL、账号、密钥、原始异常、堆栈和任意额外字段。单批 1 至 50 条，原始 JSON 最多 16 KiB。任一条非法都拒绝整批。
+客户端和宿主共用 `ClientDiagnosticEvent` 的闭集字段校验。事件时间戳 `atMs` 只保存在手机本机，用于 7 天期限、去重和本地重试，从不进入上传请求或宿主记录。禁止上传正文、文件及路径、模型输入输出、请求与响应、URL、账号、密钥、原始异常、堆栈和任意额外字段。单批 1 至 50 条，原始 JSON 最多 16 KiB。任一条非法都拒绝整批，包含 `atMs` 的旧版请求也会被拒绝。
 
-宿主在事务成功后返回 HTTP 200 和 `{"accepted":1}`，数字为本次确认的总条数。同一账号重传相同内容会去重，并保留首次接收时间。无查询或下载接口。对于未通过校验的请求，仅返回固定错误码。
+宿主在事务成功后返回 HTTP 200 和 `{"accepted":1}`，数字为本次确认的总条数。同一账号重传相同的五字段内容会去重，并保留首次接收时间。宿主以自身接收时刻计算 14 天期限。无查询或下载接口。对于未通过校验的请求，仅返回固定错误码。
 
 | 状态 | 含义 |
 | --- | --- |

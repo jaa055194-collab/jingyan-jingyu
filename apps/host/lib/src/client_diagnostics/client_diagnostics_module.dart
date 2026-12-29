@@ -100,11 +100,10 @@ final class ClientDiagnosticsModule extends HostModule {
     }
     final events = <ClientDiagnosticEvent>[];
     for (final item in raw) {
-      final event = ClientDiagnosticEvent.tryParse(item);
-      if (event == null ||
-          event.atMs <
-              nowMs - ClientDiagnosticsStore.retention.inMilliseconds ||
-          event.atMs > nowMs + Duration.millisecondsPerDay) {
+      // The client timestamp is a local-only field. The host assigns its own
+      // receipt time for retention and never trusts a device clock.
+      final event = ClientDiagnosticEvent.tryParseUpload(item, atMs: nowMs);
+      if (event == null) {
         return _failure(FailureCode.invalidArgument);
       }
       events.add(event);

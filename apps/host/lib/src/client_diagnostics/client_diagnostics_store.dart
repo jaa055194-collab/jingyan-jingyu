@@ -69,7 +69,7 @@ CREATE INDEX client_diagnostics_owner ON client_diagnostics(owner_id, received_m
         await tx.execute(
           'INSERT INTO client_diagnostics(owner_id, received_ms, event) '
           'VALUES (?, ?, ?) ON CONFLICT(owner_id, event) DO NOTHING',
-          [owner, nowMs, jsonEncode(event.toJson())],
+          [owner, nowMs, jsonEncode(event.toUploadJson())],
         );
       }
       await tx.execute(

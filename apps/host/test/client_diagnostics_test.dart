@@ -86,7 +86,7 @@ void main() {
       version: '1.3.1+14',
       location: 'chat',
       elapsedMs: 120,
-    ).toJson();
+    ).toUploadJson();
     await boot();
   });
 
@@ -157,12 +157,7 @@ void main() {
         },
         {
           'events': [
-            {...event, 'atMs': now - 14 * Duration.millisecondsPerDay - 1},
-          ],
-        },
-        {
-          'events': [
-            {...event, 'atMs': now + Duration.millisecondsPerDay + 1},
+            {...event, 'atMs': now},
           ],
         },
       ]) {
