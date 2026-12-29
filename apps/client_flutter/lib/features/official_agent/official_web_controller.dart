@@ -1584,8 +1584,10 @@ class OfficialWebController extends ChangeNotifier {
     final int attempt = _attempt;
     final OfficialWebSurface surface = _surface!;
     _standaloneNavigationStarted = false;
-    _cancelTimer(_pageLoadTimer);
-    _pageLoadTimer = null;
+    if (!_waitingForLocalMain) {
+      _cancelTimer(_pageLoadTimer);
+      _pageLoadTimer = null;
+    }
     if (_pendingDocumentClear) {
       // API < 33: the first clearStorage could only clear native caches. Now
       // that the same-origin document has loaded, clear inside it and reload
@@ -1642,7 +1644,11 @@ class OfficialWebController extends ChangeNotifier {
       return;
     }
     _pageLoaded = true;
-    if (phase == OfficialWebPhase.loading) {
+    if (_waitingForLocalMain) {
+      // PageFinished can precede DSH binding the conversation by seconds.
+      // Poll under the original, fixed load deadline without extending it.
+      _schedulePoll(attempt);
+    } else if (phase == OfficialWebPhase.loading) {
       _beginLocating(attempt);
     } else {
       // A second main-frame load while locating: the Go bridge hop (or a
@@ -1699,8 +1705,7 @@ class OfficialWebController extends ChangeNotifier {
     _schedulePoll(attempt);
   }
 
-  /// Bounds a page load / post-document-clear reload: no PageFinished within
-  /// the timeout is a load failure (never a reveal).
+  /// Bounds each page load, including main-view startup after a local restore.
   void _startPageLoadTimer(int attempt) {
     _cancelTimer(_pageLoadTimer);
     final timeout = _expectation.isStandaloneHome
@@ -2384,7 +2389,7 @@ class OfficialWebController extends ChangeNotifier {
   void _onStandaloneHomePayload(Map<String, Object?> payload) {
     if (!_expectation.isStandaloneHome ||
         !_pageLoaded ||
-        _state.phase != OfficialWebPhase.locating) {
+        (_state.phase != OfficialWebPhase.locating && !_waitingForLocalMain)) {
       return;
     }
     final exp = _expectation;
@@ -2398,6 +2403,14 @@ class OfficialWebController extends ChangeNotifier {
     if (loaded is! bool || interactive is! bool || tokenCleared is! bool) return;
     final local = _localSelection;
     final selected = local == null || payload['visibleSessionId'] == local.sessionId;
+    if (_waitingForLocalMain) {
+      if (!loaded || !tokenCleared || (!selected && payload['hasBoundMain'] != true)) {
+        return;
+      }
+      // Any bound main view starts the locate deadline. Only the exact
+      // selection, live identity and runtime can allow the page to be shown.
+      _beginLocating(_attempt);
+    }
     _observationReported = true;
     _observation = models.OfficialUiObservation(
       requestId: exp.requestId,
@@ -2681,6 +2694,18 @@ class OfficialWebController extends ChangeNotifier {
     final int attempt = _attempt;
     final int seq = ++_revealSeq;
     _revealInFlight = true;
+    // refresh() also broadcasts the status. Keep that echo and page polls
+    // from superseding this check while the live mapping is being read.
+    try {
+      await _verifyReveal(attempt, seq);
+    } finally {
+      if (attempt == _attempt && seq == _revealSeq) {
+        _revealInFlight = false;
+      }
+    }
+  }
+
+  Future<void> _verifyReveal(int attempt, int seq) async {
     OfficialRuntimeStatus? fresh;
     try {
       fresh = await _runtime.refresh();
@@ -2691,7 +2716,6 @@ class OfficialWebController extends ChangeNotifier {
       // A newer attempt or teardown superseded this check; it owns the flag.
       return;
     }
-    _revealInFlight = false;
     if (fresh == null) return; // keep masked; next observation or timeout
     _lastStatus = fresh;
     _setState(_state);
@@ -2740,6 +2764,14 @@ class OfficialWebController extends ChangeNotifier {
         );
         return;
       }
+    }
+    // A new observation or status may have arrived during the identity read.
+    if (!_runtimeConfirms() ||
+        !models.evaluateOfficialUiReadiness(
+          expectation: _expectation,
+          observation: _observation,
+        ).ready) {
+      return;
     }
     if (local != null && (!_pageLoaded || !_observation.historyReady ||
         !_observation.workspaceReady)) {
@@ -2918,13 +2950,22 @@ class OfficialWebController extends ChangeNotifier {
       (_state.phase == OfficialWebPhase.loading ||
           _state.phase == OfficialWebPhase.locating);
 
+  bool get _waitingForLocalMain =>
+      _expectation.isStandaloneHome &&
+      _localSelection != null &&
+      _openDispatched &&
+      _state.phase == OfficialWebPhase.loading;
+
+  bool get _shouldPoll =>
+      _state.phase == OfficialWebPhase.locating ||
+      _awaitingStandaloneDocument ||
+      (_waitingForLocalMain && _pageLoaded);
+
   void _schedulePoll(int attempt) {
     _cancelTimer(_pollTimer);
     _pollTimer = _scheduler.schedule(_timings.statePollInterval, () {
       _pollTimer = null;
-      if (_disposed ||
-          attempt != _attempt ||
-          (_state.phase != OfficialWebPhase.locating && !_awaitingStandaloneDocument)) {
+      if (_disposed || attempt != _attempt || !_shouldPoll) {
         return;
       }
       unawaited(_pollOnce(attempt));
@@ -2933,10 +2974,7 @@ class OfficialWebController extends ChangeNotifier {
 
   Future<void> _pollOnce(int attempt) async {
     final OfficialWebSurface? surface = _surface;
-    if (_disposed ||
-        surface == null ||
-        attempt != _attempt ||
-        (_state.phase != OfficialWebPhase.locating && !_awaitingStandaloneDocument)) {
+    if (_disposed || surface == null || attempt != _attempt || !_shouldPoll) {
       return;
     }
     try {
@@ -2963,9 +3001,7 @@ class OfficialWebController extends ChangeNotifier {
       // A failed probe is retried on the next tick; the locate timeout bounds
       // how long the shell can stay masked.
     }
-    if (!_disposed &&
-        attempt == _attempt &&
-        (_state.phase == OfficialWebPhase.locating || _awaitingStandaloneDocument)) {
+    if (!_disposed && attempt == _attempt && _shouldPoll) {
       _schedulePoll(attempt);
     }
   }

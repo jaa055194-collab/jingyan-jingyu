@@ -276,6 +276,52 @@ void main() {
     expect(find.textContaining('未能确认续办'), findsOneWidget);
   });
 
+  testWidgets('retry of a desired interrupted run honours resume and cancel', (
+    tester,
+  ) async {
+    final rig = await _pump(
+      tester,
+      _ResumeRig(
+        withAi: true,
+        status: fakeRuntimeStatus(
+          phase: 'interrupted',
+          desiredEnabled: true,
+          account: 'owner-1',
+          generation: 7,
+        ),
+      ),
+    );
+
+    // A status refresh without a user-facing confirmation cannot resume work.
+    await rig.entry.retry();
+    await pumpFrames(tester, count: 3);
+    expect(rig.runtime.setEnabledCalls, isEmpty);
+    expect(rig.advisor.presentCalls, 0);
+
+    await tapSetting(tester, OfficialAgentKeys.retry);
+    await tester.pumpAndSettle();
+    expect(find.byKey(OfficialAgentKeys.resumeDialog), findsOneWidget);
+    expect(rig.advisor.presentCalls, 1);
+    expect(rig.runtime.setEnabledCalls, isEmpty);
+    await tapSetting(tester, OfficialAgentKeys.resumeCancel);
+    await tester.pumpAndSettle();
+    expect(rig.advisor.acceptCalls, 0);
+    expect(rig.advisor.declineCalls, 0);
+    expect(rig.runtime.setEnabledCalls, isEmpty);
+
+    await tapSetting(tester, OfficialAgentKeys.retry);
+    await tester.pumpAndSettle();
+    expect(rig.advisor.presentCalls, 2);
+    expect(rig.runtime.setEnabledCalls, isEmpty);
+    await tapSetting(tester, OfficialAgentKeys.resumeConfirm);
+    await tester.pumpAndSettle();
+    expect(rig.advisor.acceptCalls, 1);
+    expect(rig.runtime.setEnabledCalls, hasLength(1));
+    expect(rig.runtime.setEnabledCalls.single.account, 'owner-1');
+    expect(rig.runtime.setEnabledCalls.single.desired, isTrue);
+    expect(rig.entry.runtimeStatus!.activeGeneration, 8);
+  });
+
   testWidgets('the retry row asks the resume prompt before restarting an interrupted Agent', (
     tester,
   ) async {

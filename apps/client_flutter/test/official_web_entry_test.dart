@@ -997,6 +997,87 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('explicit retry restarts a desired interrupted Agent once', (
+      tester,
+    ) async {
+      usePhoneViewport(tester);
+      final rig = EntryRig(seedInitialStatus: false);
+      addTearDown(() async {
+        rig.dispose();
+        await rig.runtime.close();
+      });
+      // Native reconciliation keeps the saved intent after process death.
+      rig.runtime.emit(
+        fakeRuntimeStatus(
+          phase: 'interrupted',
+          desiredEnabled: true,
+          account: 'owner-1',
+          generation: 7,
+        ),
+      );
+      await rig.entry.initialize();
+      await tester.pumpWidget(entrySettingsApp(rig));
+      await pumpFrames(tester, count: 3);
+
+      expect(rig.entry.runtimeStatus!.activeGeneration, isNull);
+      expect(rig.entry.enabled, isFalse);
+      expect(rig.runtime.setEnabledCalls, isEmpty);
+      expect(rig.runtime.openTargets, isEmpty);
+      expect(find.byKey(OfficialAgentKeys.retry), findsOneWidget);
+
+      await tapSetting(tester, OfficialAgentKeys.retry);
+      await pumpFrames(tester, count: 4);
+
+      expect(rig.runtime.setEnabledCalls, hasLength(1));
+      expect(rig.runtime.setEnabledCalls.single.account, 'owner-1');
+      expect(rig.runtime.setEnabledCalls.single.desired, isTrue);
+      expect(rig.entry.runtimeStatus!.activeGeneration, 8);
+      await waitOverlayReady(tester, rig);
+      expect(rig.runtime.openTargets, hasLength(1));
+      expect(rig.entry.errorMessage, isNull);
+    });
+
+    testWidgets('explicit retry ignores foreign or still active interruptions', (
+      tester,
+    ) async {
+      usePhoneViewport(tester);
+      final rig = EntryRig();
+      addTearDown(() async {
+        rig.dispose();
+        await rig.runtime.close();
+      });
+      await rig.entry.initialize();
+      await tester.pumpWidget(entrySettingsApp(rig));
+      await pumpFrames(tester, count: 3);
+
+      for (final status in [
+        fakeRuntimeStatus(
+          phase: 'interrupted',
+          desiredEnabled: true,
+          account: 'owner-2',
+          generation: 7,
+        ),
+        fakeRuntimeStatus(
+          phase: 'interrupted',
+          desiredEnabled: true,
+          account: 'owner-1',
+          generation: 8,
+          useActiveGeneration: false,
+          activeGeneration: 8,
+        ),
+      ]) {
+        rig.runtime.emit(status);
+        await pumpFrames(tester, count: 3);
+        // Even a callback retained from an earlier render must recheck status.
+        await rig.entry.requestRetry(
+          tester.element(find.byKey(OfficialAgentKeys.sectionSwitch)),
+        );
+        await pumpFrames(tester, count: 3);
+        expect(rig.runtime.setEnabledCalls, isEmpty);
+        expect(rig.runtime.openTargets, isEmpty);
+      }
+    });
+
     testWidgets('G1 error text never leaks a URL, token or credential-like run', (
       tester,
     ) async {

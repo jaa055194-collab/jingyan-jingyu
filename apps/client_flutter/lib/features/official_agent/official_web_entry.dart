@@ -575,7 +575,16 @@ class OfficialAgentController extends ChangeNotifier {
       return;
     }
     if (_disposed || busy) return;
-    if (canRestart) {
+    // Process death leaves the saved intent on but no live generation.
+    // Only a user tap may restart it, through the usual resume confirmation.
+    final status = _status;
+    final retryInterrupted =
+        status != null &&
+        _forCurrentAccount &&
+        status.desiredEnabled &&
+        status.phase == OfficialRuntimePhase.interrupted &&
+        status.activeGeneration == null;
+    if (canRestart || retryInterrupted) {
       await requestEnable(context);
       return;
     }

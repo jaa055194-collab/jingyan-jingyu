@@ -275,6 +275,7 @@ $_postHelper$_pageContextHelper
     } catch (e) { tokenCleared = false; }
     var target = $requested;
     var visibleSessionId = null;
+    var hasBoundMain = false;
     if (target && root) {
       try {
         // The first-run notice is portaled outside #root and temporarily
@@ -302,8 +303,10 @@ $_postHelper$_pageContextHelper
               !view.getClientRects().length || getComputedStyle(view).visibility !== 'visible') continue;
           visible.push(view);
         }
-        if (visible.length === 1 && visible[0].getAttribute('data-conversation-session') === target) {
-          visibleSessionId = target;
+        if (visible.length === 1) {
+          var bound = visible[0].getAttribute('data-conversation-session');
+          hasBoundMain = !!(bound && bound.trim());
+          if (bound === target) visibleSessionId = target;
         }
       } catch (e) {}
     }
@@ -314,6 +317,7 @@ $_postHelper$_pageContextHelper
       pageLoaded: loaded,
       interactive: interactive,
       tokenCleared: tokenCleared,
+      hasBoundMain: hasBoundMain,
       visibleSessionId: visibleSessionId
     });
   }

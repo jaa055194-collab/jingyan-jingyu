@@ -18,6 +18,8 @@ import 'package:client_flutter/features/official_agent/official_identity_gate.da
 import 'package:client_flutter/features/official_agent/official_local_agent_screen.dart';
 import 'package:client_flutter/features/official_agent/official_local_material.dart';
 import 'package:client_flutter/features/official_agent/official_local_provider.dart';
+import 'package:client_flutter/features/official_agent/official_runtime_models.dart'
+    show OfficialRuntimeStatus;
 import 'package:client_flutter/features/official_agent/official_session_driver.dart';
 import 'package:client_flutter/features/official_agent/official_session_mapping.dart';
 import 'package:client_flutter/features/official_agent/official_session_preparer.dart';
@@ -629,6 +631,24 @@ String _keyB() => officialSessionLogicalKey(_owner, _profileB, _convB);
 
 /// The private web distribution has no injected DSH Go opener. A stored
 /// selection only takes effect after a new document and may fail to restore.
+// The production runtime sends the freshly read status to its broadcast
+// stream before returning it to the caller. Bound the echo so a regression
+// terminates with an assertion instead of an endless microtask loop.
+class _BroadcastingRuntime extends FakeOfficialRuntime {
+  int echoes = 0;
+  bool Function()? echoRefresh;
+
+  @override
+  Future<OfficialRuntimeStatus> refresh() async {
+    final value = await super.refresh();
+    if (echoRefresh?.call() == true && echoes < 6) {
+      echoes++;
+      emit(value);
+    }
+    return value;
+  }
+}
+
 class _LocalWebSurface extends FakeOfficialWebSurface {
   final restored = <String>[];
   bool rejectRestore = false;
@@ -643,6 +663,7 @@ class _LocalWebSurface extends FakeOfficialWebSurface {
       'pageLoaded': true,
       'interactive': true,
       'tokenCleared': true,
+      'hasBoundMain': visible?.isNotEmpty == true,
       'visibleSessionId': visible,
     });
   }
@@ -694,7 +715,7 @@ void main() {
       modelScope: LocalModelScope(providers: ['device'], models: ['small']),
     ))!;
     await service.flush();
-    final runtime = FakeOfficialRuntime()..emit(standaloneStatus(account: owner));
+    final runtime = _BroadcastingRuntime()..emit(standaloneStatus(account: owner));
     final history = _FakeHistorySource();
     final driver = _FakeDriver();
     final store = await OfficialSessionMappingStore.load(
@@ -827,9 +848,17 @@ void main() {
     // Re-enter the same visible conversation without a document hop.
     await entry.controller.returnToJingyan();
     await tester.pumpAndSettle();
+    runtime.echoRefresh = () =>
+        entry.controller.state.phase == OfficialWebPhase.locating;
     await tester.ensureVisible(button);
     await tester.tap(button);
     await pumpUntilPhase(tester, entry.controller, OfficialWebPhase.ready);
+    runtime.echoRefresh = null;
+    expect(
+      runtime.echoes,
+      1,
+      reason: 'a status echo must not restart an active reveal',
+    );
     expect(surface.restored, hasLength(1));
     expect(surface.loads, hasLength(1));
 
@@ -867,7 +896,17 @@ void main() {
     surface.report(request: firstRequest);
     await tester.pump();
     expect(entry.controller.state.masked, isTrue);
+    // The document and shell can be interactive well before the main
+    // conversation is bound. This time still belongs to the page load.
+    surface.visible = null;
     surface.finishLoad();
+    await tester.pump();
+    scheduler.advance(const Duration(seconds: 20));
+    await tester.pump();
+    expect(entry.controller.state.phase, OfficialWebPhase.loading);
+    expect(entry.controller.state.inputAllowed, isFalse);
+    surface.visible = 'another-session';
+    surface.report();
     await tester.pump();
     scheduler.advance(const Duration(seconds: 11));
     await tester.pump();
