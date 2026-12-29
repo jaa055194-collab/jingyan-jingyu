@@ -132,21 +132,14 @@ class _OfficialLocalAgentScreenState extends State<OfficialLocalAgentScreen> {
         child: ListenableBuilder(
           listenable: _controller,
           builder: (BuildContext context, Widget? _) {
-            // Keep one stable overlay slot for the whole page lifetime. While
-            // visible, only the platform view is laid out above an empty slot;
-            // after 返回鲸言 the control panel replaces that slot while the
-            // overlay stays mounted offstage, preserving the WebView/draft.
-            final Widget? overlay = _controller.buildOverlay(context);
-            return Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                if (_controller.overlayVisible)
-                  const SizedBox.expand()
-                else
-                  _controlPanel(context),
-                if (overlay != null) Positioned.fill(child: overlay),
-              ],
-            );
+            // The official page overlay is shown while it is actually visible;
+            // after 「返回鲸言」 the page is kept offstage and this control panel
+            // is shown again (same overlay contract as the shell).
+            if (_controller.overlayVisible) {
+              final overlay = _controller.buildOverlay(context);
+              if (overlay != null) return overlay;
+            }
+            return _controlPanel(context);
           },
         ),
       ),
