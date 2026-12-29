@@ -130,6 +130,7 @@ class EntryRig {
     this.bindingProvider,
     this.bindingPublisher,
     this.bindingRevoker,
+    this.sessionTargetResolver,
     bool seedInitialStatus = true,
   }) : model = model ?? _modelWithAis(),
        runtime = runtime ?? FakeOfficialRuntime() {
@@ -147,6 +148,7 @@ class EntryRig {
       bindingProvider: bindingProvider,
       bindingPublisher: bindingPublisher,
       bindingRevoker: bindingRevoker,
+      sessionTargetResolver: sessionTargetResolver,
       surfaceBuilder: (BuildContext context, ValueChanged<OfficialWebSurface> onCreated) =>
           FakeSurfaceHost(onSurfaceCreated: onCreated, onCreated: surfaces.add),
     );
@@ -159,6 +161,7 @@ class EntryRig {
   final OfficialAgentBindingProvider? bindingProvider;
   final OfficialAgentBindingPublisher? bindingPublisher;
   final OfficialAgentBindingRevoker? bindingRevoker;
+  final OfficialSessionTargetResolver? sessionTargetResolver;
   late final OfficialAgentController entry;
   final List<FakeOfficialWebSurface> surfaces = <FakeOfficialWebSurface>[];
 

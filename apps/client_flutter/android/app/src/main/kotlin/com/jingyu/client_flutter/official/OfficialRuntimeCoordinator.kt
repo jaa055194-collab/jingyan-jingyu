@@ -902,6 +902,8 @@ class OfficialRuntimeCoordinator(
         pendingApprovalRefs = lastSnapshot.pendingApprovalRefs,
         queuedTasks = lastSnapshot.queuedTasks,
         updatedAtMs = scheduler.nowMs(),
+        standaloneHomeCapability = runCatching { driver.standaloneHomeCapability() }
+            .getOrDefault(OfficialStandaloneHomeCapability()),
     )
 
     private fun emitLocked() {

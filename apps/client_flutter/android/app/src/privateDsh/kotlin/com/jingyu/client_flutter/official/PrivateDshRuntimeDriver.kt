@@ -66,6 +66,25 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
         val readers = CopyOnWriteArrayList<Thread>()
     }
 
+    override fun standaloneHomeCapability(): OfficialStandaloneHomeCapability =
+        standaloneHomeCapabilityDeclaration(hasPrivateStandaloneHomeStorage())
+
+    /**
+     * The standalone adapter may only expose the app-private PRoot instance.
+     * Both persistent and temporary roots must remain below internal app
+     * storage; no host/session/persona channel participates in this path.
+     */
+    private fun hasPrivateStandaloneHomeStorage(): Boolean = runCatching {
+        fun childOf(child: File, parent: File): Boolean {
+            val childPath = child.canonicalPath
+            val parentPath = parent.canonicalPath
+            return childPath != parentPath && childPath.startsWith(parentPath + File.separator)
+        }
+        childOf(installer.baseDir, app.filesDir) &&
+            childOf(installer.rootfs, installer.baseDir) &&
+            childOf(File(app.cacheDir, "proot-tmp"), app.cacheDir)
+    }.getOrDefault(false)
+
     override fun inspect(): OfficialRuntimeSnapshot = state.snapshot()
 
     override fun install(generation: Int, onDone: (OfficialInstallOutcome) -> Unit) {
@@ -222,11 +241,6 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
                     }
                 }, TOKEN_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             } catch (error: Throwable) {
-                // Driver class initialization failures (for example an ICU regex
-                // PatternSyntaxException escaping as ExceptionInInitializerError)
-                // are Errors, not Exceptions. They must reach the coordinator as
-                // an honest failed start instead of killing the app process from
-                // this background worker's uncaught exception handler.
                 failStart(operation, startError(error), stopAfter = true)
             }
         }
@@ -553,6 +567,13 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
     }
 
     companion object {
+        internal fun standaloneHomeCapabilityDeclaration(
+            privateStorage: Boolean,
+        ): OfficialStandaloneHomeCapability = OfficialStandaloneHomeCapability(
+            standaloneHome = privateStorage,
+            standaloneHomeIsolation = privateStorage,
+        )
+
         private const val TOKEN_TIMEOUT_MS = 180_000L
         private const val PORT_READY_TIMEOUT_NS = 90_000L * 1_000_000L
 

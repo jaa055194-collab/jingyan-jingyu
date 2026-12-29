@@ -136,6 +136,8 @@ class OfficialRuntimeStatus {
     required this.queuedTasks,
     required this.updatedAtMs,
     this.pendingApprovalRefs = const <OfficialPendingApprovalRef>[],
+    this.standaloneHomeSupported = false,
+    this.standaloneHomeDataIsolated = false,
   });
 
   final OfficialRuntimePhase phase;
@@ -169,6 +171,11 @@ class OfficialRuntimeStatus {
   /// not report them (count only).
   final List<OfficialPendingApprovalRef> pendingApprovalRefs;
 
+  /// Explicit private-driver declarations. Older/public payloads omit the
+  /// additive `capabilities` object and therefore remain unsupported.
+  final bool standaloneHomeSupported;
+  final bool standaloneHomeDataIsolated;
+
   /// B1 `ServiceReceipt`: active until verified exit (`stopping` is still active).
   ServiceReceipt get receipt => ServiceReceipt(
     generation: activeGeneration ?? generation,
@@ -180,6 +187,10 @@ class OfficialRuntimeStatus {
   factory OfficialRuntimeStatus.fromMap(Map<String, Object?> map) {
     final error = map['error'];
     final evidence = map['exitEvidence'];
+    final rawCapabilities = map['capabilities'];
+    final capabilities = rawCapabilities == null
+        ? const <String, Object?>{}
+        : _map(rawCapabilities, 'capabilities');
     return OfficialRuntimeStatus(
       phase: OfficialRuntimePhase.parse(_string(map, 'phase')),
       desiredEnabled: _bool(map, 'desiredEnabled'),
@@ -204,8 +215,18 @@ class OfficialRuntimeStatus {
       queuedTasks: _int(map, 'queuedTasks'),
       updatedAtMs: _int(map, 'updatedAtMs'),
       pendingApprovalRefs: _approvalRefs(map['pendingApprovalRefs']),
+      standaloneHomeSupported: _capabilityBool(capabilities, 'standaloneHome'),
+      standaloneHomeDataIsolated:
+          _capabilityBool(capabilities, 'standaloneHomeIsolation'),
     );
   }
+}
+
+bool _capabilityBool(Map<String, Object?> map, String key) {
+  final value = map[key];
+  if (value == null) return false;
+  if (value is! bool) throw FormatException('capabilities.$key must be a boolean');
+  return value;
 }
 
 /// Additive optional field: missing/null is empty, a non-list fails closed and

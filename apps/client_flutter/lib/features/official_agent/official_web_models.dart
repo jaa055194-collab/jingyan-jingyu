@@ -64,6 +64,10 @@ class OfficialUiSessionTarget {
       'OfficialUiSessionTarget(session: $sessionId, gen: $sessionGeneration, boundary: $expectedBoundary)';
 }
 
+/// Entry contract selected by the host before any session resolution.
+/// Host-bound remains the default for every existing caller.
+enum OfficialWebEntryMode { hostBound, standaloneHome }
+
 /// Expected state for one open / locate request.
 ///
 /// G3a mints the identity fields (account, AI, preset, authorization
@@ -89,6 +93,7 @@ class OfficialUiExpectation {
     this.requestId = '',
     this.pageGeneration = 0,
     this.expectedPresetId = defaultPresetId,
+    this.entryMode = OfficialWebEntryMode.hostBound,
   });
 
   static const String defaultPresetId = 'jingyu-persona';
@@ -133,6 +138,12 @@ class OfficialUiExpectation {
 
   final String expectedPresetId;
 
+  /// Explicit page-entry contract. Standalone never carries a host session
+  /// target and is only constructed by the local-only entry gate.
+  final OfficialWebEntryMode entryMode;
+
+  bool get isStandaloneHome => entryMode == OfficialWebEntryMode.standaloneHome;
+
   /// Top-bar name; never blank and never the preset identifier.
   String get displayAiName {
     final name = aiName.trim();
@@ -151,7 +162,8 @@ class OfficialUiExpectation {
       authGeneration == other.authGeneration &&
       personaVersion == other.personaVersion &&
       bindingDigest == other.bindingDigest &&
-      expectedPresetId == other.expectedPresetId;
+      expectedPresetId == other.expectedPresetId &&
+      entryMode == other.entryMode;
 
   /// Whether two expectations describe the same session target.
   bool sameTarget(OfficialUiExpectation other) =>
@@ -181,6 +193,7 @@ class OfficialUiExpectation {
     requestId: requestId,
     pageGeneration: pageGeneration,
     expectedPresetId: expectedPresetId,
+    entryMode: entryMode,
   );
 
   /// Pins the expectations that were proven by the last ready observation so
@@ -206,6 +219,7 @@ class OfficialUiExpectation {
       requestId: requestId,
       pageGeneration: pageGeneration,
       expectedPresetId: expectedPresetId,
+      entryMode: entryMode,
     );
   }
 
@@ -219,6 +233,7 @@ class OfficialUiExpectation {
     int? pageGeneration,
     int? personaVersion,
     String? bindingDigest,
+    OfficialWebEntryMode? entryMode,
   }) => OfficialUiExpectation(
     accountId: accountId,
     aiId: aiId,
@@ -233,6 +248,7 @@ class OfficialUiExpectation {
     requestId: requestId ?? this.requestId,
     pageGeneration: pageGeneration ?? this.pageGeneration,
     expectedPresetId: expectedPresetId,
+    entryMode: entryMode ?? this.entryMode,
   );
 
   @override
@@ -250,7 +266,8 @@ class OfficialUiExpectation {
       other.expectedBoundary == expectedBoundary &&
       other.requestId == requestId &&
       other.pageGeneration == pageGeneration &&
-      other.expectedPresetId == expectedPresetId;
+      other.expectedPresetId == expectedPresetId &&
+      other.entryMode == entryMode;
 
   @override
   int get hashCode => Object.hash(
@@ -267,6 +284,7 @@ class OfficialUiExpectation {
     requestId,
     pageGeneration,
     expectedPresetId,
+    entryMode,
   );
 
   @override
