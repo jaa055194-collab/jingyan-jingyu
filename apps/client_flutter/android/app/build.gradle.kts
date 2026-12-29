@@ -213,6 +213,10 @@ android {
             if (unsignedReleaseMode) {
                 signingConfig = null
             }
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             if (privateDsh) {
                 // Preserve the private driver identity for the final-APK gate
                 // and keep the upstream helper classes used by the installer.

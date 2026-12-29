@@ -2,6 +2,7 @@ package com.jingyu.client_flutter.official
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,6 +47,27 @@ class PrivateDshLaunchPlanTest {
         assertEquals("http://127.0.0.1:4317", plan.baseUrl)
         assertEquals(4317, plan.port)
         assertEquals(1, plan.argv.count { it == "DSH_ACCOUNT=owner" })
+    }
+
+    @Test
+    fun `unsupported placeholder markers are rejected before launching proot`() {
+        // Break caught: silently launching with an unresolved marker would start
+        // DSH against the wrong rootfs/port. The placeholder regex itself must
+        // escape its closing brace: the host JVM tolerates a bare `}`, but the
+        // Android ICU regex engine throws PatternSyntaxException while loading
+        // the class (ExceptionInInitializerError), which used to crash the app.
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            PrivateDshLaunchPlan.from(
+                launchArgv = listOf("{NATIVE_LIB_DIR}/libproot.so", "{GUEST_ENV}", "{UNKNOWN}"),
+                launchEnv = mapOf("PROOT_TMP_DIR" to "{TMP}"),
+                nativeLibDir = "/data/app/lib/arm64",
+                rootfs = "/data/user/0/app/files/runtime/rootfs",
+                tmp = "/data/user/0/app/cache/proot-tmp",
+                port = 4317,
+                guestEnv = emptyMap(),
+            )
+        }
+        assertTrue(error.message.orEmpty().contains("{UNKNOWN}"))
     }
 
     @Test
