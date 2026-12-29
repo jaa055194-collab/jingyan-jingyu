@@ -6,6 +6,7 @@
 /// 3. 版本号内建在信封里，为后续演进留位置。
 library;
 
+export 'src/client_diagnostics.dart';
 export 'src/codec.dart';
 export 'src/error_codes.dart';
 export 'src/frames.dart';

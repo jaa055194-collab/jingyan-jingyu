@@ -2,10 +2,12 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
 import '../../ui/ui.dart';
 import '../official_agent/official_agent_host.dart';
 import '../official_agent/official_local_agent_screen.dart';
+import '../settings/runtime_diagnostics_screen.dart';
 import 'insecure_http_consent.dart';
 import 'room_presets.dart';
 
@@ -177,6 +179,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('鲸言鲸语'),
+        actions: [
+          if (model case ClientRuntime(diagnostics: final diagnostics?))
+            TextButton(
+              key: const Key('onboarding-runtime-diagnostics'),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => RuntimeDiagnosticsScreen(
+                    diagnostics: diagnostics,
+                  ),
+                ),
+              ),
+              child: const Text('运行日志'),
+            ),
+        ],
         leading: widget.onClose == null
             ? null
             : IconButton(

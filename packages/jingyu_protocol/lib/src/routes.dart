@@ -18,6 +18,9 @@ abstract final class Routes {
   /// Android 部署核对用的公开协议与功能模块清单，不含管理或服务详情。
   static const String hostCompatibility = '$prefix/host/compatibility';
 
+  /// Authenticated, write-only client diagnostics.
+  static const String clientDiagnostics = '$prefix/client/diagnostics';
+
   /// 应用内更新：服务器上最新 Android 安装包清单（版本号、大小、SHA-256 与下载路径）。
   static const String appUpdate = '$prefix/app/update';
 

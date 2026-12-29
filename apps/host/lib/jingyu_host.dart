@@ -506,6 +506,7 @@ List<HostModule> defaultModules(
     conversation.pushModule,
     // 有机体 O6：追加在末尾，不重排既有模块。
     organism.module,
+    platform.clientDiagnosticsModule,
   ];
 }
 

@@ -24,6 +24,7 @@ import '../data/plugin_state_store.dart';
 import '../data/plugin_trust_store.dart';
 import '../data/vault_blob_store.dart';
 import '../features/chat/peer_identity.dart';
+import '../features/diagnostics/runtime_diagnostics.dart';
 import '../features/moments/moments_offline.dart';
 import '../features/official_agent/official_agent_lifecycle.dart';
 import '../features/official_agent/official_local_material.dart';
@@ -137,6 +138,38 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
 
   final native = NativePlatform();
   final authenticator = AccountAuthenticator();
+  RuntimeDiagnostics? _diagnostics;
+  RuntimeDiagnostics? get diagnostics => _diagnostics;
+
+  /// Installed only by the Android application entry point. No extra network
+  /// or platform calls for headless runtimes.
+  RuntimeDiagnostics? enableDiagnostics() {
+    final vault = _localVault;
+    if (vault == null || _disposed) return null;
+    if (_diagnostics != null) return _diagnostics;
+    final logs = RuntimeDiagnostics(
+      store: vault,
+      appVersion: native.appVersion,
+      session: () {
+        final owner = connectedAccountId;
+        final transport = connection;
+        if (!_ready ||
+            _disposed ||
+            _switching ||
+            locked ||
+            owner == null ||
+            transport == null) {
+          return null;
+        }
+        return (account: owner, connection: transport, online: _offlineOnline);
+      },
+    );
+    _diagnostics = logs;
+    addListener(logs.sessionChanged);
+    unawaited(logs.initialize());
+    return logs;
+  }
+
   late Directory _dataRoot;
   PublicVrmService? _publicVrm;
   HostConnection? _vrmConnection;
@@ -3879,6 +3912,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         (_) => unawaited(_syncVisibleConversation()),
       );
     } catch (_) {
+      _diagnostics?.initializationFailed();
       _error = '启动失败：无法读取本地设置或登录记录，请检查存储后重试';
       _ready = true;
     }
@@ -5163,6 +5197,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     int generation,
     int epoch,
   ) async {
+    final refreshTime = _diagnostics == null ? null : (Stopwatch()..start());
     try {
       // Authentication, not a successful network sync, owns the foreground
       // service: an offline first refresh must still keep the process alive so
@@ -5388,16 +5423,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
           identical(connection, sessionConnection)) {
         await _refreshVoiceVendorStatus(generation, sessionConnection);
       }
-    } catch (error, stackTrace) {
+    } catch (error) {
       if (_current(generation) && _historySyncEpoch == epoch) {
+        _diagnostics?.refreshFailed(
+          timeout: error is TimeoutException,
+          server: error is HostRequestException,
+          elapsedMs: refreshTime?.elapsedMilliseconds ?? 0,
+        );
         _online = false;
         // A failed read still ends "loading", so the UI can show offline.
         _conversationsLoaded = true;
-        // Old emulator logs could not distinguish transport, protocol or a
-        // platform callback. Type plus stack are diagnostic-only and carry no
-        // host body, credentials or message content.
-        debugPrint('Client refresh failed: ${error.runtimeType}');
-        debugPrint('$stackTrace');
       }
     }
     if (_current(generation)) notifyListeners();
@@ -5636,6 +5671,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     final priorOfficialOwner = officialOwnerAccountId;
     final priorOfficialPersistence = shell.persistence;
     _switching = true;
+    _diagnostics?.sessionChanged();
     _discardVoice();
     _discardVoiceRecording();
     _discardFlashTranscriptState();
@@ -9408,6 +9444,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _diagnostics?.dispose();
     _discardVoice();
     _dropOfflineSessions();
     _invalidateSharedTextContext(discard: true);

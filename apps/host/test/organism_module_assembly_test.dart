@@ -75,9 +75,13 @@ Future<int> _receiptCount(Database db) async =>
 void main() {
   test('默认宿主 HostServices 装配四个 O6 服务；旧库启动回填幂等且零外部写入', () async {
     expect(
-      defaultModules(const HostConfig(), const SystemClock()).last.name,
-      'organism',
-      reason: 'O6 模块追加在 defaultModules 末尾，不改既有顺序',
+      defaultModules(const HostConfig(), const SystemClock())
+          .map((module) => module.name)
+          .toList()
+          .reversed
+          .take(3),
+      ['client_diagnostics', 'organism', 'push'],
+      reason: 'O6 仍在推送模块之后，诊断模块只在末尾追加',
     );
 
     final dataDir = await Directory.systemTemp.createTemp('o6-host-');

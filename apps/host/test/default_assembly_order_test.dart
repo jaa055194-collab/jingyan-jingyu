@@ -82,6 +82,7 @@ void main() {
       'push',
       // 有机体 O6（实例状态/动作偏好/撤权存储与回填），追加在末尾。
       'organism',
+      'client_diagnostics',
     ]);
     expect(
       modules
