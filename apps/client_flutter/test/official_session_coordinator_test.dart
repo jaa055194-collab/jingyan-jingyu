@@ -10,22 +10,38 @@
 import 'dart:convert';
 
 import 'package:client_flutter/app/shell_view_model.dart';
+import 'package:client_flutter/features/official_agent/official_agent_binding_channel.dart';
+import 'package:client_flutter/features/official_agent/official_agent_host.dart';
+import 'package:client_flutter/features/official_agent/official_agent_material_sync.dart';
 import 'package:client_flutter/features/official_agent/official_history_source.dart';
+import 'package:client_flutter/features/official_agent/official_identity_gate.dart';
+import 'package:client_flutter/features/official_agent/official_local_agent_screen.dart';
 import 'package:client_flutter/features/official_agent/official_local_material.dart';
 import 'package:client_flutter/features/official_agent/official_local_provider.dart';
+import 'package:client_flutter/features/official_agent/official_runtime_models.dart'
+    show OfficialRuntimeStatus;
 import 'package:client_flutter/features/official_agent/official_session_driver.dart';
 import 'package:client_flutter/features/official_agent/official_session_mapping.dart';
 import 'package:client_flutter/features/official_agent/official_session_preparer.dart';
 import 'package:client_flutter/features/official_agent/official_session_sync.dart';
+import 'package:client_flutter/features/official_agent/official_web_controller.dart'
+    show OfficialWebController, OfficialWebPhase;
 import 'package:client_flutter/features/official_agent/official_web_entry.dart';
+import 'package:client_flutter/features/official_agent/official_web_screen.dart'
+    show OfficialWebKeys;
 import 'package:client_flutter/features/official_agent/official_web_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart' show ClientPersistence;
 import 'package:jingyu_core/agent_preset.dart';
 import 'package:jingyu_core/official_session.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'official_local_provider_test.dart' show FakeLocalAgentSource, ProviderModel;
-import 'official_web_screen_test.dart' show fakeRuntimeStatus;
+import 'official_standalone_home_entry_test.dart'
+    show LocalOnlyEntryModel, standaloneStatus;
+import 'official_web_screen_test.dart'
+    show FakeOfficialRuntime, FakeOfficialWebSurface,
+        ManualScheduler, fakeRuntimeStatus, pumpUntilPhase;
 
 const String _owner = 'owner-1';
 const String _ownerB = 'owner-2';
@@ -190,6 +206,7 @@ final class _FakeDriver implements OfficialSessionDriver {
   int attachCalls = 0;
   int retireCalls = 0;
   int appendCalls = 0;
+  OfficialHistorySeed? lastSeed;
   void Function()? onCreate;
 
   @override
@@ -233,6 +250,7 @@ final class _FakeDriver implements OfficialSessionDriver {
     required OfficialHistorySeed seed,
   }) async {
     calls.add('create');
+    lastSeed = seed;
     createCalls++;
     created.add(sessionId);
     createGenerations.add(sessionGeneration);
@@ -611,8 +629,329 @@ final class _Rig {
 String _keyA() => officialSessionLogicalKey(_owner, _profileA, _convA);
 String _keyB() => officialSessionLogicalKey(_owner, _profileB, _convB);
 
+/// The private web distribution has no injected DSH Go opener. A stored
+/// selection only takes effect after a new document and may fail to restore.
+// The production runtime sends the freshly read status to its broadcast
+// stream before returning it to the caller. Bound the echo so a regression
+// terminates with an assertion instead of an endless microtask loop.
+class _BroadcastingRuntime extends FakeOfficialRuntime {
+  int echoes = 0;
+  bool Function()? echoRefresh;
+
+  @override
+  Future<OfficialRuntimeStatus> refresh() async {
+    final value = await super.refresh();
+    if (echoRefresh?.call() == true && echoes < 6) {
+      echoes++;
+      emit(value);
+    }
+    return value;
+  }
+}
+
+class _LocalWebSurface extends FakeOfficialWebSurface {
+  final restored = <String>[];
+  bool rejectRestore = false;
+  bool finishRestore = true;
+  String? visible = 'another-session';
+
+  void report({String? request}) {
+    post('JingyuOfficialWebState', {
+      'kind': 'standaloneHome',
+      'requestId': request ?? requestId,
+      'pageGeneration': pageGeneration,
+      'pageLoaded': true,
+      'interactive': true,
+      'tokenCleared': true,
+      'hasBoundMain': visible?.isNotEmpty == true,
+      'visibleSessionId': visible,
+    });
+  }
+
+  @override
+  Future<void> evaluate(String script) async {
+    if (script.contains("kind: 'standaloneHome'")) {
+      report();
+      return;
+    }
+    if (script.contains("setItem('dsh.sessions.current'")) {
+      final id = RegExp(r'var sessionId = "([^"]+)";').firstMatch(script)![1]!;
+      expect(script, contains('window.location.replace'));
+      expect(script, contains('url.origin !=='));
+      expect(script, isNot(contains('current-test-launch-token')));
+      restored.add(id);
+      if (rejectRestore) {
+        post('JingyuOfficialWebState', {
+          'kind': 'openResult',
+          'via': 'localRestore',
+          'ok': false,
+          'requestId': requestId,
+          'pageGeneration': pageGeneration,
+        });
+      } else if (finishRestore) {
+        visible = id;
+        finishLoad();
+      }
+      return;
+    }
+    await super.evaluate(script);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('local session requires a tap, binds before inspection, and selects only a proven mapping', (tester) async {
+    const owner = 'local_0123456789abcdef0123456789abcdef';
+    final model = LocalOnlyEntryModel(localOwner: owner);
+    final persistence = InMemoryLocalAgentMaterialPersistence();
+    final service = OfficialLocalAgentService(model: model, persistence: persistence);
+    await service.initialize();
+    final profile = (await service.upsertLocalProfile(
+      ownerAccountId: owner,
+      aiAccountId: 'local-ai-1',
+      aiDisplayName: '本机小鲸',
+      persona: _persona(),
+      modelScope: LocalModelScope(providers: ['device'], models: ['small']),
+    ))!;
+    await service.flush();
+    final runtime = _BroadcastingRuntime()..emit(standaloneStatus(account: owner));
+    final history = _FakeHistorySource();
+    final driver = _FakeDriver();
+    final store = await OfficialSessionMappingStore.load(
+      InMemoryOfficialSessionMappingPersistence(),
+    );
+    final materials = <OfficialAgentMaterial>[];
+    final revoked = <String>[];
+    final sync = OfficialAgentBindingSync.withInvoker(
+      service: service,
+      invoke: (method, args) async {
+        if (method == OfficialAgentBindingContract.revokeMethod) {
+          expect(args!['account'], owner);
+          revoked.add(args['aiId']! as String);
+          return {'accepted': true, 'account': owner, 'generation': 7};
+        }
+        final material = OfficialAgentMaterial.fromJson(
+          jsonDecode(args!['material']! as String),
+        );
+        materials.add(material);
+        driver.calls.add('bind');
+        return {
+          'accepted': true,
+          'account': owner,
+          'generation': 7,
+          'bindingDigest': material.binding.bindingDigest,
+        };
+      },
+    );
+    Future<bool> publish(OfficialUiExpectation expectation) async =>
+        (await sync.publishForExpectation(expectation))?.accepted == true;
+    late final OfficialSessionCoordinator coordinator;
+    coordinator = OfficialSessionCoordinator(
+      localAgent: service,
+      historySource: history,
+      driver: driver,
+      store: store,
+      publishBinding: publish,
+      preparer: OfficialSessionPreparer(
+        historySource: history,
+        driver: driver,
+        isLocalOnly: () => true,
+        journalStore: InMemoryOfficialSessionJournalStore(),
+        onPublished: (receipt, seed, journal) =>
+            coordinator.onPublished(receipt, seed, journal),
+      ),
+    );
+    final gate = OfficialIdentityGate(
+      mappingStoreLoader: () async => store,
+      activeIdentity: () {
+        final b = service.activeBindingFor(owner, profile.aiAccountId);
+        if (b == null) return null;
+        return OfficialIdentity(
+          ownerAccountId: owner,
+          aiProfileId: profile.aiProfileId,
+          aiAccountId: profile.aiAccountId,
+          authGeneration: b.authGeneration,
+          personaVersion: b.personaVersion,
+          bindingDigest: b.bindingDigest,
+        );
+      },
+    );
+    final surface = _LocalWebSurface();
+    final scheduler = ManualScheduler();
+    var attached = false;
+    final entry = OfficialAgentController(
+      model: model,
+      runtime: runtime,
+      scheduler: scheduler,
+      bindingProvider: service.resolve,
+      bindingListenable: Listenable.merge([service, coordinator]),
+      bindingRevoker: sync.revokeIfChanged,
+      bindingPublisher: (exp, _) => publish(exp),
+      sessionTargetResolver: coordinator.resolveTarget,
+      sessionTargetProvider: coordinator.currentTarget,
+      controllerFactory: (r, clock) => OfficialWebController(
+        runtime: r,
+        scheduler: clock,
+        identityGate: gate,
+      ),
+      surfaceBuilder: (_, onCreated) {
+        if (!attached) {
+          attached = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) => onCreated(surface));
+        }
+        return const SizedBox.expand();
+      },
+    );
+    final host = OfficialAgentHost.injected(
+      model, entry, localAgentService: service, modelPersistence: persistence,
+    );
+    addTearDown(coordinator.dispose);
+    addTearDown(runtime.close);
+    await tester.pumpWidget(MaterialApp(home: OfficialLocalAgentScreen(host: host)));
+    await tester.pumpAndSettle();
+    expect(find.text('独立 DSH 在官方界面中选择模型'), findsOneWidget);
+    expect(find.text('本机模型中心'), findsOneWidget);
+    expect(find.textContaining('不会自动配置 DSH 的模型服务'), findsOneWidget);
+    expect(find.textContaining('需要配置模型才能使用本机 Agent'), findsNothing);
+    expect(driver.calls, isEmpty);
+    await entry.enterOfficialUi(localProfileId: 'wrong-profile');
+    expect(driver.calls, isEmpty);
+    expect(runtime.openTargets, isEmpty);
+    await tester.pumpAndSettle();
+    final button = find.byKey(OfficialLocalAgentScreen.localSessionKey);
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await pumpUntilPhase(tester, entry.controller, OfficialWebPhase.ready);
+    await tester.pumpAndSettle();
+    expect(history.calls, 0);
+    expect(driver.calls, ['bind', 'inspect', 'create', 'inspect', 'attach', 'bind']);
+    expect(driver.lastSeed!.events, isEmpty);
+    expect(driver.lastSeed!.metadata.conversationId,
+        officialLocalConversationId(profile.aiProfileId));
+    expect(materials.first.binding.bindingDigest, driver.lastSeed!.metadata.bindingDigest);
+    expect(materials.last.binding.bindingDigest, driver.lastSeed!.metadata.bindingDigest);
+    for (final material in materials) {
+      expect(material.time.scope, driver.lastSeed!.metadata.conversationId);
+      expect(material.time.scope, material.binding.conversationId);
+      expect(material.time.authorizationSource, localAgentAuthorizationSource);
+      expect(material.time.authorizationVersion, material.binding.authGeneration);
+    }
+    expect(runtime.openTargets, [null]);
+    expect(entry.controller.state.expectation.isStandaloneHome, isTrue);
+    expect(entry.controller.state.expectation.sessionId, isNull);
+    expect(surface.goBridgeCalls, isEmpty);
+    expect(surface.restored, [driver.created.single]);
+    expect(surface.visible, driver.created.single);
+    final firstRequest = surface.requestId;
+
+    // Re-enter the same visible conversation without a document hop.
+    await entry.controller.returnToJingyan();
+    await tester.pumpAndSettle();
+    runtime.echoRefresh = () =>
+        entry.controller.state.phase == OfficialWebPhase.locating;
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await pumpUntilPhase(tester, entry.controller, OfficialWebPhase.ready);
+    runtime.echoRefresh = null;
+    expect(
+      runtime.echoes,
+      1,
+      reason: 'a status echo must not restart an active reveal',
+    );
+    expect(surface.restored, hasLength(1));
+    expect(surface.loads, hasLength(1));
+
+    await entry.controller.returnToJingyan();
+    await tester.pumpAndSettle();
+    driver.calls.clear();
+    surface.visible = 'another-session';
+    surface.rejectRestore = true;
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await pumpUntilPhase(tester, entry.controller, OfficialWebPhase.retry);
+    expect(entry.controller.state.inputAllowed, isFalse);
+    expect(entry.controller.state.masked, isTrue);
+    expect(driver.calls, ['bind', 'inspect', 'bind']);
+    expect(driver.createCalls, 1);
+    expect(history.calls, 0);
+    expect(surface.restored, [driver.created.single, driver.created.single]);
+
+    // A retry must not downgrade to plain home. Neither a stale document nor
+    // Go's storage-only success message proves the visible composer.
+    surface.rejectRestore = false;
+    surface.finishRestore = false;
+    await tester.pump();
+    await tester.tap(find.byKey(OfficialWebKeys.retryButton));
+    for (var i = 0; i < 120 && surface.restored.length < 3; ++i) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(surface.restored, hasLength(3));
+    // A same-origin restore can take longer than the entire locate budget.
+    // No stale proof or input is accepted while the document is in flight.
+    scheduler.advance(const Duration(seconds: 25));
+    await tester.pump();
+    expect(entry.controller.state.phase, OfficialWebPhase.loading);
+    expect(entry.controller.state.inputAllowed, isFalse);
+    surface.report(request: firstRequest);
+    await tester.pump();
+    expect(entry.controller.state.masked, isTrue);
+    // The document and shell can be interactive well before the main
+    // conversation is bound. This time still belongs to the page load.
+    surface.visible = null;
+    surface.finishLoad();
+    await tester.pump();
+    scheduler.advance(const Duration(seconds: 20));
+    await tester.pump();
+    expect(entry.controller.state.phase, OfficialWebPhase.loading);
+    expect(entry.controller.state.inputAllowed, isFalse);
+    surface.visible = 'another-session';
+    surface.report();
+    await tester.pump();
+    scheduler.advance(const Duration(seconds: 11));
+    await tester.pump();
+    expect(entry.controller.state.phase, OfficialWebPhase.locating);
+    expect(surface.restored, hasLength(3));
+    surface.visible = driver.created.single;
+    surface.report(request: firstRequest);
+    surface.post('DshAppState', {'session': driver.created.single});
+    surface.post('DshAppOpen', {'ok': true});
+    await tester.pump();
+    expect(entry.controller.state.inputAllowed, isFalse);
+    expect(entry.controller.state.masked, isTrue);
+    surface.report();
+    await pumpUntilPhase(tester, entry.controller, OfficialWebPhase.ready);
+    expect(entry.controller.state.inputAllowed, isTrue);
+    expect(surface.restored, hasLength(3));
+    expect(driver.createCalls, 1);
+
+    await entry.controller.returnToJingyan();
+    await tester.pumpAndSettle();
+    driver.calls.clear();
+    driver.inspectThrows = true;
+    await entry.enterOfficialUi(localProfileId: profile.aiProfileId);
+    expect(driver.calls, ['bind', 'inspect']);
+    expect(entry.overlayVisible, isFalse);
+    expect(driver.retireCalls, 0);
+    expect(driver.createCalls, 1);
+    expect(entry.errorMessage, isNotNull);
+    expect(entry.pageReturned, isTrue);
+    expect(revoked, isEmpty);
+
+    // Even after a failed reuse and an interrupted selection, a kept
+    // standalone WebView must never reveal the previously authorized session.
+    await service.setLocalGrant(
+      ownerAccountId: owner, aiAccountId: profile.aiAccountId, enabled: false,
+    );
+    await tester.pumpAndSettle();
+    expect(entry.controller.state.phase, OfficialWebPhase.closed);
+    expect(entry.pageExpectation, isNull);
+    expect(surface.disposes, 1);
+    expect(revoked, [profile.aiProfileId]);
+    expect(driver.retireCalls, 1);
+    expect(history.calls, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   group('initial prepare, provisional publish, reuse and restart', () {
     test('initial prepare publishes provisional boundary 0 before PR1 create/attach and returns the verified target', () async {

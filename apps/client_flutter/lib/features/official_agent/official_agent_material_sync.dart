@@ -29,6 +29,7 @@ library;
 import 'package:jingyu_core/agent_preset.dart';
 
 import 'official_agent_binding_channel.dart';
+import 'official_history_source.dart';
 import 'official_local_material.dart';
 import 'official_local_provider.dart';
 import 'official_runtime_client.dart';
@@ -74,6 +75,7 @@ OfficialAgentMaterial buildOfficialAgentMaterial({
   String? sessionId,
   required int nowMs,
   OfficialAgentModelScope? modelScope,
+  bool localOnly = false,
 }) {
   final profile = snapshot.profile;
   final binding = snapshot.binding;
@@ -115,7 +117,13 @@ OfficialAgentMaterial buildOfficialAgentMaterial({
     aiProfileId: profile.aiProfileId,
     aiAccountId: profile.aiAccountId,
     aiDisplayName: profile.aiDisplayName,
-    conversationId: binding.evidence.conversationId,
+    // The local authorization can predate the first session. Use the exact
+    // same logical conversation as the empty local seed, without changing
+    // the persisted authorization or inventing a host conversation.
+    conversationId: binding.evidence.conversationId ??
+        (localOnly && sessionId != null
+            ? officialLocalConversationId(profile.aiProfileId)
+            : null),
     personaVersion: profile.persona.version,
     personaDigest: profile.persona.digest,
     authGeneration: binding.authGeneration,
@@ -492,6 +500,7 @@ class OfficialAgentBindingSync {
       final snapshot = service.captureRequest(
         requestId: effectiveRequestId,
         aiAccountId: binding.aiAccountId,
+        forLocalSession: expectation.sessionId != null,
       );
       if (snapshot == null) return null;
       final captured = snapshot.binding;
@@ -517,6 +526,7 @@ class OfficialAgentBindingSync {
         snapshot: snapshot,
         runtimeGeneration: runtimeGeneration,
         sessionId: expectation.sessionId,
+        localOnly: service.localOnly,
         nowMs: captured.createdAtMs ?? _nowMs(),
       );
       final OfficialAgentBindingReceipt receipt;

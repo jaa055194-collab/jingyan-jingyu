@@ -787,6 +787,59 @@ class OfficialWebRulesTest {
     }
 
     @Test
+    fun documentClearChecksOriginBeforeTouchingStorageAndDoesNotCopyTheLaunchQuery() {
+        val script = OfficialWebRules.documentStorageClearScript("http://127.0.0.1:3999/?token=private")
+        val originCheck = script.indexOf("window.location.origin")
+        assertTrue(originCheck >= 0 && originCheck < script.indexOf("window.localStorage.clear()"))
+        assertTrue(script.contains("http://127.0.0.1:3999"))
+        assertFalse(script.contains("token"))
+        assertFalse(script.contains("private"))
+        assertEquals("false", OfficialWebRules.documentStorageClearScript("https://example.com/"))
+        assertEquals("false", OfficialWebRules.documentStorageClearScript("http://user@localhost:3999/"))
+    }
+
+    @Test
+    fun documentClearAcceptsASlowReplyOnlyForItsLiveRequestViewAndDocument() {
+        val view = Any()
+        val request = Any()
+        val origin = "http://127.0.0.1:3999"
+        val started = 1000L
+        val clear = OfficialWebRules.DocumentClear(request, view, 7L, origin, started)
+        fun checkReply(
+            pending: Any? = request,
+            currentView: Any? = view,
+            document: Long = 7L,
+            allowed: String? = origin,
+            frame: String? = "$origin/",
+            elapsed: Long = 1200L,
+            value: String? = "true",
+        ) = clear.confirmed(pending, currentView, document, allowed, frame, started + elapsed, value)
+
+        // An already queued JS result must not lose to a second main-thread post.
+        assertEquals(true, checkReply())
+        val limit = OfficialWebRules.CLEAR_STORAGE_JS_TIMEOUT_MS
+        assertTrue(limit in 1201L..10000L)
+        assertEquals(true, checkReply(elapsed = limit - 1))
+        assertEquals(false, checkReply(elapsed = limit))
+        assertEquals(false, checkReply(elapsed = -1))
+        // A superseded or settled callback must not finish the replacement.
+        assertNull(checkReply(pending = Any()))
+        assertNull(checkReply(pending = null))
+        assertEquals(false, checkReply(currentView = null))
+        assertEquals(false, checkReply(currentView = Any()))
+        assertEquals(false, checkReply(document = 8L)) // same URL after reload
+        assertEquals(false, checkReply(allowed = "http://127.0.0.1:4000"))
+        assertEquals(false, checkReply(frame = "https://127.0.0.1:3999/"))
+        assertEquals(false, checkReply(frame = "http://localhost:3999/"))
+        assertEquals(false, checkReply(frame = "http://127.0.0.1:4000/"))
+        assertEquals(false, checkReply(frame = "http://user@127.0.0.1:3999/"))
+        assertEquals(false, checkReply(frame = null))
+        for (value in listOf("false", "null", "1", "\"true\"", null)) {
+            assertEquals(false, checkReply(value = value))
+        }
+    }
+
+    @Test
     fun documentStorageClearScriptIsSyntacticallyBalanced() {
         val script = OfficialWebRules.CLEAR_DOCUMENT_STORAGE_SCRIPT
         // The script is assembled from string pieces and only runs inside the

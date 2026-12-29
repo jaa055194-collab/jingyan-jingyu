@@ -90,6 +90,40 @@ object OfficialWebRules {
             "if(s&&typeof s.catch==='function'){s.catch(function(){});}}}catch(_){}" +
             "return true;}catch(_){return false;}})()"
 
+    /** Check the executing document again, since navigation can race evaluation. */
+    internal fun documentStorageClearScript(url: String): String {
+        val origin = originOf(url) ?: return "false"
+        return "(window.location.origin===new URL('$origin').origin)&&$CLEAR_DOCUMENT_STORAGE_SCRIPT"
+    }
+
+    // A busy renderer can take longer than 500 ms to service an evaluation at startup.
+    internal const val CLEAR_STORAGE_JS_TIMEOUT_MS = 5_000L
+
+    /** Captures a single evaluation. A same-URL reload still replaces the document. */
+    internal class DocumentClear(
+        private val request: Any,
+        private val view: Any,
+        private val document: Long,
+        private val origin: String,
+        private val startedAtMs: Long,
+    ) {
+        /** Null means the call was superseded or already settled. Only true confirms a clear. */
+        fun confirmed(
+            pending: Any?,
+            currentView: Any?,
+            currentDocument: Long,
+            currentOrigin: String?,
+            frame: String?,
+            nowMs: Long,
+            value: String?,
+        ): Boolean? {
+            if (pending !== request) return null
+            return currentView === view && currentDocument == document &&
+                currentOrigin == origin && frame != null && isAllowedNavigation(origin, frame) &&
+                nowMs - startedAtMs in 0L until CLEAR_STORAGE_JS_TIMEOUT_MS && isJsResultTrue(value)
+        }
+    }
+
     /**
      * Structured reply of the native `clearStorage` command.
      *

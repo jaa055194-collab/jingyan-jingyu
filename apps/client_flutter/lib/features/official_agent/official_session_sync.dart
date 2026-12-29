@@ -57,6 +57,7 @@ final class _Ctx {
     required this.stamp,
     required this.key,
     required this.aiDisplayName,
+    required this.localProfile,
   });
 
   final String account;
@@ -64,6 +65,7 @@ final class _Ctx {
   final OfficialHistorySourceSnapshot history;
   final OfficialHistorySelection selection;
   final LocalAgentBinding local;
+  final LocalAgentProfile? localProfile;
   final OfficialSessionBindingStamp stamp;
   final String key;
   final String aiDisplayName;
@@ -198,7 +200,10 @@ final class OfficialSessionCoordinator extends ChangeNotifier {
           local.authGeneration < 1) {
         return null;
       }
-      final conversationId = local.evidence.conversationId;
+      final conversationId = local.evidence.conversationId ??
+          (input.model.officialLocalOnly
+              ? officialLocalConversationId(profile.aiProfileId)
+              : null);
       if (conversationId == null || conversationId.isEmpty) return null;
       final key = officialSessionLogicalKey(
         account,
@@ -409,14 +414,22 @@ final class OfficialSessionCoordinator extends ChangeNotifier {
       return null;
     }
     final conversationHint = local.evidence.conversationId;
+    final localOnly = input.model.officialLocalOnly;
     OfficialHistorySourceSnapshot? history;
     try {
-      history = await historySource.loadOfficialHistory(
-        ownerAccountId: account,
-        aiProfileId: profile.aiProfileId,
-        aiAccountId: profile.aiAccountId,
-        knownConversationId: conversationHint,
-      );
+      history = localOnly
+          ? officialEmptyLocalHistorySnapshot(
+              ownerAccountId: account,
+              aiProfileId: profile.aiProfileId,
+              aiAccountId: profile.aiAccountId,
+              conversationId: conversationHint,
+            )
+          : await historySource.loadOfficialHistory(
+              ownerAccountId: account,
+              aiProfileId: profile.aiProfileId,
+              aiAccountId: profile.aiAccountId,
+              knownConversationId: conversationHint,
+            );
     } catch (_) {
       history = null;
     }
@@ -459,6 +472,7 @@ final class OfficialSessionCoordinator extends ChangeNotifier {
       history: history,
       selection: selection,
       local: local,
+      localProfile: localOnly ? profile : null,
       stamp: stamp,
       key: key,
       aiDisplayName: displayName,
@@ -570,6 +584,20 @@ final class OfficialSessionCoordinator extends ChangeNotifier {
     required _Ctx ctx,
     required OfficialSessionMapping existing,
   }) async {
+    if (ctx.localProfile != null) {
+      // A restart loses the in-memory persona. Republish the verified mapping
+      // before inspection so a missing binding never retires a valid session.
+      final target = OfficialUiSessionTarget(
+        sessionId: existing.sessionId,
+        sessionGeneration: existing.sessionGeneration,
+        expectedBoundary: existing.expectedBoundary,
+      );
+      if (!_localStillActive(ctx) ||
+          !await publishBinding(_expectation(ctx, target)) ||
+          !_localStillActive(ctx)) {
+        return null;
+      }
+    }
     OfficialSessionInspection inspection;
     try {
       inspection = await driver.inspectSession(
@@ -587,6 +615,12 @@ final class OfficialSessionCoordinator extends ChangeNotifier {
     }
     if (!_localStillActive(ctx)) {
       await _fenceIfActive(existing.logicalKey, reason: 'revoked');
+      return null;
+    }
+    // A transient local read failure is not proof of a lost session.
+    if (ctx.localProfile != null &&
+        inspection.errorCode != null &&
+        inspection.errorCode != OfficialSessionDriverReason.notFound) {
       return null;
     }
     // Fail closed on readback proof (consistent with PR1's strict inspection
@@ -1083,6 +1117,7 @@ final class OfficialSessionCoordinator extends ChangeNotifier {
       conversationId: ctx.stamp.conversationId,
       personaVersion: local.evidence.personaVersion,
       personaDigest: local.evidence.personaDigest,
+      modelScope: agentModelScopeForLocal(ctx.localProfile?.modelScope),
       authGeneration: local.authGeneration,
       state: AgentPresetState.active,
       createdAtMs: local.createdAtMs ?? _nowMs(),

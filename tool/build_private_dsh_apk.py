@@ -114,6 +114,8 @@ def run_build(args: argparse.Namespace) -> dict:
             "--release",
             "--target-platform",
             ABIS[abi],
+            *(["--build-name", args.build_name] if getattr(args, "build_name", None) else []),
+            *(["--build-number", str(args.build_number)] if getattr(args, "build_number", None) else []),
         ),
         cwd=client,
         env=env,
@@ -180,6 +182,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--flutter", help="Flutter executable or test runner path")
     parser.add_argument("--commit", default="")
+    parser.add_argument("--build-name", help="Private Android versionName override")
+    parser.add_argument("--build-number", type=int, help="Private Android versionCode override")
     parser.add_argument("--unsigned", action="store_true", help="explicitly produce a non-installable unsigned APK")
     parser.add_argument("--skip-pub-get", action="store_true")
     args = parser.parse_args(argv)

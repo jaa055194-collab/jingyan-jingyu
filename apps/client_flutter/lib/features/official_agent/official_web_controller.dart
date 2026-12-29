@@ -107,12 +107,16 @@ class _TimerHandle implements OfficialWebTimer {
 class OfficialWebTimings {
   const OfficialWebTimings({
     this.pageLoadTimeout = const Duration(seconds: 20),
+    this.standalonePageLoadTimeout = const Duration(seconds: 60),
     this.locateTimeout = const Duration(seconds: 12),
     this.statePollInterval = const Duration(milliseconds: 400),
   });
 
   /// How long a page load may take before the load-failed page is shown.
   final Duration pageLoadTimeout;
+
+  /// The local runtime announces its port before its first document is ready.
+  final Duration standalonePageLoadTimeout;
 
   /// How long locating + readiness verification may take before the retry
   /// page is shown.
@@ -385,8 +389,10 @@ class OfficialWebController extends ChangeNotifier {
   String? _viewToken;
   int _viewPageGeneration = 0;
 
-  /// Whether a page was loaded on the current surface.
+  /// True only after a same-origin document and any required document clear.
+  /// Android's load() returns as soon as navigation is submitted.
   bool _pageLoaded = false;
+  bool _standaloneNavigationStarted = false;
 
   /// The launch origin/URL of the current page.
   Uri? _origin;
@@ -425,6 +431,8 @@ class OfficialWebController extends ChangeNotifier {
   /// (API < 33); after the next PageFinished the controller clears inside the
   /// document and reloads once before locating.
   bool _pendingDocumentClear = false;
+  bool _documentClearInFlight = false;
+  bool _awaitingCleanNavigation = false;
 
   /// A surface was released without its clearStorage confirming clean (it
   /// returned needsDocumentClear or threw). The next surface is not trusted
@@ -468,6 +476,77 @@ class OfficialWebController extends ChangeNotifier {
 
   /// The attached page surface, if any.
   OfficialWebSurface? get surface => _surface;
+
+  // The local page has no host history. The explicit selection is an
+  // additional gate on that page, retained across retries, never a host route.
+  models.OfficialUiExpectation? _localSelection;
+  bool Function()? _selectionCurrent;
+
+  bool _localSelectionAllowed(models.OfficialUiExpectation target) {
+    try {
+      return _expectation.isStandaloneHome &&
+          _expectation.accountId == target.accountId &&
+          _expectation.runtimeGeneration == target.runtimeGeneration &&
+          (target.sessionGeneration ?? 0) > 0 &&
+          target.sessionId?.isNotEmpty == true &&
+          _selectionCurrent?.call() == true &&
+          _runtimeConfirms() &&
+          _standaloneRuntimeUsable(_lastStatus!);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _restoreLocalSession(models.OfficialUiExpectation target) async {
+    final surface = _surface;
+    final attempt = _attempt;
+    if (surface == null || _openDispatched || _locateGateInFlight) return;
+    _locateGateInFlight = true;
+    bool allowed = false;
+    try {
+      allowed = (await _gateCheckFor(target))?.allowed == true;
+    } catch (_) {
+      // A missing or unreadable mapping is not authorization to navigate.
+    }
+    if (_disposed || attempt != _attempt || !identical(surface, _surface) ||
+        _state.phase != OfficialWebPhase.locating) {
+      return;
+    }
+    _locateGateInFlight = false;
+    if (!allowed || !_localSelectionAllowed(target)) {
+      _enterRetry(OfficialWebRetryReason.identityGateRefused);
+      return;
+    }
+    if (_observation.historyReady) return; // Already on the requested page.
+    _openDispatched = true;
+    _cancelTimers();
+    _standaloneNavigationStarted = false;
+    _pageLoaded = false;
+    _observation = models.OfficialUiObservation.empty;
+    _observationReported = false;
+    // Restoring a local selection performs a same-origin full-document hop.
+    // Keep that hop under the page-load budget instead of spending the
+    // remaining locate budget while the new DSH document is still booting.
+    _setState(_state.copyWith(phase: OfficialWebPhase.loading));
+    _startPageLoadTimer(attempt);
+    // One same-origin document hop, just like DSH Go. No click, message,
+    // model request, or retry loop. Re-probe the rendered conversation after
+    // the hop instead of accepting the stored selection as evidence.
+    try {
+      await surface.evaluate(
+        _scripts.restoreLocalSessionScript(
+          target.sessionId!,
+          requestId: _expectation.requestId,
+          pageGeneration: _expectation.pageGeneration,
+          origin: _origin!.origin,
+        ),
+      );
+    } catch (_) {
+      if (!_disposed && attempt == _attempt) {
+        _enterRetry(OfficialWebRetryReason.bridgeUnavailable);
+      }
+    }
+  }
 
   /// Whether the controller has been disposed.
   bool get isDisposed => _disposed;
@@ -549,10 +628,20 @@ class OfficialWebController extends ChangeNotifier {
   /// refreshed); same expectation on the retry/load-failed page retries. Any
   /// other request starts a fresh attempt: new request id, new page
   /// generation, runtime generation bound from the live status.
-  Future<void> open(models.OfficialUiExpectation expectation) async {
+  Future<void> open(
+    models.OfficialUiExpectation expectation, {
+    models.OfficialUiExpectation? localSelection,
+    bool Function()? selectionCurrent,
+  }) async {
     if (_disposed || _closing) return;
+    _localSelection = localSelection;
+    _selectionCurrent = selectionCurrent;
     final models.OfficialUiExpectation stored = _expectation;
     final OfficialWebPhase phase = _state.phase;
+    if (localSelection != null && phase != OfficialWebPhase.returned) {
+      await _runOpenAttempt(expectation);
+      return;
+    }
     final bool hasStored = stored.accountId.isNotEmpty;
     final models.OfficialUiObservation? readyObs = _lastReadyObservation;
     final bool sameIdentity = hasStored && stored.sameIdentity(expectation);
@@ -658,7 +747,7 @@ class OfficialWebController extends ChangeNotifier {
   Future<void> returnToJingyan() async {
     if (_disposed) return;
     if (!_state.overlayVisible) return;
-    _attempt++;
+    final int attempt = ++_attempt;
     _cancelTimers();
     _reenterLocate = false;
     _awaitingSurface = false;
@@ -677,7 +766,9 @@ class OfficialWebController extends ChangeNotifier {
         // Best effort: the page stays alive either way.
       }
     }
-    if (_disposed) return;
+    // A new open or close can overtake a delayed platform pause. Never
+    // send a stale leave for the now-current page.
+    if (_disposed || attempt != _attempt) return;
     try {
       await _runtime.leaveOfficialUi();
     } catch (_) {
@@ -919,11 +1010,13 @@ class OfficialWebController extends ChangeNotifier {
             !identical(surface, _surface)) {
           return;
         }
-        await _safeEvaluate(surface, _scripts.probeStateScript());
-        if (_disposed ||
-            attempt != _attempt ||
-            !identical(surface, _surface)) {
-          return;
+        if (!working.isStandaloneHome) {
+          await _safeEvaluate(surface, _scripts.probeStateScript());
+          if (_disposed ||
+              attempt != _attempt ||
+              !identical(surface, _surface)) {
+            return;
+          }
         }
         await _applySettingsPolicyScript(surface);
         if (_disposed ||
@@ -932,7 +1025,7 @@ class OfficialWebController extends ChangeNotifier {
           return;
         }
         if (_expectation.isStandaloneHome) {
-          await _safeEvaluate(surface, _scripts.standaloneHomeProbeScript());
+          await _safeEvaluate(surface, _standaloneProbe());
         } else {
           await _safeEvaluate(surface, _scripts.probeCapabilitiesScript());
         }
@@ -991,6 +1084,7 @@ class OfficialWebController extends ChangeNotifier {
   Future<bool> handleSystemBack() async {
     if (_disposed) return true;
     if (!_state.overlayVisible) return false;
+    final int attempt = _attempt;
     final OfficialWebSurface? surface = _surface;
     if (surface != null) {
       OfficialWebBackOutcome outcome;
@@ -999,7 +1093,9 @@ class OfficialWebController extends ChangeNotifier {
       } catch (_) {
         outcome = OfficialWebBackOutcome.unhandled;
       }
-      if (_disposed) return true;
+      if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
+        return true;
+      }
       if (outcome != OfficialWebBackOutcome.unhandled) return true;
     }
     await returnToJingyan();
@@ -1417,8 +1513,9 @@ class OfficialWebController extends ChangeNotifier {
       // A surface released without a confirmed clean is never trusted even
       // when the new surface's native clear reports false.
       _pendingDocumentClear = needsDocumentClear || _assumeDirtyNextSurface;
-      _assumeDirtyNextSurface = false;
-      _needsStorageClear = false;
+      // A timeout or replacement can interrupt the document-side pass. Keep
+      // the obligation across attempts until that clear is actually confirmed.
+      _needsStorageClear = _pendingDocumentClear;
     }
     _viewPageGeneration = _expectation.pageGeneration;
     _startPageLoadTimer(attempt);
@@ -1433,12 +1530,7 @@ class OfficialWebController extends ChangeNotifier {
           detail: '官方界面加载失败。',
         );
       }
-      return;
     }
-    if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
-      return;
-    }
-    _pageLoaded = true;
   }
 
   // ---------------------------------------------------------------------
@@ -1447,7 +1539,15 @@ class OfficialWebController extends ChangeNotifier {
 
   void _onSurfaceEvent(OfficialWebSurfaceEvent event) {
     if (_disposed) return;
-    if (event is OfficialWebPageFinished) {
+    if (event is OfficialWebPageStarted && _expectation.isStandaloneHome) {
+      final origin = _origin;
+      _standaloneNavigationStarted = origin != null &&
+          models.OfficialUiUrl.isAllowedNavigation(origin, event.uri);
+      if (_standaloneNavigationStarted && _state.phase == OfficialWebPhase.loading) {
+        _awaitingCleanNavigation = false;
+        _schedulePoll(_attempt);
+      }
+    } else if (event is OfficialWebPageFinished) {
       unawaited(_onPageFinished(event.uri));
     } else if (event is OfficialWebPageFailed) {
       _onPageFailed(event);
@@ -1456,9 +1556,6 @@ class OfficialWebController extends ChangeNotifier {
     } else if (event is OfficialWebRendererGone) {
       unawaited(_onRendererGone());
     }
-    // PageStarted / NavigationBlocked need no controller action: the origin
-    // policy is enforced again on PageFinished and blocked navigations never
-    // forward auth material.
   }
 
   Future<void> _onPageFinished(Uri uri) async {
@@ -1490,13 +1587,17 @@ class OfficialWebController extends ChangeNotifier {
     }
     final int attempt = _attempt;
     final OfficialWebSurface surface = _surface!;
-    _cancelTimer(_pageLoadTimer);
-    _pageLoadTimer = null;
+    if (_documentClearInFlight || _awaitingCleanNavigation) return;
+    _standaloneNavigationStarted = false;
+    if (!_waitingForLocalMain && !_pendingDocumentClear) {
+      _cancelTimer(_pageLoadTimer);
+      _pageLoadTimer = null;
+    }
     if (_pendingDocumentClear) {
-      // API < 33: the first clearStorage could only clear native caches. Now
-      // that the same-origin document has loaded, clear inside it and reload
-      // once; locating, readiness and the reveal continue on that new page.
-      _pendingDocumentClear = false;
+      // A prior surface could have been released before its clear completed,
+      // even on API 33+. Hold the mask and the original load deadline through
+      // the native acknowledgement, including duplicate PageFinished events.
+      _documentClearInFlight = true;
       final bool needsMore;
       try {
         needsMore = await _needsDocumentClear(surface);
@@ -1524,12 +1625,29 @@ class OfficialWebController extends ChangeNotifier {
         );
         return;
       }
+      _documentClearInFlight = false;
+      _pendingDocumentClear = false;
+      _assumeDirtyNextSurface = false;
+      _needsStorageClear = false;
+      _standaloneNavigationStarted = false;
+      _awaitingCleanNavigation = _expectation.isStandaloneHome;
       _pageLoaded = false;
       _observation = models.OfficialUiObservation.empty;
       _observationReported = false;
       _setState(_state.copyWith(phase: OfficialWebPhase.loading));
+      _startPageLoadTimer(attempt);
       try {
-        await surface.reload();
+        if (_expectation.isStandaloneHome) {
+          // The clear also expired the cookie issued by the local redirect.
+          // Relaunch only the verified in-memory URL for this attempt, once.
+          final launch = _launchUri;
+          if (launch == null || !models.OfficialUiUrl.isAllowedNavigation(origin, launch)) {
+            throw StateError('Missing local launch origin');
+          }
+          await surface.load(launch);
+        } else {
+          await surface.reload();
+        }
       } catch (_) {
         if (!_disposed &&
             attempt == _attempt &&
@@ -1541,14 +1659,14 @@ class OfficialWebController extends ChangeNotifier {
         }
         return;
       }
-      if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
-        return;
-      }
-      _startPageLoadTimer(attempt);
       return;
     }
     _pageLoaded = true;
-    if (phase == OfficialWebPhase.loading) {
+    if (_waitingForLocalMain) {
+      // PageFinished can precede DSH binding the conversation by seconds.
+      // Poll under the original, fixed load deadline without extending it.
+      _schedulePoll(attempt);
+    } else if (phase == OfficialWebPhase.loading) {
       _beginLocating(attempt);
     } else {
       // A second main-frame load while locating: the Go bridge hop (or a
@@ -1586,7 +1704,7 @@ class OfficialWebController extends ChangeNotifier {
       return;
     }
     if (_expectation.isStandaloneHome) {
-      await _safeEvaluate(surface, _scripts.standaloneHomeProbeScript());
+      await _safeEvaluate(surface, _standaloneProbe());
     } else {
       await _safeEvaluate(surface, _scripts.probeCapabilitiesScript());
       if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
@@ -1605,11 +1723,13 @@ class OfficialWebController extends ChangeNotifier {
     _schedulePoll(attempt);
   }
 
-  /// Bounds a page load / post-document-clear reload: no PageFinished within
-  /// the timeout is a load failure (never a reveal).
+  /// Bounds each page load, including main-view startup after a local restore.
   void _startPageLoadTimer(int attempt) {
     _cancelTimer(_pageLoadTimer);
-    _pageLoadTimer = _scheduler.schedule(_timings.pageLoadTimeout, () {
+    final timeout = _expectation.isStandaloneHome
+        ? _timings.standalonePageLoadTimeout
+        : _timings.pageLoadTimeout;
+    _pageLoadTimer = _scheduler.schedule(timeout, () {
       _pageLoadTimer = null;
       if (_disposed ||
           attempt != _attempt ||
@@ -1706,6 +1826,16 @@ class OfficialWebController extends ChangeNotifier {
           _onOpenResultPayload(payload);
         case 'standaloneHome':
           _onStandaloneHomePayload(payload);
+          case 'standaloneDocument':
+            // Android can wait on a subresource after the DSH application is
+            // already mounted. A current same-origin boot signal runs the
+            // usual clear, injection and readiness checks, never a direct reveal.
+            final origin = _origin;
+            if (origin != null &&
+                _awaitingStandaloneDocument &&
+                _matchesCurrentRequest(payload)) {
+              unawaited(_onPageFinished(origin));
+            }
         default:
           break;
       }
@@ -2270,9 +2400,14 @@ class OfficialWebController extends ChangeNotifier {
     _onObservationUpdated();
   }
 
+  String _standaloneProbe() => _scripts.standaloneHomeProbeScript(
+    localSessionId: _localSelection?.sessionId,
+  );
+
   void _onStandaloneHomePayload(Map<String, Object?> payload) {
     if (!_expectation.isStandaloneHome ||
-        _state.phase != OfficialWebPhase.locating) {
+        !_pageLoaded ||
+        (_state.phase != OfficialWebPhase.locating && !_waitingForLocalMain)) {
       return;
     }
     final exp = _expectation;
@@ -2284,19 +2419,44 @@ class OfficialWebController extends ChangeNotifier {
     final interactive = payload['interactive'];
     final tokenCleared = payload['tokenCleared'];
     if (loaded is! bool || interactive is! bool || tokenCleared is! bool) return;
+    final local = _localSelection;
+    final selected = local == null || payload['visibleSessionId'] == local.sessionId;
+    if (_waitingForLocalMain) {
+      if (!loaded || !tokenCleared || (!selected && payload['hasBoundMain'] != true)) {
+        return;
+      }
+      // Any bound main view starts the locate deadline. Only the exact
+      // selection, live identity and runtime can allow the page to be shown.
+      _beginLocating(_attempt);
+    }
     _observationReported = true;
     _observation = models.OfficialUiObservation(
       requestId: exp.requestId,
       pageGeneration: exp.pageGeneration,
       workspaceReady: loaded,
-      historyReady: interactive && tokenCleared,
+      historyReady: interactive && tokenCleared && selected,
       observedBoundary: 0,
     );
+    if (local != null && !selected && loaded && interactive && tokenCleared) {
+      unawaited(_restoreLocalSession(local));
+      return;
+    }
     _onObservationUpdated();
   }
 
   void _onOpenResultPayload(Map<String, Object?> payload) {
-    if (_expectation.isStandaloneHome) return;
+    if (_expectation.isStandaloneHome) {
+      if (_localSelection != null &&
+          _openDispatched &&
+          (_state.phase == OfficialWebPhase.locating ||
+              _state.phase == OfficialWebPhase.loading) &&
+          _matchesCurrentRequest(payload) &&
+          payload['via'] == 'localRestore' &&
+          payload['ok'] == false) {
+        _enterRetry(OfficialWebRetryReason.targetMissing);
+      }
+      return;
+    }
     if (_state.phase != OfficialWebPhase.locating) return;
     final models.OfficialUiExpectation exp = _expectation;
     final Object? rid = payload['requestId'];
@@ -2552,6 +2712,18 @@ class OfficialWebController extends ChangeNotifier {
     final int attempt = _attempt;
     final int seq = ++_revealSeq;
     _revealInFlight = true;
+    // refresh() also broadcasts the status. Keep that echo and page polls
+    // from superseding this check while the live mapping is being read.
+    try {
+      await _verifyReveal(attempt, seq);
+    } finally {
+      if (attempt == _attempt && seq == _revealSeq) {
+        _revealInFlight = false;
+      }
+    }
+  }
+
+  Future<void> _verifyReveal(int attempt, int seq) async {
     OfficialRuntimeStatus? fresh;
     try {
       fresh = await _runtime.refresh();
@@ -2562,7 +2734,6 @@ class OfficialWebController extends ChangeNotifier {
       // A newer attempt or teardown superseded this check; it owns the flag.
       return;
     }
-    _revealInFlight = false;
     if (fresh == null) return; // keep masked; next observation or timeout
     _lastStatus = fresh;
     _setState(_state);
@@ -2577,10 +2748,11 @@ class OfficialWebController extends ChangeNotifier {
     // R3/G7: every reveal re-checks the identity gate against the live
     // mapping state (revoked/retired/stale/cross-account since the page was
     // opened blocks the unmask and shows the structured retry page).
-    if (identityGate != null && !_expectation.isStandaloneHome) {
+    final local = _localSelection;
+    if (local != null || (identityGate != null && !_expectation.isStandaloneHome)) {
       OfficialIdentityDecision? gateDecision;
       try {
-        gateDecision = await _gateCheckFor(_expectation);
+        gateDecision = await _gateCheckFor(local ?? _expectation);
       } catch (_) {
         gateDecision = OfficialIdentityDecision.deny(
           OfficialIdentityDenial.mappingUnavailable,
@@ -2596,6 +2768,11 @@ class OfficialWebController extends ChangeNotifier {
           _state.phase != OfficialWebPhase.locating) {
         return;
       }
+      if (local != null &&
+          (gateDecision?.allowed != true || !_localSelectionAllowed(local))) {
+        _enterRetry(OfficialWebRetryReason.identityGateRefused);
+        return;
+      }
       if (gateDecision != null && !gateDecision.allowed) {
         _enterRetry(OfficialWebRetryReason.identityGateRefused);
         _setState(
@@ -2605,6 +2782,18 @@ class OfficialWebController extends ChangeNotifier {
         );
         return;
       }
+    }
+    // A new observation or status may have arrived during the identity read.
+    if (!_runtimeConfirms() ||
+        !models.evaluateOfficialUiReadiness(
+          expectation: _expectation,
+          observation: _observation,
+        ).ready) {
+      return;
+    }
+    if (local != null && (!_pageLoaded || !_observation.historyReady ||
+        !_observation.workspaceReady)) {
+      return;
     }
     _revealReady();
   }
@@ -2771,13 +2960,30 @@ class OfficialWebController extends ChangeNotifier {
     });
   }
 
+  bool get _awaitingStandaloneDocument =>
+      _expectation.isStandaloneHome &&
+      _standaloneNavigationStarted &&
+      !_pendingDocumentClear &&
+      !_pageLoaded &&
+      (_state.phase == OfficialWebPhase.loading ||
+          _state.phase == OfficialWebPhase.locating);
+
+  bool get _waitingForLocalMain =>
+      _expectation.isStandaloneHome &&
+      _localSelection != null &&
+      _openDispatched &&
+      _state.phase == OfficialWebPhase.loading;
+
+  bool get _shouldPoll =>
+      _state.phase == OfficialWebPhase.locating ||
+      _awaitingStandaloneDocument ||
+      (_waitingForLocalMain && _pageLoaded);
+
   void _schedulePoll(int attempt) {
     _cancelTimer(_pollTimer);
     _pollTimer = _scheduler.schedule(_timings.statePollInterval, () {
       _pollTimer = null;
-      if (_disposed ||
-          attempt != _attempt ||
-          _state.phase != OfficialWebPhase.locating) {
+      if (_disposed || attempt != _attempt || !_shouldPoll) {
         return;
       }
       unawaited(_pollOnce(attempt));
@@ -2786,15 +2992,18 @@ class OfficialWebController extends ChangeNotifier {
 
   Future<void> _pollOnce(int attempt) async {
     final OfficialWebSurface? surface = _surface;
-    if (_disposed ||
-        surface == null ||
-        attempt != _attempt ||
-        _state.phase != OfficialWebPhase.locating) {
+    if (_disposed || surface == null || attempt != _attempt || !_shouldPoll) {
       return;
     }
     try {
-      if (_expectation.isStandaloneHome) {
-        await surface.evaluate(_scripts.standaloneHomeProbeScript());
+      if (_awaitingStandaloneDocument) {
+        await surface.evaluate(_scripts.standaloneDocumentProbeScript(
+          origin: _origin!.origin,
+          requestId: _expectation.requestId,
+          pageGeneration: _expectation.pageGeneration,
+        ));
+      } else if (_expectation.isStandaloneHome) {
+        if (_pageLoaded) await surface.evaluate(_standaloneProbe());
       } else {
         if (!_capsSeen) {
           await surface.evaluate(_scripts.probeCapabilitiesScript());
@@ -2810,9 +3019,7 @@ class OfficialWebController extends ChangeNotifier {
       // A failed probe is retried on the next tick; the locate timeout bounds
       // how long the shell can stay masked.
     }
-    if (!_disposed &&
-        attempt == _attempt &&
-        _state.phase == OfficialWebPhase.locating) {
+    if (!_disposed && attempt == _attempt && _shouldPoll) {
       _schedulePoll(attempt);
     }
   }
@@ -3091,6 +3298,7 @@ class OfficialWebController extends ChangeNotifier {
     _attempt++;
     _cancelTimers();
     _reenterLocate = false;
+    _pageLoaded = false;
     _awaitingSurface = false;
     _lastReadyObservation = null;
     _setState(
@@ -3212,6 +3420,7 @@ class OfficialWebController extends ChangeNotifier {
   }
 
   void _resetPageTracking() {
+    _standaloneNavigationStarted = false;
     _observation = models.OfficialUiObservation.empty;
     _observationReported = false;
     _capabilities = null;
@@ -3222,6 +3431,8 @@ class OfficialWebController extends ChangeNotifier {
     _goAttempt = null;
     _goStateSession = null;
     _pendingDocumentClear = false;
+    _documentClearInFlight = false;
+    _awaitingCleanNavigation = false;
     _locateGateInFlight = false;
     // Invalidate any in-flight reveal verification for the previous attempt.
     _revealSeq++;
@@ -3243,6 +3454,10 @@ class OfficialWebController extends ChangeNotifier {
 
   void _setState(OfficialWebState next) {
     if (_disposed) return;
+    if (next.phase == OfficialWebPhase.closed) {
+      _localSelection = null;
+      _selectionCurrent = null;
+    }
     _state = _withRuntime(next).copyWith(
       // The expectation is authoritative on the controller: every emitted
       // state carries its latest request id, page generation, runtime

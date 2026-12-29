@@ -20,11 +20,8 @@ import kotlin.concurrent.thread
 /**
  * Real PRoot-only adapter for the pinned DSH schema-1 runtime.
  *
- * The account argument is used only for public status ownership; this adapter
- * does not inject credentials or persona material into the guest. Inherited
- * persona-binding, native-session and phone-task hooks are intentionally not
- * overridden: their public defaults stay honest (unsupported/unavailable/no-op),
- * and this driver never fabricates sessions, approvals, task counts or health.
+ * Only synthetic local owners may opt into the in-process persona and empty
+ * session bridge. No host history, host credentials or task telemetry.
  */
 class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
     private val app = context.applicationContext
@@ -60,10 +57,48 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
         val rootfs: File,
         val plan: PrivateDshLaunchPlan,
         val operation: StartOperation,
+        val account: String,
+        val bridge: PrivateDshSessions?,
     ) {
         val stopStarted = AtomicBoolean(false)
         val exited = AtomicBoolean(false)
         val readers = CopyOnWriteArrayList<Thread>()
+    }
+
+    private fun activeBridge(account: String): PrivateDshSessions? {
+        val active = session ?: return null
+        if (active.account != account || !active.operation.readyDelivered.get() ||
+            active.exited.get() || active.stopStarted.get() || isGenerationWithdrawn(active.generation)) return null
+        return active.bridge
+    }
+
+    override fun bindAgentMaterial(material: OfficialAgentMaterial, onDone: (OfficialAgentBindingOutcome) -> Unit) {
+        activeBridge(material.account)?.bind(material, onDone)
+            ?: onDone(OfficialAgentBindingOutcome(false, OfficialAgentBindingReason.RUNTIME_UNAVAILABLE))
+    }
+
+    override fun revokeAgentBinding(account: String, aiId: String?) {
+        session?.bridge?.revoke(account, aiId)
+    }
+
+    override fun inspectSession(request: OfficialSessionInspectRequest, onDone: (OfficialSessionInspection) -> Unit) {
+        activeBridge(request.account)?.inspect(request, onDone)
+            ?: onDone(OfficialSessionInspection.rejected(OfficialSessionReason.RUNTIME_UNAVAILABLE))
+    }
+
+    override fun createSeededSession(request: OfficialSessionCreateRequest, onDone: (OfficialSessionCreateOutcome) -> Unit) {
+        activeBridge(request.account)?.create(request, onDone)
+            ?: onDone(OfficialSessionCreateOutcome.rejected(OfficialSessionReason.RUNTIME_UNAVAILABLE))
+    }
+
+    override fun attachSession(request: OfficialSessionAttachRequest, onDone: (OfficialSessionAttachOutcome) -> Unit) {
+        activeBridge(request.account)?.attach(request, onDone)
+            ?: onDone(OfficialSessionAttachOutcome.rejected(OfficialSessionReason.RUNTIME_UNAVAILABLE))
+    }
+
+    override fun retireSession(request: OfficialSessionRetireRequest, onDone: (OfficialSessionRetireOutcome) -> Unit) {
+        activeBridge(request.account)?.retire(request, onDone)
+            ?: onDone(OfficialSessionRetireOutcome.rejected(OfficialSessionReason.RUNTIME_UNAVAILABLE))
     }
 
     override fun standaloneHomeCapability(): OfficialStandaloneHomeCapability =
@@ -188,8 +223,15 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
                     guestEnv["NODE_OPTIONS"] =
                         (listOfNotNull(fixedOptions) + "--import=/opt/dsh-go/direct/proot-dns.mjs").joinToString(" ")
                 }
+                PrivateDshGuestFiles.repairLaunchers(installer.rootfs)
+                val local = Regex("local_[0-9a-f]{32}").matches(account)
+                val launch = if (local) {
+                    val script = app.assets.open("jingyu/local-sessions.mjs").use { it.readBytes() }
+                    val persona = app.assets.open("jingyu/jingyu-persona.mjs").use { it.readBytes() }
+                    PrivateDshGuestFiles.sessionOverlay(installer.rootfs, manifest.launchArgv, script, persona)
+                } else manifest.launchArgv
                 val plan = PrivateDshLaunchPlan.from(
-                    launchArgv = manifest.launchArgv,
+                    launchArgv = launch,
                     launchEnv = manifest.launchEnv,
                     nativeLibDir = app.applicationInfo.nativeLibraryDir,
                     rootfs = rootfs,
@@ -223,7 +265,8 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
                         return@execute
                     }
                     val process = builder.start()
-                    val next = ProcessSession(generation, process, installer.rootfs, plan, operation)
+                    val bridge = if (local) PrivateDshSessions(account, generation, process.outputStream) else null
+                    val next = ProcessSession(generation, process, installer.rootfs, plan, operation, account, bridge)
                     session = next
                     state.markProcessStarted(generation)
                     created = next
@@ -278,6 +321,7 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
             try {
                 active.process.inputStream.bufferedReader().use { reader ->
                     reader.forEachLine { line ->
+                        active.bridge?.onLine(line)
                         if (active.exited.get() || active.operation.tokenSeen.get()) return@forEachLine
                         val ready = PrivateDshLaunchPlan.parseReadyLine(line) ?: return@forEachLine
                         if (ready.baseUrl != active.plan.baseUrl) return@forEachLine
@@ -314,6 +358,7 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
                 -1
             }
             active.exited.set(true)
+            active.bridge?.close()
             for (reader in active.readers) {
                 try {
                     reader.join(1_500)
@@ -421,6 +466,7 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
 
     private fun stopSession(active: ProcessSession) {
         if (!active.stopStarted.compareAndSet(false, true)) return
+        active.bridge?.close()
         val plan = PrivateDshStopPlan.default()
         val process = active.process
         val nodePid = ownedNodePid(active.rootfs)

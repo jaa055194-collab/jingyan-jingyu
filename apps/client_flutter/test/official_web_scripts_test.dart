@@ -45,6 +45,12 @@ final RegExp _oldStateChannel = RegExp(r'JingyuOfficialWeb(?!State)');
 
 List<String> _allScripts(OfficialWebScripts scripts) => <String>[
   scripts.pageContextScript(requestId: 'req-1', pageGeneration: 3),
+  scripts.standaloneDocumentProbeScript(
+    origin: 'http://127.0.0.1:9000',
+    requestId: 'req-1',
+    pageGeneration: 3,
+  ),
+  scripts.standaloneHomeProbeScript(localSessionId: 'local-1'),
   scripts.probeCapabilitiesScript(),
   scripts.probeStateScript(),
   scripts.openSessionScript('sess-1', requestId: 'req-1'),
@@ -60,7 +66,7 @@ void main() {
   group('safety audit: no input, no send, no model trigger', () {
     test('every script is an IIFE with no forbidden call', () {
       final List<String> all = _allScripts(scripts);
-      expect(all, hasLength(8));
+      expect(all, hasLength(10));
       for (final String script in all) {
         expect(script.trimLeft(), startsWith('(function(){'));
         expect(script.trimRight(), endsWith('})();'));
@@ -330,6 +336,19 @@ void main() {
       // so a Go-bridge selection never looks like readiness evidence.
       expect(script, isNot(contains('ok: true')));
     });
+  });
+
+  test('standalone probe keeps stale roster labels and unrelated ids private', () {
+    final script = scripts.standaloneHomeProbeScript(localSessionId: 'local-1');
+    expect(script, contains('!staleRoster'));
+    expect(script, contains('label.length === 71'));
+    final report = script.substring(script.lastIndexOf('__jyPost({'));
+    expect(report, contains('hasBoundMain: hasBoundMain'));
+    expect(report, contains('visibleSessionId: visibleSessionId'));
+    expect(report, isNot(contains('label')));
+    expect(report, isNot(contains('staleRoster')));
+    expect(report, isNot(contains('textContent')));
+    expect(report, isNot(contains('bound,')));
   });
 
   group('cleanUrlScript', () {

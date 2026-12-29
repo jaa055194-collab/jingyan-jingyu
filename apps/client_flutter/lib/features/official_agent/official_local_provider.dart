@@ -34,6 +34,7 @@ import '../../app/shell_view_model.dart';
 import '../../net/owner_ai_direct_api.dart';
 import '../../net/owner_ai_readiness_api.dart';
 import '../../net/owner_recall_authorization_api.dart';
+import 'official_history_source.dart' show officialLocalConversationId;
 import 'official_local_material.dart';
 import 'official_web_entry.dart';
 import 'official_web_models.dart';
@@ -362,6 +363,9 @@ final class OfficialLocalAgentService extends ChangeNotifier {
   /// previous owner (account switch/logout) instead of offering their old
   /// targets.
   String? get connectedOwnerAccountId => _model.officialOwnerAccountId;
+
+  /// Only an explicit local-only mode authorizes a device-local conversation.
+  bool get localOnly => _model.officialLocalOnly;
 
   /// Monotonic next generation of the local ledger (1 before the first bind).
   int get nextAuthGeneration => _store?.nextAuthGeneration ?? 1;
@@ -976,6 +980,7 @@ final class OfficialLocalAgentService extends ChangeNotifier {
   /// is never read.
   LocalAgentRequestSnapshot? captureRequest({
     required String requestId,
+    bool forLocalSession = false,
     String? aiAccountId,
     String? ianaZone,
     int? utcOffsetMinutes,
@@ -996,6 +1001,9 @@ final class OfficialLocalAgentService extends ChangeNotifier {
       return captureLocalAgentRequestSnapshot(
         profile: material.profile,
         binding: material.binding,
+        localConversationId: forLocalSession && _model.officialLocalOnly
+            ? officialLocalConversationId(material.profile.aiProfileId)
+            : null,
         clock: _timeClock,
         requestId: requestId,
         ianaZone: ianaZone,

@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -132,6 +133,8 @@ internal class OfficialWebPlatformView(
     /** URL of the current main frame; `null` until the page starts. */
     @Volatile
     private var currentMainFrameUrl: String? = null
+
+    private var documentSequence = 0L
 
     @Volatile
     private var disposed = false
@@ -272,6 +275,7 @@ internal class OfficialWebPlatformView(
             fail(result, "renderer_gone", "The official web view is gone.")
             return
         }
+        invalidateDocumentClear()
         allowedOrigin = origin
         currentMainFrameUrl = null
         // Register the page -> native bridge for this origin before the page
@@ -290,6 +294,7 @@ internal class OfficialWebPlatformView(
             fail(result, "renderer_gone", "The official web view is gone.")
             return
         }
+        invalidateDocumentClear()
         view.reload()
         result.success(null)
     }
@@ -402,9 +407,10 @@ internal class OfficialWebPlatformView(
      */
     private fun clearDocumentStorageBestEffort() {
         val view = webView ?: return
+        val origin = allowedOrigin ?: return
         if (!hasSameOriginDocument()) return
         try {
-            view.evaluateJavascript(OfficialWebRules.CLEAR_DOCUMENT_STORAGE_SCRIPT, null)
+            view.evaluateJavascript(OfficialWebRules.documentStorageClearScript(origin), null)
         } catch (_: Exception) {
             // Best effort; dispose cannot report a failure anyway.
         }
@@ -445,6 +451,8 @@ internal class OfficialWebPlatformView(
      * The result is completed on the main thread exactly once.
      */
     private fun clearStorageForDart(result: MethodChannel.Result) {
+        // Supersede the old request even if this one completes synchronously.
+        finishPendingClearStorage()
         val origin = allowedOrigin
         val view = webView
         val hasDocument = view != null && hasSameOriginDocument()
@@ -464,7 +472,7 @@ internal class OfficialWebPlatformView(
             safeSuccess(result, OfficialWebRules.clearStorageResult(cleared = true))
             return
         }
-        if (!hasDocument) {
+        if (view == null || !hasDocument) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 // No live document, and `deleteOrigin` already removed the
                 // origin's DOM storage.
@@ -484,8 +492,9 @@ internal class OfficialWebPlatformView(
         // (bounded) so the controller's following `dispose()` cannot destroy
         // the page before the clear ran: `true` -> `cleared=true`, `false` /
         // exception / no confirmed result -> `clear_storage_failed`.
-        // Settle any earlier in-flight call as not cleared before taking this one.
-        finishPendingClearStorage()
+        val clear = OfficialWebRules.DocumentClear(
+            result, view, documentSequence, origin, SystemClock.uptimeMillis(),
+        )
         pendingClearStorage = result
         val timeout = Runnable {
             if (pendingClearStorage === result) {
@@ -493,20 +502,25 @@ internal class OfficialWebPlatformView(
             }
         }
         pendingClearStorageTimeout = timeout
-        mainHandler.postDelayed(timeout, CLEAR_STORAGE_JS_TIMEOUT_MS)
+        if (!mainHandler.postDelayed(timeout, OfficialWebRules.CLEAR_STORAGE_JS_TIMEOUT_MS)) {
+            finishPendingClearStorage(failed = true)
+            return
+        }
         try {
-            view!!.evaluateJavascript(OfficialWebRules.CLEAR_DOCUMENT_STORAGE_SCRIPT) { value ->
-                val delivered = mainHandler.post {
-                    if (pendingClearStorage === result) {
-                        if (OfficialWebRules.isJsResultTrue(value)) {
-                            finishPendingClearStorage(cleared = true)
-                        } else {
-                            finishPendingClearStorage(failed = true)
-                        }
-                    }
+            view.evaluateJavascript(OfficialWebRules.documentStorageClearScript(origin)) { value ->
+                val complete = Runnable {
+                    val confirmed = clear.confirmed(
+                        pendingClearStorage, webView, documentSequence, allowedOrigin,
+                        currentMainFrameUrl, SystemClock.uptimeMillis(), value,
+                    ) ?: return@Runnable
+                    finishPendingClearStorage(failed = !confirmed, cleared = confirmed)
                 }
-                if (!delivered && pendingClearStorage === result) {
-                    finishPendingClearStorage(failed = true)
+                // WebView normally delivers on main. Posting again can put a valid
+                // reply behind the timeout. Off-main callers retain the same deadline.
+                if (Looper.myLooper() == mainHandler.looper) {
+                    complete.run()
+                } else {
+                    mainHandler.post(complete)
                 }
             }
         } catch (_: Exception) {
@@ -514,6 +528,12 @@ internal class OfficialWebPlatformView(
                 finishPendingClearStorage(failed = true)
             }
         }
+    }
+
+    /** A navigation invalidates the old receipt even when the URL is identical. */
+    private fun invalidateDocumentClear() {
+        documentSequence++
+        finishPendingClearStorage(failed = true)
     }
 
     /**
@@ -886,6 +906,7 @@ internal class OfficialWebPlatformView(
     private inner class OfficialWebClient : WebViewClient() {
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             if (view !== webView) return
+            invalidateDocumentClear()
             currentMainFrameUrl = url
             if (url != null) notify("pageStarted", url)
         }
@@ -1021,7 +1042,6 @@ internal class OfficialWebPlatformView(
     companion object {
         private const val CHANNEL_PREFIX = "jingyu/official_web_view_"
         private const val BACK_PROBE_TIMEOUT_MS = 1_200L
-        private const val CLEAR_STORAGE_JS_TIMEOUT_MS = 500L
         private const val IME_MIN_FRACTION = 0.15f
         private const val OUTCOME_IME_HIDDEN = "imeHidden"
         private const val OUTCOME_WEB_LAYER_CLOSED = "webLayerClosed"

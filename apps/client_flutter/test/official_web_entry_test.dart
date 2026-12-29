@@ -550,6 +550,73 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    for (final scenario in ['returned', 'rebuilding', 'already unmounted']) {
+      testWidgets('closing preserves only the mounted view during cleanup ($scenario)', (
+        tester,
+      ) async {
+        usePhoneViewport(tester);
+        final rig = EntryRig();
+        final gate = Completer<void>();
+        addTearDown(() async {
+          if (!gate.isCompleted) gate.complete();
+          rig.dispose();
+          await rig.runtime.close();
+        });
+        await rig.entry.initialize();
+        await tester.pumpWidget(entrySettingsApp(rig));
+        await pumpFrames(tester, count: 3);
+        await toggleOn(tester, rig);
+        await waitOverlayReady(tester, rig);
+        final host = find.byType(FakeSurfaceHost, skipOffstage: false);
+        final original = tester.element(host);
+        final surface = rig.surfaces.single;
+        final clears = surface.clearStorages;
+        surface.clearGate = gate;
+
+        if (scenario == 'returned') {
+          await tester.tap(find.byKey(OfficialWebKeys.returnToJingyan));
+          await pumpFrames(tester, count: 3);
+          expect(rig.entry.pageReturned, isTrue);
+        } else if (scenario == 'rebuilding') {
+          // The controller has detached the surface and advanced its epoch,
+          // but the old AndroidView is still waiting for its clear reply.
+          rig.runtime.emit(fakeRuntimeStatus(phase: 'running', generation: 5));
+          await pumpFrames(tester, count: 3);
+          expect(rig.entry.controller.surface, isNull);
+          expect(original.mounted, isTrue);
+        } else {
+          rig.entry.controller.clearSurfaceForIdentityChange();
+          await pumpFrames(tester, count: 3);
+          expect(original.mounted, isFalse);
+        }
+
+        final closing = rig.entry.close();
+        await pumpFrames(tester, count: 4);
+        expect(rig.entry.controller.state.phase, OfficialWebPhase.closing);
+        expect(rig.entry.overlayVisible, isFalse);
+        expect(find.byType(FakeSurfaceHost), findsNothing);
+        expect(rig.surfaces, hasLength(1));
+        if (scenario == 'already unmounted') {
+          expect(host, findsNothing);
+        } else {
+          expect(host, findsOneWidget);
+          expect(tester.element(host), same(original));
+        }
+        expect(surface.clearStorages, clears + 1);
+        expect(surface.disposes, 0);
+        expect(rig.runtime.setEnabledCalls, hasLength(1));
+
+        gate.complete();
+        await closing;
+        await pumpFrames(tester, count: 3);
+        expect(rig.entry.controller.state.phase, OfficialWebPhase.closed);
+        expect(host, findsNothing);
+        expect(rig.surfaces, hasLength(1));
+        expect(surface.disposes, 1);
+        expect(rig.runtime.setEnabledCalls.last.desired, isFalse);
+      });
+    }
+
     testWidgets('closing with unfinished tasks shows counts; cancel keeps it; both stop modes are sent', (
       tester,
     ) async {
@@ -995,6 +1062,87 @@ void main() {
       expect(rig.entry.running, isTrue);
       expect(rig.entry.overlayVisible, isTrue);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('explicit retry restarts a desired interrupted Agent once', (
+      tester,
+    ) async {
+      usePhoneViewport(tester);
+      final rig = EntryRig(seedInitialStatus: false);
+      addTearDown(() async {
+        rig.dispose();
+        await rig.runtime.close();
+      });
+      // Native reconciliation keeps the saved intent after process death.
+      rig.runtime.emit(
+        fakeRuntimeStatus(
+          phase: 'interrupted',
+          desiredEnabled: true,
+          account: 'owner-1',
+          generation: 7,
+        ),
+      );
+      await rig.entry.initialize();
+      await tester.pumpWidget(entrySettingsApp(rig));
+      await pumpFrames(tester, count: 3);
+
+      expect(rig.entry.runtimeStatus!.activeGeneration, isNull);
+      expect(rig.entry.enabled, isFalse);
+      expect(rig.runtime.setEnabledCalls, isEmpty);
+      expect(rig.runtime.openTargets, isEmpty);
+      expect(find.byKey(OfficialAgentKeys.retry), findsOneWidget);
+
+      await tapSetting(tester, OfficialAgentKeys.retry);
+      await pumpFrames(tester, count: 4);
+
+      expect(rig.runtime.setEnabledCalls, hasLength(1));
+      expect(rig.runtime.setEnabledCalls.single.account, 'owner-1');
+      expect(rig.runtime.setEnabledCalls.single.desired, isTrue);
+      expect(rig.entry.runtimeStatus!.activeGeneration, 8);
+      await waitOverlayReady(tester, rig);
+      expect(rig.runtime.openTargets, hasLength(1));
+      expect(rig.entry.errorMessage, isNull);
+    });
+
+    testWidgets('explicit retry ignores foreign or still active interruptions', (
+      tester,
+    ) async {
+      usePhoneViewport(tester);
+      final rig = EntryRig();
+      addTearDown(() async {
+        rig.dispose();
+        await rig.runtime.close();
+      });
+      await rig.entry.initialize();
+      await tester.pumpWidget(entrySettingsApp(rig));
+      await pumpFrames(tester, count: 3);
+
+      for (final status in [
+        fakeRuntimeStatus(
+          phase: 'interrupted',
+          desiredEnabled: true,
+          account: 'owner-2',
+          generation: 7,
+        ),
+        fakeRuntimeStatus(
+          phase: 'interrupted',
+          desiredEnabled: true,
+          account: 'owner-1',
+          generation: 8,
+          useActiveGeneration: false,
+          activeGeneration: 8,
+        ),
+      ]) {
+        rig.runtime.emit(status);
+        await pumpFrames(tester, count: 3);
+        // Even a callback retained from an earlier render must recheck status.
+        await rig.entry.requestRetry(
+          tester.element(find.byKey(OfficialAgentKeys.sectionSwitch)),
+        );
+        await pumpFrames(tester, count: 3);
+        expect(rig.runtime.setEnabledCalls, isEmpty);
+        expect(rig.runtime.openTargets, isEmpty);
+      }
     });
 
     testWidgets('G1 error text never leaks a URL, token or credential-like run', (

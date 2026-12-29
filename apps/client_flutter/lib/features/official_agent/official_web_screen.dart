@@ -71,6 +71,10 @@ class OfficialWebScreen extends StatefulWidget {
 }
 
 class _OfficialWebScreenState extends State<OfficialWebScreen> {
+  // A pending release can advance the controller's epoch before its old
+  // WebView finishes clearing. Closing must keep that view's existing key.
+  int? _mountedSurfaceEpoch;
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -78,8 +82,14 @@ class _OfficialWebScreenState extends State<OfficialWebScreen> {
       builder: (BuildContext context, Widget? _) {
         final OfficialWebState state = widget.controller.state;
         if (state.phase == OfficialWebPhase.closed) {
+          _mountedSurfaceEpoch = null;
           return const SizedBox.shrink();
         }
+        if (state.phase != OfficialWebPhase.closing) {
+          _mountedSurfaceEpoch = state.surfaceEpoch;
+        }
+        final epoch = _mountedSurfaceEpoch;
+        if (epoch == null) return const SizedBox.shrink();
         final JyPalette palette = JyPalette.of(context);
         return Material(
           key: OfficialWebKeys.screen,
@@ -96,7 +106,19 @@ class _OfficialWebScreenState extends State<OfficialWebScreen> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: <Widget>[
-                      _surface(context, state),
+                      ExcludeFocus(
+                        excluding: !state.inputAllowed,
+                        child: ExcludeSemantics(
+                          excluding: !state.inputAllowed,
+                          child: AbsorbPointer(
+                            absorbing: !state.inputAllowed,
+                            child: _surface(context, epoch),
+                          ),
+                        ),
+                      ),
+                      // An entering animation must not expose the previous
+                      // conversation for even its first frame.
+                      if (state.masked) ColoredBox(color: palette.canvas),
                       Positioned.fill(
                         child: AnimatedSwitcher(
                           duration: JyMotion.of(context, JyDurations.standard),
@@ -191,8 +213,7 @@ class _OfficialWebScreenState extends State<OfficialWebScreen> {
     );
   }
 
-  Widget _surface(BuildContext context, OfficialWebState state) {
-    final int epoch = state.surfaceEpoch;
+  Widget _surface(BuildContext context, int epoch) {
     final OfficialWebSurfaceBuilder? builder = widget.surfaceBuilder;
     final Widget surface = builder != null
         ? builder(context, widget.controller.attachSurface)
