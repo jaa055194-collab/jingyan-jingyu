@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:client_flutter/app/runtime.dart';
 import 'package:client_flutter/data/vault_blob_store.dart';
 import 'package:client_flutter/features/diagnostics/runtime_diagnostics.dart';
+import 'package:client_flutter/features/onboarding/onboarding_screen.dart';
 import 'package:client_flutter/features/settings/runtime_diagnostics_screen.dart';
 import 'package:client_flutter/net/host_connection.dart';
 import 'package:client_flutter/platform/native_platform.dart';
@@ -75,6 +77,39 @@ class _Host extends HostConnection {
       throw const HostRequestException(Failure(FailureCode.notFound, ''));
     }
     return {'accepted': invalid ? -1 : (body['events'] as List).length};
+  }
+}
+
+class _OnboardingRuntime extends ClientRuntime {
+  _OnboardingRuntime(this.diagnostics, this.signIn) {
+    addListener(diagnostics.sessionChanged);
+  }
+
+  @override
+  final RuntimeDiagnostics diagnostics;
+  final VoidCallback signIn;
+
+  @override
+  String? get connectedAccountId => diagnostics.session()?.account;
+
+  @override
+  bool get officialLocalOnly => connectedAccountId == null;
+
+  @override
+  bool get allowInsecureHttp => false;
+
+  @override
+  Future<void> connectHost(
+    String address,
+    String invite, {
+    String displayName = '',
+    String password = '',
+    String deviceName = '',
+    String accountId = '',
+    bool allowInsecureHttp = false,
+  }) async {
+    signIn();
+    notifyListeners();
   }
 }
 
@@ -259,6 +294,76 @@ void main() {
       await logs.initialize();
       expect(await logs.uploadOnce(), DiagnosticUpload.failed);
       expect(calls, 1);
+    },
+  );
+
+  testWidgets(
+    'signed-out users can opt out before login, even with a pending batch',
+    (tester) async {
+      // Leave a real pending batch for this account, then sign out before
+      // the first automatic upload. An empty queue would hide a broken opt-out.
+      logs.dispose();
+      logs = build();
+      await logs.initialize();
+      current = null;
+      logs.sessionChanged();
+      final model = _OnboardingRuntime(logs, () {
+        current = (account: 'alice', connection: host, online: true);
+      });
+      await tester.pumpWidget(
+        MaterialApp(home: OnboardingScreen(model: model)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('onboarding-local-agent-entry')),
+        findsOneWidget,
+      );
+      final before = jsonEncode(store.data!['events']);
+      await tester.tap(find.byKey(const Key('onboarding-runtime-diagnostics')));
+      await tester.pumpAndSettle();
+      final upload = find.byKey(const Key('diagnostics-upload-once'));
+      await tester.ensureVisible(upload);
+      expect(tester.widget<FilledButton>(upload).onPressed, isNull);
+      for (final key in ['diagnostics-automatic', 'diagnostics-recording']) {
+        final control = find.byKey(Key(key));
+        await tester.ensureVisible(control);
+        await tester.pumpAndSettle();
+        await tester.tap(control);
+        await tester.pumpAndSettle();
+      }
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      clock.advance(const Duration(minutes: 1));
+      await tester.ensureVisible(find.text('已有账户'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('已有账户'));
+      await tester.pumpAndSettle();
+      for (final field in const {
+        'host-address': 'https://one.invalid',
+        'host-account-id': 'alice',
+        'host-device-name': 'phone',
+        'host-password': 'fixture',
+      }.entries) {
+        await tester.enterText(find.byKey(Key(field.key)), field.value);
+      }
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('连接宿主'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('连接宿主'));
+      await tester.pumpAndSettle();
+      expect(find.text('选择你的形象'), findsOneWidget);
+      expect(logs.online, isTrue);
+      await tester.pump(const Duration(seconds: 11));
+      expect(logs.recording || logs.automatic, isFalse);
+      expect(jsonEncode(store.data!['events']), before);
+      expect(host.requests, isEmpty);
+      expect(await logs.uploadOnce(), DiagnosticUpload.sent);
+      expect(host.requests, hasLength(1));
+      expect(logs.automatic, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+      model.dispose();
+      logs.dispose();
+      logs = build();
     },
   );
 
