@@ -262,7 +262,13 @@ class OfficialAgentController extends ChangeNotifier {
   bool _enableInFlight = false;
   bool _closeInFlight = false;
   bool _retryingStop = false;
-  bool _entering = false;
+  // A close or owner change retires a pending session lookup immediately.
+  // Its late result must neither open the next run nor clear its busy guard.
+  Object? _entryAttempt;
+  // The home itself stays unbound. Once an explicit local open has reached
+  // preparation, a provisional preset can exist even without a final mapping.
+  bool _mayHaveLocalBindings = false;
+  OfficialUiExpectation? _localPageSelection;
   String? _actionError;
 
   /// The expectation the mounted page was opened with (if any).
@@ -343,6 +349,22 @@ class OfficialAgentController extends ChangeNotifier {
   String? get openLabel {
     if (!running) return null;
     return pageReturned ? '进入官方界面' : '打开官方界面';
+  }
+
+  bool get opening => _entryAttempt != null;
+
+  /// Independent of the ordinary home button. Only a local profile with the
+  /// complete device-side coordinator can request a prepared session.
+  bool get supportsLocalSession {
+    final account = _account;
+    return account != null &&
+        RegExp(r'^local_[0-9a-f]{32}$').hasMatch(account) &&
+        _standaloneHomeAllowed(account) &&
+        sessionTargetResolver != null &&
+        sessionTargetProvider != null &&
+        bindingProvider != null &&
+        bindingPublisher != null &&
+        _controller.identityGate != null;
   }
 
   /// Human-readable runtime state for the settings section.
@@ -580,7 +602,7 @@ class OfficialAgentController extends ChangeNotifier {
 
   /// Retries a stop whose exit was not confirmed (`retryStop()`).
   Future<void> retryStop() async {
-    if (_disposed || _retryingStop || _account == null) return;
+    if (_disposed || busy || _account == null) return;
     _retryingStop = true;
     _actionError = null;
     _notify();
@@ -636,7 +658,7 @@ class OfficialAgentController extends ChangeNotifier {
     _notify();
     try {
       final ServiceReceipt receipt = await _runtime.setEnabled(true, account);
-      _enableInFlight = false;
+      if (_disposed || _account != account) return;
       if (!receipt.enabled) {
         _clearEnableIntent();
         try {
@@ -650,7 +672,6 @@ class OfficialAgentController extends ChangeNotifier {
         if (_actionError == null && errorMessage == null) {
           _actionError = '本机 Agent 未能启动，请稍后重试。';
         }
-        _notify();
         return;
       }
       // The receipt only proves this enable produced [receipt.generation];
@@ -675,11 +696,14 @@ class OfficialAgentController extends ChangeNotifier {
         }
       }
     } catch (error) {
-      _enableInFlight = false;
       _clearEnableIntent();
       _actionError = _readable(error, '本机 Agent 启动失败');
+    } finally {
+      // A receipt can precede the final status read. Keep toggles mutually
+      // exclusive until that read settles, including failed starts.
+      _enableInFlight = false;
+      _notify();
     }
-    _notify();
   }
 
   /// Opens or re-enters the official page. Re-entry keeps the mounted page
@@ -690,8 +714,8 @@ class OfficialAgentController extends ChangeNotifier {
   /// target is prepared (reuse/append/rebuild) before the binding is published
   /// and the page opened. A target/target-generation change never re-enters
   /// the old page; the old surface is masked and cleared.
-  Future<void> enterOfficialUi() async {
-    if (_disposed || _entering || busy) return;
+  Future<void> enterOfficialUi({String? localProfileId}) async {
+    if (_disposed || _entryAttempt != null || busy) return;
     final String? account = _account;
     if (account == null) {
       _actionError = '请先登录账号后再进入官方界面。';
@@ -704,10 +728,19 @@ class OfficialAgentController extends ChangeNotifier {
       return;
     }
     _actionError = null;
-    _entering = true;
+    final attempt = _entryAttempt = Object();
+    final generation = _status?.activeGeneration;
     _notify();
     try {
-      if (_standaloneHomeDeclared) {
+      if (localProfileId != null) {
+        if (!supportsLocalSession ||
+            localProfileId.isEmpty ||
+            currentExpectation?.aiId != localProfileId) {
+          _actionError = _bindingUnavailableError;
+          return;
+        }
+        _mayHaveLocalBindings = true;
+      } else if (_standaloneHomeDeclared) {
         await _openStandaloneHome(account);
         return;
       }
@@ -715,12 +748,17 @@ class OfficialAgentController extends ChangeNotifier {
       final resolver = sessionTargetResolver;
       if (resolver != null) {
         target = await _resolveSessionTarget(account);
-        if (_disposed) return;
+        // The preparer publishes before inspect/create. A revoke racing this
+        // await may have already notified us before that publish completed.
+        if (localProfileId != null) unawaited(_revokeBinding(null));
+        if (_disposed || _entryAttempt != attempt) return;
         if (target == null) {
           _actionError = _sessionPrepareError;
           return;
         }
-        if (_account != account || !running) {
+        if (_account != account ||
+            !running ||
+            _status?.activeGeneration != generation) {
           _actionError = _bindingChangedError;
           return;
         }
@@ -731,6 +769,35 @@ class OfficialAgentController extends ChangeNotifier {
       );
       if (expectation == null) {
         _actionError = '没有可绑定的 AI，请先在「AI」页启用并选择自己的 AI。';
+        return;
+      }
+      if (localProfileId != null) {
+        if (expectation.aiId != localProfileId ||
+            !_localSelectionCurrent(expectation)) {
+          _actionError = _bindingChangedError;
+          return;
+        }
+        final published = await _publishBinding(
+          account,
+          expectation,
+          runtimeGeneration: generation,
+        );
+        if (_disposed || _entryAttempt != attempt) return;
+        if (published != _BindingPublishOutcome.accepted) {
+          _applyPublishFailure(published);
+          return;
+        }
+        if (!_localSelectionCurrent(expectation)) {
+          _actionError = _bindingChangedError;
+          return;
+        }
+        // The local page still opens the isolated root, but must not accept
+        // input until the requested conversation is actually on screen.
+        await _openStandaloneHome(
+          account,
+          runtimeGeneration: generation,
+          localSelection: expectation,
+        );
         return;
       }
       final OfficialUiExpectation? previous = _pageExpectation;
@@ -746,21 +813,26 @@ class OfficialAgentController extends ChangeNotifier {
           final _BindingPublishOutcome published = await _publishBinding(
             account,
             expectation,
+            runtimeGeneration: generation,
           );
+          if (_disposed || _entryAttempt != attempt) return;
           if (published != _BindingPublishOutcome.accepted) {
             _applyPublishFailure(published);
             return;
           }
-          if (_disposed) return;
         }
         _pageExpectation = expectation;
         await _controller.open(expectation);
       }
     } catch (error) {
-      _actionError = _readable(error, '打开官方界面失败');
+      if (_entryAttempt == attempt) {
+        _actionError = _readable(error, '打开官方界面失败');
+      }
     } finally {
-      _entering = false;
-      _notify();
+      if (_entryAttempt == attempt) {
+        _entryAttempt = null;
+        _notify();
+      }
     }
   }
 
@@ -825,8 +897,10 @@ class OfficialAgentController extends ChangeNotifier {
   Future<void> close({
     OfficialCloseMode mode = OfficialCloseMode.saveProgress,
   }) async {
-    if (_disposed || _closeInFlight || _enableInFlight) return;
+    if (_disposed || busy) return;
     _closeInFlight = true;
+    _entryAttempt = null;
+    _localPageSelection = null;
     _actionError = null;
     _clearEnableIntent();
     _pageExpectation = null;
@@ -894,6 +968,7 @@ class OfficialAgentController extends ChangeNotifier {
   void _onPageChanged() {
     if (_disposed) return;
     final OfficialWebPhase phase = _controller.state.phase;
+    if (phase == OfficialWebPhase.closed) _localPageSelection = null;
     if (phase == OfficialWebPhase.closed &&
         _pageExpectation != null &&
         _closeInFlight == false) {
@@ -912,6 +987,9 @@ class OfficialAgentController extends ChangeNotifier {
     final String? next = _model.officialOwnerAccountId;
     if (next != _account) {
       _account = next;
+      _entryAttempt = null;
+      _localPageSelection = null;
+      _mayHaveLocalBindings = false;
       _clearEnableIntent();
       _actionError = null;
       if (_pageExpectation != null || overlayPresent) {
@@ -935,13 +1013,17 @@ class OfficialAgentController extends ChangeNotifier {
     }
     final standalonePage = _pageExpectation?.isStandaloneHome == true;
     if (standalonePage) {
-      // Standalone uses no host AI/persona binding. Local binding/model-list
-      // notifications must not tear it down; owner, mode, runtime and
-      // generation changes are handled by the gates above and on statuses.
-      if (_model.officialLocalOnly) {
+      // Keep plain home independent of the AI ledger. After a local open,
+      // withdraw only obsolete records and fence the displayed session even
+      // during navigation or while the page is kept offstage.
+      if (_mayHaveLocalBindings) unawaited(_revokeBinding(null));
+      final selection = _localPageSelection;
+      if (_model.officialLocalOnly &&
+          (selection == null || _localSelectionCurrent(selection))) {
         _notify();
         return;
       }
+      _localPageSelection = null;
       _pageExpectation = null;
       _controller.clearSurfaceForIdentityChange();
       _notify();
@@ -1039,8 +1121,8 @@ class OfficialAgentController extends ChangeNotifier {
   }
 
   Future<void> _openForIntent(String account, int generation) async {
-    if (_disposed || _entering) return;
-    _entering = true;
+    if (_disposed || _entryAttempt != null) return;
+    final attempt = _entryAttempt = Object();
     _actionError = null;
     try {
       if (_standaloneHomeDeclared) {
@@ -1051,7 +1133,7 @@ class OfficialAgentController extends ChangeNotifier {
       final resolver = sessionTargetResolver;
       if (resolver != null) {
         target = await _resolveSessionTarget(account);
-        if (_disposed) return;
+        if (_disposed || _entryAttempt != attempt) return;
         if (target == null) {
           _actionError = _sessionPrepareError;
           return;
@@ -1080,19 +1162,23 @@ class OfficialAgentController extends ChangeNotifier {
           expectation,
           runtimeGeneration: generation,
         );
+        if (_disposed || _entryAttempt != attempt) return;
         if (published != _BindingPublishOutcome.accepted) {
           _applyPublishFailure(published);
           return;
         }
-        if (_disposed) return;
         _pageExpectation = expectation;
       }
       await _controller.open(expectation);
     } catch (error) {
-      _actionError = _readable(error, '打开官方界面失败');
+      if (_entryAttempt == attempt) {
+        _actionError = _readable(error, '打开官方界面失败');
+      }
     } finally {
-      _entering = false;
-      _notify();
+      if (_entryAttempt == attempt) {
+        _entryAttempt = null;
+        _notify();
+      }
     }
   }
 
@@ -1248,6 +1334,23 @@ class OfficialAgentController extends ChangeNotifier {
         status.standaloneHomeSupported;
   }
 
+  bool _localSelectionCurrent(OfficialUiExpectation target) {
+    if (_disposed ||
+        !supportsLocalSession ||
+        target.accountId != _account ||
+        target.runtimeGeneration != _status?.activeGeneration ||
+        target.authGeneration < 1 ||
+        target.sessionId?.isNotEmpty != true ||
+        (target.sessionGeneration ?? 0) < 1) {
+      return false;
+    }
+    final current = currentExpectation;
+    return current != null &&
+        current.sameIdentity(target) &&
+        current.sameTarget(target) &&
+        current.runtimeGeneration == target.runtimeGeneration;
+  }
+
   bool _standaloneHomeAllowed(String account, {int? runtimeGeneration}) {
     final status = _status;
     if (status == null || !_model.officialLocalOnly) return false;
@@ -1280,6 +1383,7 @@ class OfficialAgentController extends ChangeNotifier {
   Future<void> _openStandaloneHome(
     String account, {
     int? runtimeGeneration,
+    OfficialUiExpectation? localSelection,
   }) async {
     if (!_standaloneHomeAllowed(account, runtimeGeneration: runtimeGeneration)) {
       _actionError = '本机官方界面暂不可用，请稍后重试。';
@@ -1301,9 +1405,17 @@ class OfficialAgentController extends ChangeNotifier {
       expectedBoundary: 0,
       entryMode: OfficialWebEntryMode.standaloneHome,
     );
-    // No host session target and no persona/binding delivery participate here.
+    // Keep the revocation fence on an existing view even if the next open
+    // uses the plain home button and resumes that same document.
+    if (localSelection != null) _localPageSelection = localSelection;
     _pageExpectation = expectation;
-    await _controller.open(expectation);
+    await _controller.open(
+      expectation,
+      localSelection: localSelection,
+      selectionCurrent: localSelection == null
+          ? null
+          : () => _localSelectionCurrent(localSelection),
+    );
   }
 
   static const String _sessionPrepareError = '本机会话暂不可用，请稍后重试。';

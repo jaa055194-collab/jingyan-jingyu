@@ -2,7 +2,7 @@ import 'dart:convert';
 
 /// JavaScript injected into the official DSH page shell (R3/G2).
 ///
-/// Every script is read-only or calls exactly one documented open hook: the
+/// Host-bound scripts are read-only or call one documented open hook: the
 /// trusted client extension `window.__jingyuOfficialWeb.openSession(id,
 /// requestId)` (preferred) or the Go bridge `window.__dshAppOpen({session})`
 /// (fallback, only chosen when the extension is confirmed absent). Nothing
@@ -12,7 +12,8 @@ import 'dart:convert';
 /// bridge reports over `DshAppOpen` / `DshAppState`.
 ///
 /// The private integration (trusted extension + Go bridge) is not part of
-/// this repository: this file is the public contract those scripts plug into.
+/// this repository. The isolated local web build also supports DSH Go's
+/// single stored-selection navigation, without its general-purpose hooks.
 class OfficialWebScripts {
   const OfficialWebScripts();
 
@@ -212,14 +213,43 @@ $_postHelper$_pageContextHelper
 })();
 ''';
 
+  /// A slow subresource can delay Android's PageFinished even after the DSH
+  /// shell has mounted. This probe only starts the normal document checks.
+  /// It cannot make a page ready or release the mask.
+  String standaloneDocumentProbeScript({
+    required String origin,
+    required String requestId,
+    required int pageGeneration,
+  }) {
+    final expectedOrigin = jsonEncode(origin);
+    final request = jsonEncode(requestId);
+    return '''
+(function(){
+$_postHelper
+  try {
+    var url = new URL(window.location.href);
+    if (url.origin !== $expectedOrigin || url.searchParams.has('token') ||
+        window.__jingyuPage || document.readyState === 'loading') return;
+    var root = document.getElementById('root');
+    if (!root || !root.querySelector('[data-slot="sidebar"], [data-conversation-content], [data-slot="main"]')) return;
+    __jyPost({ kind: 'standaloneDocument', requestId: $request,
+      pageGeneration: $pageGeneration });
+  } catch (e) {}
+})();
+''';
+  }
+
   /// Read-only proof for a standalone local-only DSH home page. It reports
   /// structural facts only (loaded document, enabled interactive controls and
   /// whether the launch token was removed); no page text, URL, storage value
-  /// or session id is included. The controller maps these facts onto the
+  /// or unrelated session id is included. For an explicit local selection,
+  /// only the matching visible conversation can confirm the target.
+  /// The controller maps these facts onto the
   /// common page readiness evidence only after the current runtime/token have
   /// already been verified.
-  String standaloneHomeProbeScript() =>
-      '''
+  String standaloneHomeProbeScript({String? localSessionId}) {
+    final requested = jsonEncode(localSessionId);
+    return '''
 (function(){
 $_postHelper$_pageContextHelper
   function report() {
@@ -243,19 +273,72 @@ $_postHelper$_pageContextHelper
       var url = new URL(window.location.href);
       tokenCleared = !url.searchParams.has('token');
     } catch (e) { tokenCleared = false; }
+    var target = $requested;
+    var visibleSessionId = null;
+    if (target && root) {
+      try {
+        var views = root.querySelectorAll('[data-conversation-content][data-conversation-session]');
+        var visible = [];
+        for (var i = 0; i < views.length; ++i) {
+          var view = views[i];
+          if (view.getAttribute('data-conversation-variant') === 'embedded' ||
+              view.closest('[hidden], [inert], [aria-hidden="true"]') ||
+              !view.getClientRects().length || getComputedStyle(view).visibility !== 'visible') continue;
+          visible.push(view);
+        }
+        if (visible.length === 1 && visible[0].getAttribute('data-conversation-session') === target) {
+          visibleSessionId = target;
+        }
+      } catch (e) {}
+    }
     __jyPost({
       kind: 'standaloneHome',
       requestId: ctx.requestId,
       pageGeneration: ctx.pageGeneration,
       pageLoaded: loaded,
       interactive: interactive,
-      tokenCleared: tokenCleared
+      tokenCleared: tokenCleared,
+      visibleSessionId: visibleSessionId
     });
   }
   window.__jyProbeStandaloneHome = report;
   report();
 })();
 ''';
+  }
+
+  /// The web distribution does not include the Go app's __dshAppOpen hook.
+  /// Its workspace service restores {sessionId} from dsh.sessions.current at
+  /// boot. Follow the Go app's one-hop protocol only for a verified local
+  /// selection. No session id or launch credential goes into the URL.
+  String restoreLocalSessionScript(
+    String sessionId, {
+    required String requestId,
+    required int pageGeneration,
+    required String origin,
+  }) {
+    final id = jsonEncode(sessionId);
+    final request = jsonEncode(requestId);
+    final expectedOrigin = jsonEncode(origin);
+    return '''
+(function(){
+$_postHelper$_pageContextHelper
+  var sessionId = $id;
+  var ctx = __jyPageContext();
+  if (ctx.requestId !== $request || ctx.pageGeneration !== $pageGeneration) return;
+  try {
+    var url = new URL(window.location.href);
+    if (url.origin !== $expectedOrigin || url.searchParams.has('token')) return;
+    window.localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId: sessionId }));
+    url.searchParams.set('dsh-go-hop', String(Date.now()));
+    window.location.replace(url.toString());
+  } catch (e) {
+    __jyPost({ kind: 'openResult', via: 'localRestore', ok: false,
+      requestId: ctx.requestId, pageGeneration: ctx.pageGeneration });
+  }
+})();
+''';
+  }
 
   /// Locates [sessionId] through the trusted extension only. Never touches the
   /// Go bridge, never writes storage and never simulates input.

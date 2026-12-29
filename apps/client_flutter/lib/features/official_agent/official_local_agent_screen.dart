@@ -44,6 +44,7 @@ class OfficialLocalAgentScreen extends StatefulWidget {
   static const Key errorKey = Key('official-local-agent-error');
   static const Key retryKey = Key('official-local-agent-retry');
   static const Key openKey = Key('official-local-agent-open');
+  static const Key localSessionKey = Key('official-local-agent-session');
   static const Key closeKey = Key('official-local-agent-close');
   static const Key modelConfigKey = Key('official-local-agent-model-config');
   static const Key modelHintKey = Key('official-local-agent-model-hint');
@@ -120,28 +121,39 @@ class _OfficialLocalAgentScreenState extends State<OfficialLocalAgentScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      key: OfficialLocalAgentScreen.pageKey,
-      appBar: AppBar(
-        title: const Text('本机 Agent（离线）'),
-        leading: BackButton(
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-      ),
-      body: SafeArea(
-        child: ListenableBuilder(
-          listenable: _controller,
-          builder: (BuildContext context, Widget? _) {
-            // The official page overlay is shown while it is actually visible;
-            // after 「返回鲸言」 the page is kept offstage and this control panel
-            // is shown again (same overlay contract as the shell).
-            if (_controller.overlayVisible) {
-              final overlay = _controller.buildOverlay(context);
-              if (overlay != null) return overlay;
-            }
-            return _controlPanel(context);
-          },
-        ),
+    // _onControllerChanged rebuilds this screen. Keep the same platform view
+    // mounted while returned: removing AndroidView destroys the native page
+    // (and clears its origin) even though the controller still holds a surface.
+    final Widget? overlay = _controller.buildOverlay(context);
+    final bool visible = _controller.overlayVisible;
+    return PopScope(
+      canPop: !visible,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && mounted && _controller.overlayVisible) {
+          unawaited(_controller.controller.handleSystemBack());
+        }
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          Offstage(
+            offstage: visible,
+            child: ExcludeFocus(
+              excluding: visible,
+              child: Scaffold(
+                key: OfficialLocalAgentScreen.pageKey,
+                appBar: AppBar(
+                  title: const Text('本机 Agent（离线）'),
+                  leading: BackButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                ),
+                body: SafeArea(child: _controlPanel(context)),
+              ),
+            ),
+          ),
+          if (overlay != null) ExcludeFocus(excluding: !visible, child: overlay),
+        ],
       ),
     );
   }
@@ -153,6 +165,11 @@ class _OfficialLocalAgentScreenState extends State<OfficialLocalAgentScreen> {
     final String? taskSummary = _controller.taskSummary;
     final String? openLabel = _controller.openLabel;
     final config = _configStatus;
+    final status = _controller.runtimeStatus;
+    final standalone = widget.host.model.officialLocalOnly &&
+        status != null &&
+        status.standaloneHomeSupported &&
+        status.standaloneHomeDataIsolated;
     return ListView(
       padding: const EdgeInsets.all(20),
       children: <Widget>[
@@ -210,7 +227,9 @@ class _OfficialLocalAgentScreenState extends State<OfficialLocalAgentScreen> {
                     Text('尚未创建本机 AI', style: text.bodyMedium),
                     const SizedBox(height: 8),
                     Text(
-                      '本机模式需要一个本机档案（人格与本机授权）；创建过程不联网、不申请宿主授权，也不会写回消息。',
+                      standalone
+                          ? '可创建鲸言的本机档案，保存人格与本机授权。打开独立 DSH 首页无需先建档。'
+                          : '本机模式需要一个本机档案（人格与本机授权）。创建过程不联网、不申请宿主授权，也不会写回消息。',
                       style: text.bodySmall?.copyWith(color: colors.outline),
                     ),
                     const SizedBox(height: 8),
@@ -254,12 +273,16 @@ class _OfficialLocalAgentScreenState extends State<OfficialLocalAgentScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text(
-                    '需要配置模型才能使用本机 Agent（${_reasonText(config, hasProfile: _profiles.isNotEmpty)}）。',
+                    standalone
+                        ? '独立 DSH 在官方界面中选择模型'
+                        : '需要配置模型才能使用本机 Agent（${_reasonText(config, hasProfile: _profiles.isNotEmpty)}）。',
                     style: text.bodyMedium,
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '请先在本机模型中心下载/导入模型，再开启 Agent。',
+                    standalone
+                        ? '本机模型中心用于下载或导入鲸言的离线模型，不会自动配置 DSH 的模型服务。'
+                        : '请先在本机模型中心下载/导入模型，再开启 Agent。',
                     style: text.bodySmall?.copyWith(color: colors.outline),
                   ),
                   const SizedBox(height: 8),
@@ -267,7 +290,7 @@ class _OfficialLocalAgentScreenState extends State<OfficialLocalAgentScreen> {
                     key: OfficialLocalAgentScreen.modelConfigKey,
                     onPressed: widget.onConfigureModel ??
                         () => _openModelCenter(context),
-                    child: const Text('配置模型'),
+                    child: Text(standalone ? '本机模型中心' : '配置模型'),
                   ),
                 ],
               ),
@@ -313,8 +336,22 @@ class _OfficialLocalAgentScreenState extends State<OfficialLocalAgentScreen> {
             if (openLabel != null)
               FilledButton(
                 key: OfficialLocalAgentScreen.openKey,
-                onPressed: () => unawaited(_controller.enterOfficialUi()),
+                onPressed: _controller.busy || _controller.opening
+                    ? null
+                    : () => unawaited(_controller.enterOfficialUi()),
                 child: Text(openLabel),
+              ),
+            if (_profiles.isNotEmpty && _controller.supportsLocalSession)
+              FilledButton.tonal(
+                key: OfficialLocalAgentScreen.localSessionKey,
+                onPressed: _controller.busy || _controller.opening
+                    ? null
+                    : () => unawaited(
+                        _controller.enterOfficialUi(
+                          localProfileId: _profiles.first.aiProfileId,
+                        ),
+                      ),
+                child: const Text('打开本机 AI 会话'),
               ),
             if (_controller.running || _controller.stopping)
               OutlinedButton(

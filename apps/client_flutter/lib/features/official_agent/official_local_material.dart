@@ -1847,6 +1847,7 @@ final class LocalAgentRequestSnapshot {
 LocalAgentRequestSnapshot captureLocalAgentRequestSnapshot({
   required LocalAgentProfile profile,
   required LocalAgentBinding binding,
+  String? localConversationId,
   required RequestTimeClock clock,
   required String requestId,
   String? ianaZone,
@@ -1858,7 +1859,11 @@ LocalAgentRequestSnapshot captureLocalAgentRequestSnapshot({
   if (!binding.isActive) {
     throw StateError('cannot capture a request for a retired binding');
   }
-  final scope = binding.evidence.conversationId ?? 'dsh:${profile.aiProfileId}';
+  // Capture the final local session scope before minting the T1 snapshot.
+  // Changing the scope afterwards would invalidate its canonical snapshotId.
+  final scope = binding.evidence.conversationId ??
+      localConversationId ??
+      'dsh:${profile.aiProfileId}';
   final time = clock.capture(
     RequestTimeInputs(
       scope: scope,

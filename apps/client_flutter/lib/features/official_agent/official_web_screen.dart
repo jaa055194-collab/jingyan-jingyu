@@ -96,7 +96,19 @@ class _OfficialWebScreenState extends State<OfficialWebScreen> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: <Widget>[
-                      _surface(context, state),
+                      ExcludeFocus(
+                        excluding: !state.inputAllowed,
+                        child: ExcludeSemantics(
+                          excluding: !state.inputAllowed,
+                          child: AbsorbPointer(
+                            absorbing: !state.inputAllowed,
+                            child: _surface(context, state),
+                          ),
+                        ),
+                      ),
+                      // An entering animation must not expose the previous
+                      // conversation for even its first frame.
+                      if (state.masked) ColoredBox(color: palette.canvas),
                       Positioned.fill(
                         child: AnimatedSwitcher(
                           duration: JyMotion.of(context, JyDurations.standard),

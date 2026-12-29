@@ -150,6 +150,7 @@ android {
         getByName("main") {
             if (privateDsh) {
                 java.srcDir("src/privateDsh/kotlin")
+                assets.srcDir("src/privateDsh/assets")
                 java.srcDir(privateDshGeneratedSourceRoot)
             } else {
                 java.srcDir("src/publicRuntime/kotlin")
