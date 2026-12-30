@@ -1686,7 +1686,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       }
       if (!canPublish) return false;
       _selected = conversationId;
-      unawaited(_rememberConversation(conversationId));
       _draft = pending.text;
       _draftRevisions[conversationId] = targetRevision + 1;
       unawaited(_clearAttachmentSelection());
@@ -4983,6 +4982,13 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_disposed) return;
+    // Save one launch target when the visible chat backgrounds, before the
+    // lock policy runs. Frequent taps need not rewrite the account snapshot.
+    if (state != AppLifecycleState.resumed &&
+        _chatVisible &&
+        _selected != null) {
+      unawaited(_rememberConversation(_selected));
+    }
     _voiceFlutterResumed = state == AppLifecycleState.resumed;
     final voiceStopped = !_voiceFlutterResumed && _discardVoice();
     if (_voiceFlutterResumed) {
@@ -6709,7 +6715,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     ]..sort((left, right) => left.title.compareTo(right.title));
     unawaited(_clearAttachmentSelection());
     _selected = group.id;
-    unawaited(_rememberConversation(group.id));
     _draft = sessionShell.draftFor(group.id);
   });
 
@@ -6876,7 +6881,6 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _clearLocate();
     }
     _selected = id;
-    unawaited(_rememberConversation(id));
     _draft = shell.draftFor(id);
     notifyListeners();
     // R3/N1: selecting alone no longer clears the notification row; only a real

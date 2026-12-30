@@ -214,6 +214,8 @@ void main() {
       } else {
         final aiPage = find.byType(AiHubScreen);
         final settings = find.byType(SettingsScreen);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('设置'));
         await tester.pumpAndSettle();
         expect(settings, findsOneWidget);
@@ -222,6 +224,8 @@ void main() {
           await tester.tap(find.byTooltip('返回'));
           await tester.pumpAndSettle();
           expect(settings, findsNothing);
+          await tester.tap(find.byKey(const Key('chat-open-ai')));
+          await tester.pumpAndSettle();
           expect(aiPage, findsOneWidget);
         }
       }
@@ -253,8 +257,10 @@ void main() {
     await tester.pump();
     expect(model.refreshes, 1);
 
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     final rail = find.byType(NavigationRail);
-    await tester.tap(find.descendant(of: rail, matching: find.text('联系人')));
+    await tester.tap(find.descendant(of: rail, matching: find.text('世界')));
     await tester.pumpAndSettle();
     expect(tester.widget<NavigationRail>(rail).selectedIndex, 2);
     expect(find.byType(AiHubScreen), findsNothing);

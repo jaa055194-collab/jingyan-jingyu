@@ -196,7 +196,7 @@ void main() {
     tester,
   ) async {
     final model = _Model();
-    await _pump(tester, model);
+    await _pump(tester, model, width: 768);
     final press = tester.widget<TextButton>(find.byKey(_key)).onPressed!;
     await tester.tap(find.byTooltip('设置'));
     press();

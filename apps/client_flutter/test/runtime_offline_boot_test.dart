@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:client_flutter/app/runtime.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -215,6 +216,8 @@ void main() {
       final host = await _Host.start();
       final first = await host.open();
       await first.selectConversation(_direct);
+      first.setChatVisible(true);
+      first.didChangeAppLifecycleState(AppLifecycleState.inactive);
       for (var i = 0; i < 100; i++) {
         if ((await first.storage.read())?['lastHostConversation'] == _direct) {
           break;

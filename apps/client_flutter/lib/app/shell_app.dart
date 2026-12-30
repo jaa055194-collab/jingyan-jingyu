@@ -403,6 +403,7 @@ class _ShellHomeState extends State<_ShellHome> {
   @override
   void dispose() {
     widget.navigation.removeListener(_onNavigationChanged);
+    _openingOwnAiAccount.dispose();
     final OfficialAgentController? agent = _officialAgent;
     _officialAgent = null;
     final OfficialLocalAgentService? localService = _officialLocalAgentService;
@@ -465,7 +466,7 @@ class _ShellHomeState extends State<_ShellHome> {
     }
   }
 
-  String? _openingOwnAiAccount;
+  final _openingOwnAiAccount = ValueNotifier<String?>(null);
 
   Future<void> openOwnAiChat(BuildContext source, String accountId) async {
     final route = ModalRoute.of(source);
@@ -477,7 +478,7 @@ class _ShellHomeState extends State<_ShellHome> {
     final epoch = model.ownAiDirectContext;
     final initial = model.ownAiDirectState(accountId);
     final id = initial.conversationId;
-    if (_openingOwnAiAccount != null ||
+    if (_openingOwnAiAccount.value != null ||
         route == null ||
         !route.isCurrent ||
         owner == null ||
@@ -518,7 +519,7 @@ class _ShellHomeState extends State<_ShellHome> {
     }
 
     if (!current() || !model.online) return;
-    setState(() => _openingOwnAiAccount = accountId);
+    _openingOwnAiAccount.value = accountId;
     try {
       final result = await model.checkOwnAiChatEntry(accountId);
       if (!mounted || !current() || result == OwnAiChatEntry.cancelled) return;
@@ -554,7 +555,7 @@ class _ShellHomeState extends State<_ShellHome> {
         });
       }
     } finally {
-      if (mounted) setState(() => _openingOwnAiAccount = null);
+      if (mounted) _openingOwnAiAccount.value = null;
     }
   }
 
@@ -799,7 +800,7 @@ class _ShellHomeState extends State<_ShellHome> {
       model: widget.model,
       onOpenOwnAiChat: openOwnAiChat,
       onOpenLocalPrivateChat: openLocalPrivateChat,
-      checkingOwnAiAccount: _openingOwnAiAccount,
+      checkingOwnAiAccount: _openingOwnAiAccount.value,
       avatarRevision: _avatarRevision,
       onOpenWorld: _openWorldDestination,
     );
@@ -1059,7 +1060,13 @@ class _ShellHomeState extends State<_ShellHome> {
     );
   }
 
-  void _openAiHubRoute() => _openFeatureRoute('我的伙伴', (_) => aiHub());
+  void _openAiHubRoute() => _openFeatureRoute(
+    '我的伙伴',
+    (_) => ValueListenableBuilder<String?>(
+      valueListenable: _openingOwnAiAccount,
+      builder: (context, checking, _) => aiHub(),
+    ),
+  );
   void _openContactsRoute() => _openFeatureRoute('联系人', contacts);
   void _openInboxRoute() => _openFeatureRoute('收件箱', (_) => inbox());
 

@@ -23,8 +23,7 @@ class OnboardingScreen extends StatefulWidget {
 
   /// R3/G7: host builder for the standalone local-only Agent page. Defaults to
   /// the production factory; tests/evidence may inject a fake host instead.
-  final OfficialAgentHost? Function(ShellViewModel model)
-  localAgentHostBuilder;
+  final OfficialAgentHost? Function(ShellViewModel model) localAgentHostBuilder;
 
   /// Character/room setup can be reopened later at step 1 while keeping the
   /// same screens; zero retains the initial connect step.
@@ -185,9 +184,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               key: const Key('onboarding-runtime-diagnostics'),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => RuntimeDiagnosticsScreen(
-                    diagnostics: diagnostics,
-                  ),
+                  builder: (_) =>
+                      RuntimeDiagnosticsScreen(diagnostics: diagnostics),
                 ),
               ),
               child: const Text('运行日志'),
@@ -206,10 +204,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 520),
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (step == 0 && model.officialLocalOnly) ...[
+                    _LocalAgentEntry(
+                      onOpen: model.busy ? null : _openLocalAgent,
+                    ),
+                    const SizedBox(height: JySpace.xl),
+                  ],
                   Text(
                     '初次设置 · ${step + 1}/3',
                     style: Theme.of(context).textTheme.labelLarge
@@ -231,7 +235,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     const SizedBox(height: 24),
                   ],
                   if (step == 0) ...[
-                    const Text('填写宿主地址，创建新账户或登录已有账户。接入结果以宿主实际响应为准。'),
+                    Text(
+                      '填写宿主地址，创建新账户或登录已有账户。',
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: JyPalette.of(context).text2),
+                    ),
                     const SizedBox(height: 24),
                     TextField(
                       key: const Key('host-address'),
@@ -355,22 +363,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       onPressed: model.busy ? null : connect,
                       child: const Text('连接宿主'),
                     ),
-                    if (model.officialLocalOnly) ...<Widget>[
-                      const SizedBox(height: 20),
-                      // R3/G7: no signed-in account / no host config → local
-                      // standalone Agent page. Never requires host login.
-                      OutlinedButton.icon(
-                        key: const Key('onboarding-local-agent-entry'),
-                        onPressed: model.busy ? null : _openLocalAgent,
-                        icon: const Icon(Icons.smart_toy_outlined),
-                        label: const Text('本机 Agent（离线，无需登录）'),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '不连接宿主，直接在本机创建和运行 Agent；不导入历史、不写回消息。',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
                   ],
                   if (step == 1) ...[
                     const Text('选择一个初始形象，之后可以在个人设置中调整。'),
@@ -663,6 +655,69 @@ class _OnboardingSteps extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// An offline entry stays visible above the form, without asking for a host.
+class _LocalAgentEntry extends StatelessWidget {
+  const _LocalAgentEntry({required this.onOpen});
+  final VoidCallback? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    return Material(
+      color: palette.slab,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const Key('onboarding-local-agent-entry'),
+        onTap: onOpen,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ExcludeSemantics(
+              child: Image.asset(
+                'assets/redesign/sea.jpg',
+                height: 108,
+                alignment: const Alignment(0, .05),
+                fit: BoxFit.cover,
+                cacheWidth: 1000,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '本机 Agent（离线，无需登录）',
+                          style: text.titleMedium?.copyWith(
+                            color: palette.signal,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '不连接宿主，直接在本机创建和运行 Agent；不导入历史、不写回消息。',
+                          style: text.bodySmall?.copyWith(color: palette.text2),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(Icons.arrow_forward_rounded, color: palette.signal),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
