@@ -116,6 +116,7 @@ class OfficialRuntimeCoordinator(
 
     // In-flight driver work, generation-tagged.
     private var installingGeneration: Int? = null
+    private var installAttemptedFor: Int? = null
     private var startingGeneration: Int? = null
     private var stoppingGeneration: Int? = null
     private var stopRequestedFor: Int? = null
@@ -1708,7 +1709,7 @@ class OfficialRuntimeCoordinator(
         val snap = safeInspectLocked()
         lastSnapshot = snap
         val nextGen = generation + 1
-        val adoptedVersion = installedVersion ?: snap.runtimeVersion?.trim()?.takeIf { it.isNotEmpty() }
+        val adoptedVersion = snap.runtimeVersion?.trim()?.takeIf { it.isNotEmpty() } ?: installedVersion
         if (!persistRecordLocked(desired = true, account = account, generation = nextGen, installed = adoptedVersion)) {
             phase = OfficialPhase.FAILED
             clearSessionLocked()
@@ -1744,50 +1745,55 @@ class OfficialRuntimeCoordinator(
             emitLocked()
             startDriverLocked(nextGen, account, adoptedVersion)
         } else {
-            phase = OfficialPhase.INSTALLING
-            installingGeneration = nextGen
-            startingGeneration = null
-            emitLocked()
-            runCatching {
-                driver.install(nextGen) { outcome ->
-                    post { handleInstallDoneLocked(nextGen, outcome) }
-                }
-            }.onFailure { throwable ->
-                post {
-                    handleInstallDoneLocked(
-                        nextGen,
-                        OfficialInstallOutcome(
-                            ok = false,
-                            error = OfficialRuntimeError("install_failed", readable(throwable, "运行环境安装失败")),
-                        ),
-                    )
-                }
-            }
+            beginInstallLocked(nextGen)
         }
     }
 
-    private fun startDriverLocked(gen: Int, account: String, runtimeVersion: String) {
+    private fun beginInstallLocked(gen: Int) {
+        installAttemptedFor = gen
+        phase = OfficialPhase.INSTALLING
+        installingGeneration = gen
+        startingGeneration = null
+        installProgress = null
+        error = null
+        emitLocked()
         runCatching {
-            driver.start(
-                gen,
-                account,
-                runtimeVersion,
-                onReady = { info -> post { handleReadyLocked(gen, info) } },
-                onFailed = { failure -> post { handleStartFailedLocked(gen, failure) } },
-            )
-        }.onFailure { throwable ->
+            driver.install(gen) { outcome ->
+                post { handleInstallDoneLocked(gen, outcome) }
+            }
+        }.onFailure {
             post {
-                handleStartFailedLocked(
+                handleInstallDoneLocked(
                     gen,
-                    OfficialRuntimeError("start_failed", readable(throwable, "引擎启动失败")),
+                    OfficialInstallOutcome(
+                        ok = false,
+                        error = OfficialRuntimeError("install_failed", "无法开始安装本机运行环境"),
+                    ),
                 )
             }
         }
     }
 
-    private fun readable(throwable: Throwable, fallback: String): String {
-        val text = throwable.message?.trim()
-        return if (text.isNullOrEmpty()) fallback else "$fallback：$text"
+    private fun startDriverLocked(gen: Int, account: String, runtimeVersion: String) {
+        // A missing runtime can lead to a second start within this generation.
+        // Never accept a late callback from the first attempt as its replacement.
+        val settled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val onFailed: (OfficialRuntimeError) -> Unit = { failure ->
+            if (settled.compareAndSet(false, true)) post { handleStartFailedLocked(gen, failure) }
+        }
+        runCatching {
+            driver.start(
+                gen,
+                account,
+                runtimeVersion,
+                onReady = { info ->
+                    if (settled.compareAndSet(false, true)) post { handleReadyLocked(gen, info) }
+                },
+                onFailed = onFailed,
+            )
+        }.onFailure {
+            onFailed(OfficialRuntimeError("start_failed", "无法提交本机引擎启动请求"))
+        }
     }
 
     // ------------------------------------------------------------------ driver events
@@ -1902,6 +1908,21 @@ class OfficialRuntimeCoordinator(
         if (!desiredEnabled || desiredAccount != activeAccount) {
             // The close/switch path owns cleanup for this generation.
             return
+        }
+        if (failure.code == "runtime_not_installed" && installAttemptedFor != gen && revokedGeneration != gen) {
+            // A preference can outlive the private runtime directory. Only retry
+            // from an observed clean boundary, never from a cached inspection.
+            val snap = runCatching { driver.inspect() }.getOrNull()
+            if (snap != null && !hasResidue(snap)) {
+                lastSnapshot = snap
+                if (!persistRecordLocked(installed = null)) {
+                    failAndCleanupSessionLocked(gen, OfficialRuntimeError("persist_failed", "无法更新本机运行环境版本记录"))
+                    return
+                }
+                installedVersion = null
+                beginInstallLocked(gen)
+                return
+            }
         }
         failAndCleanupSessionLocked(gen, failure)
     }

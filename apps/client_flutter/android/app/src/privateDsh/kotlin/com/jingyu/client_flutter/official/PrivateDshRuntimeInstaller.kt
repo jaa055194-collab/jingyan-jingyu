@@ -23,6 +23,11 @@ internal class PrivateDshInstallException(
 
 internal class PrivateDshCancelledException : IllegalStateException("cancelled")
 
+// The parallel decoder can hold two 24 MiB blocks plus two 32 MiB
+// decoders. Leave 24 MiB for the archive reader and the app's other work.
+internal fun useParallelDshXz(heapHeadroom: Long): Boolean =
+    heapHeadroom >= (2L * (24 + 32) + 24) * 1024 * 1024
+
 /**
  * Conservative installer for a single pinned schema-1 rootfs archive.
  *
@@ -108,43 +113,61 @@ internal class PrivateDshRuntimeInstaller(private val context: Context) {
         if (assetBytes != archive.bytes) {
             throw PrivateDshInstallException("archive_bytes_mismatch", "运行时压缩包字节数校验失败")
         }
-        checkFreeSpace(archive)
-
         baseDir.mkdirs()
         if (!baseDir.isDirectory || Files.isSymbolicLink(baseDir.toPath())) {
             throw PrivateDshInstallException("install_directory_invalid", "运行时安装目录不可用")
         }
-        deleteTree(staging)
+        // An interrupted first install may still occupy almost a full archive.
+        // Reclaim only our staging area before testing the next install's budget.
+        try {
+            deleteTree(staging)
+        } catch (_: Exception) {
+            throw PrivateDshInstallException("staging_cleanup_failed", "上次解包的暂存目录无法清理，请重试")
+        }
         markerTmp.delete()
+        checkFreeSpace(archive)
         if (!staging.mkdirs() || Files.isSymbolicLink(staging.toPath())) {
             throw PrivateDshInstallException("staging_create_failed", "无法创建运行时暂存目录")
         }
 
         var published = false
+        var failureCode = "runtime_extract_failed"
+        var failureMessage = "DSH 运行环境解包失败，请检查手机存储空间后重试"
         try {
             checkNotCancelled(isCancelled)
-            val decoded = ParallelXZInputStream.open(
-                factory = { AssetSeekableInputStream(openUncompressedAsset(assetPath, archive.bytes)) },
-                onProgress = { read ->
-                    checkNotCancelled(isCancelled)
-                    onProgress(read.coerceAtMost(archive.bytes), archive.bytes)
-                },
-            )
+            val progress: (Long) -> Unit = { read ->
+                checkNotCancelled(isCancelled)
+                onProgress(read.coerceAtMost(archive.bytes), archive.bytes)
+            }
             val extractor = TarExtractor(
                 root = staging,
                 cleanTarget = true,
-                onProgress = { read ->
-                    checkNotCancelled(isCancelled)
-                    onProgress(read.coerceAtMost(archive.bytes), archive.bytes)
-                },
+                onProgress = progress,
             )
-            extractor.extractDecoded(decoded)
+            val heap = Runtime.getRuntime()
+            if (useParallelDshXz(heap.maxMemory() - heap.totalMemory() + heap.freeMemory())) {
+                val decoded = ParallelXZInputStream.open(
+                    factory = { AssetSeekableInputStream(openUncompressedAsset(assetPath, archive.bytes)) },
+                    onProgress = progress,
+                )
+                extractor.extractDecoded(decoded)
+            } else {
+                // Same verified asset and TarExtractor security checks, one XZ decoder.
+                context.assets.open(assetPath, AssetManager.ACCESS_STREAMING).use {
+                    extractor.extract(it, archive.asset)
+                }
+            }
             checkNotCancelled(isCancelled)
             prepareAndValidateRoot(staging)
             checkNotCancelled(isCancelled)
             // Commit extracted data before publishing any ready marker.
+            failureCode = "runtime_sync_failed"
+            failureMessage = "无法将解包后的 DSH 运行环境同步到手机存储"
             syncFilesystems()
 
+            checkNotCancelled(isCancelled)
+            failureCode = "runtime_activate_failed"
+            failureMessage = "DSH 解包完成，但写入运行环境或版本记录失败"
             writeMarker(markerTmp, manifest.runtimeVersion)
             // First install only: rootfs was checked absent immediately before this move.
             if (Files.exists(rootfsPath, LinkOption.NOFOLLOW_LINKS)) {
@@ -168,10 +191,13 @@ internal class PrivateDshRuntimeInstaller(private val context: Context) {
             throw blocked
         } catch (error: Exception) {
             cleanupAttempt(published)
-            throw PrivateDshInstallException(
-                "install_failed",
-                "运行时解包或激活失败",
-            )
+            if (error is SecurityException) {
+                throw PrivateDshInstallException("runtime_storage_denied", "系统拒绝写入 DSH 私有运行目录")
+            }
+            if (error.message?.contains("ENOSPC") == true || error.message?.contains("No space left on device") == true) {
+                throw PrivateDshInstallException("storage_insufficient", "解包时存储空间不足，请释放空间后重试")
+            }
+            throw PrivateDshInstallException(failureCode, failureMessage)
         }
     }
 
@@ -227,7 +253,9 @@ internal class PrivateDshRuntimeInstaller(private val context: Context) {
         if (unpacked <= 0) return
         val required = if (unpacked > Long.MAX_VALUE / 2) Long.MAX_VALUE else unpacked * 115L / 100L
         if (baseDir.parentFile?.usableSpace?.let { space -> space < required } == true) {
-            throw PrivateDshInstallException("storage_insufficient", "设备可用存储不足，无法安全解包运行时")
+            val mib = 1024L * 1024L
+            val requiredMiB = (required - 1L) / mib + 1L
+            throw PrivateDshInstallException("storage_insufficient", "解包 DSH 运行环境需要至少 $requiredMiB MiB 可用存储")
         }
     }
 

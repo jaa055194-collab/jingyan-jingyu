@@ -8,6 +8,7 @@ import '../../app/status_panel.dart';
 import '../../net/host_connection.dart';
 import '../../net/moments_api.dart';
 import '../../ui/ui.dart';
+import '../space/space_screen.dart';
 import 'generated_image_view.dart';
 
 typedef MomentsFeedLoader = Future<MomentFeed> Function({
@@ -315,6 +316,14 @@ class _MomentsScreenState extends State<MomentsScreen> {
       setState(() {
         _loading = false;
         _failure = _classify(error);
+        // A denial revokes the old rows too. A transient outage may retain
+        // a previously authorised page, with an explicit stale-data banner.
+        if (_failure == _LoadFailure.denied) {
+          _moments = null;
+          _hasMore = false;
+          _nextAfterSeq = null;
+          _expandedId = null;
+        }
         _submitted = true;
       });
     }
@@ -322,7 +331,13 @@ class _MomentsScreenState extends State<MomentsScreen> {
 
   Future<void> _toggleLike(Moment moment) async {
     final toggle = moment.likedByMe ? widget.unlike : widget.like;
-    if (toggle == null || _likeBusy.contains(moment.id)) return;
+    if (toggle == null ||
+        _likeBusy.contains(moment.id) ||
+        !_sessionMatches ||
+        widget.offline ||
+        (widget.isPending?.call(moment.id) ?? false)) {
+      return;
+    }
     _likeBusy.add(moment.id);
     setState(() => _notice = null);
     try {
@@ -350,7 +365,12 @@ class _MomentsScreenState extends State<MomentsScreen> {
   }
 
   Future<void> _openComments(Moment moment) async {
-    if (widget.loadComments == null) return;
+    if (widget.loadComments == null ||
+        !_sessionMatches ||
+        widget.offline ||
+        (widget.isPending?.call(moment.id) ?? false)) {
+      return;
+    }
     final myAccountId = widget.myAccountId;
     await showJySheet<void>(
       context: context,
@@ -380,16 +400,50 @@ class _MomentsScreenState extends State<MomentsScreen> {
     );
   }
 
+  Future<_PublicationCheck> _checkPublication(
+    String text,
+    MomentVisibility visibility,
+  ) async {
+    if (_loading ||
+        !_sessionMatches ||
+        widget.loadFeed == null ||
+        widget.offline) {
+      return _PublicationCheck.unavailable;
+    }
+    final previous = _moments?.map((row) => row.id).toSet() ?? <String>{};
+    await _load();
+    if (!mounted ||
+        !_sessionMatches ||
+        _failure != null ||
+        widget.offline ||
+        _moments == null) {
+      return _PublicationCheck.unavailable;
+    }
+    final possibleMatch = _moments!.any(
+      (row) =>
+          !previous.contains(row.id) &&
+          row.authorId == widget.myAccountId &&
+          row.text.trim() == text.trim() &&
+          row.visibility == visibility,
+    );
+    return possibleMatch ? _PublicationCheck.similar : _PublicationCheck.absent;
+  }
+
   Future<void> _openCompose() async {
     final publisher = widget.publish;
-    if (publisher == null) return;
+    if (publisher == null || !_sessionMatches) return;
     final moment = await showJySheet<Moment>(
       context: context,
       isScrollControlled: true,
       builder: (_) => JySessionDismiss(
         changes: _sessionChanges,
         active: () => _sessionMatches,
-        child: _ComposeSheet(publisher: publisher, offline: widget.offline),
+        child: _ComposeSheet(
+          publisher: publisher,
+          offline: widget.offline,
+          authorId: widget.myAccountId,
+          checkPublication: _checkPublication,
+        ),
       ),
     );
     if (!mounted || !_sessionMatches || moment == null) return;
@@ -412,25 +466,35 @@ class _MomentsScreenState extends State<MomentsScreen> {
 
   Future<void> _deleteMoment(Moment moment) async {
     final deleter = widget.deleteMoment;
-    if (deleter == null) return;
+    if (deleter == null || !_sessionMatches) return;
     final confirmed = await showJyDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        key: const Key('moments-delete-confirmation'),
-        title: const Text('删除这条动态？'),
-        content: const Text('删除后正文、话题、点赞和评论都会从宿主删除，无法恢复。'),
-        actions: [
-          TextButton(
-            key: const Key('moments-delete-cancel'),
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
+      builder: (dialogContext) => JySessionDismiss(
+        changes: _sessionChanges,
+        active: () => mounted && _sessionMatches,
+        child: AlertDialog(
+          key: const Key('moments-delete-confirmation'),
+          title: const Text('删除这条动态？'),
+          content: Text(
+            (widget.isPending?.call(moment.id) ?? false)
+                ? '这条动态还在待同步队列里。删除会取消本机待发布内容，无法恢复。'
+                : widget.offline
+                ? '本机会先隐藏这条动态。联网同步后，正文、话题、点赞和评论将被删除，无法恢复。'
+                : '删除后正文、话题、点赞和评论都会从宿主删除，无法恢复。',
           ),
-          FilledButton(
-            key: const Key('moments-delete-confirm'),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
+          actions: [
+            TextButton(
+              key: const Key('moments-delete-cancel'),
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const Key('moments-delete-confirm'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('删除'),
+            ),
+          ],
+        ),
       ),
     );
     if (confirmed != true || !mounted || !_sessionMatches) return;
@@ -470,12 +534,16 @@ class _MomentsScreenState extends State<MomentsScreen> {
         ),
       );
     }
+    final space = SpaceScreen.maybeOf(context);
     final bound = widget.loadFeed != null;
     final double pagePad = _pagePad(context);
     final String? syncMessage = _syncBannerMessage;
     final failure = _failure;
     final String? notice = _notice;
     return Scaffold(
+      appBar: space == null && Navigator.canPop(context)
+          ? AppBar(title: const Text('动态'))
+          : null,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -493,6 +561,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (space != null) _toolbar(context, bound),
                       if (syncMessage != null)
                         Padding(
                           padding: const EdgeInsets.only(bottom: JySpace.sm),
@@ -504,7 +573,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
                                 : JyBannerKind.info,
                           ),
                         ),
-                      _toolbar(context, bound),
+                      if (space == null) _toolbar(context, bound),
                       // A failed refresh keeps the rows already read and puts
                       // the error next to them; the full failure panel is only
                       // for a first read that produced nothing.
@@ -562,6 +631,7 @@ class _MomentsScreenState extends State<MomentsScreen> {
         : widget.offline
         ? '离线：只展示本机加密缓存。'
         : '只展示宿主返回的可见动态。';
+    final space = SpaceScreen.maybeOf(context);
     final actions = <Widget>[
       IconButton(
         key: const Key('moments-refresh'),
@@ -580,11 +650,17 @@ class _MomentsScreenState extends State<MomentsScreen> {
           child: FilledButton.icon(
             key: const Key('moments-open-compose'),
             onPressed: _openCompose,
-            icon: const Icon(Icons.edit_outlined, size: 18),
+            style: FilledButton.styleFrom(
+              shape: JyShapes.pill,
+              minimumSize: const Size(72, JySpace.touchTarget),
+              padding: const EdgeInsets.symmetric(horizontal: JySpace.lg),
+            ),
+            icon: const Icon(Icons.add_rounded, size: 20),
             label: const Text('发布'),
           ),
         ),
     ];
+    if (space != null) return space.toolbar(context, actions);
     final actionRow = Row(mainAxisSize: MainAxisSize.min, children: actions);
     final statusText = Text(
       status,
@@ -695,7 +771,13 @@ class _MomentsScreenState extends State<MomentsScreen> {
         ),
       );
     }
-    final rows = _feedRows(moments);
+    final inSpace = SpaceScreen.maybeOf(context) != null;
+    final rows = inSpace
+        ? <_FeedRow>[
+            for (int i = 0; i < moments.length; i++)
+              _FeedRowMoment(moments[i], i),
+          ]
+        : _feedRows(moments);
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: _contentMaxWidth),
@@ -735,6 +817,12 @@ class _MomentsScreenState extends State<MomentsScreen> {
                   position,
                 ),
               };
+              if (inSpace) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: JySpace.md),
+                  child: child,
+                );
+              }
               final bool separated =
                   index > 0 &&
                   row is _FeedRowMoment &&
@@ -754,8 +842,77 @@ class _MomentsScreenState extends State<MomentsScreen> {
     );
   }
 
+  void _previewImage(Uint8List bytes) {
+    if (!_sessionMatches) return;
+    showJyDialog<void>(
+      context: context,
+      builder: (dialogContext) => JySessionDismiss(
+        changes: _sessionChanges,
+        active: () => mounted && _sessionMatches,
+        child: Dialog.fullscreen(
+          backgroundColor: Colors.black,
+          child: SafeArea(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                InteractiveViewer(
+                  child: Image.memory(
+                    bytes,
+                    fit: BoxFit.contain,
+                    semanticLabel: '动态配图大图',
+                    errorBuilder: (_, _, _) => const Center(
+                      child: Text(
+                        '图片暂时无法显示。',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ),
+                Align(
+                  alignment: AlignmentDirectional.topEnd,
+                  child: IconButton.filled(
+                    tooltip: '关闭大图',
+                    onPressed: () => Navigator.pop(dialogContext),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openDetails(Moment moment) {
+    if (!_sessionMatches) return;
+    showJyDialog<void>(
+      context: context,
+      builder: (dialogContext) => JySessionDismiss(
+        changes: _sessionChanges,
+        active: () => mounted && _sessionMatches,
+        child: AlertDialog(
+          title: const Text('动态详情'),
+          content: Text(
+            '作者 ID ${moment.authorId} · 序号 ${moment.seq}',
+            key: ValueKey('moments-meta-${moment.id}'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _momentEntry(BuildContext context, Moment moment, int position) {
     final bool focal = position == 0;
+    final inSpace = SpaceScreen.maybeOf(context) != null;
+    final pending = widget.isPending?.call(moment.id) ?? false;
+    final canInteract = !widget.offline && !pending;
     return JyEntrance(
       // 图片异步到达时不再重跑位移动画，避免阅读位置与图像内容闪动。
       index: moment.attachmentId == null ? position : -1,
@@ -763,11 +920,15 @@ class _MomentsScreenState extends State<MomentsScreen> {
         key: ValueKey('moment-${moment.id}'),
         moment: moment,
         focal: focal,
-        expanded: focal || _expandedId == moment.id,
-        pending: widget.isPending?.call(moment.id) ?? false,
+        inSpace: inSpace,
+        expanded: inSpace || focal || _expandedId == moment.id,
+        pending: pending,
         canLike:
-            !widget.offline && (widget.like != null || widget.unlike != null),
-        canComment: !widget.offline && widget.loadComments != null,
+            canInteract &&
+            (moment.likedByMe ? widget.unlike : widget.like) != null,
+        canComment: canInteract && widget.loadComments != null,
+        onOpenImage: (bytes) => _previewImage(bytes),
+        onInfo: () => _openDetails(moment),
         canDelete:
             widget.deleteMoment != null &&
             moment.authorId == widget.myAccountId,
@@ -841,6 +1002,9 @@ class _MomentEntry extends StatelessWidget {
     super.key,
     required this.moment,
     required this.focal,
+    required this.inSpace,
+    required this.onOpenImage,
+    required this.onInfo,
     required this.expanded,
     required this.pending,
     required this.canLike,
@@ -856,6 +1020,9 @@ class _MomentEntry extends StatelessWidget {
 
   final Moment moment;
   final bool focal;
+  final bool inSpace;
+  final ValueChanged<Uint8List> onOpenImage;
+  final VoidCallback onInfo;
   final bool expanded;
 
   /// 本地未同步（离线发布/删除尚未被宿主确认）。
@@ -879,17 +1046,19 @@ class _MomentEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = JyPalette.of(context);
     final text = Theme.of(context).textTheme;
-    // A plain caption marks the newest entry. There is no decorative focal
-    // card or marker: the hierarchy comes from the entry being open and one
-    // type step larger, like the newest post in a Telegram channel.
-    final String meta =
-        '${focal ? '最新 · ' : ''}${_time(moment)} UTC · ${moment.visibility.label}';
+    final local = moment.createdAt.toLocal();
+    final String meta = inSpace
+        ? '${local.toIso8601String().substring(0, 16).replaceFirst('T', ' ')} · ${moment.visibility.label}'
+        : '${focal ? '最新 · ' : ''}${_time(moment)} UTC · ${moment.visibility.label}';
     final Widget header = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 2),
-          child: JyAvatar(label: moment.authorName, size: focal ? 40 : 36),
+          child: JyAvatar(
+            label: moment.authorName,
+            size: inSpace || focal ? 40 : 36,
+          ),
         ),
         const SizedBox(width: JySpace.md),
         Expanded(
@@ -904,8 +1073,9 @@ class _MomentEntry extends StatelessWidget {
                 children: [
                   Text(
                     moment.authorName,
-                    style: (focal ? text.titleLarge : text.titleMedium)
-                        ?.copyWith(color: palette.text1),
+                    style:
+                        (focal && !inSpace ? text.titleLarge : text.titleMedium)
+                            ?.copyWith(color: palette.text1),
                   ),
                   if (pending)
                     _MomentPill(
@@ -934,6 +1104,17 @@ class _MomentEntry extends StatelessWidget {
             ],
           ),
         ),
+        if (inSpace)
+          IconButton(
+            key: ValueKey('moments-info-${moment.id}'),
+            tooltip: '动态详情',
+            onPressed: onInfo,
+            icon: Icon(
+              Icons.info_outline_rounded,
+              size: 19,
+              color: palette.text2,
+            ),
+          ),
         if (expanded && canDelete)
           IconButton(
             key: ValueKey('moments-delete-${moment.id}'),
@@ -953,6 +1134,35 @@ class _MomentEntry extends StatelessWidget {
     final Widget body = expanded
         ? _detail(context, text, palette)
         : _preview(context, text, palette);
+    if (inSpace) {
+      return Material(
+        color: palette.slab,
+        shape: JyShapes.slab,
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (moment.attachmentId != null) _image(context),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                JySpace.lg,
+                JySpace.md,
+                JySpace.md,
+                JySpace.xs,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  header,
+                  const SizedBox(height: JySpace.sm),
+                  body,
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final Widget row = Padding(
       padding: EdgeInsets.only(
         top: focal ? JySpace.md : JySpace.lg,
@@ -1016,7 +1226,7 @@ class _MomentEntry extends StatelessWidget {
           moment.text,
           style: text.bodyLarge?.copyWith(color: palette.text1),
         ),
-        if (moment.attachmentId != null) ...[
+        if (!inSpace && moment.attachmentId != null) ...[
           const SizedBox(height: JySpace.sm),
           _image(context),
         ],
@@ -1056,7 +1266,7 @@ class _MomentEntry extends StatelessWidget {
               ),
               label: Text('评论 ${moment.commentCount}'),
             ),
-            if (!focal)
+            if (!inSpace && !focal)
               TextButton(
                 key: ValueKey('moments-collapse-${moment.id}'),
                 onPressed: onCollapse,
@@ -1064,15 +1274,17 @@ class _MomentEntry extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: JySpace.xs),
-        Text(
-          '作者 ID ${moment.authorId} · 序号 ${moment.seq}',
-          key: ValueKey('moments-meta-${moment.id}'),
-          style: text.bodySmall?.copyWith(
-            color: palette.text3,
-            fontFeatures: JyTypography.tabularFigures,
+        if (!inSpace) ...[
+          const SizedBox(height: JySpace.xs),
+          Text(
+            '作者 ID ${moment.authorId} · 序号 ${moment.seq}',
+            key: ValueKey('moments-meta-${moment.id}'),
+            style: text.bodySmall?.copyWith(
+              color: palette.text3,
+              fontFeatures: JyTypography.tabularFigures,
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -1082,31 +1294,43 @@ class _MomentEntry extends StatelessWidget {
     if (loader == null) {
       return Container(
         key: ValueKey('moments-image-box-${moment.id}'),
-        height: 160,
+        height: inSpace ? 200 : 240,
         decoration: BoxDecoration(
           color: JyPalette.of(context).raised,
           borderRadius: BorderRadius.circular(JyRadius.md),
         ),
-        child: const Center(child: Text('生成图片需要连接宿主读取。')),
+        child: Center(
+          child: Text(moment.generated ? '生成图片需要连接宿主读取。' : '配图需要连接宿主读取。'),
+        ),
       );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Ac12GeneratedImage(
+          fullBleed: inSpace,
+          onOpen: onOpenImage,
+          generated: moment.generated,
+          semanticLabel: moment.generated ? '宿主生成插画' : '动态配图',
           boxKey: ValueKey('moments-image-box-${moment.id}'),
           loadingKey: ValueKey('moments-image-loading-${moment.id}'),
           imageKey: ValueKey('moments-image-${moment.id}'),
           errorKey: ValueKey('moments-image-error-${moment.id}'),
-          identity: moment.id,
+          identity: '${moment.id}/${moment.attachmentId}',
           load: () => loader(moment.id),
         ),
-        const SizedBox(height: JySpace.xs),
-        Text(
-          '宿主生成插画，非真实照片。',
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: JyPalette.of(context).text3),
-        ),
+        if (moment.generated)
+          Padding(
+            padding: EdgeInsetsDirectional.only(
+              start: inSpace ? JySpace.lg : 0,
+              top: JySpace.xs,
+            ),
+            child: Text(
+              '宿主生成插画，非真实照片。',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: JyPalette.of(context).text3),
+            ),
+          ),
       ],
     );
   }
@@ -1161,8 +1385,18 @@ class _MomentPill extends StatelessWidget {
   }
 }
 
+enum _PublicationCheck { unavailable, similar, absent }
+
 class _ComposeSheet extends StatefulWidget {
-  const _ComposeSheet({required this.publisher, required this.offline});
+  const _ComposeSheet({
+    required this.publisher,
+    required this.offline,
+    required this.authorId,
+    required this.checkPublication,
+  });
+  final String? authorId;
+  final Future<_PublicationCheck> Function(String, MomentVisibility)
+  checkPublication;
   final MomentPublisher publisher;
 
   /// 离线发布只会先写入本机加密队列；文案必须诚实说明稍后自动同步。
@@ -1176,6 +1410,8 @@ class _ComposeSheetState extends State<_ComposeSheet> {
   final _text = TextEditingController();
   final _topics = TextEditingController();
   MomentVisibility _visibility = MomentVisibility.friends;
+  bool _needsCheck = false;
+  bool _similarFound = false;
   String? _error;
   bool _busy = false;
 
@@ -1211,6 +1447,27 @@ class _ComposeSheetState extends State<_ComposeSheet> {
   }
 
   Future<void> _submit() async {
+    if (_busy) return;
+    if (_similarFound) {
+      Navigator.of(context).pop();
+      return;
+    }
+    if (_needsCheck) {
+      setState(() => _busy = true);
+      final result = await widget.checkPublication(_text.text, _visibility);
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _needsCheck = result != _PublicationCheck.absent;
+        _similarFound = result == _PublicationCheck.similar;
+        _error = switch (result) {
+          _PublicationCheck.similar => '时间线中有相同内容，请返回查看，避免重复发布。',
+          _PublicationCheck.absent => '最新动态中未找到相同内容。核对后可手动重新发布。',
+          _PublicationCheck.unavailable => '暂时无法核对。请联网后重新读取时间线。',
+        };
+      });
+      return;
+    }
     final error = _validate();
     if (error != null) {
       setState(() => _error = error);
@@ -1228,17 +1485,16 @@ class _ComposeSheetState extends State<_ComposeSheet> {
       );
       if (!mounted) return;
       Navigator.of(context).pop(moment);
-    } on HostRequestException {
+    } catch (error) {
       if (!mounted) return;
+      final uncertain =
+          error is! HostRequestException ||
+          error.failure.code == FailureCode.unavailable ||
+          error.failure.code == FailureCode.internal;
       setState(() {
         _busy = false;
-        _error = '发布失败，未创建动态。';
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = '发布失败，未创建动态。';
+        _needsCheck = uncertain;
+        _error = uncertain ? '发布失败或结果未知。请先核对时间线，避免重复发布。' : '发布失败，宿主未接受这条动态。';
       });
     }
   }
@@ -1264,9 +1520,16 @@ class _ComposeSheetState extends State<_ComposeSheet> {
               '发布动态',
               style: text.titleMedium?.copyWith(color: palette.text1),
             ),
+            if (widget.authorId case final String authorId)
+              Text(
+                '以本人身份发布 · $authorId',
+                key: const Key('moments-compose-author'),
+                style: text.bodySmall?.copyWith(color: palette.text2),
+              ),
             const SizedBox(height: JySpace.md),
             TextField(
               key: const Key('moments-compose-text'),
+              readOnly: _busy || _needsCheck,
               controller: _text,
               minLines: 3,
               maxLines: 6,
@@ -1297,7 +1560,7 @@ class _ComposeSheetState extends State<_ComposeSheet> {
                     key: Key('moments-compose-${visibility.wire}'),
                     label: Text(visibility.label),
                     selected: _visibility == visibility,
-                    onSelected: _busy
+                    onSelected: _busy || _needsCheck
                         ? null
                         : (_) => setState(() => _visibility = visibility),
                   ),
@@ -1306,6 +1569,7 @@ class _ComposeSheetState extends State<_ComposeSheet> {
             const SizedBox(height: JySpace.md),
             TextField(
               key: const Key('moments-compose-topics'),
+              readOnly: _busy || _needsCheck,
               controller: _topics,
               decoration: const InputDecoration(
                 labelText: '话题（可选）',
@@ -1325,7 +1589,13 @@ class _ComposeSheetState extends State<_ComposeSheet> {
             FilledButton(
               key: const Key('moments-compose-submit'),
               onPressed: _busy ? null : _submit,
-              child: Text(_busy ? '正在发布…' : '发布'),
+              child: Text(
+                _similarFound
+                    ? '返回查看'
+                    : _needsCheck
+                    ? (_busy ? '正在核对…' : '核对时间线')
+                    : (_busy ? '正在发布…' : '发布'),
+              ),
             ),
             const SizedBox(height: JySpace.xs),
             Text(
@@ -1363,6 +1633,8 @@ class _CommentsSheet extends StatefulWidget {
 }
 
 class _CommentsSheetState extends State<_CommentsSheet> {
+  Set<String>? _beforeUncertainWrite;
+
   final _text = TextEditingController();
   List<MomentComment>? _comments;
   bool _loading = false;
@@ -1413,8 +1685,31 @@ class _CommentsSheetState extends State<_CommentsSheet> {
 
   Future<void> _send() async {
     final sender = widget.addComment;
-    if (sender == null || _busy) return;
+    if (sender == null || _busy || _loading) return;
     final text = _text.text;
+    final previousIds = _beforeUncertainWrite;
+    if (previousIds != null) {
+      await _load();
+      if (!mounted) return;
+      if (_failed) {
+        setState(() => _notice = '暂时无法核对评论，请联网后重试。');
+        return;
+      }
+      final similar =
+          _comments?.any(
+            (row) =>
+                !previousIds.contains(row.id) &&
+                row.authorId == widget.myAccountId &&
+                row.text.trim() == text.trim(),
+          ) ??
+          false;
+      setState(() {
+        _beforeUncertainWrite = null;
+        if (similar) _text.clear();
+        _notice = similar ? '已读到本人发布的相同评论，请查看列表。' : '未读到相同评论，请核对后再发送。';
+      });
+      return;
+    }
     if (text.trim().isEmpty || text.length > MomentComment.maxTextLength) {
       setState(() => _notice = '评论需为 1–500 字。');
       return;
@@ -1436,11 +1731,19 @@ class _CommentsSheetState extends State<_CommentsSheet> {
       });
       _text.clear();
       widget.onCountChanged(_comments?.length ?? 0);
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
+      final uncertain =
+          error is! HostRequestException ||
+          error.failure.code == FailureCode.unavailable ||
+          error.failure.code == FailureCode.internal;
       setState(() {
         _busy = false;
-        _notice = '评论发送失败，未提交。';
+        if (uncertain) {
+          _beforeUncertainWrite =
+              _comments?.map((row) => row.id).toSet() ?? <String>{};
+        }
+        _notice = uncertain ? '评论结果未知，请先核对评论列表。' : '评论发送失败，宿主未接受这条评论。';
       });
     }
   }
@@ -1531,6 +1834,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                   child: TextField(
                     key: const Key('moments-comment-input'),
                     controller: _text,
+                    readOnly: _busy || _beforeUncertainWrite != null,
                     decoration: const InputDecoration(
                       hintText: '说点什么…',
                       border: OutlineInputBorder(),
@@ -1540,8 +1844,8 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                 const SizedBox(width: JySpace.sm),
                 FilledButton(
                   key: const Key('moments-comment-send'),
-                  onPressed: _busy ? null : _send,
-                  child: const Text('发送'),
+                  onPressed: _busy || _loading ? null : _send,
+                  child: Text(_beforeUncertainWrite == null ? '发送' : '核对'),
                 ),
               ],
             ),

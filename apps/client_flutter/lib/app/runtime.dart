@@ -80,6 +80,7 @@ import '../net/voice_api.dart';
 import '../net/voice_message_api.dart';
 import '../net/world_api.dart';
 import '../platform/native_platform.dart';
+import '../ui/jy_palette.dart';
 import 'android_private_ai_chat_port.dart';
 import 'conversation_mapping.dart';
 import 'message_notifications.dart';
@@ -1027,6 +1028,73 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// 回执值。仅在同一会话代次内有效：下次可写时只清除待送、不重复发送。
   int _confirmedReceiptGeneration = -1;
   final Map<String, int> _confirmedReadReceipts = {};
+  // Stored inside the encrypted host/account/device snapshot. Local model
+  // sessions and official web sessions have their own independent navigation.
+  String? _startupConversation;
+  String? _savedConversation;
+
+  @override
+  String? takeStartupConversation() {
+    if (!ready || locked || !_conversationsLoaded) return null;
+    final id = _startupConversation;
+    _startupConversation = null;
+    if (id == null ||
+        !authenticated ||
+        _switching ||
+        _selected != null ||
+        _pendingNotificationTarget != null ||
+        notificationOpenRequest != null ||
+        incomingSharedText != null ||
+        incomingShareNotice != null ||
+        !_conversations.any((row) => row.id == id)) {
+      return null;
+    }
+    return id;
+  }
+
+  Future<void> _rememberConversation(String? id) async {
+    _startupConversation = null;
+    if (!_controllersReady ||
+        _credentials == null ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _savedConversation == id ||
+        (id != null && !_conversations.any((row) => row.id == id))) {
+      return;
+    }
+    final store = storage;
+    final generation = _generation;
+    final previous = _savedConversation;
+    _savedConversation = id;
+    try {
+      await writeClientSection(
+        store,
+        'lastHostConversation',
+        id,
+        checkActive: () {
+          if (!_current(generation) ||
+              !identical(store, storage) ||
+              _switching ||
+              locked ||
+              _savedConversation != id) {
+            throw const _ReadInterrupted();
+          }
+        },
+      );
+    } catch (_) {
+      // A failed preference write never blocks sending or opening a chat.
+      if (_current(generation) &&
+          identical(store, storage) &&
+          _savedConversation == id) {
+        _savedConversation = previous;
+      }
+    }
+  }
+
+  @override
+  Future<void> forgetStartupConversation() => _rememberConversation(null);
+
   String? get _selected => _selectedConversation;
   set _selected(String? value) {
     if (_selectedConversation != value) _favoriteSelectionRevision++;
@@ -3679,6 +3747,20 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   @override
   double get fontScale => (preferences['fontScale'] as num? ?? 1).toDouble();
   @override
+  JyPalettePreset get palettePreset =>
+      JyPalettePreset.fromWire(preferences['appearancePalette']);
+  @override
+  Color? get customAccent {
+    final Object? value = preferences['appearanceAccent'];
+    final int? argb = switch (value) {
+      int v => v,
+      num v when v.isFinite && v >= 0 && v <= 0xFFFFFFFF => v.toInt(),
+      _ => null,
+    };
+    return argb == null ? null : Color(argb);
+  }
+
+  @override
   bool get reduceMotion => preferences['reduceMotion'] == true;
 
   /// Device-level: the first-launch film plays once per install, so signing
@@ -3796,13 +3878,16 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       // App lock and presentation preferences are device-wide. Message state
       // and consent are isolated per authenticated host/account/device.
       _settingsStorage = await _openDeviceSettings();
-      final storedSettings =
-          await _settingsStorage.read() ?? const <String, Object?>{};
-      await _migrateSettings(storedSettings.isNotEmpty);
+      // Read the migrated preferences on this very first launch, before a
+      // theme/font edit can replace them with an otherwise empty snapshot.
+      final storedSettings = await _migrateSettings(
+        await _settingsStorage.read() ?? const <String, Object?>{},
+      );
       if (!_current(generation)) return;
       preferences =
           storedSettings['preferences'] as Map<String, Object?>? ?? {};
       _sanitizeProfilePreferences();
+      _sanitizeAppearancePreferences();
       _notificationCenter.setAgentNotificationsEnabled(
         preferences['agentNotificationsEnabled'] != false,
       );
@@ -3984,8 +4069,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     return secure;
   }
 
-  Future<void> _migrateSettings(bool exists) async {
-    if (exists) return;
+  Future<Map<String, Object?>> _migrateSettings(
+    Map<String, Object?> current,
+  ) async {
+    if (current.isNotEmpty) return current;
     final legacy = await FilePersistence(File('${_dataRoot.path}/client.json'))
         .read();
     final oldLock = legacy['appLock'];
@@ -4013,9 +4100,22 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             (oldPreferences['fontScale'] as num) >= 0.8 &&
             (oldPreferences['fontScale'] as num) <= 2)
           'fontScale': oldPreferences['fontScale'],
+        if (oldPreferences['reduceMotion'] is bool)
+          'reduceMotion': oldPreferences['reduceMotion'],
+        if (JyPalettePreset.values.any(
+          (preset) => preset.wire == oldPreferences['appearancePalette'],
+        ))
+          'appearancePalette': oldPreferences['appearancePalette'],
+        if (oldPreferences['appearanceAccent'] is num &&
+            (oldPreferences['appearanceAccent'] as num).isFinite &&
+            (oldPreferences['appearanceAccent'] as num) >= 0 &&
+            (oldPreferences['appearanceAccent'] as num) <= 0xFFFFFFFF)
+          'appearanceAccent': (oldPreferences['appearanceAccent'] as num)
+              .toInt(),
       };
     }
     await _settingsStorage.write(settings);
+    return settings;
   }
 
   Future<T> _secureOperation<T>(Future<T> Function() action) {
@@ -4186,6 +4286,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         transport,
         credentials != null && saved['chatEntered'] == true,
         _decodeCachedConversations(saved['conversations']),
+        switch (saved['lastHostConversation']) {
+          final String id when id.isNotEmpty && credentials != null => id,
+          _ => null,
+        },
         decodePendingAttachments(saved['pendingAttachments']),
         cachedOwnAi,
         _decodeStickyDirectMembers(
@@ -4500,6 +4604,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     consent = prepared.consent;
     _chatEntered = prepared.chatEntered;
     _conversations = prepared.conversations;
+    _savedConversation = prepared.lastHostConversation;
+    _startupConversation = _initialSessionRestore ? _savedConversation : null;
     _cachedConversations = prepared.conversations;
     _pendingAttachments = prepared.pendingAttachments;
     _conversationCacheStale = true;
@@ -4893,6 +4999,14 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_disposed) return;
+    // A lock-enabled session checkpoints the visible chat while unlocked.
+    // Never start a new account write as the lock takes effect.
+    if (state != AppLifecycleState.resumed &&
+        !appLockEnabled &&
+        _chatVisible &&
+        _selected != null) {
+      unawaited(_rememberConversation(_selected));
+    }
     _voiceFlutterResumed = state == AppLifecycleState.resumed;
     final voiceStopped = !_voiceFlutterResumed && _discardVoice();
     if (_voiceFlutterResumed) {
@@ -4962,6 +5076,26 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         normalizeProfileAvatarStyleId(
           preferences[profileAvatarStylePreferenceKey],
         );
+  }
+
+  /// Repairs device-local appearance values without changing the user's
+  /// existing light/dark, font-size or reduced-motion preferences.
+  void _sanitizeAppearancePreferences() {
+    final Object? storedPalette = preferences['appearancePalette'];
+    if (storedPalette != null &&
+        !JyPalettePreset.values.any((preset) => preset.wire == storedPalette)) {
+      preferences.remove('appearancePalette');
+    }
+    final Object? storedAccent = preferences['appearanceAccent'];
+    final bool validAccent = switch (storedAccent) {
+      int v => v >= 0 && v <= 0xFFFFFFFF,
+      num v => v.isFinite && v >= 0 && v <= 0xFFFFFFFF,
+      _ => storedAccent == null,
+    };
+    if (!validAccent) preferences.remove('appearanceAccent');
+    if (storedAccent is num && storedAccent is! int && validAccent) {
+      preferences['appearanceAccent'] = storedAccent.toInt();
+    }
   }
 
   /// Stages one local profile value and writes the settings section. The
@@ -5247,6 +5381,21 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       final conversations = mapConversations(groups: groups, directs: directs);
       final previous = _cachedConversations;
       _conversations = conversations;
+      if (_savedConversation != null &&
+          !conversations.any((row) => row.id == _savedConversation)) {
+        unawaited(forgetStartupConversation());
+      }
+      if (_selected != null &&
+          !conversations.any((row) => row.id == _selected)) {
+        // Never render an old chat after an authoritative removal. Its local
+        // draft stays scoped to the original ID, away from the next chat.
+        _selected = null;
+        _draft = '';
+        _discardVoice();
+        _discardVoiceRecording();
+        _invalidateSharedTextContext();
+        unawaited(_clearAttachmentSelection());
+      }
       if (!_sameConversations(previous, conversations)) {
         _conversationCacheStale = true;
       }
@@ -6715,6 +6864,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   Future<void> _advanceVisibleRead(String? conversationId) async {
     if (conversationId == null || conversationId.isEmpty) return;
     if (!_chatOnScreen(conversationId)) return;
+    if (appLockEnabled && _savedConversation != conversationId) {
+      final generation = _generation;
+      await _rememberConversation(conversationId);
+      if (!_current(generation) || !_chatOnScreen(conversationId)) return;
+    }
     final locate = _locate;
     if (locate != null && locate.conversationId == conversationId) {
       switch (locate.phase) {
@@ -9341,6 +9495,14 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   Future<void> setReduceMotion(bool value) =>
       _applyPreference('reduceMotion', value);
 
+  @override
+  Future<void> setPalettePreset(JyPalettePreset value) =>
+      _applyPreference('appearancePalette', value.wire);
+
+  @override
+  Future<void> setCustomAccent(Color value) =>
+      _applyPreference('appearanceAccent', value.toARGB32());
+
   /// Saves the local display name. An empty value clears the override and
   /// returns to the default name; a non-empty value must fit the same bound
   /// the screen shows.
@@ -9705,6 +9867,7 @@ class _PreparedSnapshot {
     this.transport,
     this.chatEntered,
     this.conversations,
+    this.lastHostConversation,
     this.pendingAttachments,
     this.ownAiAccounts,
     this.stickyDirectAccounts,
@@ -9716,6 +9879,7 @@ class _PreparedSnapshot {
   final ConversationConsentController consent;
   final HostConnection? transport;
   final bool chatEntered;
+  final String? lastHostConversation;
 
   /// Last-known conversation list restored from the account snapshot. It lets
   /// an offline Android launch open cached chats before the host answers.

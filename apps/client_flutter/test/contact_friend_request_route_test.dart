@@ -144,6 +144,16 @@ Future<void> _openConfirmation(WidgetTester tester) async {
   );
 }
 
+Future<void> _reopenContacts(WidgetTester tester) async {
+  // The guarded Contacts route must have closed before the shortcut is used.
+  expect(_field, findsNothing);
+  await tester.tap(find.byKey(const Key('chat-open-contacts')));
+  await tester.pumpAndSettle();
+  expect(_field, findsOneWidget);
+  expect(tester.widget<TextField>(_field).controller!.text, isEmpty);
+  expect(tester.widget<FilledButton>(_review).onPressed, isNotNull);
+}
+
 void main() {
   testWidgets('opening Contacts, typing, and cancelling never writes', (
     tester,
@@ -299,10 +309,14 @@ void main() {
     expect(conn.writes, [_path]);
 
     runtime.lockAndUnlock();
+    // Keep the race with the first repaint. Locking dismisses Contacts even
+    // when the same account unlocks before the next frame.
     conn.response.complete({});
     await tester.pumpAndSettle();
     expect(_result, findsNothing);
-    expect(tester.widget<FilledButton>(_review).onPressed, isNotNull);
+    await _reopenContacts(tester);
+    expect(_result, findsNothing);
+    expect(find.textContaining('宿主已确认'), findsNothing);
     expect(conn.writes, [_path]);
   });
 
@@ -316,13 +330,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(conn.writes, [_path]);
 
-      await tester.tap(find.text('聊天'));
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('联系人'));
-      await tester.pumpAndSettle();
+      await _reopenContacts(tester);
       conn.response.complete({});
       await tester.pumpAndSettle();
       expect(_result, findsNothing);
+      expect(find.textContaining('宿主已确认'), findsNothing);
+      expect(tester.widget<FilledButton>(_review).onPressed, isNotNull);
       expect(conn.writes, [_path]);
     },
   );

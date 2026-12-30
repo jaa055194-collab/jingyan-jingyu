@@ -30,6 +30,7 @@ import '../plugins/plugin_message_card.dart';
 import '../plugins/plugin_slot_view.dart';
 import 'image_generation_workbench.dart';
 import 'chat_image_preview.dart';
+import 'chat_interactions.dart';
 import 'chat_mood_strip.dart';
 import 'chat_pins_dialog.dart';
 import 'flash_photo_view.dart';
@@ -111,7 +112,7 @@ bool _canJoinMessages(
   return !gap.isNegative && gap <= _messageJoinWindow;
 }
 
-class ConversationList extends StatelessWidget {
+class ConversationList extends StatefulWidget {
   const ConversationList({
     super.key,
     required this.model,
@@ -119,6 +120,20 @@ class ConversationList extends StatelessWidget {
   });
   final ShellViewModel model;
   final ValueChanged<String> onSelected;
+
+  @override
+  State<ConversationList> createState() => _ConversationListState();
+}
+
+class _ConversationListState extends State<ConversationList> {
+  ShellViewModel get model => widget.model;
+  ValueChanged<String> get onSelected => widget.onSelected;
+  String? _query;
+  Object? _searchOwner;
+
+  Object get _scope =>
+      (model, model.connectedAccountId, model.ownAiSessionContext);
+
   Future<void> create(BuildContext context) async {
     final before = model.selectedConversationId;
     await showDialog<void>(
@@ -173,10 +188,21 @@ class ConversationList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final JyPalette palette = JyPalette.of(context);
-    final ShellConversation? partner = _partnerConversation();
+    if (_searchOwner != _scope || !model.authenticated || model.locked) {
+      _query = null;
+    }
+    final query = _query?.trim().toLowerCase() ?? '';
+    bool matches(ShellConversation c) =>
+        query.isEmpty ||
+        c.displayTitle.toLowerCase().contains(query) ||
+        (c.peer?.defaultName.toLowerCase().contains(query) ?? false) ||
+        c.preview.toLowerCase().contains(query);
+    final pinned = _partnerConversation();
+    final partner = pinned != null && matches(pinned) ? pinned : null;
     final List<ShellConversation> rows = <ShellConversation>[
       for (final ShellConversation conversation in model.conversations)
-        if (conversation.id != partner?.id) conversation,
+        if (conversation.id != partner?.id && matches(conversation))
+          conversation,
     ];
     // Rows stay open; inset hairlines group them without wrapping each one in
     // a card (v3 spec 2.4).
@@ -189,69 +215,145 @@ class ConversationList extends StatelessWidget {
     );
     return Column(
       children: [
-        // One compact action row (pages/conversations.md section 2): the
-        // primary entry keeps its filled button and icon, the two secondary
-        // entries are text buttons, so all three fit the 320dp list column.
-        // Large text wraps the row instead of scrolling sideways.
-        Padding(
-          padding: const EdgeInsetsDirectional.fromSTEB(
-            JySpace.lg,
-            JySpace.sm,
-            JySpace.lg,
-            JySpace.xs,
-          ),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Wrap(
-              spacing: JySpace.sm,
-              runSpacing: JySpace.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                FilledButton.icon(
-                  key: const Key('create-group'),
-                  onPressed:
-                      model.authenticated &&
-                          model.online &&
-                          !model.locked &&
-                          !model.busy
-                      ? () => create(context)
-                      : null,
-                  icon: const Icon(Icons.group_add_outlined),
-                  label: const Text('创建群聊'),
+        if (_query != null)
+          Padding(
+            padding: const EdgeInsets.all(JySpace.sm),
+            child: TextField(
+              key: const Key('conversation-search-field'),
+              autofocus: true,
+              textInputAction: TextInputAction.search,
+              onChanged: (value) => setState(() => _query = value),
+              decoration: InputDecoration(
+                hintText: '搜索名称、备注或最近消息',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: IconButton(
+                  tooltip: '结束搜索',
+                  onPressed: () => setState(() => _query = null),
+                  icon: const Icon(Icons.close),
                 ),
-                TextButton(
-                  key: const Key('refresh-conversations'),
-                  onPressed: model.authenticated && !model.locked && !model.busy
-                      ? model.refreshConversations
-                      : null,
-                  child: const Text('刷新会话'),
-                ),
-                if (FavoritesScreen.canOpen(model))
-                  TextButton(
-                    key: const Key('open-favorites'),
-                    onPressed: () => FavoritesScreen.open(context, model),
-                    child: const Text('我的收藏'),
+              ),
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(
+              JySpace.sm,
+              JySpace.xs,
+              JySpace.sm,
+              JySpace.xs,
+            ),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Wrap(
+                spacing: JySpace.xs,
+                runSpacing: JySpace.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    key: const Key('create-group'),
+                    onPressed:
+                        model.authenticated &&
+                            model.online &&
+                            !model.locked &&
+                            !model.busy
+                        ? () => create(context)
+                        : null,
+                    icon: const Icon(Icons.group_add_outlined),
+                    label: const Text('创建群聊'),
                   ),
-              ],
+                  IconButton(
+                    key: const Key('conversation-search'),
+                    tooltip: '搜索会话',
+                    onPressed: !model.authenticated || model.locked
+                        ? null
+                        : () {
+                            setState(() {
+                              _searchOwner = _scope;
+                              _query = '';
+                            });
+                          },
+                    icon: const Icon(Icons.search_rounded),
+                  ),
+                  IconButton(
+                    key: const Key('refresh-conversations'),
+                    tooltip: '刷新会话',
+                    onPressed:
+                        model.authenticated && !model.locked && !model.busy
+                        ? model.refreshConversations
+                        : null,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
+                  if (FavoritesScreen.canOpen(model))
+                    IconButton(
+                      key: const Key('open-favorites'),
+                      tooltip: '我的收藏',
+                      onPressed: () => FavoritesScreen.open(context, model),
+                      icon: const Icon(Icons.star_outline_rounded),
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
         Expanded(
           child: model.conversations.isEmpty
               ? _ConversationsStatus(model: model)
+              : partner == null && rows.isEmpty
+              ? const Center(child: Text('没有匹配的会话'))
               : ListView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.symmetric(
                     horizontal: JySpace.sm,
                     vertical: JySpace.xs,
                   ),
                   children: [
                     if (partner != null) ...[
-                      _ConversationRow(
-                        conversation: partner,
-                        selected: model.selectedConversationId == partner.id,
-                        onTap: model.busy ? null : () => onSelected(partner.id),
+                      Material(
+                        key: const Key('chat-pinned-companion'),
+                        color: palette.slab,
+                        shape: JyShapes.rounded(JyRadius.lg),
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsetsDirectional.fromSTEB(
+                                16,
+                                12,
+                                16,
+                                0,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.favorite_outline_rounded,
+                                    color: palette.signal,
+                                    size: 16,
+                                  ),
+                                  const SizedBox(width: JySpace.xs),
+                                  Text(
+                                    '我的伙伴',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelMedium
+                                        ?.copyWith(color: palette.signal),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            _ConversationRow(
+                              conversation: partner,
+                              companion: true,
+                              selected:
+                                  model.selectedConversationId == partner.id,
+                              onTap: model.busy
+                                  ? null
+                                  : () => onSelected(partner.id),
+                            ),
+                          ],
+                        ),
                       ),
-                      if (rows.isNotEmpty) hairline(),
+                      if (rows.isNotEmpty) const SizedBox(height: JySpace.md),
                     ],
                     for (int i = 0; i < rows.length; i++) ...[
                       if (i > 0) hairline(),
@@ -274,17 +376,18 @@ class ConversationList extends StatelessWidget {
 /// gets a signalSoft fill and a 3dp signal bar on its leading edge, so the
 /// selection does not rely on colour alone. Rows sit open between hairlines.
 ///
-/// The user's own AI conversation is pinned first by [ConversationList], but it
-/// renders exactly like the other rows (a round AI avatar, the real preview and
-/// no separate partner surface), per the Telegram-style feedback.
+/// A verified companion gets a separate surface without losing its preview,
+/// activity timestamp, selection or unread count.
 class _ConversationRow extends StatelessWidget {
   const _ConversationRow({
     required this.conversation,
     required this.selected,
     required this.onTap,
+    this.companion = false,
   });
   final ShellConversation conversation;
   final bool selected;
+  final bool companion;
   final VoidCallback? onTap;
 
   static String _timeLabel(DateTime at, DateTime now) {
@@ -324,7 +427,7 @@ class _ConversationRow extends StatelessWidget {
         label: name.isEmpty ? '?' : name.characters.first,
         kind: conversation.kind == 'group'
             ? JyAvatarKind.group
-            : conversation.peer?.isAi == true
+            : companion || conversation.peer?.isAi == true
             ? JyAvatarKind.ai
             : JyAvatarKind.person,
       ),
@@ -686,6 +789,8 @@ class _ChatHeaderAction {
   final bool primary;
 }
 
+enum _ChatAttachment { image, file, flash, generate }
+
 class ChatPane extends StatefulWidget {
   const ChatPane({
     super.key,
@@ -697,12 +802,21 @@ class ChatPane extends StatefulWidget {
     this.visible = true,
     this.onOpenVoiceCall,
     this.onOpenVoiceRoom,
+    this.onOpenCompanion,
+    this.onOpenDshAssistant,
     this.plugins,
   });
   final ShellViewModel model;
   final PluginController? plugins;
 
   final VoidCallback? onBack;
+  final ValueChanged<String>? onOpenCompanion;
+  final Future<void> Function(
+    BuildContext context,
+    String conversationId,
+    String aiAccountId,
+  )?
+  onOpenDshAssistant;
   final int openRevision;
 
   /// 阶段七：由 app 层接线。为 null 时不显示对应入口（未接线/平台不支持）。
@@ -732,6 +846,118 @@ class ChatPane extends StatefulWidget {
 
 class _ChatPaneState extends State<ChatPane> {
   final composer = TextEditingController();
+  Object? _intentOwner;
+  Object? _dshAttempt;
+
+  String? _companionId(ShellConversation? conversation) {
+    final model = widget.model;
+    if (conversation == null ||
+        conversation.kind != 'direct' ||
+        !model.authenticated ||
+        model.locked) {
+      return null;
+    }
+    final peer = conversation.peer;
+    if (peer?.accountId != null && !peer!.isAi) return null;
+    String? id =
+        peer?.accountId ?? model.stickyAiForConversation(conversation.id);
+    if (id == null) {
+      for (final ai in model.ownAiAccounts) {
+        final state = model.ownAiDirectState(ai.accountId);
+        if (!ai.disabled &&
+            state.phase == ShellOwnAiDirectPhase.ready &&
+            state.enabled == true &&
+            state.conversationId == conversation.id) {
+          id = ai.accountId;
+          break;
+        }
+      }
+    }
+    if (id == null || id.isEmpty) return null;
+    final ai = model.ownAiAccounts
+        .where((entry) => entry.accountId == id)
+        .firstOrNull;
+    if (ai?.disabled == true || (model.ownAiLoaded && ai == null)) return null;
+    return id;
+  }
+
+  Future<void> _openDsh((String, String) scope) async {
+    final model = widget.model;
+    final owner = _intentOwner;
+    bool current() =>
+        _isVoiceViewCurrent() &&
+        identical(widget.model, model) &&
+        owner ==
+            (
+              model,
+              model.connectedAccountId,
+              model.ownAiSessionContext,
+              scope,
+            ) &&
+        model.selectedConversationId == scope.$1 &&
+        _companionId(
+              model.conversations.where((c) => c.id == scope.$1).firstOrNull,
+            ) ==
+            scope.$2;
+
+    if (_dshAttempt != null || !current()) return;
+    if (model.supportsVoiceRecording && model.voiceRecording) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请先结束录音，再打开本机 DSH 助手。')));
+      return;
+    }
+    final open = widget.onOpenDshAssistant;
+    if (open == null) {
+      showDshUnavailable(context);
+      return;
+    }
+    final attempt = Object();
+    setState(() => _dshAttempt = attempt);
+    try {
+      await open(context, scope.$1, scope.$2);
+    } catch (_) {
+      if (mounted && identical(_dshAttempt, attempt) && current()) {
+        showDshUnavailable(context);
+      }
+    } finally {
+      if (mounted && identical(_dshAttempt, attempt)) {
+        setState(() => _dshAttempt = null);
+      }
+    }
+  }
+
+  Future<void> _chooseStarter((String, String) scope) async {
+    if (_dshAttempt != null) return;
+    final model = widget.model;
+    final owner = _intentOwner;
+    final draft = model.draft;
+    final starter = await chooseChatStarter(context);
+    if (starter == null ||
+        !_isVoiceViewCurrent() ||
+        !identical(model, widget.model) ||
+        owner !=
+            (
+              model,
+              model.connectedAccountId,
+              model.ownAiSessionContext,
+              scope,
+            ) ||
+        model.selectedConversationId != scope.$1 ||
+        _dshAttempt != null ||
+        model.draft != draft ||
+        model.locked ||
+        !model.authenticated ||
+        _companionId(
+              model.conversations.where((c) => c.id == scope.$1).firstOrNull,
+            ) !=
+            scope.$2) {
+      return;
+    }
+    final text = '$starter\n$draft';
+    model.updateDraft(text);
+    composerFocus.requestFocus();
+  }
+
   ImageGenerationSettings? _imageSettings;
   Object? _imageReadKey;
   bool _imageBusy = false;
@@ -1097,6 +1323,7 @@ class _ChatPaneState extends State<ChatPane> {
   /// reveal stays armed until the list change is observed (or the send ends
   /// without one).
   Future<void> _sendMessage() async {
+    if (_dshAttempt != null) return;
     final draft = widget.model.draft;
     if (_isImageCommand(draft)) {
       await _generateImage();
@@ -1332,104 +1559,149 @@ class _ChatPaneState extends State<ChatPane> {
     required ShellViewModel model,
     required List<_ChatHeaderAction> actions,
     required JyAvatarKind avatarKind,
+    required (String, String)? companion,
   }) => LayoutBuilder(
     builder: (context, constraints) {
       // Collapse by available pane width, and also when large text makes the
       // same layout too tight even on a wider pane.
       final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
       final compact = constraints.maxWidth < 480 || textScale > 1.3;
-      final (inline, overflow) = _splitHeaderActions(actions, compact);
+      final (inline, overflow) = companion != null && actions.length > 1
+          ? (const <_ChatHeaderAction>[], actions)
+          : _splitHeaderActions(actions, compact);
+      final wrapMode = constraints.maxWidth < 316 || textScale > 1.24;
+      final modes = companion == null
+          ? null
+          : ChatIntentSwitch(
+              opening: _dshAttempt != null,
+              onOpen: () => unawaited(_openDsh(companion)),
+            );
       final theme = Theme.of(context);
       final palette = JyPalette.of(context);
       // Only the short status is shown here; the full offline explanation
       // stays in the empty state / queue strip and is not hidden.
-      final status = model.online ? '已连接' : '离线 · 消息将加入待发送队列';
+      // The status line has fixed height. A snackbar here would cover the
+      // composer and swallow an immediate tap on the new tools.
+      final status = !model.online
+          ? '离线 · 消息将加入待发送队列'
+          : companion != null &&
+                model.messages.any((m) => m.aiDraft && !m.aiDraftFailed)
+          ? '正在回复中'
+          : '已连接';
       final avatar = JyAvatar(label: title, size: 40, kind: avatarKind);
-      return Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(
-          JySpace.md,
-          JySpace.sm,
-          JySpace.sm,
-          JySpace.sm,
-        ),
-        child: Row(
-          children: [
-            if (widget.onBack != null)
-              IconButton(
-                tooltip: '返回会话列表',
-                icon: const Icon(Icons.arrow_back),
-                onPressed: widget.onBack,
-              ),
-            Padding(
-              padding: EdgeInsetsDirectional.only(
-                start: widget.onBack == null ? JySpace.xs : 0,
-                end: JySpace.md,
-              ),
-              child: avatar,
-            ),
-            Expanded(
-              child: Semantics(
-                header: true,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Tooltip(
-                      message: title,
-                      child: Text(
-                        title,
-                        key: const Key('chat-title'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleLarge,
-                      ),
+      return Material(
+        color: palette.slab,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: JySpace.xs,
+            vertical: JySpace.xs,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  if (widget.onBack != null)
+                    IconButton(
+                      tooltip: '返回会话列表',
+                      icon: const Icon(Icons.chevron_left_rounded),
+                      onPressed: widget.onBack,
                     ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        JyStatusDot(online: model.online),
-                        const SizedBox(width: JySpace.sm),
-                        Flexible(
-                          child: Text(
-                            status,
-                            key: const Key('chat-status'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: palette.text2,
+                  Padding(
+                    padding: EdgeInsetsDirectional.only(
+                      start: widget.onBack == null ? JySpace.xs : 0,
+                      end: JySpace.sm,
+                    ),
+                    child: companion != null && widget.onOpenCompanion != null
+                        ? IconButton(
+                            key: const Key('chat-companion-profile'),
+                            padding: EdgeInsets.zero,
+                            tooltip: '查看$title的伙伴资料',
+                            onPressed: () {
+                              if (!_isVoiceViewCurrent() ||
+                                  model.selectedConversationId !=
+                                      companion.$1) {
+                                return;
+                              }
+                              final current = model.conversations
+                                  .where((c) => c.id == companion.$1)
+                                  .firstOrNull;
+                              if (_companionId(current) == companion.$2) {
+                                widget.onOpenCompanion!(companion.$2);
+                              }
+                            },
+                            icon: avatar,
+                          )
+                        : avatar,
+                  ),
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Tooltip(
+                            message: title,
+                            child: Text(
+                              title,
+                              key: const Key('chat-title'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleLarge,
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 2),
+                          Row(
+                            children: [
+                              JyStatusDot(online: model.online),
+                              const SizedBox(width: JySpace.sm),
+                              Flexible(
+                                child: Text(
+                                  status,
+                                  key: const Key('chat-status'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: palette.text2,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
-                ),
-              ),
-            ),
-            for (final action in inline)
-              IconButton(
-                key: action.key,
-                tooltip: action.tooltip,
-                onPressed: action.onPressed,
-                icon: Icon(action.icon),
-              ),
-            if (overflow.isNotEmpty)
-              PopupMenuButton<_ChatHeaderAction>(
-                key: const Key('chat-more-actions'),
-                tooltip: '更多',
-                icon: const Icon(Icons.more_vert),
-                onSelected: (action) => action.onPressed?.call(),
-                itemBuilder: (context) => [
-                  for (final action in overflow)
-                    PopupMenuItem<_ChatHeaderAction>(
+                  ),
+                  if (!wrapMode && modes != null) modes,
+                  for (final action in inline)
+                    IconButton(
                       key: action.key,
-                      value: action,
-                      enabled: action.onPressed != null,
-                      child: Text(action.tooltip),
+                      tooltip: action.tooltip,
+                      onPressed: action.onPressed,
+                      icon: Icon(action.icon),
+                    ),
+                  if (overflow.isNotEmpty)
+                    PopupMenuButton<_ChatHeaderAction>(
+                      key: const Key('chat-more-actions'),
+                      tooltip: '更多',
+                      icon: const Icon(Icons.more_horiz_rounded),
+                      onSelected: (action) => action.onPressed?.call(),
+                      itemBuilder: (context) => [
+                        for (final action in overflow)
+                          PopupMenuItem<_ChatHeaderAction>(
+                            key: action.key,
+                            value: action,
+                            enabled: action.onPressed != null,
+                            child: Text(action.tooltip),
+                          ),
+                      ],
                     ),
                 ],
               ),
-          ],
+              if (wrapMode && modes != null) modes,
+            ],
+          ),
         ),
       );
     },
@@ -1712,6 +1984,8 @@ class _ChatPaneState extends State<ChatPane> {
     final model = widget.model;
     final conversationId = model.selectedConversationId;
     if (conversationId == null) {
+      _dshAttempt = null;
+      _intentOwner = null;
       return const StatusPanel(
         fill: true,
         icon: Icons.chat_bubble_outline,
@@ -1800,12 +2074,31 @@ class _ChatPaneState extends State<ChatPane> {
       (c) => c.id == model.selectedConversationId,
     );
     final selectedConversation = selected.isEmpty ? null : selected.first;
+    final companionId = _companionId(selectedConversation);
+    final companion = companionId == null
+        ? null
+        : (conversationId, companionId);
+    final owner = (
+      model,
+      model.connectedAccountId,
+      model.ownAiSessionContext,
+      companion,
+    );
+    if (_intentOwner != owner) {
+      _dshAttempt = null;
+      _intentOwner = owner;
+    }
     // A direct chat names its peer (private remark first, then default name).
     final title = selected.isEmpty ? '聊天' : selected.first.displayTitle;
     final attachmentName = model.selectedAttachmentName;
     final canManageAttachment =
-        model.authenticated && !model.busy && !model.locked;
+        model.authenticated &&
+        !model.busy &&
+        !model.locked &&
+        _dshAttempt == null;
     final canSendAttachment = canManageAttachment && model.online;
+    final collapseAttachments =
+        companion != null || model.supportsVoiceRecording;
     // Inline images follow the same session gates as an explicit read: no
     // bytes are requested while locked, signed out, offline or busy.
     final imageAccess = !model.authenticated
@@ -1990,7 +2283,9 @@ class _ChatPaneState extends State<ChatPane> {
     // ai 光核 / 群头像 / 单人身份：头部与空会话焦点共用同一判断（v3 5.1）。
     final bool partnerDirect =
         !isGroup && model.partnerConversationId == conversationId;
-    final bool peerIsAi = selectedConversation?.peer?.isAi ?? partnerDirect;
+    final bool peerIsAi =
+        companion != null ||
+        (selectedConversation?.peer?.isAi ?? partnerDirect);
     final JyAvatarKind avatarKind = isGroup
         ? JyAvatarKind.group
         : peerIsAi
@@ -2000,7 +2295,7 @@ class _ChatPaneState extends State<ChatPane> {
       model: model,
       conversationId: conversationId,
       isGroup: isGroup,
-      partnerDirect: partnerDirect,
+      partnerDirect: peerIsAi && !isGroup,
       imageAccess: imageAccess,
       pluginCards: pluginCards,
       showVoice: showVoice,
@@ -2034,13 +2329,14 @@ class _ChatPaneState extends State<ChatPane> {
       }
     }
 
-    return Column(
+    final chatView = Column(
       children: [
         _buildChatHeader(
           title: title,
           model: model,
           actions: chatActions,
           avatarKind: avatarKind,
+          companion: companion,
         ),
         const Divider(height: 1),
         if (moodApi != null && moodAiAccountId != null)
@@ -2259,7 +2555,11 @@ class _ChatPaneState extends State<ChatPane> {
                           ),
                           FilledButton(
                             onPressed: canSendAttachment
-                                ? model.sendSelectedAttachment
+                                ? () async {
+                                    if (_dshAttempt == null) {
+                                      await model.sendSelectedAttachment();
+                                    }
+                                  }
                                 : null,
                             child: const Text('发送附件'),
                           ),
@@ -2301,6 +2601,14 @@ class _ChatPaneState extends State<ChatPane> {
                         child: const Text('去配置生图模型'),
                       ),
                     ),
+                  if (widget.plugins != null)
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: PluginSlotView(
+                        controller: widget.plugins!,
+                        slot: 'conversation.composer.actions',
+                      ),
+                    ),
                   JySlab(
                     key: const Key('chat-composer-capsule'),
                     tone: JyTone.overlay,
@@ -2324,51 +2632,106 @@ class _ChatPaneState extends State<ChatPane> {
                         : Row(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              if (model.supportsVoiceRecording)
-                                VoiceRecorderControl(
-                                  recording: false,
-                                  enabled: canRecord,
-                                  onStart: model.startVoiceRecording,
-                                  onStop: model.stopVoiceRecording,
-                                  onCancel: model.cancelVoiceRecording,
+                              if (collapseAttachments)
+                                PopupMenuButton<_ChatAttachment>(
+                                  key: const Key('chat-add-attachment'),
+                                  tooltip: '添加附件',
+                                  icon: const Icon(
+                                    Icons.add_circle_outline_rounded,
+                                  ),
+                                  enabled: canManageAttachment,
+                                  onSelected: (item) {
+                                    if (!operationsViewIsCurrent() ||
+                                        model.connectedAccountId !=
+                                            favoriteAccount ||
+                                        model.ownAiSessionContext !=
+                                            favoriteSession ||
+                                        model.busy) {
+                                      return;
+                                    }
+                                    switch (item) {
+                                      case _ChatAttachment.image:
+                                        attach('image');
+                                      case _ChatAttachment.file:
+                                        attach('file');
+                                      case _ChatAttachment.flash:
+                                        if (model.online &&
+                                            model.supportsFlashPhoto) {
+                                          model.sendFlashPhoto();
+                                        }
+                                      case _ChatAttachment.generate:
+                                        if (model.online &&
+                                            !_imageBusy &&
+                                            _imageSettings
+                                                    ?.generateImageVisible ==
+                                                true) {
+                                          _openImageWorkbench();
+                                        }
+                                    }
+                                  },
+                                  itemBuilder: (context) => [
+                                    const PopupMenuItem(
+                                      value: _ChatAttachment.image,
+                                      child: Text('添加图片'),
+                                    ),
+                                    const PopupMenuItem(
+                                      value: _ChatAttachment.file,
+                                      child: Text('添加文件'),
+                                    ),
+                                    if (model.supportsFlashPhoto)
+                                      PopupMenuItem(
+                                        key: const Key('send-flash-photo'),
+                                        value: _ChatAttachment.flash,
+                                        enabled: canSendAttachment,
+                                        child: const Text('发送闪照（查看后销毁）'),
+                                      ),
+                                    if (_imageSettings?.generateImageVisible ==
+                                        true)
+                                      PopupMenuItem(
+                                        key: const Key(
+                                          'image-generation-command',
+                                        ),
+                                        value: _ChatAttachment.generate,
+                                        enabled: model.online && !_imageBusy,
+                                        child: const Text('/画图 · 打开生图工作台'),
+                                      ),
+                                  ],
                                 ),
-                              if (model.supportsFlashPhoto)
+                              if (!collapseAttachments) ...[
+                                if (model.supportsFlashPhoto)
+                                  IconButton(
+                                    key: const Key('send-flash-photo'),
+                                    tooltip: '发送闪照（查看后销毁）',
+                                    onPressed: canSendAttachment && !model.busy
+                                        ? model.sendFlashPhoto
+                                        : null,
+                                    icon: const Icon(Icons.visibility_outlined),
+                                  ),
+                                if (_imageSettings?.generateImageVisible ==
+                                    true)
+                                  IconButton(
+                                    key: const Key('image-generation-command'),
+                                    tooltip: '/画图 · 打开生图工作台',
+                                    onPressed: model.online && !_imageBusy
+                                        ? _openImageWorkbench
+                                        : null,
+                                    icon: const Icon(Icons.brush_outlined),
+                                  ),
                                 IconButton(
-                                  key: const Key('send-flash-photo'),
-                                  tooltip: '发送闪照（查看后销毁）',
-                                  onPressed: canSendAttachment && !model.busy
-                                      ? model.sendFlashPhoto
+                                  tooltip: '添加图片',
+                                  onPressed: canManageAttachment
+                                      ? () => attach('image')
                                       : null,
-                                  icon: const Icon(Icons.visibility_outlined),
+                                  icon: const Icon(Icons.image_outlined),
                                 ),
-                              if (_imageSettings?.generateImageVisible == true)
                                 IconButton(
-                                  key: const Key('image-generation-command'),
-                                  tooltip: '/画图 · 打开生图工作台',
-                                  onPressed: model.online && !_imageBusy
-                                      ? _openImageWorkbench
+                                  tooltip: '添加文件',
+                                  onPressed: canManageAttachment
+                                      ? () => attach('file')
                                       : null,
-                                  icon: const Icon(Icons.brush_outlined),
+                                  icon: const Icon(Icons.attach_file),
                                 ),
-                              IconButton(
-                                tooltip: '添加图片',
-                                onPressed: canManageAttachment
-                                    ? () => attach('image')
-                                    : null,
-                                icon: const Icon(Icons.image_outlined),
-                              ),
-                              IconButton(
-                                tooltip: '添加文件',
-                                onPressed: canManageAttachment
-                                    ? () => attach('file')
-                                    : null,
-                                icon: const Icon(Icons.attach_file),
-                              ),
-                              if (widget.plugins != null)
-                                PluginSlotView(
-                                  controller: widget.plugins!,
-                                  slot: 'conversation.composer.actions',
-                                ),
+                              ],
                               Expanded(
                                 child: TextField(
                                   key: const Key('composer'),
@@ -2381,8 +2744,11 @@ class _ChatPaneState extends State<ChatPane> {
                                   // drops focus and closes the keyboard
                                   // mid-typing. Only sending waits.
                                   onChanged: model.updateDraft,
-                                  decoration: const InputDecoration(
-                                    hintText: '输入消息',
+                                  decoration: InputDecoration(
+                                    hintText: companion == null
+                                        ? '输入消息'
+                                        : '给$title发消息…',
+                                    hintMaxLines: 1,
                                     // 胶囊本身就是输入面：主题的描边输入框
                                     // 会把「盒子里再套一个盒子」，这里全部去掉。
                                     border: InputBorder.none,
@@ -2393,13 +2759,30 @@ class _ChatPaneState extends State<ChatPane> {
                                     focusedErrorBorder: InputBorder.none,
                                     filled: false,
                                     isDense: true,
-                                    contentPadding: EdgeInsets.symmetric(
+                                    contentPadding: const EdgeInsets.symmetric(
                                       horizontal: JySpace.sm,
                                       vertical: JySpace.md,
                                     ),
                                   ),
                                 ),
                               ),
+                              if (companion != null)
+                                IconButton(
+                                  key: const Key('chat-intent-tools'),
+                                  tooltip: '任务模板与聊天开场白',
+                                  icon: const Icon(Icons.edit_note_rounded),
+                                  onPressed: _dshAttempt == null
+                                      ? () => _chooseStarter(companion)
+                                      : null,
+                                ),
+                              if (model.supportsVoiceRecording)
+                                VoiceRecorderControl(
+                                  recording: false,
+                                  enabled: canRecord,
+                                  onStart: model.startVoiceRecording,
+                                  onStop: model.stopVoiceRecording,
+                                  onCancel: model.cancelVoiceRecording,
+                                ),
                               const SizedBox(width: JySpace.xs),
                               // 按下有 80ms 的按压反馈；禁用时不反馈，也不抢
                               // IconButton 自己的 onPressed。
@@ -2411,12 +2794,14 @@ class _ChatPaneState extends State<ChatPane> {
                                 enabled:
                                     !model.busy &&
                                     !_imageBusy &&
+                                    _dshAttempt == null &&
                                     model.draft.trim().isNotEmpty,
                                 child: IconButton.filled(
                                   tooltip: '发送',
                                   onPressed:
                                       model.busy ||
                                           _imageBusy ||
+                                          _dshAttempt != null ||
                                           model.draft.trim().isEmpty
                                       ? null
                                       : _sendMessage,
@@ -2438,6 +2823,7 @@ class _ChatPaneState extends State<ChatPane> {
         ),
       ],
     );
+    return ChatWorkspaceGuard(opening: _dshAttempt != null, child: chatView);
   }
 
   /// One message row: optional centered time capsule, the bubble itself, and
@@ -2464,7 +2850,10 @@ class _ChatPaneState extends State<ChatPane> {
         builder: (context, constraints) {
           // 气泡最大 = 可用宽 80%，且 ≤560；图片缩略图有固定宽度，窄屏时
           // 至少给它留出可用的最小宽度，避免溢出。
-          final double available = constraints.maxWidth;
+          final showFace = env.partnerDirect && !outgoing && !recalled;
+          final double available =
+              math.min(constraints.maxWidth, _chatContentMaxWidth) -
+              (showFace ? 38 : 0);
           final double bubbleMax = math.min(
             available,
             math.max(
@@ -2472,6 +2861,23 @@ class _ChatPaneState extends State<ChatPane> {
               math.min(available * 0.8, _bubbleMaxWidth),
             ),
           );
+          final hasActions = _hasMessageActions(env, message);
+          final action = hasActions
+              ? IconButton(
+                  key: Key('message-actions-${message.id}'),
+                  tooltip: '消息操作',
+                  onPressed: () => _openMessageActions(
+                    message,
+                    expectedContext: env.operationsContext!,
+                    viewIsCurrent: env.operationsViewIsCurrent,
+                  ),
+                  icon: const Icon(Icons.more_horiz, size: 19),
+                  style: IconButton.styleFrom(
+                    foregroundColor: palette.text2,
+                    minimumSize: const Size.square(JySpace.touchTarget),
+                  ),
+                )
+              : null;
           final Widget bubble = Container(
             key: Key('message-bubble-${message.id}'),
             constraints: BoxConstraints(maxWidth: bubbleMax),
@@ -2482,9 +2888,9 @@ class _ChatPaneState extends State<ChatPane> {
                   ? palette.raised
                   : outgoing
                   ? (message.pending
-                        ? palette.signal.withValues(alpha: 0.62)
-                        : palette.signal)
-                  : palette.raised,
+                        ? Color.lerp(palette.slab, palette.signalSoft, .65)
+                        : palette.signalSoft)
+                  : palette.slab,
               shape: _bubbleShape(
                 mine: outgoing,
                 joinedAbove: joinedAbove,
@@ -2530,7 +2936,36 @@ class _ChatPaneState extends State<ChatPane> {
                 alignment: outgoing
                     ? AlignmentDirectional.centerEnd
                     : AlignmentDirectional.centerStart,
-                child: bubble,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (showFace)
+                      SizedBox(
+                        width: 38,
+                        child: joinedBelow
+                            ? null
+                            : Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: ExcludeSemantics(
+                                  child: CircleAvatar(
+                                    key: Key('chat-reply-avatar-${message.id}'),
+                                    radius: 15,
+                                    backgroundColor: palette.signalSoft,
+                                    foregroundColor: palette.onSignalSoft,
+                                    child: const Icon(
+                                      Icons.smart_toy_outlined,
+                                      size: 17,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                      ),
+                    if (outgoing && action != null) action,
+                    Flexible(child: ChatBubbleFeedback(child: bubble)),
+                    if (!outgoing && action != null) action,
+                  ],
+                ),
               ),
               if (footer != null)
                 Align(
@@ -2581,10 +3016,10 @@ class _ChatPaneState extends State<ChatPane> {
     required JyPalette palette,
   }) {
     final model = env.model;
-    final Color ink = outgoing ? palette.onSignal : palette.text1;
+    final Color ink = outgoing ? palette.onSignalSoft : palette.text1;
     Widget plainText() => SelectableText(
       message.text,
-      style: textTheme.bodyLarge?.copyWith(color: ink),
+      style: textTheme.bodyLarge?.copyWith(color: ink, height: 1.45),
     );
     final pluginCard = message.operationEligible && !message.recalled
         ? env.pluginCards[message.id]
@@ -2612,9 +3047,7 @@ class _ChatPaneState extends State<ChatPane> {
                   ? 'flash-destroyed-${message.id}'
                   : 'flash-hint-${message.id}',
             ),
-            style: textTheme.bodyLarge?.copyWith(
-              color: message.outgoing ? palette.onSignal : palette.text1,
-            ),
+            style: textTheme.bodyLarge?.copyWith(color: ink),
           )
         else if (pluginCard != null && widget.plugins != null)
           PluginMessageCardView(
@@ -2729,7 +3162,20 @@ class _ChatPaneState extends State<ChatPane> {
                 : null,
             onStop: _stopAssistantVoice,
           ),
+        if (!message.recalled && message.sentAt != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              _messageClock(message.sentAt!),
+              key: Key('chat-sent-time-${message.id}'),
+              style: textTheme.labelSmall?.copyWith(
+                color: outgoing ? palette.onSignalSoft : palette.text2,
+                fontFeatures: JyTypography.tabularFigures,
+              ),
+            ),
+          ),
         if (!message.recalled &&
+            !_hasMessageActions(env, message) &&
             message.favoriteEligible &&
             env.favoriteContext != null &&
             env.favoriteViewIsCurrent())
@@ -2750,9 +3196,17 @@ class _ChatPaneState extends State<ChatPane> {
     );
   }
 
-  /// The honest tail of a message: real delivery states only (the ordinary
-  /// 「已发送」 is silent now), the edit marker, and the existing 48dp action
-  /// button. Nothing is shown for recalled rows, as before.
+  bool _hasMessageActions(_ChatMessageEnv env, ShellMessage message) =>
+      !message.recalled &&
+      env.operationsContext != null &&
+      (message.canCopy ||
+          message.canEdit ||
+          message.canRecall ||
+          (message.operationEligible &&
+              (env.model.supportsChatPins ||
+                  env.model.supportsMessageReactions)));
+
+  // Status stays directly below its bubble. Normal messages need no extra row.
   Widget? _buildMessageFooter(
     BuildContext context,
     _ChatMessageEnv env,
@@ -2767,14 +3221,7 @@ class _ChatPaneState extends State<ChatPane> {
     final bool showStatus = status.isNotEmpty && status != '已发送';
     final bool showEdited = message.edited;
     final bool showRetry = message.retryable && message.clientMsgId != null;
-    final bool showActions =
-        env.operationsContext != null &&
-        (message.canCopy ||
-            message.canEdit ||
-            message.canRecall ||
-            (message.operationEligible &&
-                (model.supportsChatPins || model.supportsMessageReactions)));
-    if (!showStatus && !showEdited && !showActions && !showRetry) return null;
+    if (!showStatus && !showEdited && !showRetry) return null;
     return Padding(
       padding: const EdgeInsets.only(top: 2),
       child: Wrap(
@@ -2808,7 +3255,7 @@ class _ChatPaneState extends State<ChatPane> {
                   ? null
                   : () => model.retryFailedMessage(message.clientMsgId!),
               style: TextButton.styleFrom(
-                minimumSize: const Size(JySpace.touchTarget, 32),
+                minimumSize: const Size.square(JySpace.touchTarget),
                 padding: const EdgeInsets.symmetric(horizontal: JySpace.sm),
               ),
               child: const Text('重试'),
@@ -2818,24 +3265,6 @@ class _ChatPaneState extends State<ChatPane> {
               '已编辑',
               key: Key('message-edited-${message.id}'),
               style: textTheme.bodySmall?.copyWith(color: palette.text3),
-            ),
-          if (showActions)
-            IconButton(
-              key: Key('message-actions-${message.id}'),
-              tooltip: '消息操作',
-              onPressed: () => _openMessageActions(
-                message,
-                expectedContext: env.operationsContext!,
-                viewIsCurrent: env.operationsViewIsCurrent,
-              ),
-              icon: const Icon(Icons.more_horiz, size: 20),
-              style: IconButton.styleFrom(
-                foregroundColor: palette.text2,
-                minimumSize: const Size(
-                  JySpace.touchTarget,
-                  JySpace.touchTarget,
-                ),
-              ),
             ),
         ],
       ),
@@ -3205,6 +3634,12 @@ Color _statusColor(JyPalette palette, String status) {
     return palette.warning;
   }
   return palette.text3;
+}
+
+String _messageClock(DateTime at) {
+  final local = at.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(local.hour)}:${two(local.minute)}';
 }
 
 /// A chat bubble shape with per-corner radii for joined neighbours. The side

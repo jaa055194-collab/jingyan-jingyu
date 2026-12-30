@@ -149,7 +149,9 @@ void main() {
     final model = _Model()
       ..selectedConversationId = null
       ..themeMode = ThemeMode.light;
-    tester.view.physicalSize = const Size(390, 844);
+    // Only the wide shell exposes Settings while a conversation is open.
+    // Exercise that direct transition without stopping playback via Back.
+    tester.view.physicalSize = const Size(1024, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -159,6 +161,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(play('voice-one'));
     await tester.pumpAndSettle();
+    expect(stop('voice-one'), findsOneWidget);
+    expect(model.stops, 0);
+    expect(model.viewGuard!(), isTrue);
     await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
     expect(model.stops, 1);

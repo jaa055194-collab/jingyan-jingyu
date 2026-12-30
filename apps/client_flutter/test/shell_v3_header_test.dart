@@ -76,10 +76,11 @@ void main() {
       // 会话身份与状态由聊天头部承担（批次 1 定稿的键）。
       expect(find.byKey(const Key('chat-title')), findsOneWidget);
       expect(find.byKey(const Key('chat-status')), findsOneWidget);
-      // 只留个人资料与设置两个 48dp 入口，头部收窄且不遮挡状态栏。
-      expect(find.byKey(const Key('shell-open-profile')), findsOneWidget);
-      expect(find.byTooltip('设置'), findsOneWidget);
-      expect(tester.getSize(find.byType(AppBar)).height, 56);
+      // Conversation controls have their own single header; the overview's
+      // profile and settings shortcuts must not consume another toolbar.
+      expect(find.byKey(const Key('shell-open-profile')), findsNothing);
+      expect(find.byTooltip('返回会话列表'), findsOneWidget);
+      expect(find.byType(AppBar), findsNothing);
 
       // 返回列表后标题恢复。
       await tester.tap(find.byTooltip('返回会话列表'));
@@ -169,7 +170,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(inAppBar('聊天'), findsNothing);
-    expect(find.byKey(const Key('shell-open-profile')), findsOneWidget);
+    expect(find.byTooltip('返回会话列表'), findsOneWidget);
   });
 
   testWidgets('200% text: the wide rail and open columns stay laid out '

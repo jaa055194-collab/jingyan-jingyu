@@ -15,7 +15,67 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+
+/** Only the first matching signal or its deadline can advance the startup phase. */
+internal class PrivateDshReadyGate {
+    private val waiting = AtomicBoolean(true)
+
+    fun accept(line: String, baseUrl: String): PrivateDshReadyLine? {
+        if (!waiting.get()) return null
+        val ready = PrivateDshLaunchPlan.parseReadyLine(line) ?: return null
+        return ready.takeIf { it.baseUrl == baseUrl && waiting.compareAndSet(true, false) }
+    }
+
+    fun expire(): Boolean = waiting.compareAndSet(true, false)
+}
+
+/** Never retain a subprocess line. Only fixed, non-sensitive categories leave this boundary. */
+internal object PrivateDshStartupFailures {
+    fun hint(line: String): OfficialRuntimeError? = when {
+        line.contains("CANNOT LINK EXECUTABLE") || line.contains("cannot locate symbol") ->
+            OfficialRuntimeError("native_link_failed", "手机系统未能加载 DSH 原生执行器")
+        line.contains("proot error:", ignoreCase = true) &&
+            (line.contains("ptrace", ignoreCase = true) || line.contains("Operation not permitted")) ->
+            OfficialRuntimeError("runtime_device_restricted", "系统限制了 DSH 本机执行器运行")
+        line.contains("No space left on device") || line.contains("ENOSPC") ->
+            OfficialRuntimeError("storage_insufficient", "手机可用存储不足，请释放空间后重试")
+        line.contains("Cannot allocate memory") || line.contains("heap out of memory", ignoreCase = true) ->
+            OfficialRuntimeError("runtime_memory_low", "启动 DSH 时内存不足，请关闭其他应用后重试")
+        line.contains("EADDRINUSE") ->
+            OfficialRuntimeError("runtime_port_busy", "本机端口已被占用，请重试以重新分配端口")
+        else -> null
+    }
+
+    fun exit(code: Int, ready: Boolean, hint: OfficialRuntimeError?): OfficialRuntimeError {
+        if (ready) return OfficialRuntimeError("engine_exited", "DSH 引擎已退出（退出码 $code）")
+        if (code == 0) return OfficialRuntimeError("engine_exited_before_ready", "DSH 引擎在就绪前已退出")
+        val reason = hint ?: OfficialRuntimeError("engine_start_exited", "DSH 引擎在就绪前异常退出")
+        return OfficialRuntimeError(reason.code, "${reason.message}（退出码 $code）")
+    }
+}
+
+internal enum class PrivateDshStartStage(val code: String, val explanation: String) {
+    VERIFY("runtime_verify_failed", "无法读取或核验 DSH 本机运行环境"),
+    TEMPORARY_FILES("proot_tmp_unavailable", "无法准备 DSH 临时目录，请检查可用存储"),
+    PORT("runtime_port_unavailable", "无法为 DSH 分配本机端口，请重试"),
+    LAUNCHER("runtime_launcher_failed", "无法准备 DSH 本机启动脚本"),
+    OVERLAY("runtime_overlay_failed", "无法载入 DSH 本机会话组件，请检查可用存储"),
+    COMMAND("runtime_launch_plan_invalid", "DSH 启动参数与当前运行环境不匹配"),
+    PID("stale_pid_cleanup_failed", "无法清理上次启动留下的 DSH 进程记录"),
+    SPAWN("runtime_executor_failed", "系统未能启动 DSH 原生执行器，请检查手机版本和可用内存"),
+    WATCH("runtime_watch_failed", "无法监测 DSH 引擎就绪状态，请重试"),
+    ;
+
+    fun failure(error: Throwable): OfficialRuntimeError = when (error) {
+        is PrivateDshManifestException -> OfficialRuntimeError("runtime_manifest_invalid", "运行时清单校验失败")
+        is PrivateDshInstallException -> OfficialRuntimeError(error.code, error.message)
+        is OutOfMemoryError -> OfficialRuntimeError("runtime_memory_low", "启动 DSH 时内存不足，请关闭其他应用后重试")
+        is SecurityException -> OfficialRuntimeError("runtime_access_denied", "系统阻止了 DSH 启动操作（$code）")
+        else -> OfficialRuntimeError(code, explanation)
+    }
+}
 
 /**
  * Real PRoot-only adapter for the pinned DSH schema-1 runtime.
@@ -47,7 +107,7 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
         val onReady: (OfficialReadyInfo) -> Unit,
         val onFailed: (OfficialRuntimeError) -> Unit,
         val finished: AtomicBoolean = AtomicBoolean(false),
-        val tokenSeen: AtomicBoolean = AtomicBoolean(false),
+        val readyGate: PrivateDshReadyGate = PrivateDshReadyGate(),
         val readyDelivered: AtomicBoolean = AtomicBoolean(false),
     )
 
@@ -62,6 +122,7 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
     ) {
         val stopStarted = AtomicBoolean(false)
         val exited = AtomicBoolean(false)
+        val startupHint = AtomicReference<OfficialRuntimeError?>(null)
         val readers = CopyOnWriteArrayList<Thread>()
     }
 
@@ -191,6 +252,7 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
                 return@execute
             }
             state.beginStart(generation, account)
+            var stage = PrivateDshStartStage.VERIFY
             try {
                 val manifest = loadManifest()
                 installer.verifyDeviceAbi(manifest)
@@ -199,17 +261,24 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
                     installer.installedVersion() != runtimeVersion ||
                     !installer.isCurrent(manifest)
                 ) {
-                    throw PrivateDshInstallException(
-                        "runtime_not_installed",
-                        "已安装运行时与安装包锁定版本不一致",
+                    // No process was spawned. The coordinator can revalidate a stale
+                    // persisted version using the normal guarded installer once.
+                    failStart(
+                        operation,
+                        OfficialRuntimeError("runtime_not_installed", "未找到与安装包版本匹配的 DSH 运行环境"),
+                        stopAfter = false,
                     )
+                    return@execute
                 }
 
+                stage = PrivateDshStartStage.TEMPORARY_FILES
                 val tmp = File(app.cacheDir, "proot-tmp")
                 if (!tmp.isDirectory && !tmp.mkdirs()) {
                     throw PrivateDshInstallException("proot_tmp_unavailable", "无法创建 PRoot 临时目录")
                 }
+                stage = PrivateDshStartStage.PORT
                 val port = pickPort()
+                stage = PrivateDshStartStage.LAUNCHER
                 val rootfs = installer.rootfs.canonicalPath
                 // GUEST_ENV is reserved for non-secret launch metadata. These two
                 // assignments mirror upstream DshProcess: bridge discovery of the
@@ -226,10 +295,12 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
                 PrivateDshGuestFiles.repairLaunchers(installer.rootfs)
                 val local = Regex("local_[0-9a-f]{32}").matches(account)
                 val launch = if (local) {
+                    stage = PrivateDshStartStage.OVERLAY
                     val script = app.assets.open("jingyu/local-sessions.mjs").use { it.readBytes() }
                     val persona = app.assets.open("jingyu/jingyu-persona.mjs").use { it.readBytes() }
                     PrivateDshGuestFiles.sessionOverlay(installer.rootfs, manifest.launchArgv, script, persona)
                 } else manifest.launchArgv
+                stage = PrivateDshStartStage.COMMAND
                 val plan = PrivateDshLaunchPlan.from(
                     launchArgv = launch,
                     launchEnv = manifest.launchEnv,
@@ -239,6 +310,7 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
                     port = port,
                     guestEnv = guestEnv,
                 )
+                stage = PrivateDshStartStage.PID
                 val pidFile = File(installer.rootfs, "tmp/dsh-web.pid").toPath()
                 if (Files.exists(pidFile, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(pidFile)) {
                     Files.delete(pidFile)
@@ -247,6 +319,7 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
                     throw PrivateDshInstallException("stale_pid_cleanup_failed", "无法清理上一次运行时 PID 文件")
                 }
 
+                stage = PrivateDshStartStage.SPAWN
                 val builder = ProcessBuilder(plan.argv).directory(app.filesDir)
                 val environment = builder.environment()
                 environment.clear()
@@ -272,19 +345,22 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
                     created = next
                 }
                 val active = created ?: return@execute
+                stage = PrivateDshStartStage.WATCH
                 startReaders(active)
                 startWaiter(active)
                 timers.schedule({
-                    if (!operation.finished.get()) {
+                    if (!operation.finished.get() && !active.exited.get() &&
+                        active.process.isAlive && operation.readyGate.expire()
+                    ) {
                         failStart(
                             operation,
-                            OfficialRuntimeError("start_timeout", "DSH 引擎启动超时，未收到有效就绪信息"),
+                            OfficialRuntimeError("start_timeout", "DSH 引擎在 5 分钟内未发出就绪信号，请保持应用在前台重试"),
                             stopAfter = true,
                         )
                     }
                 }, TOKEN_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             } catch (error: Throwable) {
-                failStart(operation, startError(error), stopAfter = true)
+                failStart(operation, stage.failure(error), stopAfter = true)
             }
         }
     }
@@ -322,13 +398,18 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
                 active.process.inputStream.bufferedReader().use { reader ->
                     reader.forEachLine { line ->
                         active.bridge?.onLine(line)
-                        if (active.exited.get() || active.operation.tokenSeen.get()) return@forEachLine
-                        val ready = PrivateDshLaunchPlan.parseReadyLine(line) ?: return@forEachLine
-                        if (ready.baseUrl != active.plan.baseUrl) return@forEachLine
-                        if (active.operation.tokenSeen.compareAndSet(false, true)) {
+                        if (active.exited.get() || active.operation.finished.get()) return@forEachLine
+                        val ready = active.operation.readyGate.accept(line, active.plan.baseUrl) ?: return@forEachLine
+                        try {
                             thread(name = "jingyu-dsh-ready", isDaemon = true) {
-                                finishReady(active, ready)
+                                try {
+                                    finishReady(active, ready)
+                                } catch (error: Throwable) {
+                                    failStart(active.operation, PrivateDshStartStage.WATCH.failure(error), stopAfter = true)
+                                }
                             }
+                        } catch (error: Throwable) {
+                            failStart(active.operation, PrivateDshStartStage.WATCH.failure(error), stopAfter = true)
                         }
                     }
                 }
@@ -340,7 +421,11 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
         val stderr = thread(name = "jingyu-dsh-stderr", isDaemon = true) {
             try {
                 active.process.errorStream.bufferedReader().use { reader ->
-                    reader.forEachLine { }
+                    reader.forEachLine { line ->
+                        if (!active.operation.finished.get() && active.startupHint.get() == null) {
+                            PrivateDshStartupFailures.hint(line)?.let { active.startupHint.compareAndSet(null, it) }
+                        }
+                    }
                 }
             } catch (_: Exception) {
             }
@@ -408,12 +493,13 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
                 Thread.sleep(100)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
-                return
+                break
             }
         }
+        if (active.exited.get() || !active.process.isAlive || isGenerationWithdrawn(active.generation)) return
         failStart(
             active.operation,
-            OfficialRuntimeError("port_timeout", "DSH 引擎已发出启动信息，但本机回环端口未就绪"),
+            OfficialRuntimeError("port_timeout", "DSH 引擎已发出就绪信号，但 90 秒内未能连接本机端口"),
             stopAfter = true,
         )
     }
@@ -424,10 +510,7 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
             !isGenerationWithdrawnLocked(active.generation)
         }
         val error = if (unexpected) {
-            OfficialRuntimeError(
-                "engine_exited",
-                if (code == 0) "DSH 引擎已退出" else "DSH 引擎意外退出",
-            )
+            PrivateDshStartupFailures.exit(code, active.operation.readyDelivered.get(), active.startupHint.get())
         } else {
             null
         }
@@ -445,7 +528,7 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
         val shouldNotify = synchronized(lock) {
             if (!operation.finished.compareAndSet(false, true)) return
             val withdrawn = isGenerationWithdrawnLocked(operation.generation)
-            if (!withdrawn) stoppingGeneration = operation.generation
+            if (!withdrawn && stopAfter) stoppingGeneration = operation.generation
             !withdrawn
         }
         if (shouldNotify) {
@@ -603,13 +686,9 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
     private fun installError(error: Throwable): OfficialRuntimeError = when (error) {
         is PrivateDshManifestException -> OfficialRuntimeError("runtime_manifest_invalid", "运行时清单校验失败")
         is PrivateDshInstallException -> OfficialRuntimeError(error.code, error.message)
+        is OutOfMemoryError -> OfficialRuntimeError("install_memory_low", "解包 DSH 时内存不足，请关闭其他应用后重试")
+        is SecurityException -> OfficialRuntimeError("runtime_storage_denied", "系统拒绝访问 DSH 私有运行目录")
         else -> OfficialRuntimeError("install_failed", "运行环境安装失败")
-    }
-
-    private fun startError(error: Throwable): OfficialRuntimeError = when (error) {
-        is PrivateDshManifestException -> OfficialRuntimeError("runtime_manifest_invalid", "运行时清单校验失败")
-        is PrivateDshInstallException -> OfficialRuntimeError(error.code, error.message)
-        else -> OfficialRuntimeError("start_failed", "DSH 引擎启动失败")
     }
 
     companion object {
@@ -620,7 +699,9 @@ class PrivateDshRuntimeDriver(context: Context) : OfficialRuntimeDriver {
             standaloneHomeIsolation = privateStorage,
         )
 
-        private const val TOKEN_TIMEOUT_MS = 180_000L
+        // Cold PRoot + Node startup on slower phones can take several minutes.
+        // Once the strict signal is accepted, only the separate port deadline applies.
+        private const val TOKEN_TIMEOUT_MS = 300_000L
         private const val PORT_READY_TIMEOUT_NS = 90_000L * 1_000_000L
 
         fun canConnect(port: Int): Boolean = try {

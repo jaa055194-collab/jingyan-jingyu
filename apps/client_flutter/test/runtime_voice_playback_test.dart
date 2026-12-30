@@ -412,8 +412,11 @@ void main() {
       expect(find.text('正在加载语音…'), findsOneWidget);
       expect(f.nativeCalls, isEmpty);
 
-      await tester.tap(find.byTooltip('设置'));
+      // On a phone Back hides the chat but keeps its state mounted. The
+      // pending read must be cancelled at that point, before any other route.
+      await tester.tap(find.byTooltip('返回会话列表'));
       await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('group')).hitTestable(), findsOneWidget);
       expect(find.byType(ChatPane), findsNothing);
       expect(f.runtime.voicePlayback, isNull);
       await tester.runAsync(() async {

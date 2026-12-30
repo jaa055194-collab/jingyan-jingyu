@@ -94,9 +94,10 @@ class _ResumeRig {
       runtime: runtime,
       scheduler: scheduler,
       resumeAdvisor: this.advisor.advisor,
-      surfaceBuilder:
-          (BuildContext context, ValueChanged<OfficialWebSurface> onCreated) =>
-              FakeSurfaceHost(onSurfaceCreated: onCreated, onCreated: (_) {}),
+      surfaceBuilder: (
+        BuildContext context,
+        ValueChanged<OfficialWebSurface> onCreated,
+      ) => FakeSurfaceHost(onSurfaceCreated: onCreated, onCreated: (_) {}),
     );
   }
 
@@ -146,77 +147,81 @@ Future<_ResumeRig> _pump(WidgetTester tester, _ResumeRig rig) async {
 }
 
 void main() {
-  testWidgets('without a real resume offer the switch enables directly (pre-G5 behaviour)', (
-    tester,
-  ) async {
-    final rig = await _pump(
-      tester,
-      _ResumeRig(advisor: _FakeAdvisor(offered: false)),
-    );
+  testWidgets(
+    'without a real resume offer the switch enables directly (pre-G5 behaviour)',
+    (tester) async {
+      final rig = await _pump(
+        tester,
+        _ResumeRig(advisor: _FakeAdvisor(offered: false)),
+      );
 
-    await tapSetting(tester, OfficialAgentKeys.sectionSwitch);
-    await pumpFrames(tester, count: 6);
+      await tapSetting(tester, OfficialAgentKeys.sectionSwitch);
+      await pumpFrames(tester, count: 6);
 
-    expect(find.byKey(OfficialAgentKeys.resumeDialog), findsNothing);
-    expect(rig.advisor.presentCalls, 0);
-    expect(rig.runtime.setEnabledCalls, hasLength(1));
-    expect(rig.runtime.setEnabledCalls.single.desired, isTrue);
-    expect(rig.runtime.setEnabledCalls.single.account, 'owner-1');
-  });
+      expect(find.byKey(OfficialAgentKeys.resumeDialog), findsNothing);
+      expect(rig.advisor.presentCalls, 0);
+      expect(rig.runtime.setEnabledCalls, hasLength(1));
+      expect(rig.runtime.setEnabledCalls.single.desired, isTrue);
+      expect(rig.runtime.setEnabledCalls.single.account, 'owner-1');
+    },
+  );
 
-  testWidgets('an existing offer alone neither opens the dialog nor sends an enable request', (
-    tester,
-  ) async {
-    final rig = await _pump(tester, _ResumeRig(withAi: true));
+  testWidgets(
+    'an existing offer alone neither opens the dialog nor sends an enable request',
+    (tester) async {
+      final rig = await _pump(tester, _ResumeRig(withAi: true));
 
-    expect(find.byKey(OfficialAgentKeys.resumeDialog), findsNothing);
-    expect(rig.runtime.setEnabledCalls, isEmpty);
-    expect(rig.entry.resumeOffer, isNotNull);
-  });
+      expect(find.byKey(OfficialAgentKeys.resumeDialog), findsNothing);
+      expect(rig.runtime.setEnabledCalls, isEmpty);
+      expect(rig.entry.resumeOffer, isNotNull);
+    },
+  );
 
-  testWidgets('cancelling the resume prompt sends no enable request and no confirmation', (
-    tester,
-  ) async {
-    final rig = await _pump(tester, _ResumeRig());
+  testWidgets(
+    'cancelling the resume prompt sends no enable request and no confirmation',
+    (tester) async {
+      final rig = await _pump(tester, _ResumeRig());
 
-    await tapSetting(tester, OfficialAgentKeys.sectionSwitch);
-    await tester.pumpAndSettle();
+      await tapSetting(tester, OfficialAgentKeys.sectionSwitch);
+      await tester.pumpAndSettle();
 
-    expect(find.byKey(OfficialAgentKeys.resumeDialog), findsOneWidget);
-    expect(find.byKey(OfficialAgentKeys.resumeConfirm), findsOneWidget);
-    expect(find.byKey(OfficialAgentKeys.resumeDecline), findsOneWidget);
-    expect(rig.runtime.setEnabledCalls, isEmpty);
-    expect(rig.advisor.presentCalls, 1);
-    expect(rig.advisor.acceptCalls, 0);
+      expect(find.byKey(OfficialAgentKeys.resumeDialog), findsOneWidget);
+      expect(find.byKey(OfficialAgentKeys.resumeConfirm), findsOneWidget);
+      expect(find.byKey(OfficialAgentKeys.resumeDecline), findsOneWidget);
+      expect(rig.runtime.setEnabledCalls, isEmpty);
+      expect(rig.advisor.presentCalls, 1);
+      expect(rig.advisor.acceptCalls, 0);
 
-    await tapSetting(tester, OfficialAgentKeys.resumeCancel);
-    await tester.pumpAndSettle();
+      await tapSetting(tester, OfficialAgentKeys.resumeCancel);
+      await tester.pumpAndSettle();
 
-    expect(find.byKey(OfficialAgentKeys.resumeDialog), findsNothing);
-    expect(rig.runtime.setEnabledCalls, isEmpty);
-    expect(rig.advisor.acceptCalls, 0);
-    expect(rig.advisor.declineCalls, 0);
-    expect(rig.entry.enabled, isFalse);
-  });
+      expect(find.byKey(OfficialAgentKeys.resumeDialog), findsNothing);
+      expect(rig.runtime.setEnabledCalls, isEmpty);
+      expect(rig.advisor.acceptCalls, 0);
+      expect(rig.advisor.declineCalls, 0);
+      expect(rig.entry.enabled, isFalse);
+    },
+  );
 
-  testWidgets('「续办上次任务」 is the explicit second confirmation and only then enables', (
-    tester,
-  ) async {
-    final rig = await _pump(tester, _ResumeRig(withAi: true));
+  testWidgets(
+    '「续办上次任务」 is the explicit second confirmation and only then enables',
+    (tester) async {
+      final rig = await _pump(tester, _ResumeRig(withAi: true));
 
-    await tapSetting(tester, OfficialAgentKeys.sectionSwitch);
-    await tester.pumpAndSettle();
-    expect(rig.runtime.setEnabledCalls, isEmpty);
+      await tapSetting(tester, OfficialAgentKeys.sectionSwitch);
+      await tester.pumpAndSettle();
+      expect(rig.runtime.setEnabledCalls, isEmpty);
 
-    await tapSetting(tester, OfficialAgentKeys.resumeConfirm);
-    await tester.pumpAndSettle();
+      await tapSetting(tester, OfficialAgentKeys.resumeConfirm);
+      await tester.pumpAndSettle();
 
-    expect(rig.advisor.presentCalls, 1);
-    expect(rig.advisor.acceptCalls, 1);
-    expect(rig.runtime.setEnabledCalls, hasLength(1));
-    expect(rig.runtime.setEnabledCalls.single.desired, isTrue);
-    expect(find.byKey(OfficialAgentKeys.resumeDialog), findsNothing);
-  });
+      expect(rig.advisor.presentCalls, 1);
+      expect(rig.advisor.acceptCalls, 1);
+      expect(rig.runtime.setEnabledCalls, hasLength(1));
+      expect(rig.runtime.setEnabledCalls.single.desired, isTrue);
+      expect(find.byKey(OfficialAgentKeys.resumeDialog), findsNothing);
+    },
+  );
 
   testWidgets('「开始新任务」 declines the resume and enables a fresh generation', (
     tester,
@@ -259,24 +264,95 @@ void main() {
     expect(rig.runtime.setEnabledCalls.single.desired, isTrue);
   });
 
-  testWidgets('a refused second confirmation never enables and shows an honest error', (
+  testWidgets(
+    'a refused second confirmation never enables and shows an honest error',
+    (tester) async {
+      final advisor = _FakeAdvisor()..acceptSucceeds = false;
+      final rig = await _pump(
+        tester,
+        _ResumeRig(advisor: advisor, withAi: true),
+      );
+
+      await tapSetting(tester, OfficialAgentKeys.sectionSwitch);
+      await tester.pumpAndSettle();
+      await tapSetting(tester, OfficialAgentKeys.resumeConfirm);
+      await pumpFrames(tester, count: 4);
+
+      expect(advisor.acceptCalls, 1);
+      expect(rig.runtime.setEnabledCalls, isEmpty);
+      expect(find.byKey(OfficialAgentKeys.error), findsOneWidget);
+      expect(find.textContaining('未能确认续办'), findsOneWidget);
+    },
+  );
+
+  for (final phase in ['failed', 'interrupted']) {
+    testWidgets('retry of a desired $phase run honours resume and cancel', (
+      tester,
+    ) async {
+      final rig = await _pump(
+        tester,
+        _ResumeRig(
+          withAi: true,
+          status: fakeRuntimeStatus(
+            phase: phase,
+            desiredEnabled: true,
+            account: 'owner-1',
+            generation: 7,
+          ),
+        ),
+      );
+
+      // A status refresh without a user-facing confirmation cannot resume work.
+      await rig.entry.retry();
+      await pumpFrames(tester, count: 3);
+      expect(rig.runtime.setEnabledCalls, isEmpty);
+      expect(rig.advisor.presentCalls, 0);
+
+      await tapSetting(tester, OfficialAgentKeys.retry);
+      await tester.pumpAndSettle();
+      expect(find.byKey(OfficialAgentKeys.resumeDialog), findsOneWidget);
+      expect(rig.advisor.presentCalls, 1);
+      expect(rig.runtime.setEnabledCalls, isEmpty);
+      await tapSetting(tester, OfficialAgentKeys.resumeCancel);
+      await tester.pumpAndSettle();
+      expect(rig.advisor.acceptCalls, 0);
+      expect(rig.advisor.declineCalls, 0);
+      expect(rig.runtime.setEnabledCalls, isEmpty);
+
+      await tapSetting(tester, OfficialAgentKeys.retry);
+      await tester.pumpAndSettle();
+      expect(rig.advisor.presentCalls, 2);
+      expect(rig.runtime.setEnabledCalls, isEmpty);
+      await tapSetting(tester, OfficialAgentKeys.resumeConfirm);
+      await tester.pumpAndSettle();
+      expect(rig.advisor.acceptCalls, 1);
+      expect(rig.runtime.setEnabledCalls, hasLength(1));
+      expect(rig.runtime.setEnabledCalls.single.account, 'owner-1');
+      expect(rig.runtime.setEnabledCalls.single.desired, isTrue);
+      expect(rig.entry.runtimeStatus!.activeGeneration, 8);
+    });
+  }
+
+  testWidgets('chat launch still needs confirmation and does not open home', (
     tester,
   ) async {
-    final advisor = _FakeAdvisor()..acceptSucceeds = false;
-    final rig = await _pump(tester, _ResumeRig(advisor: advisor, withAi: true));
-
-    await tapSetting(tester, OfficialAgentKeys.sectionSwitch);
+    final rig = await _pump(tester, _ResumeRig(withAi: true));
+    final context = tester.element(find.byKey(OfficialAgentKeys.sectionSwitch));
+    final request = rig.entry.requestEnable(context, openWhenReady: false);
     await tester.pumpAndSettle();
-    await tapSetting(tester, OfficialAgentKeys.resumeConfirm);
-    await pumpFrames(tester, count: 4);
-
-    expect(advisor.acceptCalls, 1);
     expect(rig.runtime.setEnabledCalls, isEmpty);
-    expect(find.byKey(OfficialAgentKeys.error), findsOneWidget);
-    expect(find.textContaining('未能确认续办'), findsOneWidget);
+    expect(find.byKey(OfficialAgentKeys.resumeDialog), findsOneWidget);
+    await tapSetting(tester, OfficialAgentKeys.resumeConfirm);
+    await tester.pumpAndSettle();
+    await request;
+    expect(rig.advisor.acceptCalls, 1);
+    expect(rig.runtime.setEnabledCalls, hasLength(1));
+    expect(rig.entry.running, isTrue);
+    expect(rig.entry.overlayPresent, isFalse);
+    expect(rig.runtime.openTargets, isEmpty);
   });
 
-  testWidgets('retry of a desired interrupted run honours resume and cancel', (
+  testWidgets('a retry prompt cannot enable a newly selected account', (
     tester,
   ) async {
     final rig = await _pump(
@@ -284,77 +360,59 @@ void main() {
       _ResumeRig(
         withAi: true,
         status: fakeRuntimeStatus(
-          phase: 'interrupted',
+          phase: 'failed',
           desiredEnabled: true,
           account: 'owner-1',
           generation: 7,
         ),
       ),
     );
-
-    // A status refresh without a user-facing confirmation cannot resume work.
-    await rig.entry.retry();
-    await pumpFrames(tester, count: 3);
-    expect(rig.runtime.setEnabledCalls, isEmpty);
-    expect(rig.advisor.presentCalls, 0);
-
     await tapSetting(tester, OfficialAgentKeys.retry);
     await tester.pumpAndSettle();
     expect(find.byKey(OfficialAgentKeys.resumeDialog), findsOneWidget);
-    expect(rig.advisor.presentCalls, 1);
-    expect(rig.runtime.setEnabledCalls, isEmpty);
-    await tapSetting(tester, OfficialAgentKeys.resumeCancel);
+    rig.model.switchAccount('owner-2');
     await tester.pumpAndSettle();
-    expect(rig.advisor.acceptCalls, 0);
+    await tapSetting(tester, OfficialAgentKeys.resumeDecline);
+    await tester.pumpAndSettle();
     expect(rig.advisor.declineCalls, 0);
+    expect(rig.advisor.acceptCalls, 0);
     expect(rig.runtime.setEnabledCalls, isEmpty);
-
-    await tapSetting(tester, OfficialAgentKeys.retry);
-    await tester.pumpAndSettle();
-    expect(rig.advisor.presentCalls, 2);
-    expect(rig.runtime.setEnabledCalls, isEmpty);
-    await tapSetting(tester, OfficialAgentKeys.resumeConfirm);
-    await tester.pumpAndSettle();
-    expect(rig.advisor.acceptCalls, 1);
-    expect(rig.runtime.setEnabledCalls, hasLength(1));
-    expect(rig.runtime.setEnabledCalls.single.account, 'owner-1');
-    expect(rig.runtime.setEnabledCalls.single.desired, isTrue);
-    expect(rig.entry.runtimeStatus!.activeGeneration, 8);
   });
 
-  testWidgets('the retry row asks the resume prompt before restarting an interrupted Agent', (
-    tester,
-  ) async {
-    final rig = await _pump(
-      tester,
-      _ResumeRig(
-        withAi: true,
-        status: fakeRuntimeStatus(
-          phase: 'interrupted',
-          desiredEnabled: false,
-          account: 'owner-1',
-          generation: 7,
-          error: const OfficialRuntimeError(
-            code: 'interrupted',
-            message: '上次运行已停止；重新开启会使用新的运行代次',
+  testWidgets(
+    'the retry row asks the resume prompt before restarting an interrupted Agent',
+    (tester) async {
+      final rig = await _pump(
+        tester,
+        _ResumeRig(
+          withAi: true,
+          status: fakeRuntimeStatus(
+            phase: 'interrupted',
+            desiredEnabled: false,
+            account: 'owner-1',
+            generation: 7,
+            error: const OfficialRuntimeError(
+              code: 'interrupted',
+              message: '上次运行已停止；重新开启会使用新的运行代次',
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    expect(find.byKey(OfficialAgentKeys.retry), findsOneWidget);
-    await tapSetting(tester, OfficialAgentKeys.retry);
-    await tester.pumpAndSettle();
+      expect(find.byKey(OfficialAgentKeys.retry), findsOneWidget);
+      await tapSetting(tester, OfficialAgentKeys.retry);
+      await tester.pumpAndSettle();
 
-    expect(find.byKey(OfficialAgentKeys.resumeDialog), findsOneWidget);
-    expect(rig.runtime.setEnabledCalls, isEmpty);
-    expect(rig.advisor.acceptCalls, 0);
+      expect(find.byKey(OfficialAgentKeys.resumeDialog), findsOneWidget);
+      expect(rig.runtime.setEnabledCalls, isEmpty);
+      expect(rig.advisor.acceptCalls, 0);
 
-    await tapSetting(tester, OfficialAgentKeys.resumeConfirm);
-    await tester.pumpAndSettle();
+      await tapSetting(tester, OfficialAgentKeys.resumeConfirm);
+      await tester.pumpAndSettle();
 
-    expect(rig.advisor.acceptCalls, 1);
-    expect(rig.runtime.setEnabledCalls, hasLength(1));
-    expect(rig.runtime.setEnabledCalls.single.desired, isTrue);
-  });
+      expect(rig.advisor.acceptCalls, 1);
+      expect(rig.runtime.setEnabledCalls, hasLength(1));
+      expect(rig.runtime.setEnabledCalls.single.desired, isTrue);
+    },
+  );
 }

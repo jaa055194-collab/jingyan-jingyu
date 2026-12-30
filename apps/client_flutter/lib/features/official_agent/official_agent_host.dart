@@ -135,15 +135,16 @@ final class OfficialAgentHost {
     );
     // R3/G7: production wiring must inject the official settings allowlist and
     // the runtime identity/permission gate. The gate re-checks identity on
-    // every operation and fails closed when no active identity resolves; no
-    // approved workspace roots are provided yet, so workspace operations are
-    // refused rather than guessed.
+    // every operation. DSH exposes one virtual workspace inside its private
+    // runtime, so file operations are limited to that root and never receive
+    // an Android host path.
     // The gate is only consulted at runtime (never during construction), and a
     // not-yet-assigned controller fails closed instead of throwing.
     OfficialAgentController? agentControllerRef;
     OfficialIdentity? activeIdentity() {
       final exp = agentControllerRef?.currentExpectation;
-      if (exp == null) return null;      for (final b in localService.activeBindingsFor(exp.accountId)) {
+      if (exp == null) return null;
+      for (final b in localService.activeBindingsFor(exp.accountId)) {
         if (b.evidence.aiProfileId == exp.aiId) {
           return OfficialIdentity(
             ownerAccountId: exp.accountId,
@@ -161,17 +162,19 @@ final class OfficialAgentHost {
     final gate = OfficialIdentityGate(
       mappingStoreLoader: loadMappingStore,
       activeIdentity: activeIdentity,
+      approvedWorkspaceRoots: (_) => const <String>['/root/workspace'],
     );
     final controller = OfficialAgentController(
       model: model,
       runtime: runtime,
-      controllerFactory: (OfficialWebRuntime runtime, OfficialWebScheduler? scheduler) =>
-          OfficialWebController(
-            runtime: runtime,
-            scheduler: scheduler,
-            settingsPolicy: OfficialSettingsPolicy.standard,
-            identityGate: gate,
-          ),
+      controllerFactory:
+          (OfficialWebRuntime runtime, OfficialWebScheduler? scheduler) =>
+              OfficialWebController(
+                runtime: runtime,
+                scheduler: scheduler,
+                settingsPolicy: OfficialSettingsPolicy.standard,
+                identityGate: gate,
+              ),
       bindingProvider: localService.resolve,
       bindingListenable: Listenable.merge(<Listenable>[
         localService,
@@ -263,7 +266,9 @@ final class OfficialAgentHost {
 
   /// True when local-only still needs a first local AI profile.
   bool get needsLocalProfile =>
-      model.officialLocalOnly && localAgentService != null && localProfiles().isEmpty;
+      model.officialLocalOnly &&
+      localAgentService != null &&
+      localProfiles().isEmpty;
 
   /// Re-reads the local archive from persistence so [modelConfigStatus] and
   /// [localProfiles] reflect profiles created/switched after initialize().
@@ -339,9 +344,8 @@ final class OfficialAgentHost {
     final aiAccountId = profiles.isEmpty
         ? defaultLocalAiAccountId
         : profiles.first.aiAccountId;
-    return OfficialModelRouter(
-      store: store,
-    ).configStatus(ownerAccountId: owner, aiAccountId: aiAccountId);
+    return OfficialModelRouter(store: store)
+        .configStatus(ownerAccountId: owner, aiAccountId: aiAccountId);
   }
 
   void dispose() {

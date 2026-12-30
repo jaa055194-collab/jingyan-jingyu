@@ -84,6 +84,7 @@ void main() {
 
       final restore = find.byKey(const Key('appearance-restore-defaults'));
       await tester.scrollUntilVisible(restore, 200);
+      await tester.pumpAndSettle();
       await tester.tap(restore);
       await tester.pumpAndSettle();
 
@@ -97,6 +98,7 @@ void main() {
       await _pumpSettings(tester, _AppearanceModel());
       final heading = find.text('通知');
       await tester.scrollUntilVisible(heading, 200);
+      await tester.pumpAndSettle();
       expect(heading, findsOneWidget);
       expect(find.text('隐藏通知正文'), findsOneWidget);
     });
@@ -214,10 +216,7 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(keyField, findsOneWidget);
-      expect(
-        tester.widget<TextField>(keyField).obscureText,
-        isTrue,
-      );
+      expect(tester.widget<TextField>(keyField).obscureText, isTrue);
     });
   });
 }

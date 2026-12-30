@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../features/chat/peer_identity.dart';
 import '../features/official_agent/official_runtime_mode.dart';
 import '../features/profile/profile_preferences.dart';
+import '../ui/jy_palette.dart';
 import '../net/attachment_api.dart';
 import '../net/chat_pins_api.dart';
 import '../net/flash_photo_api.dart';
@@ -180,6 +181,13 @@ abstract class ShellViewModel extends ChangeNotifier {
   /// default returns null so no entry is offered when it cannot be honest.
   MoodApi? moodApiFor(String aiAccountId) => null;
 
+  /// An account-scoped host conversation. Consumed once after the first
+  /// authenticated list read, never in place of a notification or share.
+  String? takeStartupConversation() => null;
+
+  /// A deliberate return to the overview also clears the next launch target.
+  Future<void> forgetStartupConversation() async {}
+
   String? get selectedConversationId;
   List<ShellConversation> get conversations;
 
@@ -206,6 +214,13 @@ abstract class ShellViewModel extends ChangeNotifier {
   ThemeMode get themeMode;
   double get fontScale;
 
+  /// Device-local visual palette. New installs use the warm Almond Tea
+  /// palette; older theme/font preferences remain independent of this choice.
+  JyPalettePreset get palettePreset => JyPalettePreset.almondTea;
+
+  /// Optional custom action color used when [palettePreset] is [custom].
+  Color? get customAccent => null;
+
   /// This device's local profile customisation. The host has no profile or
   /// avatar API yet, so these values never come from or sync to the host.
   ///
@@ -221,6 +236,12 @@ abstract class ShellViewModel extends ChangeNotifier {
   /// own animations.
   bool get reduceMotion => false;
   Future<void> setReduceMotion(bool value) async {}
+
+  /// Saves the device-local redesign palette immediately.
+  Future<void> setPalettePreset(JyPalettePreset value) async {}
+
+  /// Saves the device-local custom action color immediately.
+  Future<void> setCustomAccent(Color value) async {}
 
   /// Whether the last login explicitly allowed plaintext HTTP. Remembered for
   /// the next login; HTTPS remains the default.

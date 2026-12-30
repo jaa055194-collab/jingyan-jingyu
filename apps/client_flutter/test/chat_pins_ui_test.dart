@@ -227,7 +227,9 @@ void main() {
   testWidgets(
     'an offline list prompts a read after reconnect and never implies empty',
     (t) async {
-      await _showChat(t, runtime);
+      // Opening the chat starts real file reads. Let those handles close
+      // before the reconnect replaces the account snapshot on Windows.
+      await t.runAsync(() => _showChat(t, runtime));
       fixture.hostInfoStatus = 503;
       await t.runAsync(runtime.refreshConversations);
       await t.pumpAndSettle();

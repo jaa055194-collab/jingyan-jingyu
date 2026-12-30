@@ -61,7 +61,9 @@ enum _ResumeChoice { resume, fresh }
 /// Resolves the official runtime port for [model], or null when the model is
 /// not the real client runtime (UI-only doubles never pretend to run).
 OfficialWebRuntime? officialWebRuntimeFor(ShellViewModel model) =>
-    model is ClientRuntime ? OfficialRuntimeAdapter(model.officialRuntime) : null;
+    model is ClientRuntime
+    ? OfficialRuntimeAdapter(model.officialRuntime)
+    : null;
 
 /// Input for [OfficialAgentBindingProvider] (the G3a injection point).
 ///
@@ -94,14 +96,16 @@ class OfficialAgentBindingInput {
 }
 
 /// Builds the [OfficialUiExpectation] a page open/re-entry should verify.
-typedef OfficialAgentBindingProvider =
-    OfficialUiExpectation? Function(OfficialAgentBindingInput input);
+typedef OfficialAgentBindingProvider = OfficialUiExpectation? Function(
+  OfficialAgentBindingInput input,
+);
 
 /// G3b synchronous target lookup: the committed active mapping target for the
 /// current binding, or null when the mapping is missing/fenced/stale. Used by
 /// [OfficialAgentController.currentExpectation] and change detection.
-typedef OfficialSessionTargetProvider =
-    OfficialUiSessionTarget? Function(OfficialAgentBindingInput input);
+typedef OfficialSessionTargetProvider = OfficialUiSessionTarget? Function(
+  OfficialAgentBindingInput input,
+);
 
 /// G3b asynchronous target resolver: prepares (or reuses) the verified session
 /// target before the page is published/opened (PR1 create/attach/verify,
@@ -118,8 +122,10 @@ typedef OfficialSessionTargetResolver =
 /// and shows a readable, redacted error; persona/transport text never reaches
 /// the UI. Implementations should be idempotent for retries of the same
 /// expectation (see `OfficialAgentBindingSync.publishForExpectation`).
-typedef OfficialAgentBindingPublisher =
-    Future<bool> Function(OfficialUiExpectation expectation, String? sessionId);
+typedef OfficialAgentBindingPublisher = Future<bool> Function(
+  OfficialUiExpectation expectation,
+  String? sessionId,
+);
 
 /// G3a runtime material revoker: withdraws runtime material when the current
 /// expectation no longer matches the published binding (bound identity /
@@ -128,8 +134,9 @@ typedef OfficialAgentBindingPublisher =
 ///
 /// Best effort: called unawaited on model changes; failures are swallowed and
 /// never surface in the UI. The local ledger still fences old generations.
-typedef OfficialAgentBindingRevoker =
-    Future<void> Function(OfficialUiExpectation? current);
+typedef OfficialAgentBindingRevoker = Future<void> Function(
+  OfficialUiExpectation? current,
+);
 
 /// Outcome of the pre-open publish step (with a publisher configured only).
 enum _BindingPublishOutcome {
@@ -259,6 +266,7 @@ class OfficialAgentController extends ChangeNotifier {
   /// User-initiated enable intent, matching the G1 generation it produced.
   String? _pendingEnableAccount;
   int? _pendingEnableGeneration;
+  bool _openAfterEnable = false;
   bool _enableInFlight = false;
   bool _closeInFlight = false;
   bool _retryingStop = false;
@@ -332,16 +340,15 @@ class OfficialAgentController extends ChangeNotifier {
   }
 
   /// True while the page overlay is on screen (not returned/offstage).
-  bool get overlayVisible =>
-      overlayPresent && _controller.state.overlayVisible;
+  bool get overlayVisible => overlayPresent && _controller.state.overlayVisible;
 
   /// True when the page is kept alive offstage after "返回鲸言".
-  bool get pageReturned =>
-      _controller.state.phase == OfficialWebPhase.returned;
+  bool get pageReturned => _controller.state.phase == OfficialWebPhase.returned;
 
   /// Counts of unfinished work reported by the current runtime status.
   int get runningTasks => _forCurrentAccount ? _status!.runningTasks : 0;
-  int get pendingApprovals => _forCurrentAccount ? _status!.pendingApprovals : 0;
+  int get pendingApprovals =>
+      _forCurrentAccount ? _status!.pendingApprovals : 0;
   int get queuedTasks => _forCurrentAccount ? _status!.queuedTasks : 0;
   int get unfinishedTasks => runningTasks + pendingApprovals + queuedTasks;
 
@@ -379,8 +386,7 @@ class OfficialAgentController extends ChangeNotifier {
       OfficialRuntimePhase.installing => '正在准备运行时…',
       OfficialRuntimePhase.starting => '正在启动…',
       OfficialRuntimePhase.running => 'Agent 运行中',
-      OfficialRuntimePhase.stopping =>
-        status.stopTimedOut ? '仍在停止' : '正在停止…',
+      OfficialRuntimePhase.stopping => status.stopTimedOut ? '仍在停止' : '正在停止…',
       OfficialRuntimePhase.interrupted => 'Agent 已中断',
       OfficialRuntimePhase.failed => 'Agent 启动失败',
     };
@@ -423,10 +429,9 @@ class OfficialAgentController extends ChangeNotifier {
     return safe.isEmpty ? null : safe;
   }
 
-  /// True when the signed-in account's Agent failed or was interrupted with
-  /// the switch off, so 「重试」 can really start a new generation instead of
-  /// only re-reading the status.
-  bool get canRestart {
+  /// A saved switch preference can survive a failed cold start. Only a
+  /// confirmed absence of a live generation makes an explicit restart safe.
+  bool get _inactiveAfterFailure {
     final OfficialRuntimeStatus? status = _status;
     final String? account = _account;
     if (status == null || account == null || status.account != account) {
@@ -436,8 +441,13 @@ class OfficialAgentController extends ChangeNotifier {
         status.phase != OfficialRuntimePhase.interrupted) {
       return false;
     }
-    return !status.desiredEnabled;
+    return status.activeGeneration == null;
   }
+
+  /// The context-free retry path must never act on a saved enable intent or
+  /// bypass a user's decision about resuming an interrupted task.
+  bool get canRestart =>
+      _inactiveAfterFailure && !_status!.desiredEnabled && resumeOffer == null;
 
   /// Whether the error row offers a retry action.
   bool get canRetry => !busy && !stopTimedOut && errorMessage != null;
@@ -501,14 +511,26 @@ class OfficialAgentController extends ChangeNotifier {
   /// original session/slot) the user must explicitly choose 「续办上次任务」 or
   /// 「开始新任务」 in a dialog; cancelling sends no enable request. A
   /// notification tap is never a substitute for this confirmation.
-  Future<void> requestEnable(BuildContext context) async {
+  /// A caller with its own bound session can set [openWhenReady] to false to
+  /// start the engine without first opening the default home page.
+  Future<void> requestEnable(
+    BuildContext context, {
+    bool openWhenReady = true,
+  }) async {
     if (_disposed || busy) return;
     final OfficialResumeAdvisor? advisor = resumeAdvisor;
     final OfficialResumeOffer? offer = advisor?.offer();
     if (advisor == null || offer == null || _account == null) {
-      await setEnabled(true);
+      await setEnabled(true, openWhenReady: openWhenReady);
       return;
     }
+    final owner = _account;
+    final generation = _status?.generation;
+    bool stillCurrent() =>
+        !_disposed &&
+        !busy &&
+        _account == owner &&
+        _status?.generation == generation;
     // First confirmation: the prompt is actually presented to the user.
     advisor.present();
     final _ResumeChoice? choice = await showDialog<_ResumeChoice>(
@@ -549,7 +571,7 @@ class OfficialAgentController extends ChangeNotifier {
         ],
       ),
     );
-    if (choice == null || _disposed) return;
+    if (choice == null || !stillCurrent()) return;
     if (choice == _ResumeChoice.resume) {
       // Second explicit confirmation. A stale/invalid offer never quietly
       // starts a resume; no enable is sent and the error is shown honestly.
@@ -564,7 +586,9 @@ class OfficialAgentController extends ChangeNotifier {
       // slot can never remind or execute after 「开始新任务」.
       await advisor.decline();
     }
-    await setEnabled(true);
+    if (stillCurrent()) {
+      await setEnabled(true, openWhenReady: openWhenReady);
+    }
   }
 
   /// R3/G5: retry from the settings error row. A timed-out stop still only
@@ -575,16 +599,9 @@ class OfficialAgentController extends ChangeNotifier {
       return;
     }
     if (_disposed || busy) return;
-    // Process death leaves the saved intent on but no live generation.
-    // Only a user tap may restart it, through the usual resume confirmation.
-    final status = _status;
-    final retryInterrupted =
-        status != null &&
-        _forCurrentAccount &&
-        status.desiredEnabled &&
-        status.phase == OfficialRuntimePhase.interrupted &&
-        status.activeGeneration == null;
-    if (canRestart || retryInterrupted) {
+    // Both a failed start and a process interruption may leave desiredEnabled
+    // set. A user tap goes through the same confirmation as the switch.
+    if (_inactiveAfterFailure) {
       await requestEnable(context);
       return;
     }
@@ -647,7 +664,7 @@ class OfficialAgentController extends ChangeNotifier {
   /// overlay once the runtime proves the new generation is running; turning
   /// off performs a close with the default "save progress and stop" mode
   /// (the settings switch uses [requestClose] to confirm first).
-  Future<void> setEnabled(bool value) async {
+  Future<void> setEnabled(bool value, {bool openWhenReady = true}) async {
     if (_disposed) return;
     final String? account = _account;
     if (account == null) {
@@ -664,6 +681,7 @@ class OfficialAgentController extends ChangeNotifier {
     _enableInFlight = true;
     _pendingEnableAccount = account;
     _pendingEnableGeneration = null;
+    _openAfterEnable = openWhenReady;
     _notify();
     try {
       final ServiceReceipt receipt = await _runtime.setEnabled(true, account);
@@ -880,16 +898,15 @@ class OfficialAgentController extends ChangeNotifier {
           if (total > 0)
             OutlinedButton(
               key: OfficialAgentKeys.closeCancelTasks,
-              onPressed: () => Navigator.of(
-                dialogContext,
-              ).pop(OfficialCloseMode.cancelTasks),
+              onPressed: () =>
+                  Navigator.of(dialogContext)
+                      .pop(OfficialCloseMode.cancelTasks),
               child: const Text('取消任务并停止'),
             ),
           FilledButton(
             key: OfficialAgentKeys.closeConfirm,
-            onPressed: () => Navigator.of(
-              dialogContext,
-            ).pop(OfficialCloseMode.saveProgress),
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(OfficialCloseMode.saveProgress),
             child: Text(total > 0 ? '保存进度并停止' : '关闭 Agent'),
           ),
         ],
@@ -1041,7 +1058,8 @@ class OfficialAgentController extends ChangeNotifier {
     }
     final OfficialUiExpectation? nextExpectation = _resolveExpectation(account);
     final OfficialUiExpectation? previous = _pageExpectation;
-    final bool identityChanged = previous != null &&
+    final bool identityChanged =
+        previous != null &&
         (nextExpectation == null
             // A real provider returning null means the binding is no longer
             // authorized/usable; the G2 placeholder keeps its historical
@@ -1051,8 +1069,8 @@ class OfficialAgentController extends ChangeNotifier {
     // G3b: a mapping fence or a new session generation/id invalidates the old
     // page even when the identity is unchanged. A boundary-only advance with
     // the same session id/generation is handled at the next open/re-entry.
-    final bool targetChanged = previous != null &&
-        _targetFenceNeeded(previous, nextExpectation);
+    final bool targetChanged =
+        previous != null && _targetFenceNeeded(previous, nextExpectation);
     if (identityChanged) {
       // The bound AI, persona version, binding digest or authorization
       // generation changed while a page was open/kept (or the binding is no
@@ -1091,6 +1109,7 @@ class OfficialAgentController extends ChangeNotifier {
   void _clearEnableIntent() {
     _pendingEnableAccount = null;
     _pendingEnableGeneration = null;
+    _openAfterEnable = false;
   }
 
   /// Opens the page only when this exact enable intent is proven running.
@@ -1126,8 +1145,9 @@ class OfficialAgentController extends ChangeNotifier {
         !status.desiredEnabled) {
       return;
     }
+    final open = _openAfterEnable;
     _clearEnableIntent();
-    unawaited(_openForIntent(account, generation));
+    if (open) unawaited(_openForIntent(account, generation));
   }
 
   Future<void> _openForIntent(String account, int generation) async {
@@ -1395,7 +1415,10 @@ class OfficialAgentController extends ChangeNotifier {
     int? runtimeGeneration,
     OfficialUiExpectation? localSelection,
   }) async {
-    if (!_standaloneHomeAllowed(account, runtimeGeneration: runtimeGeneration)) {
+    if (!_standaloneHomeAllowed(
+      account,
+      runtimeGeneration: runtimeGeneration,
+    )) {
       _actionError = '本机官方界面暂不可用，请稍后重试。';
       if (overlayPresent || _pageExpectation != null) {
         _pageExpectation = null;
@@ -1430,9 +1453,7 @@ class OfficialAgentController extends ChangeNotifier {
 
   static const String _sessionPrepareError = '本机会话暂不可用，请稍后重试。';
 
-  Future<OfficialUiSessionTarget?> _resolveSessionTarget(
-    String account,
-  ) async {
+  Future<OfficialUiSessionTarget?> _resolveSessionTarget(String account) async {
     final OfficialSessionTargetResolver? resolver = sessionTargetResolver;
     if (resolver == null) return null;
     try {

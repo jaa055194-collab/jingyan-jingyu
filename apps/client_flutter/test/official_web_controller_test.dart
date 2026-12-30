@@ -88,7 +88,8 @@ class FakeRuntime implements OfficialWebRuntime {
   final List<String> calls = <String>[];
   final List<String?> openTargets = <String?>[];
   final List<({bool desired, String account, OfficialCloseMode mode})>
-  setEnabledCalls = <({bool desired, String account, OfficialCloseMode mode})>[];
+  setEnabledCalls =
+      <({bool desired, String account, OfficialCloseMode mode})>[];
   int refreshCount = 0;
   int leaveCount = 0;
   int retryStopCount = 0;
@@ -149,11 +150,7 @@ class FakeRuntime implements OfficialWebRuntime {
     OfficialCloseMode closeMode = OfficialCloseMode.saveProgress,
   }) async {
     calls.add('setEnabled');
-    setEnabledCalls.add((
-      desired: desired,
-      account: account,
-      mode: closeMode,
-    ));
+    setEnabledCalls.add((desired: desired, account: account, mode: closeMode));
     final Completer<ServiceReceipt>? gate = setEnabledGate;
     if (gate != null) return gate.future;
     return ServiceReceipt(generation: current.generation, enabled: desired);
@@ -327,15 +324,19 @@ class FakeSurface implements OfficialWebSurface {
     if (!_events.isClosed) _events.add(event);
   }
 
-  void pageStarted({Uri? uri}) => emit(OfficialWebPageStarted(uri ?? loads.last));
+  void pageStarted({Uri? uri}) =>
+      emit(OfficialWebPageStarted(uri ?? loads.last));
 
   void pageFinished({Uri? uri}) =>
       emit(OfficialWebPageFinished(uri ?? loads.last));
 
-  void pageFailed(String code, {String description = 'load failed', Uri? uri}) =>
-      emit(
-        OfficialWebPageFailed(code: code, description: description, uri: uri),
-      );
+  void pageFailed(
+    String code, {
+    String description = 'load failed',
+    Uri? uri,
+  }) => emit(
+    OfficialWebPageFailed(code: code, description: description, uri: uri),
+  );
 
   void rendererGone({bool crashed = true}) =>
       emit(OfficialWebRendererGone(crashed: crashed));
@@ -343,19 +344,18 @@ class FakeSurface implements OfficialWebSurface {
   void bridge(String channel, Map<String, Object?> payload) =>
       emit(OfficialWebSurfaceBridgeMessage(channel, jsonEncode(payload)));
 
-  List<String> get pageContextScripts => scripts
-      .where((s) => s.contains('window.__jingyuPage = {'))
-      .toList();
+  List<String> get pageContextScripts =>
+      scripts.where((s) => s.contains('window.__jingyuPage = {')).toList();
   List<String> get cleanUrlScripts =>
       scripts.where((s) => s.contains('history.replaceState')).toList();
   List<String> get capabilityProbes =>
       scripts.where((s) => s.contains("kind: 'capabilities'")).toList();
-  List<String> get stateProbes =>
-      scripts.where((s) => s.contains('window.__jyProbeState = __jyReportState'))
-          .toList();
-  List<String> get openSessionScripts =>
-      scripts.where((s) => s.contains('ext.openSession(sessionId, requestId)'))
-          .toList();
+  List<String> get stateProbes => scripts
+      .where((s) => s.contains('window.__jyProbeState = __jyReportState'))
+      .toList();
+  List<String> get openSessionScripts => scripts
+      .where((s) => s.contains('ext.openSession(sessionId, requestId)'))
+      .toList();
   List<String> get goBridgeScripts =>
       scripts.where((s) => s.contains('open({ session: sessionId })')).toList();
 }
@@ -477,10 +477,7 @@ class Harness {
   }
 
   Future<void> sendGoOpen({required bool ok, String? step}) async {
-    surface!.bridge('DshAppOpen', <String, Object?>{
-      'ok': ok,
-      'step': ?step,
-    });
+    surface!.bridge('DshAppOpen', <String, Object?>{'ok': ok, 'step': ?step});
     await pumpEventQueue();
   }
 
@@ -512,7 +509,9 @@ class Harness {
 void main() {
   group('initial state and state helpers', () {
     test('closed state hides everything and carries a safe placeholder expectation', () async {
-      final Harness h = Harness(status: runtimeStatus(phase: OfficialRuntimePhase.off));
+      final Harness h = Harness(
+        status: runtimeStatus(phase: OfficialRuntimePhase.off),
+      );
       addTearDown(h.dispose);
       final OfficialWebState state = h.state;
       expect(state.phase, OfficialWebPhase.closed);
@@ -555,61 +554,66 @@ void main() {
       expect(h.state.queuedTasks, 1);
     });
 
-    test('phase getters: overlayVisible / masked / inputAllowed / canRetry', () {
-      const OfficialWebState opening = OfficialWebState(
-        phase: OfficialWebPhase.opening,
-      );
-      expect(opening.overlayVisible, isTrue);
-      expect(opening.masked, isTrue);
-      expect(opening.inputAllowed, isFalse);
+    test(
+      'phase getters: overlayVisible / masked / inputAllowed / canRetry',
+      () {
+        const OfficialWebState opening = OfficialWebState(
+          phase: OfficialWebPhase.opening,
+        );
+        expect(opening.overlayVisible, isTrue);
+        expect(opening.masked, isTrue);
+        expect(opening.inputAllowed, isFalse);
 
-      const OfficialWebState locating = OfficialWebState(
-        phase: OfficialWebPhase.locating,
-      );
-      expect(locating.masked, isTrue);
+        const OfficialWebState locating = OfficialWebState(
+          phase: OfficialWebPhase.locating,
+        );
+        expect(locating.masked, isTrue);
 
-      const OfficialWebState ready = OfficialWebState(phase: OfficialWebPhase.ready);
-      expect(ready.overlayVisible, isTrue);
-      expect(ready.masked, isFalse);
-      expect(ready.inputAllowed, isTrue);
-      expect(ready.canRetry, isFalse);
+        const OfficialWebState ready = OfficialWebState(
+          phase: OfficialWebPhase.ready,
+        );
+        expect(ready.overlayVisible, isTrue);
+        expect(ready.masked, isFalse);
+        expect(ready.inputAllowed, isTrue);
+        expect(ready.canRetry, isFalse);
 
-      const OfficialWebState returned = OfficialWebState(
-        phase: OfficialWebPhase.returned,
-      );
-      expect(returned.overlayVisible, isFalse);
-      expect(returned.masked, isFalse);
-      expect(returned.inputAllowed, isFalse);
+        const OfficialWebState returned = OfficialWebState(
+          phase: OfficialWebPhase.returned,
+        );
+        expect(returned.overlayVisible, isFalse);
+        expect(returned.masked, isFalse);
+        expect(returned.inputAllowed, isFalse);
 
-      const OfficialWebState closing = OfficialWebState(
-        phase: OfficialWebPhase.closing,
-      );
-      expect(closing.overlayVisible, isFalse);
-      expect(closing.masked, isFalse);
+        const OfficialWebState closing = OfficialWebState(
+          phase: OfficialWebPhase.closing,
+        );
+        expect(closing.overlayVisible, isFalse);
+        expect(closing.masked, isFalse);
 
-      const OfficialWebState retry = OfficialWebState(
-        phase: OfficialWebPhase.retry,
-        retryReason: OfficialWebRetryReason.timeout,
-      );
-      expect(retry.overlayVisible, isTrue);
-      expect(retry.masked, isTrue);
-      expect(retry.canRetry, isTrue);
+        const OfficialWebState retry = OfficialWebState(
+          phase: OfficialWebPhase.retry,
+          retryReason: OfficialWebRetryReason.timeout,
+        );
+        expect(retry.overlayVisible, isTrue);
+        expect(retry.masked, isTrue);
+        expect(retry.canRetry, isTrue);
 
-      const OfficialWebState failedNoEngine = OfficialWebState(
-        phase: OfficialWebPhase.loadFailed,
-        retryReason: OfficialWebRetryReason.engineNotRunning,
-      );
-      expect(failedNoEngine.overlayVisible, isTrue);
-      expect(failedNoEngine.masked, isTrue);
-      expect(failedNoEngine.canRetry, isFalse);
+        const OfficialWebState failedNoEngine = OfficialWebState(
+          phase: OfficialWebPhase.loadFailed,
+          retryReason: OfficialWebRetryReason.engineNotRunning,
+        );
+        expect(failedNoEngine.overlayVisible, isTrue);
+        expect(failedNoEngine.masked, isTrue);
+        expect(failedNoEngine.canRetry, isFalse);
 
-      const OfficialWebState failedEngineRunning = OfficialWebState(
-        phase: OfficialWebPhase.loadFailed,
-        engineRunning: true,
-        retryReason: OfficialWebRetryReason.pageLoadFailed,
-      );
-      expect(failedEngineRunning.canRetry, isTrue);
-    });
+        const OfficialWebState failedEngineRunning = OfficialWebState(
+          phase: OfficialWebPhase.loadFailed,
+          engineRunning: true,
+          retryReason: OfficialWebRetryReason.pageLoadFailed,
+        );
+        expect(failedEngineRunning.canRetry, isTrue);
+      },
+    );
   });
 
   group('open: root page, mask and reveal', () {
@@ -638,14 +642,17 @@ void main() {
       expect(h.runtime.leaveCount, 0);
       // A clean blank surface is cleared before the first page loads.
       expect(h.surface!.clearStorageCount, 1);
+      expect(h.surface!.calls.take(2).toList(), <String>[
+        'clearStorage',
+        'load',
+      ]);
       expect(
-        h.surface!.calls.take(2).toList(),
-        <String>['clearStorage', 'load'],
+        h.phases,
+        containsAllInOrder(<OfficialWebPhase>[
+          OfficialWebPhase.opening,
+          OfficialWebPhase.loading,
+        ]),
       );
-      expect(h.phases, containsAllInOrder(<OfficialWebPhase>[
-        OfficialWebPhase.opening,
-        OfficialWebPhase.loading,
-      ]));
 
       // Page finished: same-origin, token cleaned, page context + probes sent.
       await h.pageFinished();
@@ -653,8 +660,14 @@ void main() {
       expect(h.state.masked, isTrue);
       expect(h.surface!.cleanUrlScripts, hasLength(1));
       expect(h.surface!.pageContextScripts, hasLength(1));
-      expect(h.surface!.pageContextScripts.single, contains('requestId: "req-1"'));
-      expect(h.surface!.pageContextScripts.single, contains('pageGeneration: 1'));
+      expect(
+        h.surface!.pageContextScripts.single,
+        contains('requestId: "req-1"'),
+      );
+      expect(
+        h.surface!.pageContextScripts.single,
+        contains('pageGeneration: 1'),
+      );
       expect(h.surface!.capabilityProbes, hasLength(1));
       expect(h.surface!.stateProbes, hasLength(1));
       // No locate call before capabilities are known.
@@ -668,7 +681,10 @@ void main() {
         h.surface!.openSessionScripts.single,
         contains('ext.openSession(sessionId, requestId)'),
       );
-      expect(h.surface!.openSessionScripts.single, contains('var sessionId = "s1";'));
+      expect(
+        h.surface!.openSessionScripts.single,
+        contains('var sessionId = "s1";'),
+      );
       expect(
         h.surface!.openSessionScripts.single,
         contains('var requestId = "req-1";'),
@@ -697,14 +713,17 @@ void main() {
       expect(h.runtime.openTargets, hasLength(1));
     });
 
-    test('cleanUrlScript runs only when the finished URL still carries the token', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      await h.pageFinished(uri: Uri.parse('$kBaseUrl/'));
-      expect(h.surface!.cleanUrlScripts, isEmpty);
-      expect(h.state.phase, OfficialWebPhase.locating);
-    });
+    test(
+      'cleanUrlScript runs only when the finished URL still carries the token',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        await h.pageFinished(uri: Uri.parse('$kBaseUrl/'));
+        expect(h.surface!.cleanUrlScripts, isEmpty);
+        expect(h.state.phase, OfficialWebPhase.locating);
+      },
+    );
 
     test('open without a surface stays masked in opening until attachSurface continues the load', () async {
       final Harness h = Harness(attachBefore: false);
@@ -728,6 +747,70 @@ void main() {
       await h.sendState(actualSessionId: 's1');
       expect(h.state.phase, OfficialWebPhase.ready);
     });
+
+    test(
+      'a missing platform view times out and an explicit retry can attach',
+      () async {
+        final h = Harness(attachBefore: false);
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        final oldEpoch = h.state.surfaceEpoch;
+        await h.scheduler.advance(kTestTimings.pageLoadTimeout);
+        expect(h.state.phase, OfficialWebPhase.loadFailed);
+        expect(h.state.errorDetail, contains('创建超时'));
+        expect(h.state.inputAllowed, isFalse);
+        await h.controller.retry();
+        expect(h.state.surfaceEpoch, greaterThan(oldEpoch));
+        final surface = h.attach();
+        await pumpEventQueue();
+        expect(surface.loads, hasLength(1));
+        await h.pageFinished();
+        await h.sendCaps(openSession: true);
+        await h.sendState(actualSessionId: 's1');
+        expect(h.state.phase, OfficialWebPhase.ready);
+        expect(h.runtime.setEnabledCalls, isEmpty);
+      },
+    );
+
+    test('a hung initial storage clear fails closed and its late callback cannot load', () async {
+      final h = Harness();
+      addTearDown(h.dispose);
+      final surface = h.surface!;
+      final clear = surface.clearGate = Completer<void>();
+      final opening = h.controller.open(exp());
+      await pumpEventQueue();
+      expect(surface.clearStorageCount, 1);
+      await h.scheduler.advance(kTestTimings.pageLoadTimeout);
+      expect(h.state.phase, OfficialWebPhase.loadFailed);
+      expect(h.state.errorDetail, contains('缓存清理超时'));
+      expect(h.state.inputAllowed, isFalse);
+      clear.complete();
+      await opening;
+      expect(surface.loads, isEmpty);
+      await h.controller.retry();
+      expect(surface.clearStorageCount, 2);
+      expect(surface.loads, hasLength(1));
+      expect(h.state.phase, OfficialWebPhase.loading);
+    });
+
+    test(
+      'blocked main-frame navigation immediately shows a safe load failure',
+      () async {
+        final h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        h.surface!.emit(const OfficialWebNavigationBlocked('blocked-target'));
+        await pumpEventQueue();
+        expect(h.state.phase, OfficialWebPhase.loadFailed);
+        expect(h.state.errorDetail, contains('同源策略'));
+        expect(h.state.errorDetail, isNot(contains('blocked-target')));
+        await h.pageFinished();
+        expect(h.state.inputAllowed, isFalse);
+        await h.controller.retry();
+        expect(h.surface!.loads, hasLength(2));
+        expect(h.runtime.setEnabledCalls, isEmpty);
+      },
+    );
 
     test('open while waiting for a surface is not failed; system back returns to 鲸言', () async {
       final Harness h = Harness(attachBefore: false);
@@ -762,19 +845,22 @@ void main() {
       expect(h.state.phase, OfficialWebPhase.ready);
     });
 
-    test('a home expectation (target null) reveals without any locate call', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp(sessionId: null));
-      await h.pageFinished();
-      await h.sendCaps(openSession: true, goBridge: true);
-      expect(h.surface!.openSessionScripts, isEmpty);
-      expect(h.surface!.goBridgeScripts, isEmpty);
-      expect(h.runtime.openTargets, <String?>[null]);
-      await h.sendState(actualSessionId: 's-any');
-      expect(h.state.phase, OfficialWebPhase.ready);
-      expect(h.state.expectation.sessionId, isNull);
-    });
+    test(
+      'a home expectation (target null) reveals without any locate call',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp(sessionId: null));
+        await h.pageFinished();
+        await h.sendCaps(openSession: true, goBridge: true);
+        expect(h.surface!.openSessionScripts, isEmpty);
+        expect(h.surface!.goBridgeScripts, isEmpty);
+        expect(h.runtime.openTargets, <String?>[null]);
+        await h.sendState(actualSessionId: 's-any');
+        expect(h.state.phase, OfficialWebPhase.ready);
+        expect(h.state.expectation.sessionId, isNull);
+      },
+    );
   });
 
   group('locate paths', () {
@@ -789,7 +875,10 @@ void main() {
         h.surface!.goBridgeScripts.single,
         contains('open({ session: sessionId })'),
       );
-      expect(h.surface!.goBridgeScripts.single, contains('var sessionId = "s1";'));
+      expect(
+        h.surface!.goBridgeScripts.single,
+        contains('var sessionId = "s1";'),
+      );
       expect(h.surface!.openSessionScripts, isEmpty);
 
       await h.sendGoOpen(ok: true);
@@ -852,41 +941,47 @@ void main() {
       expect(h.state.masked, isTrue);
     });
 
-    test('a read-only fallback state (workspace/history false) never reveals', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      await h.pageFinished();
-      await h.sendCaps(openSession: false, goBridge: true);
-      await h.sendGoOpen(ok: true);
-      await h.sendState(
-        actualSessionId: 's1',
-        workspaceReady: false,
-        historyReady: false,
-      );
-      expect(h.state.phase, OfficialWebPhase.locating);
-      expect(h.state.masked, isTrue);
-      await h.scheduler.advance(const Duration(seconds: 12));
-      expect(h.state.phase, OfficialWebPhase.retry);
-      expect(h.state.retryReason, OfficialWebRetryReason.timeout);
-    });
+    test(
+      'a read-only fallback state (workspace/history false) never reveals',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        await h.pageFinished();
+        await h.sendCaps(openSession: false, goBridge: true);
+        await h.sendGoOpen(ok: true);
+        await h.sendState(
+          actualSessionId: 's1',
+          workspaceReady: false,
+          historyReady: false,
+        );
+        expect(h.state.phase, OfficialWebPhase.locating);
+        expect(h.state.masked, isTrue);
+        await h.scheduler.advance(const Duration(seconds: 12));
+        expect(h.state.phase, OfficialWebPhase.retry);
+        expect(h.state.retryReason, OfficialWebRetryReason.timeout);
+      },
+    );
 
-    test('no locate capability shows the retry page with bridgeUnavailable', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      await h.pageFinished();
-      await h.sendCaps(openSession: false, goBridge: false);
-      expect(h.state.phase, OfficialWebPhase.retry);
-      expect(h.state.retryReason, OfficialWebRetryReason.bridgeUnavailable);
-      expect(h.state.masked, isTrue);
-      expect(h.state.overlayVisible, isTrue);
-      expect(h.state.errorDetail, isNotEmpty);
-      expect(h.surface!.disposeCount, 0);
-      expect(h.surface!.loads, hasLength(1));
-      expect(h.surface!.openSessionScripts, isEmpty);
-      expect(h.surface!.goBridgeScripts, isEmpty);
-    });
+    test(
+      'no locate capability shows the retry page with bridgeUnavailable',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        await h.pageFinished();
+        await h.sendCaps(openSession: false, goBridge: false);
+        expect(h.state.phase, OfficialWebPhase.retry);
+        expect(h.state.retryReason, OfficialWebRetryReason.bridgeUnavailable);
+        expect(h.state.masked, isTrue);
+        expect(h.state.overlayVisible, isTrue);
+        expect(h.state.errorDetail, isNotEmpty);
+        expect(h.surface!.disposeCount, 0);
+        expect(h.surface!.loads, hasLength(1));
+        expect(h.surface!.openSessionScripts, isEmpty);
+        expect(h.surface!.goBridgeScripts, isEmpty);
+      },
+    );
 
     test('an openSession failure never falls back to the Go bridge', () async {
       final Harness h = Harness();
@@ -912,7 +1007,9 @@ void main() {
       expect(h.surface!.openSessionScripts, hasLength(1));
       expect(h.surface!.goBridgeScripts, isEmpty);
       expect(
-        h.surface!.scripts.any((s) => s.contains('open({ session: sessionId })')),
+        h.surface!.scripts.any(
+          (s) => s.contains('open({ session: sessionId })'),
+        ),
         isFalse,
       );
     });
@@ -931,25 +1028,40 @@ void main() {
         }
       }
 
-      expect(await failureReason('session'), OfficialWebRetryReason.targetMissing);
-      expect(await failureReason('expired'), OfficialWebRetryReason.targetExpired);
-      expect(await failureReason(null), OfficialWebRetryReason.bridgeUnavailable);
-      expect(await failureReason('bridge'), OfficialWebRetryReason.bridgeUnavailable);
+      expect(
+        await failureReason('session'),
+        OfficialWebRetryReason.targetMissing,
+      );
+      expect(
+        await failureReason('expired'),
+        OfficialWebRetryReason.targetExpired,
+      );
+      expect(
+        await failureReason(null),
+        OfficialWebRetryReason.bridgeUnavailable,
+      );
+      expect(
+        await failureReason('bridge'),
+        OfficialWebRetryReason.bridgeUnavailable,
+      );
     });
 
-    test('Go bridge wrong-session selection times out as targetExpired', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      await h.pageFinished();
-      await h.sendCaps(openSession: false, goBridge: true);
-      await h.sendGoOpen(ok: true);
-      await h.sendGoState('s9');
-      expect(h.state.phase, OfficialWebPhase.locating);
-      await h.scheduler.advance(const Duration(seconds: 12));
-      expect(h.state.phase, OfficialWebPhase.retry);
-      expect(h.state.retryReason, OfficialWebRetryReason.targetExpired);
-    });
+    test(
+      'Go bridge wrong-session selection times out as targetExpired',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        await h.pageFinished();
+        await h.sendCaps(openSession: false, goBridge: true);
+        await h.sendGoOpen(ok: true);
+        await h.sendGoState('s9');
+        expect(h.state.phase, OfficialWebPhase.locating);
+        await h.scheduler.advance(const Duration(seconds: 12));
+        expect(h.state.phase, OfficialWebPhase.retry);
+        expect(h.state.retryReason, OfficialWebRetryReason.targetExpired);
+      },
+    );
 
     test('a pre-hop state mismatch during the Go bridge hop is deferred until the hop lands', () async {
       final Harness h = Harness();
@@ -1059,20 +1171,23 @@ void main() {
       expect(h.surface!.loads, hasLength(1));
     });
 
-    test('session generation mismatch stays masked and times out as targetExpired', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp(sessionGeneration: 2));
-      await h.pageFinished();
-      await h.sendCaps(openSession: true);
-      await h.sendState(actualSessionId: 's1', sessionGeneration: 3);
-      expect(h.state.phase, OfficialWebPhase.locating);
-      expect(h.state.retryReason, isNull);
-      expect(h.state.masked, isTrue);
-      await h.scheduler.advance(const Duration(seconds: 12));
-      expect(h.state.phase, OfficialWebPhase.retry);
-      expect(h.state.retryReason, OfficialWebRetryReason.targetExpired);
-    });
+    test(
+      'session generation mismatch stays masked and times out as targetExpired',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp(sessionGeneration: 2));
+        await h.pageFinished();
+        await h.sendCaps(openSession: true);
+        await h.sendState(actualSessionId: 's1', sessionGeneration: 3);
+        expect(h.state.phase, OfficialWebPhase.locating);
+        expect(h.state.retryReason, isNull);
+        expect(h.state.masked, isTrue);
+        await h.scheduler.advance(const Duration(seconds: 12));
+        expect(h.state.phase, OfficialWebPhase.retry);
+        expect(h.state.retryReason, OfficialWebRetryReason.targetExpired);
+      },
+    );
 
     test('insufficient history boundary maps to historyMismatch', () async {
       final Harness h = Harness();
@@ -1085,42 +1200,48 @@ void main() {
       expect(h.state.retryReason, OfficialWebRetryReason.historyMismatch);
     });
 
-    test('workspace and history readiness keep the mask up until both are proven', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      await h.pageFinished();
-      await h.sendCaps(openSession: true);
-      await h.sendState(actualSessionId: 's1', workspaceReady: false);
-      expect(h.state.phase, OfficialWebPhase.locating);
-      expect(h.state.masked, isTrue);
-      await h.sendState(actualSessionId: 's1', historyReady: false);
-      expect(h.state.phase, OfficialWebPhase.locating);
-      expect(h.state.masked, isTrue);
-      await h.sendState(actualSessionId: 's1');
-      expect(h.state.phase, OfficialWebPhase.ready);
-      expect(h.state.masked, isFalse);
-    });
+    test(
+      'workspace and history readiness keep the mask up until both are proven',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        await h.pageFinished();
+        await h.sendCaps(openSession: true);
+        await h.sendState(actualSessionId: 's1', workspaceReady: false);
+        expect(h.state.phase, OfficialWebPhase.locating);
+        expect(h.state.masked, isTrue);
+        await h.sendState(actualSessionId: 's1', historyReady: false);
+        expect(h.state.phase, OfficialWebPhase.locating);
+        expect(h.state.masked, isTrue);
+        await h.sendState(actualSessionId: 's1');
+        expect(h.state.phase, OfficialWebPhase.ready);
+        expect(h.state.masked, isFalse);
+      },
+    );
 
-    test('missing target times out as targetMissing; late evidence is ignored', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      await h.pageFinished();
-      await h.sendCaps(openSession: true);
-      await h.sendState(workspaceReady: false, historyReady: false);
-      expect(h.state.phase, OfficialWebPhase.locating);
-      await h.scheduler.advance(const Duration(seconds: 12));
-      expect(h.state.phase, OfficialWebPhase.retry);
-      expect(h.state.retryReason, OfficialWebRetryReason.targetMissing);
-      expect(h.state.masked, isTrue);
+    test(
+      'missing target times out as targetMissing; late evidence is ignored',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        await h.pageFinished();
+        await h.sendCaps(openSession: true);
+        await h.sendState(workspaceReady: false, historyReady: false);
+        expect(h.state.phase, OfficialWebPhase.locating);
+        await h.scheduler.advance(const Duration(seconds: 12));
+        expect(h.state.phase, OfficialWebPhase.retry);
+        expect(h.state.retryReason, OfficialWebRetryReason.targetMissing);
+        expect(h.state.masked, isTrue);
 
-      // Late target evidence for the same request cannot reveal or reset.
-      await h.sendState(actualSessionId: 's1');
-      expect(h.state.phase, OfficialWebPhase.retry);
-      expect(h.state.retryReason, OfficialWebRetryReason.targetMissing);
-      expect(h.state.inputAllowed, isFalse);
-    });
+        // Late target evidence for the same request cannot reveal or reset.
+        await h.sendState(actualSessionId: 's1');
+        expect(h.state.phase, OfficialWebPhase.retry);
+        expect(h.state.retryReason, OfficialWebRetryReason.targetMissing);
+        expect(h.state.inputAllowed, isFalse);
+      },
+    );
 
     test('pending readiness times out as timeout; retry reloads with a fresh page generation', () async {
       final Harness h = Harness();
@@ -1173,82 +1294,91 @@ void main() {
       expect(h.state.expectation.requestId, 'req-2');
     });
 
-    test('stale callbacks from an older request/page are ignored on every channel', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      await h.pageFinished();
+    test(
+      'stale callbacks from an older request/page are ignored on every channel',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        await h.pageFinished();
 
-      // Stale capabilities: no locate call.
-      await h.sendCaps(
-        openSession: true,
-        goBridge: false,
-        requestId: 'req-0',
-        pageGeneration: 0,
-      );
-      expect(h.surface!.openSessionScripts, isEmpty);
-      // Stale state that would be a mismatch: ignored, no retry.
-      await h.sendState(
-        actualSessionId: 's9',
-        requestId: 'req-0',
-        pageGeneration: 0,
-      );
-      expect(h.state.phase, OfficialWebPhase.locating);
+        // Stale capabilities: no locate call.
+        await h.sendCaps(
+          openSession: true,
+          goBridge: false,
+          requestId: 'req-0',
+          pageGeneration: 0,
+        );
+        expect(h.surface!.openSessionScripts, isEmpty);
+        // Stale state that would be a mismatch: ignored, no retry.
+        await h.sendState(
+          actualSessionId: 's9',
+          requestId: 'req-0',
+          pageGeneration: 0,
+        );
+        expect(h.state.phase, OfficialWebPhase.locating);
 
-      await h.sendCaps(openSession: true);
-      expect(h.surface!.openSessionScripts, hasLength(1));
-      // Stale openResult failure: ignored.
-      await h.sendOpenResult(
-        ok: false,
-        via: 'openSession',
-        step: 'session',
-        requestId: 'req-0',
-      );
-      expect(h.state.phase, OfficialWebPhase.locating);
-      // State with the right request id but the previous page generation: stale.
-      await h.sendState(
-        actualSessionId: 's1',
-        requestId: 'req-1',
-        pageGeneration: 0,
-      );
-      expect(h.state.phase, OfficialWebPhase.locating);
+        await h.sendCaps(openSession: true);
+        expect(h.surface!.openSessionScripts, hasLength(1));
+        // Stale openResult failure: ignored.
+        await h.sendOpenResult(
+          ok: false,
+          via: 'openSession',
+          step: 'session',
+          requestId: 'req-0',
+        );
+        expect(h.state.phase, OfficialWebPhase.locating);
+        // State with the right request id but the previous page generation: stale.
+        await h.sendState(
+          actualSessionId: 's1',
+          requestId: 'req-1',
+          pageGeneration: 0,
+        );
+        expect(h.state.phase, OfficialWebPhase.locating);
 
-      await h.sendState(actualSessionId: 's1');
-      expect(h.state.phase, OfficialWebPhase.ready);
-    });
+        await h.sendState(actualSessionId: 's1');
+        expect(h.state.phase, OfficialWebPhase.ready);
+      },
+    );
 
-    test('malformed bridge messages are ignored and never crash the shell', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      await h.pageFinished();
-      await h.sendCaps(openSession: true);
-      h.surface!.emit(
-        const OfficialWebSurfaceBridgeMessage(
-          'JingyuOfficialWebState',
-          'not json',
-        ),
-      );
-      h.surface!.emit(
-        const OfficialWebSurfaceBridgeMessage(
-          'JingyuOfficialWebState',
-          '{"kind":"state","requestId":1,"pageGeneration":2}',
-        ),
-      );
-      h.surface!.emit(
-        const OfficialWebSurfaceBridgeMessage('UnknownChannel', '{"kind":"state"}'),
-      );
-      h.surface!.emit(
-        const OfficialWebSurfaceBridgeMessage('DshAppOpen', '{"ok":"yes"}'),
-      );
-      h.surface!.emit(
-        const OfficialWebSurfaceBridgeMessage('DshAppState', '{"session":7}'),
-      );
-      await pumpEventQueue();
-      expect(h.state.phase, OfficialWebPhase.locating);
-      await h.sendState(actualSessionId: 's1');
-      expect(h.state.phase, OfficialWebPhase.ready);
-    });
+    test(
+      'malformed bridge messages are ignored and never crash the shell',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        await h.pageFinished();
+        await h.sendCaps(openSession: true);
+        h.surface!.emit(
+          const OfficialWebSurfaceBridgeMessage(
+            'JingyuOfficialWebState',
+            'not json',
+          ),
+        );
+        h.surface!.emit(
+          const OfficialWebSurfaceBridgeMessage(
+            'JingyuOfficialWebState',
+            '{"kind":"state","requestId":1,"pageGeneration":2}',
+          ),
+        );
+        h.surface!.emit(
+          const OfficialWebSurfaceBridgeMessage(
+            'UnknownChannel',
+            '{"kind":"state"}',
+          ),
+        );
+        h.surface!.emit(
+          const OfficialWebSurfaceBridgeMessage('DshAppOpen', '{"ok":"yes"}'),
+        );
+        h.surface!.emit(
+          const OfficialWebSurfaceBridgeMessage('DshAppState', '{"session":7}'),
+        );
+        await pumpEventQueue();
+        expect(h.state.phase, OfficialWebPhase.locating);
+        await h.sendState(actualSessionId: 's1');
+        expect(h.state.phase, OfficialWebPhase.ready);
+      },
+    );
 
     test('an account change during locating prevents the reveal', () async {
       final Harness h = Harness();
@@ -1400,7 +1530,10 @@ void main() {
         observedBoundary: 5,
       );
       expect(h.state.phase, OfficialWebPhase.locating);
-      expect(h.surface!.openSessionScripts, isEmpty); // capabilities unknown yet
+      expect(
+        h.surface!.openSessionScripts,
+        isEmpty,
+      ); // capabilities unknown yet
       await h.sendCaps(openSession: true);
       expect(h.surface!.openSessionScripts, hasLength(1));
       expect(
@@ -1538,10 +1671,10 @@ void main() {
       // The old page was cleared before it was released.
       expect(old.clearStorageCount, 2);
       expect(old.disposeCount, 1);
-      expect(
-        old.calls.sublist(old.calls.length - 2),
-        <String>['clearStorage', 'dispose'],
-      );
+      expect(old.calls.sublist(old.calls.length - 2), <String>[
+        'clearStorage',
+        'dispose',
+      ]);
       expect(h.runtime.openTargets.last, 'session:s2');
       expect(h.surface, same(old)); // no new surface attached yet
 
@@ -1594,10 +1727,7 @@ void main() {
       expect(h.state.phase, OfficialWebPhase.locating);
       await h.sendCaps(openSession: true);
       expect(second.openSessionScripts, hasLength(1));
-      expect(
-        second.openSessionScripts.last,
-        contains('var sessionId = "s2";'),
-      );
+      expect(second.openSessionScripts.last, contains('var sessionId = "s2";'));
       expect(
         second.openSessionScripts.last,
         contains('var requestId = "req-2";'),
@@ -1665,10 +1795,10 @@ void main() {
       expect(h.controller.surface, isNull);
       expect(old.clearStorageCount, 2);
       expect(old.disposeCount, 1);
-      expect(
-        old.calls.sublist(old.calls.length - 2),
-        <String>['clearStorage', 'dispose'],
-      );
+      expect(old.calls.sublist(old.calls.length - 2), <String>[
+        'clearStorage',
+        'dispose',
+      ]);
 
       final FakeSurface fresh = h.attach();
       await pumpEventQueue();
@@ -1695,43 +1825,46 @@ void main() {
       expect(h.state.masked, isFalse);
     });
 
-    test('a runtime generation change while locating rebuilds before any reveal', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      await h.pageFinished();
-      await h.sendCaps(openSession: true);
-      final FakeSurface old = h.surface!;
-      expect(h.state.phase, OfficialWebPhase.locating);
+    test(
+      'a runtime generation change while locating rebuilds before any reveal',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        await h.pageFinished();
+        await h.sendCaps(openSession: true);
+        final FakeSurface old = h.surface!;
+        expect(h.state.phase, OfficialWebPhase.locating);
 
-      h.runtime.emit(runtimeStatus(generation: 8, activeGeneration: 8));
-      await pumpEventQueue();
-      expect(h.state.phase, OfficialWebPhase.opening);
-      expect(h.state.masked, isTrue);
-      expect(h.state.surfaceEpoch, 1);
-      expect(h.state.expectation.runtimeGeneration, 8);
-      expect(h.state.expectation.requestId, 'req-2');
-      expect(h.state.expectation.pageGeneration, 2);
-      expect(old.disposeCount, 1);
-      expect(old.clearStorageCount, 2);
+        h.runtime.emit(runtimeStatus(generation: 8, activeGeneration: 8));
+        await pumpEventQueue();
+        expect(h.state.phase, OfficialWebPhase.opening);
+        expect(h.state.masked, isTrue);
+        expect(h.state.surfaceEpoch, 1);
+        expect(h.state.expectation.runtimeGeneration, 8);
+        expect(h.state.expectation.requestId, 'req-2');
+        expect(h.state.expectation.pageGeneration, 2);
+        expect(old.disposeCount, 1);
+        expect(old.clearStorageCount, 2);
 
-      final FakeSurface fresh = h.attach();
-      await pumpEventQueue();
-      expect(h.state.phase, OfficialWebPhase.loading);
-      await h.pageFinished();
-      await h.sendCaps(openSession: true);
-      // Evidence for the old runtime generation/request cannot reveal.
-      await h.sendState(
-        actualSessionId: 's1',
-        requestId: 'req-1',
-        pageGeneration: 1,
-      );
-      expect(h.state.phase, OfficialWebPhase.locating);
-      await h.sendState(actualSessionId: 's1');
-      expect(h.state.phase, OfficialWebPhase.ready);
-      expect(h.state.expectation.runtimeGeneration, 8);
-      expect(fresh.loads, hasLength(1));
-    });
+        final FakeSurface fresh = h.attach();
+        await pumpEventQueue();
+        expect(h.state.phase, OfficialWebPhase.loading);
+        await h.pageFinished();
+        await h.sendCaps(openSession: true);
+        // Evidence for the old runtime generation/request cannot reveal.
+        await h.sendState(
+          actualSessionId: 's1',
+          requestId: 'req-1',
+          pageGeneration: 1,
+        );
+        expect(h.state.phase, OfficialWebPhase.locating);
+        await h.sendState(actualSessionId: 's1');
+        expect(h.state.phase, OfficialWebPhase.ready);
+        expect(h.state.expectation.runtimeGeneration, 8);
+        expect(fresh.loads, hasLength(1));
+      },
+    );
 
     test('a runtime generation change while returned releases the old page; reenter rebuilds and relocates', () async {
       final Harness h = Harness();
@@ -1884,30 +2017,35 @@ void main() {
       expect(h.state.phase, OfficialWebPhase.ready);
     });
 
-    test('engine stopping while returned disposes the page and closes the shell', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.reachReady();
-      final FakeSurface old = h.surface!;
-      await h.controller.returnToJingyan();
-      await pumpEventQueue();
+    test(
+      'engine stopping while returned disposes the page and closes the shell',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.reachReady();
+        final FakeSurface old = h.surface!;
+        await h.controller.returnToJingyan();
+        await pumpEventQueue();
 
-      h.runtime.emit(runtimeStatus(phase: OfficialRuntimePhase.failed));
-      await pumpEventQueue();
-      expect(h.state.phase, OfficialWebPhase.closed);
-      expect(h.state.overlayVisible, isFalse);
-      expect(h.state.expectation.accountId, isEmpty);
-      expect(h.state.surfaceEpoch, 1);
-      expect(h.controller.surface, isNull);
-      expect(h.state.engineRunning, isFalse);
-      expect(old.clearStorageCount, 2);
-      expect(old.disposeCount, 1);
-      expect(h.runtime.leaveCount, 1); // only the explicit return
-      expect(h.runtime.openTargets, hasLength(1));
-    });
+        h.runtime.emit(runtimeStatus(phase: OfficialRuntimePhase.failed));
+        await pumpEventQueue();
+        expect(h.state.phase, OfficialWebPhase.closed);
+        expect(h.state.overlayVisible, isFalse);
+        expect(h.state.expectation.accountId, isEmpty);
+        expect(h.state.surfaceEpoch, 1);
+        expect(h.controller.surface, isNull);
+        expect(h.state.engineRunning, isFalse);
+        expect(old.clearStorageCount, 2);
+        expect(old.disposeCount, 1);
+        expect(h.runtime.leaveCount, 1); // only the explicit return
+        expect(h.runtime.openTargets, hasLength(1));
+      },
+    );
 
     test('a status arriving while the runtime is not running during open shows loadFailed(engineNotRunning)', () async {
-      final Harness h = Harness(status: runtimeStatus(phase: OfficialRuntimePhase.off));
+      final Harness h = Harness(
+        status: runtimeStatus(phase: OfficialRuntimePhase.off),
+      );
       addTearDown(h.dispose);
       await h.openWith(exp());
       expect(h.state.phase, OfficialWebPhase.loadFailed);
@@ -1948,22 +2086,25 @@ void main() {
       expect(h.runtime.openTargets, <String?>['session:s1']);
     });
 
-    test('refresh failure shows loadFailed(engineUnavailable) with safe text', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      h.runtime.failRefresh = true;
-      await h.openWith(exp());
-      expect(h.state.phase, OfficialWebPhase.loadFailed);
-      expect(h.state.retryReason, OfficialWebRetryReason.engineUnavailable);
-      expect(h.surface!.loads, isEmpty);
-      expect(h.runtime.openTargets, isEmpty);
-      final String detail = h.state.errorDetail ?? '';
-      expect(detail, isNotEmpty);
-      expect(detail, isNot(contains(kToken)));
-      expect(detail, isNot(contains(kBaseUrl)));
-      expect(detail, isNot(contains('127.0.0.1')));
-      expect(detail, isNot(contains('http://')));
-    });
+    test(
+      'refresh failure shows loadFailed(engineUnavailable) with safe text',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        h.runtime.failRefresh = true;
+        await h.openWith(exp());
+        expect(h.state.phase, OfficialWebPhase.loadFailed);
+        expect(h.state.retryReason, OfficialWebRetryReason.engineUnavailable);
+        expect(h.surface!.loads, isEmpty);
+        expect(h.runtime.openTargets, isEmpty);
+        final String detail = h.state.errorDetail ?? '';
+        expect(detail, isNotEmpty);
+        expect(detail, isNot(contains(kToken)));
+        expect(detail, isNot(contains(kBaseUrl)));
+        expect(detail, isNot(contains('127.0.0.1')));
+        expect(detail, isNot(contains('http://')));
+      },
+    );
 
     test('openOfficialUi throwing shows loadFailed(engineUnavailable) without leaking the exception', () async {
       final Harness h = Harness();
@@ -1982,24 +2123,33 @@ void main() {
       }
     });
 
-    test('invalid launch data (non-loopback or missing base URL) is never loaded', () async {
-      final Harness badHost = Harness(
-        status: runtimeStatus(baseUrl: 'http://example.com:43210'),
-      );
-      addTearDown(badHost.dispose);
-      await badHost.openWith(exp());
-      expect(badHost.state.phase, OfficialWebPhase.loadFailed);
-      expect(badHost.state.retryReason, OfficialWebRetryReason.engineUnavailable);
-      expect(badHost.surface!.loads, isEmpty);
-      expect(badHost.state.errorDetail, isNot(contains('example.com')));
+    test(
+      'invalid launch data (non-loopback or missing base URL) is never loaded',
+      () async {
+        final Harness badHost = Harness(
+          status: runtimeStatus(baseUrl: 'http://example.com:43210'),
+        );
+        addTearDown(badHost.dispose);
+        await badHost.openWith(exp());
+        expect(badHost.state.phase, OfficialWebPhase.loadFailed);
+        expect(
+          badHost.state.retryReason,
+          OfficialWebRetryReason.engineUnavailable,
+        );
+        expect(badHost.surface!.loads, isEmpty);
+        expect(badHost.state.errorDetail, isNot(contains('example.com')));
 
-      final Harness missing = Harness(status: runtimeStatus(baseUrl: null));
-      addTearDown(missing.dispose);
-      await missing.openWith(exp());
-      expect(missing.state.phase, OfficialWebPhase.loadFailed);
-      expect(missing.state.retryReason, OfficialWebRetryReason.engineUnavailable);
-      expect(missing.surface!.loads, isEmpty);
-    });
+        final Harness missing = Harness(status: runtimeStatus(baseUrl: null));
+        addTearDown(missing.dispose);
+        await missing.openWith(exp());
+        expect(missing.state.phase, OfficialWebPhase.loadFailed);
+        expect(
+          missing.state.retryReason,
+          OfficialWebRetryReason.engineUnavailable,
+        );
+        expect(missing.surface!.loads, isEmpty);
+      },
+    );
   });
 
   group('page and renderer failures', () {
@@ -2091,16 +2241,19 @@ void main() {
       expect(h.state.phase, OfficialWebPhase.ready);
     });
 
-    test('a non-same-origin PageFinished is rejected as a page load failure', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      await h.pageFinished(uri: Uri.parse('https://example.com/'));
-      expect(h.state.phase, OfficialWebPhase.loadFailed);
-      expect(h.state.retryReason, OfficialWebRetryReason.pageLoadFailed);
-      expect(h.state.errorDetail, isNot(contains('example.com')));
-      expect(h.surface!.stateProbes, isEmpty);
-    });
+    test(
+      'a non-same-origin PageFinished is rejected as a page load failure',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        await h.pageFinished(uri: Uri.parse('https://example.com/'));
+        expect(h.state.phase, OfficialWebPhase.loadFailed);
+        expect(h.state.retryReason, OfficialWebRetryReason.pageLoadFailed);
+        expect(h.state.errorDetail, isNot(contains('example.com')));
+        expect(h.surface!.stateProbes, isEmpty);
+      },
+    );
 
     test('renderer gone while ready releases the page and retries on a fresh surface', () async {
       final Harness h = Harness();
@@ -2155,20 +2308,23 @@ void main() {
       expect(h.runtime.leaveCount, 1);
     });
 
-    test('a renderer gone during loading shows loadFailed(rendererGone)', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      final FakeSurface old = h.surface!;
-      old.rendererGone();
-      await pumpEventQueue();
-      expect(h.state.phase, OfficialWebPhase.loadFailed);
-      expect(h.state.retryReason, OfficialWebRetryReason.rendererGone);
-      expect(h.state.engineRunning, isTrue);
-      expect(h.state.surfaceEpoch, 1);
-      expect(h.controller.surface, isNull);
-      expect(old.disposeCount, 1);
-    });
+    test(
+      'a renderer gone during loading shows loadFailed(rendererGone)',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        final FakeSurface old = h.surface!;
+        old.rendererGone();
+        await pumpEventQueue();
+        expect(h.state.phase, OfficialWebPhase.loadFailed);
+        expect(h.state.retryReason, OfficialWebRetryReason.rendererGone);
+        expect(h.state.engineRunning, isTrue);
+        expect(h.state.surfaceEpoch, 1);
+        expect(h.controller.surface, isNull);
+        expect(old.disposeCount, 1);
+      },
+    );
   });
 
   group('system back layering', () {
@@ -2277,7 +2433,10 @@ void main() {
       expect(h.runtime.setEnabledCalls, hasLength(1));
       expect(h.runtime.setEnabledCalls.single.desired, isFalse);
       expect(h.runtime.setEnabledCalls.single.account, 'acc-1');
-      expect(h.runtime.setEnabledCalls.single.mode, OfficialCloseMode.cancelTasks);
+      expect(
+        h.runtime.setEnabledCalls.single.mode,
+        OfficialCloseMode.cancelTasks,
+      );
       expect(h.runtime.leaveCount, 0);
       expect(h.runtime.openTargets, hasLength(1));
 
@@ -2301,7 +2460,10 @@ void main() {
       expect(h.state.phase, OfficialWebPhase.closed);
       expect(h.state.overlayVisible, isFalse);
       expect(h.runtime.setEnabledCalls, hasLength(1));
-      expect(h.runtime.setEnabledCalls.single.mode, OfficialCloseMode.saveProgress);
+      expect(
+        h.runtime.setEnabledCalls.single.mode,
+        OfficialCloseMode.saveProgress,
+      );
       // The runtime pushes "stopping" while the stop settles: the shell must
       // not fall back to a failed page.
       h.runtime.emit(runtimeStatus(phase: OfficialRuntimePhase.stopping));
@@ -2334,22 +2496,28 @@ void main() {
       expect(old.clearStorageCount, 2);
       expect(old.disposeCount, 1);
       expect(h.runtime.setEnabledCalls, hasLength(1));
-      expect(h.runtime.setEnabledCalls.single.mode, OfficialCloseMode.saveProgress);
+      expect(
+        h.runtime.setEnabledCalls.single.mode,
+        OfficialCloseMode.saveProgress,
+      );
       expect(h.runtime.setEnabledCalls.single.account, 'acc-1');
     });
 
-    test('close while opening before a surface attached still stops the engine', () async {
-      final Harness h = Harness(attachBefore: false);
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      expect(h.state.phase, OfficialWebPhase.opening);
-      await h.controller.close();
-      await pumpEventQueue();
-      expect(h.state.phase, OfficialWebPhase.closed);
-      expect(h.runtime.setEnabledCalls, hasLength(1));
-      expect(h.runtime.setEnabledCalls.single.account, 'acc-1');
-      expect(h.runtime.openTargets, hasLength(1));
-    });
+    test(
+      'close while opening before a surface attached still stops the engine',
+      () async {
+        final Harness h = Harness(attachBefore: false);
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        expect(h.state.phase, OfficialWebPhase.opening);
+        await h.controller.close();
+        await pumpEventQueue();
+        expect(h.state.phase, OfficialWebPhase.closed);
+        expect(h.runtime.setEnabledCalls, hasLength(1));
+        expect(h.runtime.setEnabledCalls.single.account, 'acc-1');
+        expect(h.runtime.openTargets, hasLength(1));
+      },
+    );
   });
 
   group('surface replacement and lifecycle', () {
@@ -2417,22 +2585,25 @@ void main() {
       expect(surface.loads, hasLength(1));
     });
 
-    test('dispose releases the surface, stops listening and is idempotent', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.reachReady();
-      final FakeSurface surface = h.surface!;
-      await h.controller.dispose();
-      expect(h.controller.isDisposed, isTrue);
-      expect(surface.disposeCount, 1);
-      expect(h.controller.surface, isNull);
-      // Status events after dispose are not observed.
-      h.runtime.emit(runtimeStatus(phase: OfficialRuntimePhase.failed));
-      await pumpEventQueue();
-      expect(h.controller.state.phase, OfficialWebPhase.ready);
-      await h.controller.dispose();
-      expect(surface.disposeCount, 1);
-    });
+    test(
+      'dispose releases the surface, stops listening and is idempotent',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.reachReady();
+        final FakeSurface surface = h.surface!;
+        await h.controller.dispose();
+        expect(h.controller.isDisposed, isTrue);
+        expect(surface.disposeCount, 1);
+        expect(h.controller.surface, isNull);
+        // Status events after dispose are not observed.
+        h.runtime.emit(runtimeStatus(phase: OfficialRuntimePhase.failed));
+        await pumpEventQueue();
+        expect(h.controller.state.phase, OfficialWebPhase.ready);
+        await h.controller.dispose();
+        expect(surface.disposeCount, 1);
+      },
+    );
   });
 
   group('clearSurfaceForIdentityChange', () {
@@ -2547,78 +2718,84 @@ void main() {
   });
 
   group('review hardening: strict ids, activeGeneration, fresh reveal, storage clear', () {
-    test('capabilities missing or mistyped requestId/pageGeneration are ignored', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      await h.pageFinished();
-      final OfficialUiExpectation current = h.state.expectation;
+    test(
+      'capabilities missing or mistyped requestId/pageGeneration are ignored',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        await h.pageFinished();
+        final OfficialUiExpectation current = h.state.expectation;
 
-      // Missing ids.
-      await h.sendRawCaps(<String, Object?>{
-        'openSession': true,
-        'goBridge': false,
-      });
-      expect(h.surface!.openSessionScripts, isEmpty);
-      expect(h.surface!.goBridgeScripts, isEmpty);
-      expect(h.state.phase, OfficialWebPhase.locating);
+        // Missing ids.
+        await h.sendRawCaps(<String, Object?>{
+          'openSession': true,
+          'goBridge': false,
+        });
+        expect(h.surface!.openSessionScripts, isEmpty);
+        expect(h.surface!.goBridgeScripts, isEmpty);
+        expect(h.state.phase, OfficialWebPhase.locating);
 
-      // Mistyped, stale or off-by-one ids.
-      await h.sendRawCaps(<String, Object?>{
-        'openSession': true,
-        'goBridge': false,
-        'requestId': 7,
-        'pageGeneration': current.pageGeneration,
-      });
-      await h.sendRawCaps(<String, Object?>{
-        'openSession': true,
-        'goBridge': false,
-        'requestId': current.requestId,
-        'pageGeneration': '${current.pageGeneration}',
-      });
-      await h.sendRawCaps(<String, Object?>{
-        'openSession': true,
-        'goBridge': false,
-        'requestId': current.requestId,
-        'pageGeneration': current.pageGeneration + 1,
-      });
-      await h.sendRawCaps(<String, Object?>{
-        'openSession': true,
-        'goBridge': false,
-        'requestId': 'req-0',
-        'pageGeneration': current.pageGeneration,
-      });
-      expect(h.surface!.openSessionScripts, isEmpty);
-      expect(h.surface!.goBridgeScripts, isEmpty);
-      expect(h.state.phase, OfficialWebPhase.locating);
+        // Mistyped, stale or off-by-one ids.
+        await h.sendRawCaps(<String, Object?>{
+          'openSession': true,
+          'goBridge': false,
+          'requestId': 7,
+          'pageGeneration': current.pageGeneration,
+        });
+        await h.sendRawCaps(<String, Object?>{
+          'openSession': true,
+          'goBridge': false,
+          'requestId': current.requestId,
+          'pageGeneration': '${current.pageGeneration}',
+        });
+        await h.sendRawCaps(<String, Object?>{
+          'openSession': true,
+          'goBridge': false,
+          'requestId': current.requestId,
+          'pageGeneration': current.pageGeneration + 1,
+        });
+        await h.sendRawCaps(<String, Object?>{
+          'openSession': true,
+          'goBridge': false,
+          'requestId': 'req-0',
+          'pageGeneration': current.pageGeneration,
+        });
+        expect(h.surface!.openSessionScripts, isEmpty);
+        expect(h.surface!.goBridgeScripts, isEmpty);
+        expect(h.state.phase, OfficialWebPhase.locating);
 
-      // Exact current ids: the locate call is dispatched.
-      await h.sendRawCaps(<String, Object?>{
-        'openSession': true,
-        'goBridge': false,
-        'requestId': current.requestId,
-        'pageGeneration': current.pageGeneration,
-      });
-      expect(h.surface!.openSessionScripts, hasLength(1));
-      await h.sendState(actualSessionId: 's1');
-      expect(h.state.phase, OfficialWebPhase.ready);
-    });
+        // Exact current ids: the locate call is dispatched.
+        await h.sendRawCaps(<String, Object?>{
+          'openSession': true,
+          'goBridge': false,
+          'requestId': current.requestId,
+          'pageGeneration': current.pageGeneration,
+        });
+        expect(h.surface!.openSessionScripts, hasLength(1));
+        await h.sendState(actualSessionId: 's1');
+        expect(h.state.phase, OfficialWebPhase.ready);
+      },
+    );
 
-    test('a running status without activeGeneration never opens a page or reveals', () async {
-      final Harness h = Harness(
-        status: runtimeStatus(activeGeneration: null, generation: 9),
-      );
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      expect(h.state.phase, OfficialWebPhase.loadFailed);
-      expect(h.state.retryReason, OfficialWebRetryReason.engineUnavailable);
-      expect(h.state.engineRunning, isTrue);
-      expect(h.state.masked, isTrue);
-      expect(h.surface!.loads, isEmpty);
-      expect(h.runtime.openTargets, isEmpty);
-      expect(h.state.expectation.runtimeGeneration, isNull);
-      expect(h.states.any((s) => s.phase == OfficialWebPhase.ready), isFalse);
-    });
+    test(
+      'a running status without activeGeneration never opens a page or reveals',
+      () async {
+        final Harness h = Harness(
+          status: runtimeStatus(activeGeneration: null, generation: 9),
+        );
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        expect(h.state.phase, OfficialWebPhase.loadFailed);
+        expect(h.state.retryReason, OfficialWebRetryReason.engineUnavailable);
+        expect(h.state.engineRunning, isTrue);
+        expect(h.state.masked, isTrue);
+        expect(h.surface!.loads, isEmpty);
+        expect(h.runtime.openTargets, isEmpty);
+        expect(h.state.expectation.runtimeGeneration, isNull);
+        expect(h.states.any((s) => s.phase == OfficialWebPhase.ready), isFalse);
+      },
+    );
 
     test('losing activeGeneration while locating rebuilds and fails instead of revealing', () async {
       final Harness h = Harness();
@@ -2693,109 +2870,115 @@ void main() {
       expect(h.state.masked, isTrue);
     });
 
-    test('a failed storage clear blocks loading the next identity page', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.reachReady();
-      await h.controller.returnToJingyan();
-      await pumpEventQueue();
-      expect(h.state.phase, OfficialWebPhase.returned);
-      final int readyBefore = h.states
-          .where((s) => s.phase == OfficialWebPhase.ready)
-          .length;
-      final FakeSurface old = h.surface!;
+    test(
+      'a failed storage clear blocks loading the next identity page',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.reachReady();
+        await h.controller.returnToJingyan();
+        await pumpEventQueue();
+        expect(h.state.phase, OfficialWebPhase.returned);
+        final int readyBefore = h.states
+            .where((s) => s.phase == OfficialWebPhase.ready)
+            .length;
+        final FakeSurface old = h.surface!;
 
-      // New identity while returned: the old page is released, a new surface
-      // is needed and its storage must be cleared before any load.
-      await h.openWith(exp(aiId: 'ai-2', aiName: '另一个 AI', sessionId: 's2'));
-      expect(h.state.phase, OfficialWebPhase.opening);
-      expect(old.disposeCount, 1);
-      // The new surface fails to clear its storage: attachSurface starts the
-      // pending load immediately, so the failure must be configured up front.
-      final FakeSurface fresh = FakeSurface()..failClear = true;
-      h.attach(fresh);
-      await pumpEventQueue();
+        // New identity while returned: the old page is released, a new surface
+        // is needed and its storage must be cleared before any load.
+        await h.openWith(exp(aiId: 'ai-2', aiName: '另一个 AI', sessionId: 's2'));
+        expect(h.state.phase, OfficialWebPhase.opening);
+        expect(old.disposeCount, 1);
+        // The new surface fails to clear its storage: attachSurface starts the
+        // pending load immediately, so the failure must be configured up front.
+        final FakeSurface fresh = FakeSurface()..failClear = true;
+        h.attach(fresh);
+        await pumpEventQueue();
 
-      expect(h.state.phase, OfficialWebPhase.loadFailed);
-      expect(h.state.retryReason, OfficialWebRetryReason.pageLoadFailed);
-      expect(h.state.masked, isTrue);
-      expect(h.state.errorDetail, '无法清理官方界面缓存，已停止加载。');
-      expect(
-        fresh.loads,
-        isEmpty,
-        reason: 'no URL may be loaded on top of stale storage',
-      );
-      expect(h.state.errorDetail, isNot(contains(kToken)));
-      expect(fresh.clearStorageCount, 1);
-      expect(fresh.disposeCount, 0);
-      expect(h.controller.surface, same(fresh));
-      expect(
-        h.states.where((s) => s.phase == OfficialWebPhase.ready).length,
-        readyBefore,
-      );
-      // Old identity's surface was cleared and disposed before the new one.
-      expect(old.clearStorageCount, 2);
-      expect(old.disposeCount, 1);
+        expect(h.state.phase, OfficialWebPhase.loadFailed);
+        expect(h.state.retryReason, OfficialWebRetryReason.pageLoadFailed);
+        expect(h.state.masked, isTrue);
+        expect(h.state.errorDetail, '无法清理官方界面缓存，已停止加载。');
+        expect(
+          fresh.loads,
+          isEmpty,
+          reason: 'no URL may be loaded on top of stale storage',
+        );
+        expect(h.state.errorDetail, isNot(contains(kToken)));
+        expect(fresh.clearStorageCount, 1);
+        expect(fresh.disposeCount, 0);
+        expect(h.controller.surface, same(fresh));
+        expect(
+          h.states.where((s) => s.phase == OfficialWebPhase.ready).length,
+          readyBefore,
+        );
+        // Old identity's surface was cleared and disposed before the new one.
+        expect(old.clearStorageCount, 2);
+        expect(old.disposeCount, 1);
 
-      // Retry clears again (now succeeding) before loading the new page.
-      fresh.failClear = false;
-      await h.controller.retry();
-      await pumpEventQueue();
-      expect(h.state.phase, OfficialWebPhase.loading);
-      expect(fresh.clearStorageCount, 2);
-      expect(fresh.loads, hasLength(1));
-      expect(fresh.loads.single.toString(), '$kBaseUrl/?token=$kToken');
-      await h.pageFinished();
-      await h.sendCaps(openSession: true);
-      await h.sendState(actualSessionId: 's2');
-      expect(h.state.phase, OfficialWebPhase.ready);
-      expect(h.state.expectation.aiId, 'ai-2');
-    });
+        // Retry clears again (now succeeding) before loading the new page.
+        fresh.failClear = false;
+        await h.controller.retry();
+        await pumpEventQueue();
+        expect(h.state.phase, OfficialWebPhase.loading);
+        expect(fresh.clearStorageCount, 2);
+        expect(fresh.loads, hasLength(1));
+        expect(fresh.loads.single.toString(), '$kBaseUrl/?token=$kToken');
+        await h.pageFinished();
+        await h.sendCaps(openSession: true);
+        await h.sendState(actualSessionId: 's2');
+        expect(h.state.phase, OfficialWebPhase.ready);
+        expect(h.state.expectation.aiId, 'ai-2');
+      },
+    );
 
-    test('a failed storage clear blocks the retry after renderer recovery', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.reachReady();
-      final int readyBefore = h.states
-          .where((s) => s.phase == OfficialWebPhase.ready)
-          .length;
-      final FakeSurface old = h.surface!;
-      old.rendererGone();
-      await pumpEventQueue();
-      expect(h.state.phase, OfficialWebPhase.loadFailed);
-      expect(h.state.retryReason, OfficialWebRetryReason.rendererGone);
-      expect(h.state.surfaceEpoch, 1);
-      expect(old.disposeCount, 1);
-      expect(old.clearStorageCount, 2);
+    test(
+      'a failed storage clear blocks the retry after renderer recovery',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.reachReady();
+        final int readyBefore = h.states
+            .where((s) => s.phase == OfficialWebPhase.ready)
+            .length;
+        final FakeSurface old = h.surface!;
+        old.rendererGone();
+        await pumpEventQueue();
+        expect(h.state.phase, OfficialWebPhase.loadFailed);
+        expect(h.state.retryReason, OfficialWebRetryReason.rendererGone);
+        expect(h.state.surfaceEpoch, 1);
+        expect(old.disposeCount, 1);
+        expect(old.clearStorageCount, 2);
 
-      final FakeSurface fresh = h.attach();
-      fresh.failClear = true;
-      await pumpEventQueue();
-      expect(fresh.loads, isEmpty);
-      await h.controller.retry();
-      await pumpEventQueue();
-      expect(h.state.phase, OfficialWebPhase.loadFailed);
-      expect(h.state.retryReason, OfficialWebRetryReason.pageLoadFailed);
-      expect(h.state.errorDetail, '无法清理官方界面缓存，已停止加载。');
-      expect(fresh.clearStorageCount, 1);
-      expect(fresh.loads, isEmpty);
-      expect(h.state.masked, isTrue);
-      expect(
-        h.states.where((s) => s.phase == OfficialWebPhase.ready).length,
-        readyBefore,
-      );
+        final FakeSurface fresh = h.attach();
+        fresh.failClear = true;
+        await pumpEventQueue();
+        expect(fresh.loads, isEmpty);
+        await h.controller.retry();
+        await pumpEventQueue();
+        expect(h.state.phase, OfficialWebPhase.loadFailed);
+        expect(h.state.retryReason, OfficialWebRetryReason.pageLoadFailed);
+        expect(h.state.errorDetail, '无法清理官方界面缓存，已停止加载。');
+        expect(fresh.clearStorageCount, 1);
+        expect(fresh.loads, isEmpty);
+        expect(h.state.masked, isTrue);
+        expect(
+          h.states.where((s) => s.phase == OfficialWebPhase.ready).length,
+          readyBefore,
+        );
 
-      fresh.failClear = false;
-      await h.controller.retry();
-      await pumpEventQueue();
-      expect(h.state.phase, OfficialWebPhase.loading);
-      expect(fresh.clearStorageCount, 2);
-      expect(fresh.loads, hasLength(1));
-      await h.pageFinished();
-      await h.sendCaps(openSession: true);
-      await h.sendState(actualSessionId: 's1');
-      expect(h.state.phase, OfficialWebPhase.ready);
-    });
+        fresh.failClear = false;
+        await h.controller.retry();
+        await pumpEventQueue();
+        expect(h.state.phase, OfficialWebPhase.loading);
+        expect(fresh.clearStorageCount, 2);
+        expect(fresh.loads, hasLength(1));
+        await h.pageFinished();
+        await h.sendCaps(openSession: true);
+        await h.sendState(actualSessionId: 's1');
+        expect(h.state.phase, OfficialWebPhase.ready);
+      },
+    );
   });
 
   group('review hardening round 2: mask-first teardown, close ordering, attempt-bound Go bridge, renderer blank surface, document clear', () {
@@ -3173,118 +3356,124 @@ void main() {
       expect(h.surface!.stateProbes, isEmpty);
     });
 
-    test('a clean clear result loads and locates without an extra reload', () async {
-      final Harness h = Harness();
-      addTearDown(h.dispose);
-      await h.openWith(exp());
-      expect(h.surface!.clearStorageCount, 1);
-      await h.pageFinished();
-      expect(h.surface!.reloadCount, 0);
-      expect(h.surface!.clearStorageCount, 1);
-      expect(h.state.phase, OfficialWebPhase.locating);
-      expect(h.surface!.capabilityProbes, hasLength(1));
-      await h.sendCaps(openSession: true);
-      await h.sendState(actualSessionId: 's1');
-      expect(h.state.phase, OfficialWebPhase.ready);
-      expect(h.surface!.reloadCount, 0);
-    });
+    test(
+      'a clean clear result loads and locates without an extra reload',
+      () async {
+        final Harness h = Harness();
+        addTearDown(h.dispose);
+        await h.openWith(exp());
+        expect(h.surface!.clearStorageCount, 1);
+        await h.pageFinished();
+        expect(h.surface!.reloadCount, 0);
+        expect(h.surface!.clearStorageCount, 1);
+        expect(h.state.phase, OfficialWebPhase.locating);
+        expect(h.surface!.capabilityProbes, hasLength(1));
+        await h.sendCaps(openSession: true);
+        await h.sendState(actualSessionId: 's1');
+        expect(h.state.phase, OfficialWebPhase.ready);
+        expect(h.surface!.reloadCount, 0);
+      },
+    );
   });
 
   group('OfficialRuntimeAdapter', () {
-    test('delegates every runtime call to the G1 OfficialRuntimeClient', () async {
-      TestWidgetsFlutterBinding.ensureInitialized();
-      const MethodChannel channel = MethodChannel(
-        OfficialRuntimeClient.channelName,
-      );
-      final List<MethodCall> calls = <MethodCall>[];
-      Map<String, Object?> statusMap() => <String, Object?>{
-        'phase': 'running',
-        'desiredEnabled': true,
-        'account': 'acc-1',
-        'generation': 3,
-        'activeGeneration': 3,
-        'installedVersion': '1.2.3',
-        'baseUrl': kBaseUrl,
-        'launchToken': kToken,
-        'pageOpen': false,
-        'pageTarget': null,
-        'error': null,
-        'exitEvidence': null,
-        'stopTimedOut': false,
-        'installProgress': null,
-        'runningTasks': 1,
-        'pendingApprovals': 0,
-        'queuedTasks': 2,
-        'updatedAtMs': 1234,
-      };
+    test(
+      'delegates every runtime call to the G1 OfficialRuntimeClient',
+      () async {
+        TestWidgetsFlutterBinding.ensureInitialized();
+        const MethodChannel channel = MethodChannel(
+          OfficialRuntimeClient.channelName,
+        );
+        final List<MethodCall> calls = <MethodCall>[];
+        Map<String, Object?> statusMap() => <String, Object?>{
+          'phase': 'running',
+          'desiredEnabled': true,
+          'account': 'acc-1',
+          'generation': 3,
+          'activeGeneration': 3,
+          'installedVersion': '1.2.3',
+          'baseUrl': kBaseUrl,
+          'launchToken': kToken,
+          'pageOpen': false,
+          'pageTarget': null,
+          'error': null,
+          'exitEvidence': null,
+          'stopTimedOut': false,
+          'installProgress': null,
+          'runningTasks': 1,
+          'pendingApprovals': 0,
+          'queuedTasks': 2,
+          'updatedAtMs': 1234,
+        };
 
-      final TestDefaultBinaryMessenger messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
-        calls.add(call);
-        switch (call.method) {
-          case 'status':
-            return statusMap();
-          case 'openOfficialUi':
-            return <String, Object?>{'open': true};
-          case 'leaveOfficialUi':
-            return <String, Object?>{'open': false};
-          case 'setEnabled':
-            return <String, Object?>{'generation': 3, 'enabled': false};
-          case 'retryStop':
-            return <String, Object?>{'generation': 3, 'enabled': false};
-        }
-        return null;
-      });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(channel, null),
-      );
+        final TestDefaultBinaryMessenger messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
+          calls.add(call);
+          switch (call.method) {
+            case 'status':
+              return statusMap();
+            case 'openOfficialUi':
+              return <String, Object?>{'open': true};
+            case 'leaveOfficialUi':
+              return <String, Object?>{'open': false};
+            case 'setEnabled':
+              return <String, Object?>{'generation': 3, 'enabled': false};
+            case 'retryStop':
+              return <String, Object?>{'generation': 3, 'enabled': false};
+          }
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-      final OfficialRuntimeClient client = OfficialRuntimeClient(channel: channel);
-      final OfficialRuntimeAdapter adapter = OfficialRuntimeAdapter(client);
-      addTearDown(client.dispose);
+        final OfficialRuntimeClient client = OfficialRuntimeClient(
+          channel: channel,
+        );
+        final OfficialRuntimeAdapter adapter = OfficialRuntimeAdapter(client);
+        addTearDown(client.dispose);
 
-      final List<OfficialRuntimeStatus> seen = <OfficialRuntimeStatus>[];
-      final StreamSubscription<OfficialRuntimeStatus> sub = adapter.statuses
-          .listen(seen.add);
-      addTearDown(sub.cancel);
+        final List<OfficialRuntimeStatus> seen = <OfficialRuntimeStatus>[];
+        final StreamSubscription<OfficialRuntimeStatus> sub = adapter.statuses
+            .listen(seen.add);
+        addTearDown(sub.cancel);
 
-      final OfficialRuntimeStatus refreshed = await adapter.refresh();
-      expect(refreshed.phase, OfficialRuntimePhase.running);
-      expect(refreshed.account, 'acc-1');
-      expect(refreshed.runningTasks, 1);
-      expect(refreshed.queuedTasks, 2);
-      expect(adapter.lastStatus?.generation, 3);
-      await pumpEventQueue();
-      expect(seen, hasLength(1));
+        final OfficialRuntimeStatus refreshed = await adapter.refresh();
+        expect(refreshed.phase, OfficialRuntimePhase.running);
+        expect(refreshed.account, 'acc-1');
+        expect(refreshed.runningTasks, 1);
+        expect(refreshed.queuedTasks, 2);
+        expect(adapter.lastStatus?.generation, 3);
+        await pumpEventQueue();
+        expect(seen, hasLength(1));
 
-      final OpenUiReceipt open = await adapter.openOfficialUi('session:s1');
-      expect(open.open, isTrue);
-      expect(calls.last.method, 'openOfficialUi');
-      expect(calls.last.arguments, <String, Object?>{'target': 'session:s1'});
-      expect(await adapter.openOfficialUi(), isA<OpenUiReceipt>());
-      expect(calls.last.arguments, isNull);
+        final OpenUiReceipt open = await adapter.openOfficialUi('session:s1');
+        expect(open.open, isTrue);
+        expect(calls.last.method, 'openOfficialUi');
+        expect(calls.last.arguments, <String, Object?>{'target': 'session:s1'});
+        expect(await adapter.openOfficialUi(), isA<OpenUiReceipt>());
+        expect(calls.last.arguments, isNull);
 
-      final LeaveUiReceipt leave = await adapter.leaveOfficialUi();
-      expect(leave.open, isFalse);
-      expect(calls.last.method, 'leaveOfficialUi');
+        final LeaveUiReceipt leave = await adapter.leaveOfficialUi();
+        expect(leave.open, isFalse);
+        expect(calls.last.method, 'leaveOfficialUi');
 
-      final ServiceReceipt stop = await adapter.setEnabled(
-        false,
-        'acc-1',
-        closeMode: OfficialCloseMode.cancelTasks,
-      );
-      expect(stop.enabled, isFalse);
-      expect(calls.last.method, 'setEnabled');
-      expect(calls.last.arguments, <String, Object?>{
-        'desired': false,
-        'account': 'acc-1',
-        'closeMode': 'cancel_tasks',
-      });
+        final ServiceReceipt stop = await adapter.setEnabled(
+          false,
+          'acc-1',
+          closeMode: OfficialCloseMode.cancelTasks,
+        );
+        expect(stop.enabled, isFalse);
+        expect(calls.last.method, 'setEnabled');
+        expect(calls.last.arguments, <String, Object?>{
+          'desired': false,
+          'account': 'acc-1',
+          'closeMode': 'cancel_tasks',
+        });
 
-      final ServiceReceipt retried = await adapter.retryStop();
-      expect(retried.generation, 3);
-      expect(calls.last.method, 'retryStop');
-    });
+        final ServiceReceipt retried = await adapter.retryStop();
+        expect(retried.generation, 3);
+        expect(calls.last.method, 'retryStop');
+      },
+    );
   });
 }

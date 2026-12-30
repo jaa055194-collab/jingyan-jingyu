@@ -33,7 +33,7 @@ void main() {
     await tester.pumpWidget(WhaleChatApp(model: TestShellModel()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byIcon(Icons.people_outline));
+    await tester.tap(find.byIcon(Icons.public));
     await tester.pumpAndSettle();
     final rail = find.byType(NavigationRail);
     expect(tester.widget<NavigationRail>(rail).selectedIndex, 2);
@@ -53,10 +53,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(NavigationRail), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.people_outline).last);
+    await tester.tap(find.byIcon(Icons.public).last);
     await tester.pumpAndSettle();
     await systemBack(tester);
     expect(find.byType(WhaleChatApp), findsOneWidget);
-    expect(find.byIcon(Icons.people_outline), findsWidgets);
+    expect(find.text('聊天'), findsWidgets);
   });
 }

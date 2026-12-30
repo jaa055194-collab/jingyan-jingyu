@@ -18,9 +18,15 @@ class Ac12GeneratedImage extends StatefulWidget {
     required this.errorKey,
     required this.load,
     this.identity,
+    this.fullBleed = false,
+    this.generated = true,
+    this.onOpen,
     this.semanticLabel = '宿主生成图片',
   });
 
+  final bool fullBleed;
+  final bool generated;
+  final ValueChanged<Uint8List>? onOpen;
   final Key boxKey;
   final Key loadingKey;
   final Key imageKey;
@@ -37,7 +43,6 @@ class Ac12GeneratedImage extends StatefulWidget {
 
 class _Ac12GeneratedImageState extends State<Ac12GeneratedImage> {
   late Future<Uint8List> _future;
-  bool _loading = true;
 
   @override
   void initState() {
@@ -46,23 +51,13 @@ class _Ac12GeneratedImageState extends State<Ac12GeneratedImage> {
   }
 
   void _startLoad() {
-    final future = widget.load();
-    _future = future;
-    future.then<void>(
-      (_) {
-        if (mounted) setState(() => _loading = false);
-      },
-      onError: (Object _, StackTrace _) {
-        if (mounted) setState(() => _loading = false);
-      },
-    );
+    _future = Future<Uint8List>.sync(widget.load);
   }
 
   @override
   void didUpdateWidget(Ac12GeneratedImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.identity != null && oldWidget.identity != widget.identity) {
-      _loading = true;
+    if (oldWidget.identity != widget.identity) {
       _startLoad();
     }
   }
@@ -72,24 +67,26 @@ class _Ac12GeneratedImageState extends State<Ac12GeneratedImage> {
     final palette = JyPalette.of(context);
     return Container(
       key: widget.boxKey,
-      height: 240,
+      height: widget.fullBleed ? 200 : 240,
       width: double.infinity,
       decoration: BoxDecoration(
         color: palette.raised,
-        border: Border.all(color: palette.hairline),
-        borderRadius: BorderRadius.circular(JyRadius.md),
+        border: widget.fullBleed ? null : Border.all(color: palette.hairline),
+        borderRadius: widget.fullBleed
+            ? null
+            : BorderRadius.circular(JyRadius.md),
       ),
       clipBehavior: Clip.antiAlias,
       child: FutureBuilder<Uint8List>(
         future: _future,
         builder: (context, snapshot) {
-          if (_loading) {
+          if (snapshot.connectionState != ConnectionState.done) {
             return SizedBox(
               height: 160,
               child: Center(
                 child: JyBusyIndicator(
                   key: widget.loadingKey,
-                  label: '正在读取生成图片',
+                  label: widget.generated ? '正在读取生成图片' : '正在读取配图',
                 ),
               ),
             );
@@ -100,34 +97,46 @@ class _Ac12GeneratedImageState extends State<Ac12GeneratedImage> {
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.all(JySpace.md),
-                  child: Text(
-                    '生成图片读取失败，请刷新后重试。',
-                    key: widget.errorKey,
-                    style: Theme.of(context).textTheme.bodyMedium
-                        ?.copyWith(color: palette.text2),
+                  child: TextButton.icon(
+                    onPressed: () => setState(_startLoad),
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: Text(
+                      widget.generated ? '生成图片读取失败，请刷新后重试。' : '配图读取失败，请刷新后重试。',
+                      key: widget.errorKey,
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: palette.text2),
+                    ),
                   ),
                 ),
               ),
             );
           }
-          return Image.memory(
-            snapshot.data!,
+          final bytes = snapshot.data!;
+          final image = Image.memory(
+            bytes,
             key: widget.imageKey,
-            height: 240,
-            fit: BoxFit.contain,
-            gaplessPlayback: true,
+            height: widget.fullBleed ? 200 : 240,
+            width: double.infinity,
+            fit: widget.fullBleed ? BoxFit.cover : BoxFit.contain,
             semanticLabel: widget.semanticLabel,
             errorBuilder: (_, _, _) => SizedBox(
               height: 160,
               child: Center(
                 child: Text(
-                  '生成图片格式不可显示。',
+                  widget.generated ? '生成图片格式不可显示。' : '配图格式不可显示。',
                   key: widget.errorKey,
                   style: Theme.of(context).textTheme.bodyMedium
                       ?.copyWith(color: palette.text2),
                 ),
               ),
             ),
+          );
+          final onOpen = widget.onOpen;
+          if (onOpen == null) return image;
+          return Semantics(
+            button: true,
+            hint: '查看大图',
+            child: GestureDetector(onTap: () => onOpen(bytes), child: image),
           );
         },
       ),

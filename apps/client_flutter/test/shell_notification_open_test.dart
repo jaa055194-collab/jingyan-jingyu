@@ -17,9 +17,7 @@ class _OpenModel extends TestShellModel {
       ShellConversation(id: 'g', title: 'QA-Group', kind: 'group'),
     ];
     selectedConversationId = 'g';
-    messages = const [
-      ShellMessage(id: 'm-1', text: '被点击的消息', outgoing: false),
-    ];
+    messages = const [ShellMessage(id: 'm-1', text: '被点击的消息', outgoing: false)];
   }
 
   NotificationOpenRequest? request;
@@ -41,6 +39,33 @@ class _OpenModel extends TestShellModel {
 }
 
 void main() {
+  testWidgets('a notification exits a shortcut, but unlock never replays it', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final model = _OpenModel();
+    await tester.pumpWidget(WhaleChatApp(model: model));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('chat-open-contacts')));
+    await tester.pumpAndSettle();
+    expect(find.text('当前未连接宿主，无法读取联系人。'), findsOneWidget);
+    model.publishOpen();
+    await tester.pumpAndSettle();
+    expect(find.text('被点击的消息'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回会话列表'));
+    await tester.pumpAndSettle();
+    model.locked = true;
+    model.notifyListeners();
+    await tester.pumpAndSettle();
+    model.locked = false;
+    model.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.text('被点击的消息'), findsNothing);
+    expect(find.byKey(const Key('chat-open-contacts')), findsOneWidget);
+  });
+
   testWidgets('a notification open request opens the chat on a narrow screen', (
     tester,
   ) async {

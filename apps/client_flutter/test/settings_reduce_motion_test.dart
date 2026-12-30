@@ -1,3 +1,4 @@
+import 'package:client_flutter/app/app_theme.dart';
 import 'package:client_flutter/features/settings/settings_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,6 +30,7 @@ void main() {
     final model = _ReduceMotionModel();
     await tester.pumpWidget(
       MaterialApp(
+        theme: buildAppTheme(Brightness.light),
         home: Scaffold(
           body: ListenableBuilder(
             listenable: model,

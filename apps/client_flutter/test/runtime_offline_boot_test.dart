@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:client_flutter/app/runtime.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:jingyu_client_kit/jingyu_client_kit.dart';
 import 'package:jingyu_protocol/jingyu_protocol.dart';
@@ -208,6 +209,44 @@ void main() {
       expect(second.queuedCount, 0);
     },
   );
+
+  test(
+    'resume one visible host conversation once, then honor explicit back',
+    () async {
+      final host = await _Host.start();
+      final first = await host.open();
+      await first.selectConversation(_direct);
+      first.setChatVisible(true);
+      first.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      for (var i = 0; i < 100; i++) {
+        if ((await first.storage.read())?['lastHostConversation'] == _direct) {
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect((await first.storage.read())?['lastHostConversation'], _direct);
+      first.dispose();
+      host.online = false;
+      final second = await host.open();
+      expect(second.takeStartupConversation(), _direct);
+      expect(second.takeStartupConversation(), isNull);
+      await second.forgetStartupConversation();
+      second.dispose();
+      final third = await host.open();
+      expect(third.takeStartupConversation(), isNull);
+    },
+  );
+
+  test('authoritative removal cancels a stored conversation and clears the visible selection', () async {
+    final host = await _Host.start();
+    final runtime = await host.open();
+    await runtime.selectConversation(_direct);
+    host.directs = [];
+    await runtime.refreshConversations();
+    expect(runtime.selectedConversationId, isNull);
+    expect(runtime.takeStartupConversation(), isNull);
+    expect(runtime.messages, isEmpty);
+  });
 
   test('a later successful refresh replaces the cached list', () async {
     final host = await _Host.start();

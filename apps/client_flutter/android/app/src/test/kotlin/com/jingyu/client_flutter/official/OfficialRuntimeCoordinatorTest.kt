@@ -19,6 +19,118 @@ import org.junit.Test
  */
 class OfficialRuntimeCoordinatorTest {
 
+    private fun persistedRuntimeRig(): CoordinatorRig = CoordinatorRig(
+        initialRecord = OfficialRuntimeRecord(
+            desiredEnabled = false,
+            account = "p1",
+            generation = 4,
+            installedVersion = "old",
+        ),
+    )
+
+    private fun failPreflight(rig: CoordinatorRig) {
+        // The fake normally creates native resources immediately. A real failed
+        // installation preflight runs before ProcessBuilder.start().
+        rig.driver.forceExit()
+        rig.driver.runtimeVersion = null
+        rig.driver.completeStartFailure(5, OfficialRuntimeError("runtime_not_installed", "运行环境不存在"))
+    }
+
+    @Test
+    fun verifiedRuntimeVersionWinsOverAnOlderPreference() {
+        val rig = persistedRuntimeRig()
+        rig.driver.runtimeVersion = "verified"
+        rig.start()
+        rig.coordinator.setEnabled(true, "p1") {}
+
+        assertEquals(listOf(Triple(5, "p1", "verified")), rig.driver.startCalls)
+        assertEquals("verified", rig.store.record?.installedVersion)
+        assertTrue(rig.driver.installCalls.isEmpty())
+    }
+
+    @Test
+    fun missingRuntimeRecoversInPlaceWithoutLosingTheOriginalEnableReceipt() {
+        val rig = persistedRuntimeRig()
+        rig.start()
+        val receipts = mutableListOf<ServiceReceipt>()
+        rig.coordinator.setEnabled(true, "p1") { receipts.add(it) }
+        failPreflight(rig)
+
+        assertEquals(OfficialPhase.INSTALLING, rig.coordinator.status().phase)
+        assertEquals(listOf(5), rig.driver.installCalls)
+        assertNull(rig.store.record?.installedVersion)
+        assertTrue(receipts.isEmpty())
+        rig.driver.replayReady(5)
+        assertEquals(OfficialPhase.INSTALLING, rig.coordinator.status().phase)
+        rig.driver.completeInstall(5, runtimeVersion = "verified")
+        assertEquals(listOf(Triple(5, "p1", "old"), Triple(5, "p1", "verified")), rig.driver.startCalls)
+        assertEquals("verified", rig.store.record?.installedVersion)
+        rig.driver.completeReady(5)
+
+        assertEquals(OfficialPhase.RUNNING, rig.coordinator.status().phase)
+        assertEquals(listOf(ServiceReceipt(5, true)), receipts)
+    }
+
+    @Test
+    fun missingRuntimeAfterRecoveryFailsWithoutAnInstallLoop() {
+        val rig = persistedRuntimeRig()
+        rig.start()
+        var receipt: ServiceReceipt? = null
+        rig.coordinator.setEnabled(true, "p1") { receipt = it }
+        failPreflight(rig)
+        rig.driver.completeInstall(5, runtimeVersion = "verified")
+        failPreflight(rig)
+
+        assertEquals(listOf(5), rig.driver.installCalls)
+        assertEquals(OfficialPhase.FAILED, rig.coordinator.status().phase)
+        assertEquals("runtime_not_installed", rig.coordinator.status().error?.code)
+        assertEquals(ServiceReceipt(5, false), receipt)
+    }
+
+    @Test
+    fun missingRuntimeWithNativeResourcesStopsInsteadOfInstallingOverALiveInstance() {
+        val rig = persistedRuntimeRig()
+        rig.start()
+        rig.coordinator.setEnabled(true, "p1") {}
+        rig.driver.completeStartFailure(5, OfficialRuntimeError("runtime_not_installed", "运行环境不存在"))
+
+        assertTrue(rig.driver.installCalls.isEmpty())
+        assertEquals(5, rig.driver.stopCalls.single().generation)
+        assertEquals("old", rig.store.record?.installedVersion)
+    }
+
+    @Test
+    fun closeDuringRecoveryCannotRestartTheEngineAfterInstall() {
+        val rig = persistedRuntimeRig()
+        rig.start()
+        var receipt: ServiceReceipt? = null
+        rig.coordinator.setEnabled(true, "p1") { receipt = it }
+        failPreflight(rig)
+        rig.coordinator.setEnabled(false, "p1") {}
+        rig.driver.completeInstall(5, runtimeVersion = "verified")
+
+        assertEquals(listOf(Triple(5, "p1", "old")), rig.driver.startCalls)
+        assertEquals(ServiceReceipt(5, false), receipt)
+        assertEquals(OfficialPhase.OFF, rig.coordinator.status().phase)
+    }
+
+    @Test
+    fun recoveryRespectsInstallerRefusalToReplaceAnExistingRoot() {
+        val rig = persistedRuntimeRig()
+        rig.start()
+        rig.coordinator.setEnabled(true, "p1") {}
+        failPreflight(rig)
+        rig.driver.completeInstall(
+            5,
+            ok = false,
+            error = OfficialRuntimeError("runtime_upgrade_blocked", "已有运行环境需保留"),
+        )
+
+        assertEquals(listOf(Triple(5, "p1", "old")), rig.driver.startCalls)
+        assertEquals("runtime_upgrade_blocked", rig.coordinator.status().error?.code)
+        assertEquals(OfficialPhase.FAILED, rig.coordinator.status().phase)
+    }
+
     @Test
     fun coldStartDefaultsOffAndDoesNotTouchRuntime() {
         val rig = CoordinatorRig()

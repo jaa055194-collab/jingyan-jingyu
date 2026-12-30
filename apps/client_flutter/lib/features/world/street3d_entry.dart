@@ -2,82 +2,135 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../ui/ui.dart';
 
-/// The 3D street section of the world page: what the street shows, where it
-/// runs so far, and the button that opens it.
-///
-/// WorldScreen mounts it once and keeps the page layout; the street content
-/// stays in this widget. It is an open section (no card) so the page keeps its
-/// flat v3 layout; the title is the section title.
+/// Only the local cover is decoded here. The owner of [onOpen] creates
+/// and disposes the actual street in its own page route.
 class Street3DEntry extends StatelessWidget {
   const Street3DEntry({
     super.key,
     this.onOpen,
     this.enabled = true,
-    this.prominent = true,
+    this.homeLabel,
   });
 
-  /// Opens the 3D street page; without it the section shows no button.
   final VoidCallback? onOpen;
-
-  /// Whether the button can be pressed: the street reads the signed-in
-  /// account's data from the host.
   final bool enabled;
-
-  /// Whether the open button is the page's strongest action. The world page
-  /// keeps it filled only once the optional setup is done; while the setup
-  /// action is the page's main action this button stays outlined.
-  final bool prominent;
+  final String? homeLabel;
 
   @override
   Widget build(BuildContext context) {
-    final JyPalette palette = JyPalette.of(context);
-    final TextTheme text = Theme.of(context).textTheme;
-    final open = onOpen;
-    final Widget? button = open == null
-        ? null
-        : prominent
-        ? FilledButton.icon(
-            key: const Key('world-open-street3d'),
-            onPressed: enabled ? open : null,
-            icon: const Icon(Icons.location_city_outlined),
-            label: const Text('打开 3D 街区'),
-          )
-        : OutlinedButton.icon(
-            key: const Key('world-open-street3d'),
-            onPressed: enabled ? open : null,
-            icon: const Icon(Icons.location_city_outlined),
-            label: const Text('打开 3D 街区'),
-          );
-    return Column(
+    final palette = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    final night =
+        ThemeData.estimateBrightnessForColor(palette.canvas) == Brightness.dark;
+    final home = Column(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Semantics(
-          container: true,
-          header: true,
-          child: Text(
-            '3D 街区',
-            style: text.titleLarge?.copyWith(color: palette.text1),
-          ),
-        ),
-        const SizedBox(height: JySpace.md),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
         Text(
-          '在独立页面里查看自己、自己的 AI 和好友的别墅，居民按宿主读到的位置走动。'
-          'Android 使用 WebView + feiyu-room-template 的 Three.js；真机（骁龙888，目标稳定30–60fps）测试单独验收。',
-          style: text.bodyMedium?.copyWith(color: palette.text2),
-        ),
-        if (button != null) ...<Widget>[
-          const SizedBox(height: JySpace.lg),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: JyPressable(
-              borderRadius: BorderRadius.circular(JyRadius.md),
-              enabled: enabled,
-              child: button,
-            ),
+          '我的家',
+          style: text.titleLarge?.copyWith(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
           ),
-        ],
+        ),
+        if (homeLabel case final String label)
+          Text(label, style: text.bodyMedium?.copyWith(color: Colors.white)),
       ],
+    );
+    final button = onOpen == null
+        ? null
+        : FilledButton.icon(
+            key: const Key('world-open-street3d'),
+            onPressed: enabled ? onOpen : null,
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFFFFBF5),
+              foregroundColor: const Color(0xFF372820),
+              minimumSize: const Size(JySpace.touchTarget, JySpace.touchTarget),
+              padding: const EdgeInsets.symmetric(horizontal: JySpace.lg),
+              shape: JyShapes.pill,
+            ),
+            iconAlignment: IconAlignment.end,
+            icon: const Icon(Icons.north_east_rounded, size: 18),
+            label: const Text('进入街区'),
+          );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stackActions =
+            constraints.maxWidth < 300 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.3;
+        return JyShapes.clip(
+          radius: JyRadius.xl,
+          child: Stack(
+            alignment: Alignment.bottomCenter,
+            children: [
+              Positioned.fill(
+                child: Image.asset(
+                  night
+                      ? 'assets/redesign/home-night.jpg'
+                      : 'assets/redesign/home.jpg',
+                  key: const Key('world-home-cover'),
+                  fit: BoxFit.cover,
+                  excludeFromSemantics: true,
+                  errorBuilder: (_, _, _) => ColoredBox(
+                    color: palette.signalSoft,
+                    child: Icon(
+                      Icons.cottage_outlined,
+                      size: 80,
+                      color: palette.onSignalSoft,
+                    ),
+                  ),
+                ),
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: (constraints.maxWidth * .89).clamp(236.0, 360.0),
+                ),
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Color(0x10081523),
+                        Color(0xE0081523),
+                      ],
+                      stops: [0, .50, 1],
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 88, 18, 18),
+                    child: Align(
+                      alignment: AlignmentDirectional.bottomStart,
+                      child: stackActions
+                          ? Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                home,
+                                if (button != null) ...[
+                                  const SizedBox(height: JySpace.md),
+                                  button,
+                                ],
+                              ],
+                            )
+                          : Row(
+                              children: [
+                                Expanded(child: home),
+                                if (button != null) ...[
+                                  const SizedBox(width: JySpace.sm),
+                                  button,
+                                ],
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

@@ -342,6 +342,7 @@ class OfficialWebController extends ChangeNotifier {
        _scheduler = scheduler ?? const OfficialWebTimerScheduler(),
        _scripts = scripts, // ignore: prefer_initializing_formals
        _timings = timings { // ignore: prefer_initializing_formals
+    // ignore: prefer_initializing_formals
     final OfficialRuntimeStatus? last = _runtime.lastStatus;
     if (last != null) {
       _lastStatus = last;
@@ -414,7 +415,8 @@ class OfficialWebController extends ChangeNotifier {
   int _requestSeq = 0;
   int _pageGeneration = 0;
   int _surfaceEpoch = 0;
-  models.OfficialUiObservation _observation = models.OfficialUiObservation.empty;
+  models.OfficialUiObservation _observation =
+      models.OfficialUiObservation.empty;
   bool _observationReported = false;
   ({bool openSession, bool goBridge})? _capabilities;
   bool _capsSeen = false;
@@ -508,7 +510,9 @@ class OfficialWebController extends ChangeNotifier {
     } catch (_) {
       // A missing or unreadable mapping is not authorization to navigate.
     }
-    if (_disposed || attempt != _attempt || !identical(surface, _surface) ||
+    if (_disposed ||
+        attempt != _attempt ||
+        !identical(surface, _surface) ||
         _state.phase != OfficialWebPhase.locating) {
       return;
     }
@@ -571,12 +575,9 @@ class OfficialWebController extends ChangeNotifier {
     _surface = surface;
     final StreamSubscription<OfficialWebSurfaceEvent>? oldSub =
         _surfaceEventsSub;
-    _surfaceEventsSub = surface.events.listen(
-      (OfficialWebSurfaceEvent event) {
-        if (identical(surface, _surface)) _onSurfaceEvent(event);
-      },
-      onError: (Object _, StackTrace _) {},
-    );
+    _surfaceEventsSub = surface.events.listen((OfficialWebSurfaceEvent event) {
+      if (identical(surface, _surface)) _onSurfaceEvent(event);
+    }, onError: (Object _, StackTrace _) {});
     unawaited(oldSub?.cancel());
     if (previous != null) {
       // A replacement surface: release the old page and reload on the new one.
@@ -605,7 +606,8 @@ class OfficialWebController extends ChangeNotifier {
         unawaited(_loadPage(attempt));
         return;
       }
-      if (phase == OfficialWebPhase.ready && _expectation.accountId.isNotEmpty) {
+      if (phase == OfficialWebPhase.ready &&
+          _expectation.accountId.isNotEmpty) {
         unawaited(_runOpenAttempt(_expectation));
         return;
       }
@@ -735,6 +737,11 @@ class OfficialWebController extends ChangeNotifier {
       return;
     }
     if (_expectation.accountId.isEmpty) return;
+    if (_surface == null &&
+        _state.retryReason == OfficialWebRetryReason.pageLoadFailed) {
+      // Recreate a platform view whose creation never completed.
+      _surfaceEpoch++;
+    }
     _reenterLocate = false;
     await _runOpenAttempt(_expectation);
   }
@@ -991,9 +998,7 @@ class OfficialWebController extends ChangeNotifier {
         } catch (_) {
           // Best effort; the probe below still verifies the page.
         }
-        if (_disposed ||
-            attempt != _attempt ||
-            !identical(surface, _surface)) {
+        if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
           return;
         }
         _startLocateTimer(attempt);
@@ -1005,9 +1010,7 @@ class OfficialWebController extends ChangeNotifier {
             pageGeneration: working.pageGeneration,
           ),
         );
-        if (_disposed ||
-            attempt != _attempt ||
-            !identical(surface, _surface)) {
+        if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
           return;
         }
         if (!working.isStandaloneHome) {
@@ -1019,9 +1022,7 @@ class OfficialWebController extends ChangeNotifier {
           }
         }
         await _applySettingsPolicyScript(surface);
-        if (_disposed ||
-            attempt != _attempt ||
-            !identical(surface, _surface)) {
+        if (_disposed || attempt != _attempt || !identical(surface, _surface)) {
           return;
         }
         if (_expectation.isStandaloneHome) {
@@ -1063,6 +1064,8 @@ class OfficialWebController extends ChangeNotifier {
       if (_surface != null) {
         await _loadPage(attempt);
       } else {
+        // Platform-view creation can fail without calling attachSurface.
+        _startPageLoadTimer(attempt);
         _setState(
           _state.copyWith(
             phase: OfficialWebPhase.opening,
@@ -1455,6 +1458,8 @@ class OfficialWebController extends ChangeNotifier {
       if (_surface != null) {
         await _loadPage(attempt);
       } else {
+        // Platform-view creation can fail without calling attachSurface.
+        _startPageLoadTimer(attempt);
         // No surface yet: stay masked in `opening`; attachSurface continues.
         _setState(
           _state.copyWith(
@@ -1488,6 +1493,10 @@ class OfficialWebController extends ChangeNotifier {
       ),
     );
     if (needsClear) {
+      // Start the deadline before the platform call. A delayed result after
+      // timeout is fenced by the attempt check below and cannot navigate.
+      _documentClearInFlight = true;
+      _startPageLoadTimer(attempt);
       final bool needsDocumentClear;
       try {
         needsDocumentClear = await _needsDocumentClear(surface);
@@ -1495,9 +1504,7 @@ class OfficialWebController extends ChangeNotifier {
         // The previous identity/generation's cached data could not be cleared:
         // never load the new page on top of it. Stop on the load-failed page;
         // a retry clears again before loading (the flag stays set).
-        if (!_disposed &&
-            attempt == _attempt &&
-            identical(surface, _surface)) {
+        if (!_disposed && attempt == _attempt && identical(surface, _surface)) {
           _enterLoadFailedKeepSurface(
             OfficialWebRetryReason.pageLoadFailed,
             detail: '无法清理官方界面缓存，已停止加载。',
@@ -1512,6 +1519,8 @@ class OfficialWebController extends ChangeNotifier {
       // document clear, which is done (and reloaded once) on PageFinished.
       // A surface released without a confirmed clean is never trusted even
       // when the new surface's native clear reports false.
+      _documentClearInFlight = false;
+      _standaloneNavigationStarted = false;
       _pendingDocumentClear = needsDocumentClear || _assumeDirtyNextSurface;
       // A timeout or replacement can interrupt the document-side pass. Keep
       // the obligation across attempts until that clear is actually confirmed.
@@ -1522,9 +1531,7 @@ class OfficialWebController extends ChangeNotifier {
     try {
       await surface.load(uri);
     } catch (_) {
-      if (!_disposed &&
-          attempt == _attempt &&
-          identical(surface, _surface)) {
+      if (!_disposed && attempt == _attempt && identical(surface, _surface)) {
         _enterLoadFailedKeepSurface(
           OfficialWebRetryReason.pageLoadFailed,
           detail: '官方界面加载失败。',
@@ -1541,9 +1548,11 @@ class OfficialWebController extends ChangeNotifier {
     if (_disposed) return;
     if (event is OfficialWebPageStarted && _expectation.isStandaloneHome) {
       final origin = _origin;
-      _standaloneNavigationStarted = origin != null &&
+      _standaloneNavigationStarted =
+          origin != null &&
           models.OfficialUiUrl.isAllowedNavigation(origin, event.uri);
-      if (_standaloneNavigationStarted && _state.phase == OfficialWebPhase.loading) {
+      if (_standaloneNavigationStarted &&
+          _state.phase == OfficialWebPhase.loading) {
         _awaitingCleanNavigation = false;
         _schedulePoll(_attempt);
       }
@@ -1551,6 +1560,15 @@ class OfficialWebController extends ChangeNotifier {
       unawaited(_onPageFinished(event.uri));
     } else if (event is OfficialWebPageFailed) {
       _onPageFailed(event);
+    } else if (event is OfficialWebNavigationBlocked &&
+        (_state.phase == OfficialWebPhase.loading ||
+            _state.phase == OfficialWebPhase.locating)) {
+      // Main-frame navigation was refused. Never show its target or wait for
+      // a load callback that the blocked navigation cannot deliver.
+      _enterLoadFailedKeepSurface(
+        OfficialWebRetryReason.pageLoadFailed,
+        detail: '官方页面导航被同源策略拦截。',
+      );
     } else if (event is OfficialWebSurfaceBridgeMessage) {
       _onRawBridgeMessage(event.channel, event.raw);
     } else if (event is OfficialWebRendererGone) {
@@ -1561,7 +1579,8 @@ class OfficialWebController extends ChangeNotifier {
   Future<void> _onPageFinished(Uri uri) async {
     if (_disposed || _surface == null) return;
     final OfficialWebPhase phase = _state.phase;
-    if (phase != OfficialWebPhase.loading && phase != OfficialWebPhase.locating) {
+    if (phase != OfficialWebPhase.loading &&
+        phase != OfficialWebPhase.locating) {
       // R3/G7: a page reload while the shell is ready/returned re-applies the
       // settings allowlist rules (plus page context and the bridge watcher)
       // idempotently. The state machine itself is unchanged; without a policy
@@ -1578,7 +1597,8 @@ class OfficialWebController extends ChangeNotifier {
       return;
     }
     final Uri? origin = _origin;
-    if (origin == null || !models.OfficialUiUrl.isAllowedNavigation(origin, uri)) {
+    if (origin == null ||
+        !models.OfficialUiUrl.isAllowedNavigation(origin, uri)) {
       _enterLoadFailedKeepSurface(
         OfficialWebRetryReason.pageLoadFailed,
         detail: '官方页面导航被同源策略拦截。',
@@ -1602,9 +1622,7 @@ class OfficialWebController extends ChangeNotifier {
       try {
         needsMore = await _needsDocumentClear(surface);
       } catch (_) {
-        if (!_disposed &&
-            attempt == _attempt &&
-            identical(surface, _surface)) {
+        if (!_disposed && attempt == _attempt && identical(surface, _surface)) {
           _needsStorageClear = true;
           _enterLoadFailedKeepSurface(
             OfficialWebRetryReason.pageLoadFailed,
@@ -1641,7 +1659,8 @@ class OfficialWebController extends ChangeNotifier {
           // The clear also expired the cookie issued by the local redirect.
           // Relaunch only the verified in-memory URL for this attempt, once.
           final launch = _launchUri;
-          if (launch == null || !models.OfficialUiUrl.isAllowedNavigation(origin, launch)) {
+          if (launch == null ||
+              !models.OfficialUiUrl.isAllowedNavigation(origin, launch)) {
             throw StateError('Missing local launch origin');
           }
           await surface.load(launch);
@@ -1649,9 +1668,7 @@ class OfficialWebController extends ChangeNotifier {
           await surface.reload();
         }
       } catch (_) {
-        if (!_disposed &&
-            attempt == _attempt &&
-            identical(surface, _surface)) {
+        if (!_disposed && attempt == _attempt && identical(surface, _surface)) {
           _enterLoadFailedKeepSurface(
             OfficialWebRetryReason.pageLoadFailed,
             detail: '官方界面加载失败。',
@@ -1731,14 +1748,20 @@ class OfficialWebController extends ChangeNotifier {
         : _timings.pageLoadTimeout;
     _pageLoadTimer = _scheduler.schedule(timeout, () {
       _pageLoadTimer = null;
+      final attaching =
+          _awaitingSurface && _state.phase == OfficialWebPhase.opening;
       if (_disposed ||
           attempt != _attempt ||
-          _state.phase != OfficialWebPhase.loading) {
+          (!attaching && _state.phase != OfficialWebPhase.loading)) {
         return;
       }
       _enterLoadFailedKeepSurface(
         OfficialWebRetryReason.pageLoadFailed,
-        detail: '官方界面加载超时。',
+        detail: attaching
+            ? '官方界面创建超时，请重试。'
+            : _documentClearInFlight
+            ? '官方界面缓存清理超时，已停止加载。'
+            : '官方界面加载超时。',
       );
     });
   }
@@ -1746,7 +1769,8 @@ class OfficialWebController extends ChangeNotifier {
   void _onPageFailed(OfficialWebPageFailed event) {
     if (_disposed) return;
     final OfficialWebPhase phase = _state.phase;
-    if (phase != OfficialWebPhase.loading && phase != OfficialWebPhase.locating) {
+    if (phase != OfficialWebPhase.loading &&
+        phase != OfficialWebPhase.locating) {
       return;
     }
     final String? code = _safeCode(event.code);
@@ -1826,16 +1850,16 @@ class OfficialWebController extends ChangeNotifier {
           _onOpenResultPayload(payload);
         case 'standaloneHome':
           _onStandaloneHomePayload(payload);
-          case 'standaloneDocument':
-            // Android can wait on a subresource after the DSH application is
-            // already mounted. A current same-origin boot signal runs the
-            // usual clear, injection and readiness checks, never a direct reveal.
-            final origin = _origin;
-            if (origin != null &&
-                _awaitingStandaloneDocument &&
-                _matchesCurrentRequest(payload)) {
-              unawaited(_onPageFinished(origin));
-            }
+        case 'standaloneDocument':
+          // Android can wait on a subresource after the DSH application is
+          // already mounted. A current same-origin boot signal runs the
+          // usual clear, injection and readiness checks, never a direct reveal.
+          final origin = _origin;
+          if (origin != null &&
+              _awaitingStandaloneDocument &&
+              _matchesCurrentRequest(payload)) {
+            unawaited(_onPageFinished(origin));
+          }
         default:
           break;
       }
@@ -1877,9 +1901,8 @@ class OfficialWebController extends ChangeNotifier {
   bool isSettingsRouteAllowed(String route) =>
       settingsPolicy?.canNavigate(route) ?? false;
 
-  static List<String> _recoveryWires(
-    List<OfficialIdentityRecovery> recovery,
-  ) => <String>[for (final item in recovery) item.wire];
+  static List<String> _recoveryWires(List<OfficialIdentityRecovery> recovery) =>
+      <String>[for (final item in recovery) item.wire];
 
   /// R3/G7 guard: sidebar/recent/session list for the *current* identity.
   /// Never forwards anything to the page on refusal; a refusal is recorded in
@@ -2099,7 +2122,9 @@ class OfficialWebController extends ChangeNotifier {
         ],
       );
 
-  void _onSettingsPolicyMessage(models.OfficialWebSettingsPolicyMessage message) {
+  void _onSettingsPolicyMessage(
+    models.OfficialWebSettingsPolicyMessage message,
+  ) {
     if (_disposed || settingsPolicy == null) return;
     final exp = _expectation;
     // Staleness: a report from an older request/page is dropped, never acted
@@ -2152,10 +2177,7 @@ class OfficialWebController extends ChangeNotifier {
   }
 
   void _recordPolicyEvent(models.OfficialWebPolicyEvent event) {
-    final next = <models.OfficialWebPolicyEvent>[
-      ..._state.policyEvents,
-      event,
-    ];
+    final next = <models.OfficialWebPolicyEvent>[..._state.policyEvents, event];
     const int maxEvents = 50;
     _setState(
       _state.copyWith(
@@ -2315,12 +2337,13 @@ class OfficialWebController extends ChangeNotifier {
     }
   }
 
-  Future<void> _applySettingsPolicyScript(
-    OfficialWebSurface surface,
-  ) async {
+  Future<void> _applySettingsPolicyScript(OfficialWebSurface surface) async {
     final policy = settingsPolicy;
     if (policy == null) return;
-    await _safeEvaluate(surface, _scripts.settingsPolicyScript(policy.toJson()));
+    await _safeEvaluate(
+      surface,
+      _scripts.settingsPolicyScript(policy.toJson()),
+    );
   }
 
   /// R3/G7: re-applies page context, the read-only bridge watcher and the
@@ -2418,11 +2441,16 @@ class OfficialWebController extends ChangeNotifier {
     final loaded = payload['pageLoaded'];
     final interactive = payload['interactive'];
     final tokenCleared = payload['tokenCleared'];
-    if (loaded is! bool || interactive is! bool || tokenCleared is! bool) return;
+    if (loaded is! bool || interactive is! bool || tokenCleared is! bool) {
+      return;
+    }
     final local = _localSelection;
-    final selected = local == null || payload['visibleSessionId'] == local.sessionId;
+    final selected =
+        local == null || payload['visibleSessionId'] == local.sessionId;
     if (_waitingForLocalMain) {
-      if (!loaded || !tokenCleared || (!selected && payload['hasBoundMain'] != true)) {
+      if (!loaded ||
+          !tokenCleared ||
+          (!selected && payload['hasBoundMain'] != true)) {
         return;
       }
       // Any bound main view starts the locate deadline. Only the exact
@@ -2489,9 +2517,7 @@ class OfficialWebController extends ChangeNotifier {
     if (_locateVia != 'goBridge' || !_hopUsed) return;
     if (_goAttempt != _attempt) return;
     if (result.ok) return; // selection only; readiness evidence decides
-    _enterRetry(
-      _openFailureReason(via: 'goBridge', step: result.step),
-    );
+    _enterRetry(_openFailureReason(via: 'goBridge', step: result.step));
   }
 
   void _onGoSessionState(models.OfficialWebGoSessionState state) {
@@ -2581,9 +2607,7 @@ class OfficialWebController extends ChangeNotifier {
       if (decision != null && !decision.allowed) {
         _enterRetry(OfficialWebRetryReason.identityGateRefused);
         _setState(
-          _state.copyWith(
-            lastGuardResult: _guardResultFor('locate', decision),
-          ),
+          _state.copyWith(lastGuardResult: _guardResultFor('locate', decision)),
         );
         return;
       }
@@ -2670,8 +2694,8 @@ class OfficialWebController extends ChangeNotifier {
     final models.OfficialUiExpectation exp = _expectation;
     if (_disposed || exp.accountId.isEmpty) return;
     if (_state.phase != OfficialWebPhase.locating) return;
-    final models.OfficialUiReadinessResult result =
-        models.evaluateOfficialUiReadiness(
+    final models.OfficialUiReadinessResult result = models
+        .evaluateOfficialUiReadiness(
           expectation: exp,
           observation: _observation,
         );
@@ -2738,18 +2762,21 @@ class OfficialWebController extends ChangeNotifier {
     _lastStatus = fresh;
     _setState(_state);
     if (_state.phase != OfficialWebPhase.locating) return;
-    final models.OfficialUiReadinessResult result =
-        models.evaluateOfficialUiReadiness(
+    final models.OfficialUiReadinessResult result = models
+        .evaluateOfficialUiReadiness(
           expectation: _expectation,
           observation: _observation,
         );
     if (!result.ready || !_runtimeConfirms()) return;
-    if (_expectation.isStandaloneHome && !_standaloneRuntimeUsable(fresh)) return;
+    if (_expectation.isStandaloneHome && !_standaloneRuntimeUsable(fresh)) {
+      return;
+    }
     // R3/G7: every reveal re-checks the identity gate against the live
     // mapping state (revoked/retired/stale/cross-account since the page was
     // opened blocks the unmask and shows the structured retry page).
     final local = _localSelection;
-    if (local != null || (identityGate != null && !_expectation.isStandaloneHome)) {
+    if (local != null ||
+        (identityGate != null && !_expectation.isStandaloneHome)) {
       OfficialIdentityDecision? gateDecision;
       try {
         gateDecision = await _gateCheckFor(local ?? _expectation);
@@ -2785,14 +2812,18 @@ class OfficialWebController extends ChangeNotifier {
     }
     // A new observation or status may have arrived during the identity read.
     if (!_runtimeConfirms() ||
-        !models.evaluateOfficialUiReadiness(
-          expectation: _expectation,
-          observation: _observation,
-        ).ready) {
+        !models
+            .evaluateOfficialUiReadiness(
+              expectation: _expectation,
+              observation: _observation,
+            )
+            .ready) {
       return;
     }
-    if (local != null && (!_pageLoaded || !_observation.historyReady ||
-        !_observation.workspaceReady)) {
+    if (local != null &&
+        (!_pageLoaded ||
+            !_observation.historyReady ||
+            !_observation.workspaceReady)) {
       return;
     }
     _revealReady();
@@ -2963,6 +2994,7 @@ class OfficialWebController extends ChangeNotifier {
   bool get _awaitingStandaloneDocument =>
       _expectation.isStandaloneHome &&
       _standaloneNavigationStarted &&
+      !_documentClearInFlight &&
       !_pendingDocumentClear &&
       !_pageLoaded &&
       (_state.phase == OfficialWebPhase.loading ||
@@ -2997,11 +3029,13 @@ class OfficialWebController extends ChangeNotifier {
     }
     try {
       if (_awaitingStandaloneDocument) {
-        await surface.evaluate(_scripts.standaloneDocumentProbeScript(
-          origin: _origin!.origin,
-          requestId: _expectation.requestId,
-          pageGeneration: _expectation.pageGeneration,
-        ));
+        await surface.evaluate(
+          _scripts.standaloneDocumentProbeScript(
+            origin: _origin!.origin,
+            requestId: _expectation.requestId,
+            pageGeneration: _expectation.pageGeneration,
+          ),
+        );
       } else if (_expectation.isStandaloneHome) {
         if (_pageLoaded) await surface.evaluate(_standaloneProbe());
       } else {
@@ -3268,7 +3302,8 @@ class OfficialWebController extends ChangeNotifier {
         phase: OfficialWebPhase.loadFailed,
         retryReason: OfficialWebRetryReason.engineUnavailable,
         errorDetail:
-            detail ?? _detailForReason(OfficialWebRetryReason.engineUnavailable),
+            detail ??
+            _detailForReason(OfficialWebRetryReason.engineUnavailable),
       ),
     );
     await _releaseSurfaceForFailure();
@@ -3400,10 +3435,7 @@ class OfficialWebController extends ChangeNotifier {
     await _discardSurface(expectNewSurface: false);
   }
 
-  Future<void> _safeEvaluate(
-    OfficialWebSurface surface,
-    String script,
-  ) async {
+  Future<void> _safeEvaluate(OfficialWebSurface surface, String script) async {
     try {
       await surface.evaluate(script);
     } catch (_) {
@@ -3445,7 +3477,9 @@ class OfficialWebController extends ChangeNotifier {
       engineRunning:
           status != null && status.phase == OfficialRuntimePhase.running,
       // The state exposes the running instance's active generation only.
-      generation: status == null ? state.generation : (status.activeGeneration ?? 0),
+      generation: status == null
+          ? state.generation
+          : (status.activeGeneration ?? 0),
       runningTasks: status?.runningTasks ?? state.runningTasks,
       pendingApprovals: status?.pendingApprovals ?? state.pendingApprovals,
       queuedTasks: status?.queuedTasks ?? state.queuedTasks,

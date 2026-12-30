@@ -5,11 +5,11 @@ import '../ui/jy_palette.dart';
 import '../ui/jy_tokens.dart';
 import '../ui/jy_typography.dart';
 
-/// 品牌强调色：v3 浅色调色板的 signal（松绿，见 [JyPalette.light]）。
+/// 品牌强调色：杏仁茶的主动作色，见 [JyPalette.light]。
 ///
 /// 主题不再从种子色推导，[buildAppTheme] 直接用 [JyPalette.dark] 或
 /// [JyPalette.light]；这个常量只留给需要一个与亮度无关的强调色的地方。
-const Color appAccentSeed = Color(0xFF146C60);
+const Color appAccentSeed = Color(0xFFA3452E);
 
 /// 所有弹窗共用的尺寸上限（v3）。
 ///
@@ -28,8 +28,8 @@ const EdgeInsets appDialogInsetPadding = EdgeInsets.symmetric(
 );
 
 /// 第 4 节的 ColorScheme 映射，见 [JyPalette.toColorScheme]。
-ColorScheme appColorScheme(Brightness brightness) =>
-    JyPalette.fallback(brightness).toColorScheme(brightness);
+ColorScheme appColorScheme(Brightness brightness, {JyPalette? palette}) =>
+    (palette ?? JyPalette.fallback(brightness)).toColorScheme(brightness);
 
 /// 镜语主题（MASTER.md 第 4–7 节）。
 ///
@@ -43,9 +43,9 @@ ColorScheme appColorScheme(Brightness brightness) =>
 /// signalSoft，上面的图标、文字、刻度和按压层改成 onSignalSoft。
 /// FilledButton.tonal 和 IconButton.filledTonal 的底色在主题层改不了
 /// （按钮主题分不出变体），要在调用处换掉。
-ThemeData buildAppTheme(Brightness brightness) {
-  final JyPalette p = JyPalette.fallback(brightness);
-  final ColorScheme scheme = appColorScheme(brightness);
+ThemeData buildAppTheme(Brightness brightness, {JyPalette? palette}) {
+  final JyPalette p = palette ?? JyPalette.fallback(brightness);
+  final ColorScheme scheme = appColorScheme(brightness, palette: p);
   final TextTheme text = JyTypography.textTheme(p.text1);
   final BorderSide hairline = BorderSide(color: p.hairline);
   final BorderSide outline = BorderSide(color: p.outline);
@@ -362,4 +362,25 @@ ThemeData buildAppTheme(Brightness brightness) {
       }),
     ),
   );
+}
+
+/// Reuse themes across frequent shell notifications. Only the latest custom
+/// colour per brightness is retained, even after many edits in the picker.
+final _presetThemes = <(Brightness, JyPalettePreset), (Color?, ThemeData)>{};
+
+ThemeData buildPresetAppTheme(
+  Brightness brightness,
+  JyPalettePreset preset, {
+  Color? customAccent,
+}) {
+  final key = (brightness, preset);
+  final accent = preset == JyPalettePreset.custom ? customAccent : null;
+  final cached = _presetThemes[key];
+  if (cached != null && cached.$1 == accent) return cached.$2;
+  final theme = buildAppTheme(
+    brightness,
+    palette: JyPalette.resolve(brightness, preset, customAccent: accent),
+  );
+  _presetThemes[key] = (accent, theme);
+  return theme;
 }
