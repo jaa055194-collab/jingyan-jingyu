@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/android_private_ai_chat_port.dart';
+import '../../ui/jy_palette.dart';
+import '../../ui/jy_presence.dart';
 import '../plugins/plugin_document.dart';
+import 'chat_interactions.dart';
 import 'offline_queue_section.dart';
 
 const _profileDisclosure = '需要连接宿主，未登记时会建立档案；不会开启宿主私聊授权。';
@@ -121,6 +124,8 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
   final _history = ScrollController();
   var _invalidated = false;
   var _running = false;
+  bool _switchingMode = false;
+  bool _nextTurnUsesNewMode = false;
   String? _localNotice;
   DialogRoute<void>? _dialog;
 
@@ -155,6 +160,7 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
   }
 
   void _chatChanged() {
+    if (_chat.pendingUserText == null) _nextTurnUsesNewMode = false;
     if (!_chat.isCurrent && !_invalidated) {
       _invalidated = true;
       _draft.clear();
@@ -163,6 +169,7 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
     // newest edge; scrolling back to read history is never yanked away.
     final position = _history.hasClients ? _history.position : null;
     final follow =
+        !_switchingMode &&
         _chat.pendingUserText != null &&
         position != null &&
         position.maxScrollExtent - position.pixels < 160;
@@ -253,11 +260,20 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
 
   void _selectMode(PrivateAiChatMode mode) {
     if (!_current) return;
-    final accepted = _chat.setMode(mode);
+    final generating = _chat.pendingUserText != null;
+    final before = _chat.mode;
+    _switchingMode = true;
+    final bool accepted;
+    try {
+      accepted = _chat.setMode(mode);
+    } finally {
+      _switchingMode = false;
+    }
     if (!mounted) return;
     setState(() {
       if (accepted) {
         _localNotice = null;
+        _nextTurnUsesNewMode = generating && mode != before;
       } else if (_chat.notice == null) {
         _localNotice = '请先安装并启用模式与文档插件。';
       }
@@ -411,10 +427,29 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
   Widget build(BuildContext context) {
     final showPrivate = _current;
     final title = AppBar(
-      title: const Text(
-        '私聊我的 AI',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      titleSpacing: 0,
+      title: Row(
+        children: [
+          if (showPrivate)
+            IconButton(
+              key: const Key('private-ai-profile-avatar'),
+              tooltip: '查看伙伴人格',
+              padding: EdgeInsets.zero,
+              icon: JyAvatar(
+                label: _chat.aiName,
+                size: 38,
+                kind: JyAvatarKind.ai,
+              ),
+              onPressed: () => _select(_ChatMenu.persona),
+            ),
+          const Expanded(
+            child: Text(
+              '私聊我的 AI',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
       actions: [
         if (showPrivate && widget.onOpenVoiceCall != null)
@@ -485,7 +520,12 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
 
     final exchanges = _chat.exchanges;
     final pending = _chat.hostPendingCount;
-    final notice = _chat.notice ?? _localNotice;
+    final notice =
+        _chat.notice ??
+        _localNotice ??
+        (_nextTurnUsesNewMode && _chat.pendingUserText != null
+            ? '下一条生效。当前回复仍使用发送时的模式。'
+            : null);
     final theme = Theme.of(context);
     final name = _nonEmpty(_chat.aiName) ?? '我的 AI';
     final model = _chat.localConfigured
@@ -665,27 +705,46 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                               maxLines: compact ? 1 : 2,
                             ),
                             const SizedBox(height: 4),
-                            Wrap(
-                              spacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                _ModeCapsule(
-                                  mode: _chat.mode,
-                                  onSelected: _current ? _selectMode : null,
-                                ),
-                                if (widget.onOpenWorkbench != null)
-                                  TextButton.icon(
-                                    key: const Key('private-ai-workbench'),
-                                    onPressed: _working
-                                        ? null
-                                        : widget.onOpenWorkbench,
-                                    icon: const Icon(
-                                      Icons.description_outlined,
-                                      size: 18,
-                                    ),
-                                    label: const Text('文档'),
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  ChatIntentSwitch(
+                                    localPlugin: true,
+                                    assistant:
+                                        _chat.mode != PrivateAiChatMode.chat,
+                                    onChanged: (assistant) {
+                                      if (assistant ==
+                                          (_chat.mode !=
+                                              PrivateAiChatMode.chat)) {
+                                        return;
+                                      }
+                                      _selectMode(
+                                        assistant
+                                            ? PrivateAiChatMode.work
+                                            : PrivateAiChatMode.chat,
+                                      );
+                                    },
                                   ),
-                              ],
+                                  const SizedBox(width: 8),
+                                  _ModeCapsule(
+                                    mode: _chat.mode,
+                                    onSelected: _current ? _selectMode : null,
+                                  ),
+                                  if (widget.onOpenWorkbench != null)
+                                    TextButton.icon(
+                                      key: const Key('private-ai-workbench'),
+                                      onPressed: _working
+                                          ? null
+                                          : widget.onOpenWorkbench,
+                                      icon: const Icon(
+                                        Icons.description_outlined,
+                                        size: 18,
+                                      ),
+                                      label: const Text('文档'),
+                                    ),
+                                ],
+                              ),
                             ),
                             Row(
                               crossAxisAlignment: CrossAxisAlignment.end,
@@ -771,7 +830,7 @@ class _ModeCapsule extends StatelessWidget {
         enabled: enabled,
         label: '当前模式：${_label(mode)}',
         child: Container(
-          constraints: const BoxConstraints(minHeight: 40),
+          constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 8, 6),
           decoration: ShapeDecoration(
             shape: StadiumBorder(
@@ -1040,39 +1099,47 @@ Widget _messageBubble(
   required bool sent,
 }) {
   final theme = Theme.of(context);
-  final colors = theme.colorScheme;
+  final colors = JyPalette.of(context);
   return Align(
     alignment: sent
         ? AlignmentDirectional.centerEnd
         : AlignmentDirectional.centerStart,
-    child: Container(
-      margin: EdgeInsetsDirectional.only(
-        start: sent ? 32 : 0,
-        end: sent ? 0 : 32,
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: sent ? colors.primaryContainer : colors.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            speaker,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: sent ? colors.onPrimaryContainer : colors.onSurfaceVariant,
-            ),
+    child: ChatBubbleFeedback(
+      child: Container(
+        margin: EdgeInsetsDirectional.only(
+          start: sent ? 32 : 0,
+          end: sent ? 0 : 32,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: sent ? colors.signalSoft : colors.slab,
+          borderRadius: BorderRadiusDirectional.only(
+            topStart: const Radius.circular(18),
+            topEnd: const Radius.circular(18),
+            bottomStart: Radius.circular(sent ? 18 : 5),
+            bottomEnd: Radius.circular(sent ? 5 : 18),
           ),
-          const SizedBox(height: 4),
-          Text(
-            text,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: sent ? colors.onPrimaryContainer : colors.onSurface,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              speaker,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: sent ? colors.onSignalSoft : colors.text2,
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 4),
+            Text(
+              text,
+              style: theme.textTheme.bodyLarge?.copyWith(
+                color: sent ? colors.onSignalSoft : colors.text1,
+                height: 1.45,
+              ),
+            ),
+          ],
+        ),
       ),
     ),
   );

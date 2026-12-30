@@ -5,11 +5,11 @@ import '../ui/jy_palette.dart';
 import '../ui/jy_tokens.dart';
 import '../ui/jy_typography.dart';
 
-/// 品牌强调色：v3 浅色调色板的 signal（松绿，见 [JyPalette.light]）。
+/// 品牌强调色：杏仁茶的主动作色，见 [JyPalette.light]。
 ///
 /// 主题不再从种子色推导，[buildAppTheme] 直接用 [JyPalette.dark] 或
 /// [JyPalette.light]；这个常量只留给需要一个与亮度无关的强调色的地方。
-const Color appAccentSeed = Color(0xFF146C60);
+const Color appAccentSeed = Color(0xFFA3452E);
 
 /// 所有弹窗共用的尺寸上限（v3）。
 ///
@@ -364,15 +364,23 @@ ThemeData buildAppTheme(Brightness brightness, {JyPalette? palette}) {
   );
 }
 
-/// Builds a theme from one of the user-facing appearance presets.
-///
-/// Keeping this adapter beside [buildAppTheme] lets the shell rebuild its two
-/// cached Material themes without duplicating palette selection logic.
+/// Reuse themes across frequent shell notifications. Only the latest custom
+/// colour per brightness is retained, even after many edits in the picker.
+final _presetThemes = <(Brightness, JyPalettePreset), (Color?, ThemeData)>{};
+
 ThemeData buildPresetAppTheme(
   Brightness brightness,
   JyPalettePreset preset, {
   Color? customAccent,
-}) => buildAppTheme(
-  brightness,
-  palette: JyPalette.forPreset(preset, customAccent: customAccent),
-);
+}) {
+  final key = (brightness, preset);
+  final accent = preset == JyPalettePreset.custom ? customAccent : null;
+  final cached = _presetThemes[key];
+  if (cached != null && cached.$1 == accent) return cached.$2;
+  final theme = buildAppTheme(
+    brightness,
+    palette: JyPalette.resolve(brightness, preset, customAccent: accent),
+  );
+  _presetThemes[key] = (accent, theme);
+  return theme;
+}

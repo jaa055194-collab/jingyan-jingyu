@@ -1127,12 +1127,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('当前未连接宿主，无法读取联系人。'), findsOneWidget);
 
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       // Without a live connection, the inbox reports an unbound state.
       await tester.tap(find.text('收件箱'));
       await tester.pumpAndSettle();
       expect(find.text('当前未连接宿主，无法读取收件箱。'), findsOneWidget);
       expect(find.text('连接后可查看待处理的好友邀请。'), findsOneWidget);
 
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       // 动态 is the FR-26/FR-27 moments feed; without a host connection it reports
       // an honest unbound state instead of inventing content.
       await tester.tap(find.text('动态'));

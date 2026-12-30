@@ -6,6 +6,7 @@ import '../../app/shell_view_model.dart';
 import '../../net/message_operations_api.dart';
 import '../../ui/ui.dart';
 import 'chat_pins_dialog.dart';
+import 'message_favorite_action.dart';
 import 'message_reactions_sheet.dart';
 
 enum _Action { copy, edit, recall, pin, reactions }
@@ -41,12 +42,19 @@ Future<void> openMessageActions(
   }
 
   if (!sameRow()) return;
+  final favoriteContext = model.messageFavoriteContext;
   final choice = await showModalBottomSheet<_Action>(
     context: context,
     showDragHandle: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    sheetAnimationStyle: JyMotion.reducedOf(context)
+        ? AnimationStyle.noAnimation
+        : null,
     builder: (sheet) => ListenableBuilder(
       listenable: model,
       builder: (sheet, _) {
+        final sheetRoute = ModalRoute.of(sheet);
         final valid = sameRow();
         final online = valid && model.messageOperationsAvailable;
         return SafeArea(
@@ -70,6 +78,26 @@ Future<void> openMessageActions(
                       title: const Text('复制'),
                       subtitle: const Text('写入系统剪贴板'),
                       onTap: () => Navigator.of(sheet).pop(_Action.copy),
+                    ),
+                  if (message.favoriteEligible &&
+                      favoriteContext != null &&
+                      model.messageFavoriteContext == favoriteContext)
+                    MessageFavoriteAction(
+                      key: ValueKey((
+                        conversationId,
+                        message.id,
+                        favoriteContext,
+                      )),
+                      model: model,
+                      conversationId: conversationId,
+                      messageId: message.id,
+                      expectedContext: favoriteContext,
+                      viewIsCurrent: () =>
+                          sheet.mounted &&
+                          sheetRoute?.isCurrent == true &&
+                          sameRow() &&
+                          currentRow()?.favoriteEligible == true &&
+                          model.messageFavoriteContext == favoriteContext,
                     ),
                   if (message.canEdit)
                     ListTile(

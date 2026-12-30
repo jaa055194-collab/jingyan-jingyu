@@ -181,6 +181,13 @@ abstract class ShellViewModel extends ChangeNotifier {
   /// default returns null so no entry is offered when it cannot be honest.
   MoodApi? moodApiFor(String aiAccountId) => null;
 
+  /// An account-scoped host conversation. Consumed once after the first
+  /// authenticated list read, never in place of a notification or share.
+  String? takeStartupConversation() => null;
+
+  /// A deliberate return to the overview also clears the next launch target.
+  Future<void> forgetStartupConversation() async {}
+
   String? get selectedConversationId;
   List<ShellConversation> get conversations;
 

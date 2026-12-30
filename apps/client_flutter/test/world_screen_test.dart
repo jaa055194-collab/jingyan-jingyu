@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:client_flutter/app/shell_view_model.dart';
 import 'package:client_flutter/features/world/world_screen.dart';
+import 'package:client_flutter/features/world/street3d_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -33,6 +36,97 @@ class _Model extends ChangeNotifier implements ShellViewModel {
 }
 
 void main() {
+  testWidgets(
+    'switching accounts clears villa edits and ignores a late save receipt',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1000, 2800);
+      addTearDown(tester.view.reset);
+      final model = _Model(onboarded: true);
+      final save = Completer<void>();
+      Widget app() => MaterialApp(
+        home: Scaffold(
+          body: WorldScreen(
+            model: model,
+            onOpenSetup: () {},
+            onSaveVilla: ({required String style, String? mainColor}) =>
+                save.future,
+          ),
+        ),
+      );
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      final forest = find.byKey(const Key('world-villa-style-forest'));
+      await tester.tap(forest);
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(forest).selected, isTrue);
+      await tester.tap(find.byKey(const Key('world-villa-save')));
+      await tester.pump();
+      model.connectedAccountId = 'bob';
+      await tester.pumpWidget(app());
+      save.complete();
+      await tester.pumpAndSettle();
+      expect(tester.widget<ChoiceChip>(forest).selected, isFalse);
+      expect(find.byKey(const Key('world-villa-feedback')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the local cover opens no street until requested and shortcuts reach the editors',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      final model = _Model(onboarded: true);
+      var entered = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: Scaffold(
+            body: WorldScreen(
+              model: model,
+              onOpenSetup: () {},
+              onOpenStreet: () => entered++,
+              onSaveVilla: ({
+                required String style,
+                String? mainColor,
+              }) async {},
+              villa: const WorldVillaSummary(style: 'forest'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final cover = tester.widget<Image>(
+        find.byKey(const Key('world-home-cover')),
+      );
+      expect(
+        (cover.image as AssetImage).assetName,
+        'assets/redesign/home-night.jpg',
+      );
+      expect(find.byType(Street3DScreen, skipOffstage: false), findsNothing);
+      expect(entered, 0);
+      await tester.tap(find.text('进入街区'));
+      await tester.pumpAndSettle();
+      expect(entered, 1);
+      await tester.tap(find.byKey(const Key('world-decorate-home')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('world-villa-style-forest')).hitTestable(),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.byKey(const Key('world-manage-avatar')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('world-manage-avatar')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('avatar-mode')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'world module is honest about 3D scope and offers setup/perf entries',
     (tester) async {

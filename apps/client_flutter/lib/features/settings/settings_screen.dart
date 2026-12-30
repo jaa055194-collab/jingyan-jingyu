@@ -1,15 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/runtime.dart';
 import '../../app/shell_view_model.dart';
-import '../../data/companion_cache.dart';
 import '../../net/attachment_api.dart';
-import '../../net/companion_api.dart';
 import '../../net/creative_api.dart';
 import '../../net/device_sessions_api.dart';
 import '../../net/goals_api.dart';
@@ -26,7 +22,6 @@ import '../app_update/app_update_gateway.dart';
 import '../app_update/app_update_screen.dart';
 import '../capsules/time_capsules_screen.dart';
 import '../brain/meme_library_screen.dart';
-import '../companion/companion_home_screen.dart';
 import '../creative/creative_screen.dart';
 import '../goals/goals_screen.dart';
 import '../lifecycle/backup_files.dart';
@@ -42,7 +37,7 @@ import '../official_agent/official_web_entry.dart';
 import '../profile/profile_avatar.dart';
 import '../world/street3d_quality.dart';
 import '../voice/voice_workbench_launcher.dart';
-import 'ai_config_route.dart';
+import 'companion_route.dart';
 import 'connection_security_notice.dart';
 import 'developer_settings_screen.dart';
 import 'device_sessions_screen.dart';
@@ -50,11 +45,21 @@ import 'model_access_route.dart';
 import 'runtime_diagnostics_screen.dart';
 import 'owner_rule_greeting_settings_panel.dart';
 
+enum SettingsSection {
+  appearance('外观'),
+  notifications('通知与提醒'),
+  privacy('隐私与设备');
+
+  const SettingsSection(this.title);
+  final String title;
+}
+
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
     super.key,
     required this.model,
     required this.onBack,
+    this.section,
     this.onOpenOwnAiChat,
     this.checkingOwnAiAccount,
     this.onOpenProfile,
@@ -65,6 +70,55 @@ class SettingsScreen extends StatelessWidget {
   });
   final ShellViewModel model;
   final VoidCallback onBack;
+  final SettingsSection? section;
+
+  /// Shortcuts from My share the actual settings controls and persistence.
+  static Future<void> openAppearance(
+    BuildContext context,
+    ShellViewModel model,
+  ) => _openSection(context, model, SettingsSection.appearance);
+
+  static Future<void> openNotifications(
+    BuildContext context,
+    ShellViewModel model,
+  ) => _openSection(context, model, SettingsSection.notifications);
+
+  static Future<void> openPrivacy(BuildContext context, ShellViewModel model) =>
+      _openSection(context, model, SettingsSection.privacy);
+
+  static Future<void> _openSection(
+    BuildContext context,
+    ShellViewModel model,
+    SettingsSection section,
+  ) async {
+    if (model.locked) return;
+    final owner = model.connectedAccountId;
+    final session = model.ownAiSessionContext;
+    final authenticated = model.authenticated;
+    bool active() =>
+        !model.locked &&
+        model.authenticated == authenticated &&
+        model.connectedAccountId == owner &&
+        model.ownAiSessionContext == session;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => JySessionDismiss(
+          changes: model,
+          active: active,
+          child: ListenableBuilder(
+            listenable: model,
+            builder: (_, _) => active()
+                ? SettingsScreen(
+                    model: model,
+                    section: section,
+                    onBack: () => Navigator.of(routeContext).pop(),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+      ),
+    );
+  }
 
   /// R3/W6 explicit 3D street quality tier. When omitted the screen reads the
   /// runtime preference; tests pass it together with [onStreet3DQualityChanged].
@@ -231,131 +285,8 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  /// Opens the phase-two memory & companionship surface (FR-51/52/53/56).
-  ///
-  /// The home screen owns its honest unbound state, so the entry stays visible
-  /// without a live connection. On Android the API receives the same encrypted
-  /// client persistence used for the account snapshot, giving a read-only local
-  /// cache while the host is unreachable.
-  void _openCompanion(BuildContext context) {
-    final shell = model;
-    final runtime = shell is ClientRuntime ? shell : null;
-    final connection = runtime?.connection;
-    final sessionBound = shell.authenticated && !shell.locked;
-    // A retained connection object can outlive connectivity. Offline runtime
-    // must read its encrypted own-AI snapshot, never issue a network refresh.
-    final canReadNetwork =
-        sessionBound && connection != null && (runtime?.online ?? true);
-    final cache = runtime == null ? null : CompanionCache(runtime.storage);
-    final companionApi = canReadNetwork
-        ? CompanionApi(connection, cache: cache)
-        : null;
-    final ownAiApi = canReadNetwork ? OwnAiApi(connection) : null;
-    final cachedOwnAi = <OwnedAiAccount>[
-      if (runtime != null)
-        for (final ai in runtime.ownAiAccounts)
-          if (!ai.disabled)
-            OwnedAiAccount(
-              accountId: ai.accountId,
-              displayName: ai.displayName,
-              disabled: ai.disabled,
-            ),
-    ];
-    Future<List<OwnedAiAccount>> loadOwnedAi() async {
-      // The runtime-restored directory is the offline authority. A network
-      // refresh is attempted only online and only replaces a successful read;
-      // offline or failed reads keep the encrypted snapshot, including an
-      // honest empty list instead of a failed state.
-      if (runtime != null) {
-        if (runtime.online && ownAiApi != null) {
-          try {
-            return await ownAiApi.list();
-          } catch (_) {
-            return cachedOwnAi;
-          }
-        }
-        return cachedOwnAi;
-      }
-      if (ownAiApi != null) {
-        try {
-          return await ownAiApi.list();
-        } catch (_) {
-          if (cachedOwnAi.isNotEmpty) return cachedOwnAi;
-          rethrow;
-        }
-      }
-      return cachedOwnAi;
-    }
-
-    final stickyContext = runtime?.ownAiSessionContext;
-    final stickyOwner = runtime?.connectedAccountId;
-    bool stickySessionActive(String aiAccountId) =>
-        runtime?.stickySessionActive(
-          aiAccountId,
-          expectedContext: stickyContext,
-          expectedAccount: stickyOwner,
-        ) ??
-        false;
-
-    bool sessionActive() {
-      if (!sessionBound) return false;
-      final activeRuntime = runtime;
-      if (activeRuntime == null) return true;
-      return activeRuntime.authenticated &&
-          !activeRuntime.locked &&
-          activeRuntime.connectedAccountId == stickyOwner &&
-          activeRuntime.ownAiSessionContext == stickyContext;
-    }
-
-    final sessionChanges = sessionBound ? runtime : null;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => JySessionDismiss(
-          active: sessionActive,
-          changes: sessionChanges,
-          child: CompanionHomeScreen(
-            api: companionApi,
-            loadOwnedAi: runtime != null || ownAiApi != null
-                ? loadOwnedAi
-                : null,
-            stickyRepositoryFor: runtime?.stickyRepositoryFor,
-            stickyActionsFor: runtime?.stickyApiFor,
-            stickySessionActive: runtime == null ? null : stickySessionActive,
-            sessionContext: sessionChanges == null
-                ? null
-                : () => runtime!.ownAiSessionContext,
-            sessionChanges: sessionChanges,
-            // Feature pages have no ShellViewModel; inject the guarded route
-            // so diary/budget dead-ends can reach 模型接入. Null when the
-            // session is unusable: the pages keep their honest text only.
-            onOpenModelAccess: sessionBound
-                ? () => openModelAccess(context, model)
-                : null,
-            // The memory library's unauthorized state must not be a dead end:
-            // it opens this AI's configuration, where 「自动记忆」 lives.
-            onOpenAiSettings: sessionBound
-                ? (aiAccountId) {
-                    final owned = runtime?.ownAiAccounts
-                        .where(
-                          (row) =>
-                              row.accountId == aiAccountId && !row.disabled,
-                        )
-                        .firstOrNull;
-                    openAiConfigEditor(
-                      context,
-                      model,
-                      androidAi: defaultTargetPlatform == TargetPlatform.android
-                          ? owned
-                          : null,
-                      renderedInteraction: shell.ownAiDirectContext,
-                    );
-                  }
-                : null,
-          ),
-        ),
-      ),
-    );
-  }
+  void _openCompanion(BuildContext context) =>
+      openCompanionHome(context, model);
 
   Future<void> editLock(BuildContext context, bool enable) async {
     final controller = TextEditingController();
@@ -551,10 +482,12 @@ class SettingsScreen extends StatelessWidget {
   Future<void> _restoreAppearanceDefaults() async {
     // 外观默认：杏仁茶、跟随系统、100% 字号、正常动效。每一项都立即
     // 生效并保存，旧用户的其他本机数据不受影响。
-    await model.setPalettePreset(JyPalettePreset.almondTea);
-    await model.setThemeMode(ThemeMode.system);
-    await model.setFontScale(1);
-    await model.setReduceMotion(false);
+    await Future.wait<void>([
+      model.setPalettePreset(JyPalettePreset.almondTea),
+      model.setThemeMode(ThemeMode.system),
+      model.setFontScale(1),
+      model.setReduceMotion(false),
+    ]);
   }
 
   /// 应用内更新只在已连接、已解锁的 Android 客户端上可用；
@@ -577,9 +510,39 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _choosePalette(
+    BuildContext context,
+    JyPalettePreset preset,
+  ) async {
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
+    // Apply changes within the same event. A later tap must not be overwritten
+    // by a second update after an earlier disk write has finished.
+    await Future.wait<void>([
+      model.setPalettePreset(preset),
+      if (preset == JyPalettePreset.deepSea)
+        model.setThemeMode(ThemeMode.dark)
+      else if (preset != JyPalettePreset.custom &&
+          (model.themeMode == ThemeMode.dark || dark))
+        model.setThemeMode(ThemeMode.light),
+    ]);
+  }
+
+  Future<void> _chooseMode(ThemeMode mode) async {
+    await Future.wait<void>([
+      model.setThemeMode(mode),
+      if (mode != ThemeMode.dark &&
+          model.palettePreset == JyPalettePreset.deepSea)
+        model.setPalettePreset(JyPalettePreset.almondTea),
+    ]);
+  }
+
   Widget _appearance(BuildContext context) {
     final palette = JyPalette.of(context);
     final text = Theme.of(context).textTheme;
+    final selected = JyPalette.effectivePreset(
+      Theme.of(context).brightness,
+      model.palettePreset,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -601,10 +564,10 @@ class SettingsScreen extends StatelessWidget {
                   ).signal,
                 ),
                 label: Text(preset.label),
-                selected: model.palettePreset == preset,
+                selected: selected == preset,
                 onSelected: model.busy
                     ? null
-                    : (_) => model.setPalettePreset(preset),
+                    : (_) => _choosePalette(context, preset),
               ),
           ],
         ),
@@ -627,9 +590,7 @@ class SettingsScreen extends StatelessWidget {
               ChoiceChip(
                 label: Text(item.value),
                 selected: model.themeMode == item.key,
-                onSelected: model.busy
-                    ? null
-                    : (_) => model.setThemeMode(item.key),
+                onSelected: model.busy ? null : (_) => _chooseMode(item.key),
               ),
           ],
         ),
@@ -684,8 +645,165 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  Widget _notifications(BuildContext context) => JyGroup(
+    children: [
+      // R3/U1 N1: a system-level denial is not an app switch. Show
+      // the real permission state so the switches below are not
+      // mistaken for guaranteed delivery.
+      if (model is ClientRuntime &&
+          (model as ClientRuntime).notificationPermission == false)
+        Semantics(
+          key: const Key('settings-notification-permission-denied'),
+          container: true,
+          liveRegion: true,
+          excludeSemantics: true,
+          label: '系统通知权限已拒绝。系统设置中允许通知后才会显示提醒；应用内开关不会覆盖系统权限。',
+          child: ListTile(
+            leading: const Icon(Icons.notifications_off_outlined),
+            title: const Text('系统通知权限已拒绝'),
+            subtitle: const Text('系统设置中允许通知后才会显示提醒；应用内开关不会覆盖系统权限。'),
+          ),
+        ),
+      SwitchListTile(
+        title: const Text('隐藏通知正文'),
+        subtitle: const Text('通知只显示有新消息'),
+        value: model.hideNotificationBody,
+        onChanged: model.busy ? null : model.setHideNotificationBody,
+      ),
+      SwitchListTile(
+        key: const Key('settings-agent-notifications'),
+        title: const Text('Agent 通知'),
+        subtitle: const Text('Agent 定时任务与运行结果提醒；关闭后只在任务页显示'),
+        value: model.agentNotificationsEnabled,
+        onChanged: model.busy ? null : model.setAgentNotificationsEnabled,
+      ),
+    ],
+  );
+
+  Widget _privacy(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      JyGroup(
+        children: [
+          ConnectionSecurityNotice(
+            host: model is ClientRuntime
+                ? (model as ClientRuntime).hostBase
+                : null,
+          ),
+          SwitchListTile(
+            title: const Text('应用锁'),
+            subtitle: const Text('用 PIN 保护本机聊天'),
+            value: model.appLockEnabled,
+            onChanged: model.busy ? null : (value) => editLock(context, value),
+          ),
+          SwitchListTile(
+            title: const Text('允许 AI 读取附件'),
+            subtitle: Text(
+              model.selectedConversationId == null ? '请先选择会话' : '仅对当前会话生效',
+            ),
+            value: model.aiConsentGranted,
+            onChanged: model.busy || model.selectedConversationId == null
+                ? null
+                : model.setAiConsent,
+          ),
+          if (model case ClientRuntime(diagnostics: final diagnostics?))
+            ListTile(
+              key: const Key('open-runtime-diagnostics'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: JySpace.lg,
+              ),
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              leading: const JyIconTile(icon: Icons.assignment_outlined),
+              title: const Text('运行日志'),
+              subtitle: const Text('管理本机记录、自动上传和手动上传'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      RuntimeDiagnosticsScreen(diagnostics: diagnostics),
+                ),
+              ),
+            ),
+          ListTile(
+            key: const Key('open-device-sessions'),
+            contentPadding: const EdgeInsets.symmetric(horizontal: JySpace.lg),
+            dense: true,
+            visualDensity: VisualDensity.compact,
+            leading: const JyIconTile(icon: Icons.devices_outlined),
+            title: const Text('设备会话'),
+            subtitle: const Text('查看已登录设备，或远程下线'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) {
+                  final runtime = model;
+                  final connection =
+                      runtime is ClientRuntime &&
+                          runtime.authenticated &&
+                          !runtime.locked
+                      ? runtime.connection
+                      : null;
+                  final api = connection == null
+                      ? null
+                      : DeviceSessionsApi(connection);
+                  return DeviceSessionsScreen(
+                    listDevices: api?.listDevices,
+                    revokeDevice: api?.revokeDevice,
+                    session: api == null ? null : model,
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
+      if (model is ClientRuntime)
+        OwnerRuleGreetingSettingsPanel(
+          onOpen: model.authenticated && !model.locked
+              ? () => _openGreetingStop(context)
+              : null,
+        ),
+    ],
+  );
+
+  Widget _sectionPage(BuildContext context, SettingsSection section) =>
+      Scaffold(
+        key: Key('settings-section-${section.name}'),
+        appBar: AppBar(
+          leading: BackButton(onPressed: onBack),
+          title: Text(section.title),
+        ),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              JySpace.pageNarrow,
+              JySpace.md,
+              JySpace.pageNarrow,
+              JySpace.xxl,
+            ),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: switch (section) {
+                    SettingsSection.appearance => _appearance(context),
+                    SettingsSection.notifications => _notifications(context),
+                    SettingsSection.privacy => _privacy(context),
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => section != null
+      ? _sectionPage(context, section!)
+      : _settingsBody(context);
+
+  Widget _settingsBody(BuildContext context) => Column(
     children: [
       ListTile(
         leading: IconButton(
@@ -705,24 +823,6 @@ class SettingsScreen extends StatelessWidget {
           ),
           children: [
             _accountCard(context),
-            JyGroup(
-              children: [
-                ListTile(
-                  key: const Key('settings-logout'),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: JySpace.lg,
-                  ),
-                  dense: true,
-                  visualDensity: VisualDensity.compact,
-                  leading: const JyIconTile(icon: Icons.logout_rounded),
-                  title: const Text('退出登录'),
-                  subtitle: const Text('退出后可重新填写宿主地址或换账号登录；本机已缓存内容按现有清理规则处理'),
-                  onTap: model.busy || !model.authenticated || model.locked
-                      ? null
-                      : () => _confirmLogout(context),
-                ),
-              ],
-            ),
             // R3/G2 「本机 Agent」分区：只在接入了入口宿主时出现，所以旧的
             // 只读页面（无宿主）布局与基线完全一致。
             if (officialAgent != null) ...<Widget>[
@@ -745,130 +845,9 @@ class SettingsScreen extends StatelessWidget {
                       : null),
             ),
             const JySectionHeader(title: '通知'),
-            JyGroup(
-              children: [
-                // R3/U1 N1: a system-level denial is not an app switch. Show
-                // the real permission state so the switches below are not
-                // mistaken for guaranteed delivery.
-                if (model is ClientRuntime &&
-                    (model as ClientRuntime).notificationPermission == false)
-                  Semantics(
-                    key: const Key('settings-notification-permission-denied'),
-                    container: true,
-                    liveRegion: true,
-                    excludeSemantics: true,
-                    label: '系统通知权限已拒绝。系统设置中允许通知后才会显示提醒；应用内开关不会覆盖系统权限。',
-                    child: ListTile(
-                      leading: const Icon(Icons.notifications_off_outlined),
-                      title: const Text('系统通知权限已拒绝'),
-                      subtitle: const Text('系统设置中允许通知后才会显示提醒；应用内开关不会覆盖系统权限。'),
-                    ),
-                  ),
-                SwitchListTile(
-                  title: const Text('隐藏通知正文'),
-                  subtitle: const Text('通知只显示有新消息'),
-                  value: model.hideNotificationBody,
-                  onChanged: model.busy ? null : model.setHideNotificationBody,
-                ),
-                SwitchListTile(
-                  key: const Key('settings-agent-notifications'),
-                  title: const Text('Agent 通知'),
-                  subtitle: const Text('Agent 定时任务与运行结果提醒；关闭后只在任务页显示'),
-                  value: model.agentNotificationsEnabled,
-                  onChanged: model.busy
-                      ? null
-                      : model.setAgentNotificationsEnabled,
-                ),
-              ],
-            ),
+            _notifications(context),
             const JySectionHeader(title: '隐私与安全'),
-            JyGroup(
-              children: [
-                ConnectionSecurityNotice(
-                  host: model is ClientRuntime
-                      ? (model as ClientRuntime).hostBase
-                      : null,
-                ),
-                SwitchListTile(
-                  title: const Text('应用锁'),
-                  subtitle: const Text('用 PIN 保护本机聊天'),
-                  value: model.appLockEnabled,
-                  onChanged: model.busy
-                      ? null
-                      : (value) => editLock(context, value),
-                ),
-                SwitchListTile(
-                  title: const Text('允许 AI 读取附件'),
-                  subtitle: Text(
-                    model.selectedConversationId == null
-                        ? '请先选择会话'
-                        : '仅对当前会话生效',
-                  ),
-                  value: model.aiConsentGranted,
-                  onChanged: model.busy || model.selectedConversationId == null
-                      ? null
-                      : model.setAiConsent,
-                ),
-                if (model case ClientRuntime(diagnostics: final diagnostics?))
-                  ListTile(
-                    key: const Key('open-runtime-diagnostics'),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: JySpace.lg,
-                    ),
-                    dense: true,
-                    visualDensity: VisualDensity.compact,
-                    leading: const JyIconTile(icon: Icons.assignment_outlined),
-                    title: const Text('运行日志'),
-                    subtitle: const Text('管理本机记录、自动上传和手动上传'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            RuntimeDiagnosticsScreen(diagnostics: diagnostics),
-                      ),
-                    ),
-                  ),
-                ListTile(
-                  key: const Key('open-device-sessions'),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: JySpace.lg,
-                  ),
-                  dense: true,
-                  visualDensity: VisualDensity.compact,
-                  leading: const JyIconTile(icon: Icons.devices_outlined),
-                  title: const Text('设备会话'),
-                  subtitle: const Text('查看已登录设备，或远程下线'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) {
-                        final runtime = model;
-                        final connection =
-                            runtime is ClientRuntime &&
-                                runtime.authenticated &&
-                                !runtime.locked
-                            ? runtime.connection
-                            : null;
-                        final api = connection == null
-                            ? null
-                            : DeviceSessionsApi(connection);
-                        return DeviceSessionsScreen(
-                          listDevices: api?.listDevices,
-                          revokeDevice: api?.revokeDevice,
-                          session: api == null ? null : model,
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            if (model is ClientRuntime)
-              OwnerRuleGreetingSettingsPanel(
-                onOpen: model.authenticated && !model.locked
-                    ? () => _openGreetingStop(context)
-                    : null,
-              ),
+            _privacy(context),
             const JySectionHeader(title: 'AI 与语音'),
             JyGroup(
               children: [
@@ -1124,6 +1103,25 @@ class SettingsScreen extends StatelessWidget {
                   subtitle: const Text('由设备平台能力决定是否可用'),
                   value: model.autoStart,
                   onChanged: model.busy ? null : model.setAutoStart,
+                ),
+              ],
+            ),
+            const JySectionHeader(title: '账号'),
+            JyGroup(
+              children: [
+                ListTile(
+                  key: const Key('settings-logout'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: JySpace.lg,
+                  ),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  leading: const JyIconTile(icon: Icons.logout_rounded),
+                  title: const Text('退出登录'),
+                  subtitle: const Text('退出后可重新填写宿主地址或换账号登录；本机已缓存内容按现有清理规则处理'),
+                  onTap: model.busy || !model.authenticated || model.locked
+                      ? null
+                      : () => _confirmLogout(context),
                 ),
               ],
             ),
@@ -1432,9 +1430,68 @@ class _CustomAccentPicker extends StatelessWidget {
     ('莓果', Color(0xFFB93643)),
   ];
 
-  Future<void> _select(Color color) async {
-    await model.setCustomAccent(color);
-    await model.setPalettePreset(JyPalettePreset.custom);
+  Future<void> _select(Color color) => model.setCustomAccent(color);
+
+  Future<void> _openCustomColor(BuildContext context, Color selected) async {
+    final String initial = selected
+        .toARGB32()
+        .toRadixString(16)
+        .padLeft(8, '0')
+        .substring(2)
+        .toUpperCase();
+    var hex = initial;
+    final result = await showDialog<Color>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) {
+          final valid = RegExp(r'^[0-9A-Fa-f]{6}$').hasMatch(hex);
+          final color = valid
+              ? Color(0xFF000000 | int.parse(hex, radix: 16))
+              : null;
+          return AlertDialog(
+            scrollable: true,
+            title: const Text('自定义主色'),
+            content: TextFormField(
+              key: const Key('appearance-hex-value'),
+              initialValue: initial,
+              autocorrect: false,
+              enableSuggestions: false,
+              textCapitalization: TextCapitalization.characters,
+              decoration: InputDecoration(
+                labelText: '六位十六进制颜色',
+                prefixText: '#',
+                errorText: valid ? null : '请输入六位颜色，例如 A3452E',
+                suffixIcon: color == null
+                    ? null
+                    : Icon(Icons.circle, color: color),
+              ),
+              onChanged: (value) => update(
+                () => hex = value.trim().replaceFirst(RegExp(r'^#'), ''),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                key: const Key('appearance-hex-save'),
+                onPressed: color != null
+                    ? () => Navigator.of(dialogContext).pop(color)
+                    : null,
+                child: const Text('应用'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (result != null &&
+        context.mounted &&
+        !model.locked &&
+        model.palettePreset == JyPalettePreset.custom) {
+      await _select(result);
+    }
   }
 
   @override
@@ -1462,17 +1519,30 @@ class _CustomAccentPicker extends StatelessWidget {
                   onSelected: model.busy ? null : (_) => _select(color),
                 ),
               ),
+            ActionChip(
+              key: const Key('appearance-pick-hex'),
+              avatar: const Icon(Icons.colorize_outlined),
+              label: const Text('输入色值'),
+              onPressed: model.busy
+                  ? null
+                  : () => _openCustomColor(context, selected),
+            ),
           ],
+        ),
+        Text(
+          '为保证文字清晰，应用会根据背景自动调整主色明暗。',
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: JyPalette.of(context).text3),
         ),
       ],
     );
   }
 }
 
-/// v3 外观预览：直接显示当前真实 palette、主题模式和字号，不用假截图或装饰图。
+/// Live samples reuse chat colours and the user's real text scale. No chat
+/// history is read or written by the appearance preview.
 class _AppearancePreview extends StatelessWidget {
   const _AppearancePreview({required this.model});
-
   final ShellViewModel model;
 
   @override
@@ -1484,52 +1554,61 @@ class _AppearancePreview extends StatelessWidget {
       ThemeMode.light => '浅色',
       ThemeMode.dark => '深色',
     };
+    final preset = JyPalette.effectivePreset(
+      Theme.of(context).brightness,
+      model.palettePreset,
+    );
+    Widget sample(String message, {required bool mine}) => Align(
+      alignment: mine
+          ? AlignmentDirectional.centerEnd
+          : AlignmentDirectional.centerStart,
+      child: Container(
+        key: Key(
+          mine ? 'appearance-message-sent' : 'appearance-message-received',
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: mine ? palette.signalSoft : palette.raised,
+          borderRadius: BorderRadiusDirectional.only(
+            topStart: const Radius.circular(16),
+            topEnd: const Radius.circular(16),
+            bottomStart: Radius.circular(mine ? 16 : 5),
+            bottomEnd: Radius.circular(mine ? 5 : 16),
+          ),
+        ),
+        child: Text(
+          message,
+          style: text.bodyMedium?.copyWith(
+            color: mine ? palette.onSignalSoft : palette.text1,
+          ),
+        ),
+      ),
+    );
     return Container(
       key: const Key('settings-appearance-preview'),
       decoration: BoxDecoration(
         color: palette.slab,
         border: Border.all(color: palette.hairline),
-        borderRadius: BorderRadius.circular(JyRadius.md),
+        borderRadius: BorderRadius.circular(JyRadius.lg),
       ),
       padding: const EdgeInsets.all(JySpace.md),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '当前外观：$modeLabel · 字号 ${(model.fontScale * 100).round()}%',
-                  key: const Key('settings-appearance-preview-label'),
-                  style: text.bodyMedium?.copyWith(color: palette.text1),
-                ),
-                const SizedBox(height: JySpace.xs),
-                Text(
-                  '配色：${model.palettePreset.label}。预览文字与颜色来自当前主题，修改后立即生效。',
-                  style: text.bodySmall?.copyWith(color: palette.text2),
-                ),
-              ],
-            ),
+          Text(
+            '当前外观：$modeLabel · 字号 ${(model.fontScale * 100).round()}%',
+            key: const Key('settings-appearance-preview-label'),
+            style: text.bodyMedium?.copyWith(color: palette.text1),
           ),
-          const SizedBox(width: JySpace.sm),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.signalSoft,
-              borderRadius: BorderRadius.circular(JyRadius.sm),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: JySpace.md,
-                vertical: JySpace.sm,
-              ),
-              child: Text(
-                '示例',
-                style: text.bodyMedium?.copyWith(color: palette.onSignalSoft),
-              ),
-            ),
+          const SizedBox(height: JySpace.xs),
+          Text(
+            '${preset.label} · 消息预览',
+            style: text.bodySmall?.copyWith(color: palette.text2),
           ),
+          const SizedBox(height: JySpace.md),
+          sample('今天看见晚霞了。', mine: true),
+          const SizedBox(height: JySpace.sm),
+          sample('是什么颜色的？', mine: false),
         ],
       ),
     );

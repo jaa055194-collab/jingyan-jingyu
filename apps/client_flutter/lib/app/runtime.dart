@@ -1028,6 +1028,56 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   /// 回执值。仅在同一会话代次内有效：下次可写时只清除待送、不重复发送。
   int _confirmedReceiptGeneration = -1;
   final Map<String, int> _confirmedReadReceipts = {};
+  // Stored inside the encrypted host/account/device snapshot. Local model
+  // sessions and official web sessions have their own independent navigation.
+  String? _startupConversation;
+  String? _savedConversation;
+
+  @override
+  String? takeStartupConversation() {
+    if (!ready || locked || !_conversationsLoaded) return null;
+    final id = _startupConversation;
+    _startupConversation = null;
+    if (id == null ||
+        !authenticated ||
+        _switching ||
+        _selected != null ||
+        _pendingNotificationTarget != null ||
+        notificationOpenRequest != null ||
+        incomingSharedText != null ||
+        incomingShareNotice != null ||
+        !_conversations.any((row) => row.id == id)) {
+      return null;
+    }
+    return id;
+  }
+
+  Future<void> _rememberConversation(String? id) async {
+    _startupConversation = null;
+    if (!_controllersReady ||
+        _credentials == null ||
+        !authenticated ||
+        locked ||
+        _switching ||
+        _savedConversation == id ||
+        (id != null && !_conversations.any((row) => row.id == id))) {
+      return;
+    }
+    final store = storage;
+    _savedConversation = id;
+    try {
+      await writeClientSection(store, 'lastHostConversation', id);
+    } catch (_) {
+      // A failed preference write never blocks sending or opening a chat.
+      if (identical(store, storage) && _savedConversation == id) {
+        _savedConversation = null;
+      }
+    }
+  }
+
+  @override
+  Future<void> forgetStartupConversation() => _rememberConversation(null);
+
   String? get _selected => _selectedConversation;
   set _selected(String? value) {
     if (_selectedConversation != value) _favoriteSelectionRevision++;
@@ -1636,6 +1686,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       }
       if (!canPublish) return false;
       _selected = conversationId;
+      unawaited(_rememberConversation(conversationId));
       _draft = pending.text;
       _draftRevisions[conversationId] = targetRevision + 1;
       unawaited(_clearAttachmentSelection());
@@ -3811,9 +3862,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       // App lock and presentation preferences are device-wide. Message state
       // and consent are isolated per authenticated host/account/device.
       _settingsStorage = await _openDeviceSettings();
-      final storedSettings =
-          await _settingsStorage.read() ?? const <String, Object?>{};
-      await _migrateSettings(storedSettings.isNotEmpty);
+      // Read the migrated preferences on this very first launch, before a
+      // theme/font edit can replace them with an otherwise empty snapshot.
+      final storedSettings = await _migrateSettings(
+        await _settingsStorage.read() ?? const <String, Object?>{},
+      );
       if (!_current(generation)) return;
       preferences =
           storedSettings['preferences'] as Map<String, Object?>? ?? {};
@@ -4000,8 +4053,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     return secure;
   }
 
-  Future<void> _migrateSettings(bool exists) async {
-    if (exists) return;
+  Future<Map<String, Object?>> _migrateSettings(
+    Map<String, Object?> current,
+  ) async {
+    if (current.isNotEmpty) return current;
     final legacy = await FilePersistence(File('${_dataRoot.path}/client.json'))
         .read();
     final oldLock = legacy['appLock'];
@@ -4044,6 +4099,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       };
     }
     await _settingsStorage.write(settings);
+    return settings;
   }
 
   Future<T> _secureOperation<T>(Future<T> Function() action) {
@@ -4214,6 +4270,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         transport,
         credentials != null && saved['chatEntered'] == true,
         _decodeCachedConversations(saved['conversations']),
+        switch (saved['lastHostConversation']) {
+          final String id when id.isNotEmpty && credentials != null => id,
+          _ => null,
+        },
         decodePendingAttachments(saved['pendingAttachments']),
         cachedOwnAi,
         _decodeStickyDirectMembers(
@@ -4528,6 +4588,8 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     consent = prepared.consent;
     _chatEntered = prepared.chatEntered;
     _conversations = prepared.conversations;
+    _savedConversation = prepared.lastHostConversation;
+    _startupConversation = _initialSessionRestore ? _savedConversation : null;
     _cachedConversations = prepared.conversations;
     _pendingAttachments = prepared.pendingAttachments;
     _conversationCacheStale = true;
@@ -5295,6 +5357,21 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       final conversations = mapConversations(groups: groups, directs: directs);
       final previous = _cachedConversations;
       _conversations = conversations;
+      if (_savedConversation != null &&
+          !conversations.any((row) => row.id == _savedConversation)) {
+        unawaited(forgetStartupConversation());
+      }
+      if (_selected != null &&
+          !conversations.any((row) => row.id == _selected)) {
+        // Never render an old chat after an authoritative removal. Its local
+        // draft stays scoped to the original ID, away from the next chat.
+        _selected = null;
+        _draft = '';
+        _discardVoice();
+        _discardVoiceRecording();
+        _invalidateSharedTextContext();
+        unawaited(_clearAttachmentSelection());
+      }
       if (!_sameConversations(previous, conversations)) {
         _conversationCacheStale = true;
       }
@@ -6632,6 +6709,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
     ]..sort((left, right) => left.title.compareTo(right.title));
     unawaited(_clearAttachmentSelection());
     _selected = group.id;
+    unawaited(_rememberConversation(group.id));
     _draft = sessionShell.draftFor(group.id);
   });
 
@@ -6798,6 +6876,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       _clearLocate();
     }
     _selected = id;
+    unawaited(_rememberConversation(id));
     _draft = shell.draftFor(id);
     notifyListeners();
     // R3/N1: selecting alone no longer clears the notification row; only a real
@@ -9761,6 +9840,7 @@ class _PreparedSnapshot {
     this.transport,
     this.chatEntered,
     this.conversations,
+    this.lastHostConversation,
     this.pendingAttachments,
     this.ownAiAccounts,
     this.stickyDirectAccounts,
@@ -9772,6 +9852,7 @@ class _PreparedSnapshot {
   final ConversationConsentController consent;
   final HostConnection? transport;
   final bool chatEntered;
+  final String? lastHostConversation;
 
   /// Last-known conversation list restored from the account snapshot. It lets
   /// an offline Android launch open cached chats before the host answers.

@@ -2,51 +2,38 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/shell_view_model.dart';
 import '../../ui/ui.dart';
-import '../ai_hub/ai_hub_screen.dart';
-import '../companion/companion_home_screen.dart';
 import '../profile/profile_avatar.dart';
-import '../profile/profile_screen.dart';
-import '../settings/settings_screen.dart';
-import '../world/world_screen.dart';
 
-/// The redesigned personal destination.
-///
-/// The page owns the account summary and the four high-value entry points. A
-/// shell can supply builders or callbacks for its already-wired routes. When a
-/// callback is omitted, the existing page is opened locally with the same
-/// [ShellViewModel], preserving an honest unbound state for unavailable data.
+/// Personal shortcuts use the same guarded routes as the rest of the shell.
 class MyScreen extends StatelessWidget {
   const MyScreen({
     super.key,
     required this.model,
-    this.onOpenProfile,
-    this.onOpenAiHub,
-    this.onOpenCompanion,
-    this.onOpenSettings,
-    this.onOpenWorld,
-    this.onOpenAppearance,
-    this.profileBuilder,
-    this.aiHubBuilder,
-    this.companionBuilder,
-    this.settingsBuilder,
-    this.worldBuilder,
+    required this.onOpenProfile,
+    required this.onOpenAiHub,
+    required this.onOpenCompanion,
+    required this.onOpenSettings,
+    required this.onOpenWorld,
+    required this.onOpenContacts,
+    required this.onOpenInbox,
+    required this.onOpenFavorites,
+    required this.onOpenAppearance,
+    required this.onOpenNotifications,
+    required this.onOpenPrivacy,
   });
 
   final ShellViewModel model;
-
-  /// Route callbacks from the shell. Builders are useful when the shell must
-  /// preserve private dependencies such as its plugin and official-agent host.
-  final VoidCallback? onOpenProfile;
-  final VoidCallback? onOpenAiHub;
-  final VoidCallback? onOpenCompanion;
-  final VoidCallback? onOpenSettings;
-  final VoidCallback? onOpenWorld;
-  final VoidCallback? onOpenAppearance;
-  final WidgetBuilder? profileBuilder;
-  final WidgetBuilder? aiHubBuilder;
-  final WidgetBuilder? companionBuilder;
-  final WidgetBuilder? settingsBuilder;
-  final WidgetBuilder? worldBuilder;
+  final VoidCallback onOpenProfile;
+  final VoidCallback onOpenAiHub;
+  final VoidCallback onOpenCompanion;
+  final VoidCallback onOpenSettings;
+  final VoidCallback onOpenWorld;
+  final VoidCallback onOpenContacts;
+  final VoidCallback onOpenInbox;
+  final VoidCallback? onOpenFavorites;
+  final VoidCallback onOpenAppearance;
+  final VoidCallback onOpenNotifications;
+  final VoidCallback onOpenPrivacy;
 
   String get _displayName {
     final String local = model.profileDisplayName.trim();
@@ -55,347 +42,281 @@ class MyScreen extends StatelessWidget {
     return account.isEmpty ? '我' : account;
   }
 
-  String get _connectionLabel {
-    if (model.locked) return '应用已锁定';
-    if (!model.authenticated) return '未连接宿主';
-    return model.online ? '已连接 · 在线' : '已连接 · 离线';
-  }
-
-  Color _connectionColor(JyPalette palette) {
-    if (model.locked) return palette.warning;
-    if (!model.authenticated || !model.online) return palette.text3;
-    return palette.success;
-  }
-
-  String _themeLabel(ThemeMode mode) => switch (mode) {
-    ThemeMode.system => '跟随系统',
-    ThemeMode.light => '海盐白',
-    ThemeMode.dark => '深海夜',
-  };
-
-  void _push(BuildContext context, WidgetBuilder? builder) {
-    if (builder == null) return;
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: builder));
-  }
-
-  void _openProfile(BuildContext context) {
-    final callback = onOpenProfile;
-    if (callback != null) {
-      callback();
-      return;
-    }
-    _push(context, profileBuilder ?? (_) => ProfileScreen(model: model));
-  }
-
-  void _openAiHub(BuildContext context) {
-    final callback = onOpenAiHub;
-    if (callback != null) {
-      callback();
-      return;
-    }
-    _push(context, aiHubBuilder ?? (_) => AiHubScreen(model: model));
-  }
-
-  void _openCompanion(BuildContext context) {
-    final callback = onOpenCompanion;
-    if (callback != null) {
-      callback();
-      return;
-    }
-    _push(context, companionBuilder ?? (_) => const CompanionHomeScreen());
-  }
-
-  void _openSettings(BuildContext context) {
-    final callback = onOpenSettings;
-    if (callback != null) {
-      callback();
-      return;
-    }
-    _push(
-      context,
-      settingsBuilder ??
-          (_) => SettingsScreen(
-            model: model,
-            onBack: () => Navigator.of(context).pop(),
-          ),
-    );
-  }
-
-  void _openWorld(BuildContext context) {
-    final callback = onOpenWorld;
-    if (callback != null) {
-      callback();
-      return;
-    }
-    _push(
-      context,
-      worldBuilder ?? (_) => WorldScreen(model: model, onOpenSetup: () {}),
-    );
-  }
-
-  void _openAppearance(BuildContext context) {
-    final callback = onOpenAppearance ?? onOpenSettings;
-    if (callback != null) {
-      callback();
-      return;
-    }
-    _openSettings(context);
-  }
-
   @override
   Widget build(BuildContext context) {
-    final JyPalette palette = JyPalette.of(context);
-    final double pagePad = MediaQuery.sizeOf(context).width < 720
-        ? JySpace.pageNarrow
-        : JySpace.pageWide;
-    final String signature = model.profileSignature.trim();
-    final int enabledAiCount = model.ownAiAccounts
-        .where((ai) => !ai.disabled)
-        .length;
-    return Scaffold(
-      key: const Key('my-page'),
-      backgroundColor: palette.canvas,
-      body: SafeArea(
+    final p = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final partners = model.ownAiAccounts.where((row) => !row.disabled).toList();
+    final summary = switch (partners.length) {
+      0 => '添加与管理',
+      1 => partners.first.displayName,
+      _ => '${partners.length} 位伙伴',
+    };
+    final signature = model.profileSignature.trim();
+    final shortcuts = [
+      _Shortcut(
+        key: const Key('my-open-partners'),
+        icon: Icons.favorite_border_rounded,
+        title: '我的伙伴',
+        subtitle: summary,
+        onTap: onOpenAiHub,
+        featured: true,
+      ),
+      _Shortcut(
+        key: const Key('my-open-companion'),
+        icon: Icons.history_edu_outlined,
+        title: '记忆与陪伴',
+        subtitle: '日记、约定与记忆库',
+        onTap: onOpenCompanion,
+      ),
+    ];
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
         child: ListView(
-          padding: EdgeInsetsDirectional.fromSTEB(
-            pagePad,
-            JySpace.lg,
-            pagePad,
-            JySpace.x5,
-          ),
-          children: <Widget>[
-            _profileCard(context, palette, signature),
-            const SizedBox(height: JySpace.lg),
-            JyGroup(
-              key: const Key('my-shortcuts'),
-              header: '快捷入口',
-              children: <Widget>[
-                _MyEntryRow(
-                  key: const Key('my-open-partners'),
-                  icon: Icons.auto_awesome_rounded,
-                  iconColor: palette.ember,
-                  title: '我的伙伴',
-                  subtitle: enabledAiCount == 0
-                      ? '管理 AI 伙伴、会话与本机模型'
-                      : '$enabledAiCount 位伙伴 · 管理会话与模型',
-                  onTap: () => _openAiHub(context),
-                ),
-                _MyEntryRow(
-                  key: const Key('my-open-companion'),
-                  icon: Icons.favorite_rounded,
-                  iconColor: palette.ember,
-                  title: '记忆与陪伴',
-                  subtitle: '查看关于我、记忆库、日记、约定和待决定事项',
-                  onTap: () => _openCompanion(context),
-                ),
-                _MyEntryRow(
-                  key: const Key('my-open-world'),
-                  icon: Icons.public_rounded,
-                  iconColor: palette.signal,
-                  title: '我的世界',
-                  subtitle: '管理家的静态入口、形象与街区',
-                  onTap: () => _openWorld(context),
-                ),
-              ],
+          key: const PageStorageKey('my-page'),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+          children: [
+            ListTile(
+              key: const Key('my-profile-card'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 4,
+                vertical: 4,
+              ),
+              leading: ProfileAvatar(
+                styleId: model.profileAvatarStyle,
+                label: _displayName,
+                size: 52,
+              ),
+              title: Text(
+                _displayName,
+                key: const Key('my-display-name'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleLarge,
+              ),
+              subtitle: Text(
+                signature.isEmpty ? '本机资料' : signature,
+                key: const Key('my-signature'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(
+                Icons.chevron_right_rounded,
+                key: Key('my-edit-profile'),
+              ),
+              onTap: onOpenProfile,
             ),
-            const SizedBox(height: JySpace.lg),
+            const SizedBox(height: 12),
+            LayoutBuilder(
+              builder: (context, c) {
+                if (c.maxWidth < 300 * scale) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      shortcuts[0],
+                      const SizedBox(height: 10),
+                      shortcuts[1],
+                    ],
+                  );
+                }
+                return IntrinsicHeight(
+                  child: Row(
+                    key: const Key('my-shortcuts'),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: shortcuts[0]),
+                      const SizedBox(width: 10),
+                      Expanded(child: shortcuts[1]),
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 14),
             JyGroup(
               key: const Key('my-settings-group'),
-              header: '设置',
-              children: <Widget>[
-                _MyEntryRow(
+              children: [
+                _Entry(
                   key: const Key('my-open-appearance'),
                   icon: Icons.palette_outlined,
                   title: '外观',
-                  subtitle:
-                      '${_themeLabel(model.themeMode)} · 字号 ${(model.fontScale * 100).round()}%',
-                  onTap: () => _openAppearance(context),
+                  value: JyPalette.effectivePreset(
+                    Theme.of(context).brightness,
+                    model.palettePreset,
+                  ).label,
+                  onTap: onOpenAppearance,
                 ),
-                _MyEntryRow(
-                  key: const Key('my-open-settings'),
-                  icon: Icons.settings_outlined,
-                  title: '完整设置',
-                  subtitle: '通知、隐私、设备、模型、插件与备份',
-                  onTap: () => _openSettings(context),
+                _Entry(
+                  key: const Key('my-open-notifications'),
+                  icon: Icons.notifications_none_rounded,
+                  title: '通知与提醒',
+                  onTap: onOpenNotifications,
+                ),
+                _Entry(
+                  key: const Key('my-open-privacy'),
+                  icon: Icons.shield_outlined,
+                  title: '隐私与设备',
+                  onTap: onOpenPrivacy,
                 ),
               ],
             ),
-            const SizedBox(height: JySpace.lg),
-            _statusNote(context, palette),
+            const SizedBox(height: 14),
+            JyGroup(
+              key: const Key('my-library-group'),
+              children: [
+                _Entry(
+                  key: const Key('my-open-contacts'),
+                  icon: Icons.people_outline,
+                  title: '联系人',
+                  onTap: onOpenContacts,
+                ),
+                _Entry(
+                  key: const Key('my-open-inbox'),
+                  icon: Icons.inbox_outlined,
+                  title: '收件箱',
+                  onTap: onOpenInbox,
+                ),
+                _Entry(
+                  key: const Key('my-open-favorites'),
+                  icon: Icons.bookmark_outline,
+                  title: '我的收藏',
+                  value: onOpenFavorites == null ? '连接宿主后可用' : null,
+                  onTap: onOpenFavorites,
+                ),
+                _Entry(
+                  key: const Key('my-open-world'),
+                  icon: Icons.public_rounded,
+                  title: '我的世界',
+                  onTap: onOpenWorld,
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            JyGroup(
+              children: [
+                _Entry(
+                  key: const Key('my-open-settings'),
+                  icon: Icons.tune_rounded,
+                  title: '完整设置',
+                  value: '模型、声音、插件与备份',
+                  onTap: onOpenSettings,
+                ),
+              ],
+            ),
+            if (!model.authenticated || !model.online)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 14,
+                ),
+                child: Text(
+                  model.authenticated ? '当前离线，部分功能只能查看本机缓存。' : '连接宿主后可同步伙伴与记忆。',
+                  key: const Key('my-status-note'),
+                  style: text.bodySmall?.copyWith(color: p.text2),
+                ),
+              ),
           ],
         ),
       ),
     );
   }
-
-  Widget _profileCard(
-    BuildContext context,
-    JyPalette palette,
-    String signature,
-  ) {
-    final TextTheme text = Theme.of(context).textTheme;
-    final Color connectionColor = _connectionColor(palette);
-    return JySlab(
-      key: const Key('my-profile-card'),
-      tone: JyTone.slab,
-      padding: const EdgeInsets.all(JySpace.lg),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: <Widget>[
-          ProfileAvatar(
-            styleId: model.profileAvatarStyle,
-            label: _displayName,
-            size: 68,
-          ),
-          const SizedBox(width: JySpace.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Semantics(
-                  header: true,
-                  child: Text(
-                    _displayName,
-                    key: const Key('my-display-name'),
-                    style: text.titleLarge?.copyWith(color: palette.text1),
-                  ),
-                ),
-                const SizedBox(height: JySpace.xs),
-                Text(
-                  signature.isEmpty ? '把日常和想法留在这里。' : signature,
-                  key: const Key('my-signature'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodyMedium?.copyWith(color: palette.text2),
-                ),
-                const SizedBox(height: JySpace.sm),
-                Semantics(
-                  label: _connectionLabel,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      ExcludeSemantics(
-                        child: Icon(
-                          Icons.circle,
-                          size: 10,
-                          color: connectionColor,
-                        ),
-                      ),
-                      const SizedBox(width: JySpace.xs),
-                      Text(
-                        _connectionLabel,
-                        style: text.labelMedium?.copyWith(
-                          color: connectionColor,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            key: const Key('my-edit-profile'),
-            tooltip: '编辑个人资料',
-            onPressed: () => _openProfile(context),
-            icon: const Icon(Icons.edit_outlined),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _statusNote(BuildContext context, JyPalette palette) {
-    final String message = model.locked
-        ? '应用已锁定。解锁后才能编辑资料、伙伴和设置。'
-        : model.authenticated
-        ? (model.online
-              ? '账号数据来自当前宿主会话；本机头像、昵称和签名只保存在这台设备。'
-              : '当前离线。本机缓存仍可查看，需联网的操作会明确提示。')
-        : '还没有连接宿主。先连接后即可使用伙伴、记忆和同步功能。';
-    return Semantics(
-      container: true,
-      liveRegion: true,
-      child: JyBanner(
-        key: const Key('my-status-note'),
-        message: message,
-        kind: model.locked || !model.authenticated
-            ? JyBannerKind.info
-            : JyBannerKind.success,
-      ),
-    );
-  }
 }
 
-class _MyEntryRow extends StatelessWidget {
-  const _MyEntryRow({
+class _Shortcut extends StatelessWidget {
+  const _Shortcut({
     super.key,
     required this.icon,
     required this.title,
     required this.subtitle,
     required this.onTap,
-    this.iconColor,
+    this.featured = false,
   });
-
   final IconData icon;
-  final Color? iconColor;
   final String title;
   final String subtitle;
+  final VoidCallback onTap;
+  final bool featured;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = JyPalette.of(context);
+    final text = Theme.of(context).textTheme;
+    return Material(
+      color: featured ? Color.lerp(p.slab, p.signalSoft, .43) : p.slab,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(15),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, color: p.signal),
+              const SizedBox(height: 10),
+              Text(title, style: text.titleMedium),
+              const SizedBox(height: 4),
+              Text(
+                subtitle,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodySmall?.copyWith(color: p.text2),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Entry extends StatelessWidget {
+  const _Entry({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.value,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String title;
+  final String? value;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final JyPalette palette = JyPalette.of(context);
-    final TextTheme text = Theme.of(context).textTheme;
-    return Semantics(
-      container: true,
-      button: onTap != null,
-      enabled: onTap != null,
-      label: '$title，$subtitle',
+    final p = JyPalette.of(context);
+    final style = Theme.of(context).textTheme;
+    return InkWell(
       onTap: onTap,
-      child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: JySpace.rowMinHeight),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(
-              JySpace.lg,
-              JySpace.sm,
-              JySpace.md,
-              JySpace.sm,
-            ),
-            child: Row(
-              children: <Widget>[
-                JyIconTile(icon: icon, color: iconColor),
-                const SizedBox(width: JySpace.md),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(
-                        title,
-                        style: text.titleSmall?.copyWith(color: palette.text1),
-                      ),
-                      const SizedBox(height: JySpace.xs),
-                      Text(
-                        subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.bodySmall?.copyWith(color: palette.text3),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: JySpace.sm),
-                ExcludeSemantics(
-                  child: Icon(
-                    Icons.chevron_right_rounded,
-                    color: palette.text3,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 58),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icon, size: 22, color: onTap == null ? p.text2 : p.signal),
+              const SizedBox(width: 12),
+              Expanded(child: Text(title, style: style.bodyLarge)),
+              if (value != null) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    value!,
+                    textAlign: TextAlign.end,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: style.bodySmall?.copyWith(color: p.text2),
                   ),
                 ),
               ],
-            ),
+              const SizedBox(width: 5),
+              if (onTap != null)
+                Icon(Icons.chevron_right_rounded, size: 20, color: p.text2),
+            ],
           ),
         ),
       ),

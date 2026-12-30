@@ -1,4 +1,6 @@
+import 'package:client_flutter/app/app_theme.dart';
 import 'package:client_flutter/features/settings/settings_screen.dart';
+import 'package:client_flutter/ui/ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,6 +15,7 @@ Future<void> _pump(
 }) async {
   await tester.pumpWidget(
     MaterialApp(
+      theme: buildAppTheme(Brightness.light),
       home: Scaffold(
         body: SettingsScreen(
           model: model ?? TestShellModel(),
@@ -41,7 +44,10 @@ void main() {
     // The account card is the first focus, above every group.
     final card = find.byKey(const Key('settings-account-card'));
     expect(card, findsOneWidget);
-    expect(tester.getTopLeft(card).dy, lessThan(tester.getTopLeft(find.text('外观')).dy));
+    expect(
+      tester.getTopLeft(card).dy,
+      lessThan(tester.getTopLeft(find.text('外观')).dy),
+    );
 
     for (final heading in [
       '外观',
@@ -52,7 +58,7 @@ void main() {
       '通用',
       '开发者',
     ]) {
-      await _reveal(tester, find.text(heading).first);
+      await _reveal(tester, find.widgetWithText(JySectionHeader, heading));
       expect(find.text(heading), findsWidgets, reason: heading);
     }
 
@@ -91,6 +97,7 @@ void main() {
     final model = TestShellModel();
     await tester.pumpWidget(
       MaterialApp(
+        theme: buildAppTheme(Brightness.light),
         home: MediaQuery(
           data: const MediaQueryData(
             size: Size(375, 844),

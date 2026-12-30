@@ -79,7 +79,43 @@ Future<void> _pump(
   }
 }
 
+class _ActionModel extends _Model {
+  @override
+  Object? get messageOperationsContext => epoch;
+  @override
+  bool get messageOperationsAvailable => online;
+}
+
 void main() {
+  testWidgets(
+    'eligible messages keep one guarded favorite action in the menu',
+    (tester) async {
+      final model = _ActionModel();
+      await _pump(tester, model);
+      model.messages = const [
+        ShellMessage(
+          id: 'msg',
+          text: '周末散步',
+          copyText: '周末散步',
+          favoriteEligible: true,
+          operationEligible: true,
+        ),
+      ];
+      model.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(find.byKey(_key), findsNothing);
+      await tester.tap(find.byKey(const Key('message-actions-msg')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(_key));
+      await tester.pump();
+      await tester.pump();
+      expect(model.writes, [('a', 'msg')]);
+      model.reply.complete(FavoriteSaveOutcome.saved);
+      await tester.pumpAndSettle();
+      expect(find.text('已收藏'), findsOneWidget);
+    },
+  );
+
   for (final width in [390.0, 768.0, 1280.0]) {
     testWidgets('only a canonical row offers explicit save at $width', (
       tester,

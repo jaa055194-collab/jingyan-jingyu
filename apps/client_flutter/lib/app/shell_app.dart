@@ -11,16 +11,17 @@ import '../ui/jy_dock.dart';
 import '../ui/jy_error_guard.dart';
 import '../ui/jy_palette.dart';
 import '../ui/jy_presence.dart';
+import '../ui/jy_session_dismiss.dart';
 import '../ui/jy_surfaces.dart';
 import '../ui/jy_tokens.dart';
 import '../net/host_connection.dart';
 import '../net/moments_api.dart';
 import '../net/notification_api.dart';
+import 'notifications/notification_tap.dart';
 import 'runtime.dart';
 import 'android_private_ai_route.dart';
 import 'shell_view_model.dart';
 import 'voice_media.dart';
-import 'module_catalog.dart';
 import '../features/onboarding/onboarding_screen.dart';
 import '../features/splash/splash_video_screen.dart';
 import '../features/plugins/plugin_controller.dart';
@@ -32,9 +33,13 @@ import '../features/official_agent/official_agent_host.dart';
 import '../features/official_agent/official_web_entry.dart';
 import '../features/chat/chat_pane.dart';
 import '../features/ai_hub/ai_hub_screen.dart';
+import '../features/favorites/favorites_screen.dart';
+import '../features/space/space_screen.dart';
+import '../features/my/my_screen.dart';
 import '../features/profile/profile_avatar.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/settings/companion_route.dart';
 import '../features/world/offline_home.dart';
 import '../features/world/street3d_android_surface.dart';
 import '../features/world/street3d_quality.dart';
@@ -81,9 +86,6 @@ class WhaleChatApp extends StatefulWidget {
 
 class _WhaleChatAppState extends State<WhaleChatApp>
     with WidgetsBindingObserver {
-  // Built once and shared: the shell rebuilds on every model notification.
-  static final _lightTheme = buildAppTheme(Brightness.light);
-  static final _darkTheme = buildAppTheme(Brightness.dark);
   final _navigation = _NavigationIntentObserver();
   ShellViewModel get model => widget.model;
 
@@ -148,32 +150,42 @@ class _WhaleChatAppState extends State<WhaleChatApp>
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: model,
-    builder: (context, _) => MaterialApp(
-      title: '鲸言鲸语',
-      navigatorObservers: [_navigation],
-      debugShowCheckedModeBanner: false,
-      theme: _lightTheme,
-      darkTheme: _darkTheme,
-      themeMode: model.themeMode,
-      // The default 200 ms cross-fade rebuilds every Theme-dependent widget on
-      // each of its frames; on a mid-range phone that showed up as dropped
-      // frames when switching the light/dark background. The palette switch is
-      // instant instead, so the shell rebuilds once.
-      themeAnimationDuration: Duration.zero,
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          textScaler: TextScaler.linear(
-            MediaQuery.textScalerOf(context).scale(1) * model.fontScale,
-          ),
-          disableAnimations:
-              MediaQuery.maybeDisableAnimationsOf(context) == true ||
-              model.reduceMotion,
+    builder: (context, _) {
+      return MaterialApp(
+        title: '鲸言鲸语',
+        navigatorObservers: [_navigation],
+        debugShowCheckedModeBanner: false,
+        theme: buildPresetAppTheme(
+          Brightness.light,
+          model.palettePreset,
+          customAccent: model.customAccent,
         ),
-        // Above the Navigator, so routes, dialogs and sheets also see it.
-        child: JyMotionScope(reduce: model.reduceMotion, child: child!),
-      ),
-      home: _home(),
-    ),
+        darkTheme: buildPresetAppTheme(
+          Brightness.dark,
+          model.palettePreset,
+          customAccent: model.customAccent,
+        ),
+        themeMode: model.themeMode,
+        // The default 200 ms cross-fade rebuilds every Theme-dependent widget on
+        // each of its frames; on a mid-range phone that showed up as dropped
+        // frames when switching the light/dark background. The palette switch is
+        // instant instead, so the shell rebuilds once.
+        themeAnimationDuration: Duration.zero,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            textScaler: TextScaler.linear(
+              MediaQuery.textScalerOf(context).scale(1) * model.fontScale,
+            ),
+            disableAnimations:
+                MediaQuery.maybeDisableAnimationsOf(context) == true ||
+                model.reduceMotion,
+          ),
+          // Above the Navigator, so routes, dialogs and sheets also see it.
+          child: JyMotionScope(reduce: model.reduceMotion, child: child!),
+        ),
+        home: _home(),
+      );
+    },
   );
 }
 
@@ -212,6 +224,10 @@ class ShellSplash extends StatelessWidget {
 
 class _NavigationIntentObserver extends NavigatorObserver with ChangeNotifier {
   int generation = 0;
+  // Lives above the lock screen. Unlocking must not replay a consumed tap.
+  NotificationOpenRequest? handledNotification;
+  bool get shortcutOnTop =>
+      _routes.lastOrNull?.settings.name == '/shell/shortcut';
   final List<Route<dynamic>> _routes = [];
 
   /// True when a full-screen page route (profile, 3D street, private-AI page,
@@ -288,7 +304,8 @@ class _ShellHomeState extends State<_ShellHome> {
   bool mobileChat = false;
   int _chatOpenRevision = 0;
   int _avatarRevision = 0;
-  int _handledNotificationOpenRevision = 0;
+  bool _startupChecked = false;
+  late final int _startupNavigation;
 
   /// Host of the R3/G2 「本机 Agent」 entry and the official web overlay. It
   /// exists only for the real client runtime; UI-only doubles keep the shell
@@ -325,6 +342,7 @@ class _ShellHomeState extends State<_ShellHome> {
   @override
   void initState() {
     super.initState();
+    _startupNavigation = widget.navigation.generation;
     widget.navigation.addListener(_onNavigationChanged);
     final ShellViewModel model = widget.model;
     OfficialAgentController? agent = widget.officialAgent;
@@ -413,24 +431,22 @@ class _ShellHomeState extends State<_ShellHome> {
     super.dispose();
   }
 
-  // Destinations: chat, the AI page, contacts, moments, inbox, world. The AI
-  // page owns its own labels when a plugin replaces the shell navigation.
-  static const labels = ['聊天', 'AI', '联系人', '动态', '收件箱', '世界'];
+  // The shell has four durable entry points. Space and My are lightweight
+  // overviews that open the existing feature pages as normal routes, so the
+  // old AI/contact/moments/inbox capabilities remain reachable without making
+  // the primary navigation compete with them.
+  static const labels = ['聊天', '空间', '世界', '我的'];
   static const icons = [
     Icons.chat_bubble_outline,
-    Icons.smart_toy_outlined,
-    Icons.people_outline,
-    Icons.photo_library_outlined,
-    Icons.inbox_outlined,
+    Icons.grid_view_outlined,
     Icons.public,
+    Icons.person_outline,
   ];
   static const iconsSelected = [
     Icons.chat_bubble,
-    Icons.smart_toy,
-    Icons.people,
-    Icons.photo_library,
-    Icons.inbox,
+    Icons.grid_view,
     Icons.public,
+    Icons.person,
   ];
   void select(String id) async {
     final model = widget.model;
@@ -481,7 +497,7 @@ class _ShellHomeState extends State<_ShellHome> {
           !source.mounted ||
           !route.isCurrent ||
           navigation.generation != intent ||
-          !(settings || destination == 1) ||
+          !route.isActive ||
           !identical(widget.model, model) ||
           !model.authenticated ||
           model.locked ||
@@ -528,7 +544,10 @@ class _ShellHomeState extends State<_ShellHome> {
           !model.busy &&
           model.online &&
           model.selectedConversationId == id) {
+        if (!source.mounted) return;
+        Navigator.of(source).pop();
         setState(() {
+          _chatOpenRevision++;
           destination = 0;
           settings = false;
           mobileChat = true;
@@ -544,11 +563,22 @@ class _ShellHomeState extends State<_ShellHome> {
   /// select the conversation and switch to the chat destination. Returns the
   /// conversation id so the page can tell success from a stale attempt; the
   /// runtime's readable failures propagate to the page's own reporting.
-  Future<String?> openFriendDirectChat(String accountId) async {
+  Future<String?> openFriendDirectChat(
+    BuildContext source,
+    String accountId,
+  ) async {
+    final route = ModalRoute.of(source);
+    final intent = widget.navigation.generation;
+    bool current() =>
+        mounted &&
+        source.mounted &&
+        route?.isCurrent == true &&
+        widget.navigation.generation == intent;
+    if (!current()) return null;
     final model = widget.model;
     final owner = model.connectedAccountId;
     final session = model.ownAiSessionContext;
-    if (!mounted ||
+    if (!current() ||
         owner == null ||
         session == null ||
         !model.authenticated ||
@@ -560,7 +590,7 @@ class _ShellHomeState extends State<_ShellHome> {
     if (id == null) return null;
     // The conversation must still belong to the session that opened it before
     // the shell leaves the contacts tab.
-    if (!mounted ||
+    if (!current() ||
         !identical(widget.model, model) ||
         model.connectedAccountId != owner ||
         model.ownAiSessionContext != session ||
@@ -569,11 +599,13 @@ class _ShellHomeState extends State<_ShellHome> {
       return null;
     }
     await model.selectConversation(id);
-    if (mounted &&
+    if (current() &&
         identical(widget.model, model) &&
         model.connectedAccountId == owner &&
         model.ownAiSessionContext == session &&
         model.selectedConversationId == id) {
+      if (!source.mounted) return null;
+      Navigator.of(source).pop();
       setState(() {
         destination = 0;
         settings = false;
@@ -717,13 +749,24 @@ class _ShellHomeState extends State<_ShellHome> {
           revision: _avatarRevision,
           vrmFallback: true,
           playback: _avatarPlaybackSource(),
-          onOpenWorld: () => setState(() {
-            destination = 5;
-            settings = false;
-            mobileChat = false;
-          }),
+          onOpenWorld: _openWorldDestination,
         )
       : null;
+
+  /// Switches to the world entry from either the shell or an overview route.
+  /// The latter must close its route first so that the selected shell page is
+  /// visible immediately after the action.
+  void _openWorldDestination() {
+    if (widget.navigation.pageRouteCovering && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+    if (!mounted) return;
+    setState(() {
+      destination = 2;
+      settings = false;
+      mobileChat = false;
+    });
+  }
 
   /// FR-39: hand the card the runtime's existing read-only playback phase.
   ///
@@ -748,10 +791,9 @@ class _ShellHomeState extends State<_ShellHome> {
     setState(() => _avatarRevision++);
   }
 
-  /// The AI page owns no route of its own: it reuses the runtime's own-AI
+  /// The secondary AI route reuses the runtime's own-AI
   /// reads/writes, the Android private-chat route and the AI configuration
-  /// editor. It is only built while its destination is current, so leaving the
-  /// page removes its session-guarded state.
+  /// editor. Its route is bound to the account that opened it.
   Widget aiHub() {
     return AiHubScreen(
       model: widget.model,
@@ -759,11 +801,7 @@ class _ShellHomeState extends State<_ShellHome> {
       onOpenLocalPrivateChat: openLocalPrivateChat,
       checkingOwnAiAccount: _openingOwnAiAccount,
       avatarRevision: _avatarRevision,
-      onOpenWorld: () => setState(() {
-        destination = 5;
-        settings = false;
-        mobileChat = false;
-      }),
+      onOpenWorld: _openWorldDestination,
     );
   }
 
@@ -901,7 +939,8 @@ class _ShellHomeState extends State<_ShellHome> {
   }
 
   /// Wire the existing Contacts reads and writes to the live connection.
-  Widget contacts() {
+  Widget contacts(BuildContext source) {
+    final route = ModalRoute.of(source);
     final model = widget.model;
     if (model is! ClientRuntime) return const ContactsScreen();
     final connection = model.connection;
@@ -917,8 +956,8 @@ class _ShellHomeState extends State<_ShellHome> {
       final lockEpoch = model.ownAiDirectContext;
       if (!mounted ||
           !identical(widget.model, model) ||
-          destination != 2 ||
-          settings ||
+          !source.mounted ||
+          route?.isActive != true ||
           !model.authenticated ||
           model.locked ||
           owner == null ||
@@ -947,7 +986,7 @@ class _ShellHomeState extends State<_ShellHome> {
       // The direct-chat open goes through the runtime itself (one transport,
       // generation-guarded); the page reports its readable failures.
       openDirectChat: model.authenticated && !model.locked && model.online
-          ? openFriendDirectChat
+          ? (id) => openFriendDirectChat(source, id)
           : null,
     );
   }
@@ -985,44 +1024,141 @@ class _ShellHomeState extends State<_ShellHome> {
     );
   }
 
-  Widget empty() {
-    const titles = ['', '暂无 AI', '暂无联系人', '暂无动态', '暂无通知', '世界尚未开放'];
-    const details = [
-      '',
-      '宿主尚未提供 AI 数据。',
-      '宿主尚未提供联系人数据。',
-      '宿主尚未提供动态内容。',
-      '新的邀请和通知将在这里显示。',
-      '宿主接入世界服务后可在这里进入。',
-    ];
-    const moduleIds = {2: 'contacts', 3: 'moments', 4: 'inbox'};
-    final module = findModule(moduleIds[destination] ?? '');
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+  // A secondary page belongs to the session that opened it, including any
+  // confirmation dialog above the page. Rebuild the data binding on reconnect.
+  void _openFeatureRoute(String title, WidgetBuilder buildPage) {
+    final model = widget.model;
+    final owner = model.connectedAccountId;
+    final session = model.ownAiSessionContext;
+    final authenticated = model.authenticated;
+    bool active() =>
+        mounted &&
+        identical(model, widget.model) &&
+        !model.locked &&
+        model.authenticated == authenticated &&
+        model.connectedAccountId == owner &&
+        model.ownAiSessionContext == session;
+    if (!active()) return;
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/shell/shortcut'),
+        builder: (source) => JySessionDismiss(
+          active: active,
+          changes: model,
+          child: ListenableBuilder(
+            listenable: model,
+            builder: (context, _) => !active()
+                ? const SizedBox.shrink()
+                : Scaffold(
+                    appBar: AppBar(title: Text(title)),
+                    body: SafeArea(child: buildPage(source)),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openAiHubRoute() => _openFeatureRoute('我的伙伴', (_) => aiHub());
+  void _openContactsRoute() => _openFeatureRoute('联系人', contacts);
+  void _openInboxRoute() => _openFeatureRoute('收件箱', (_) => inbox());
+
+  void _openCompanionRoute([String? aiAccountId]) =>
+      openCompanionHome(context, widget.model, aiAccountId: aiAccountId);
+
+  /// Secondary tools remain one tap away from the chat overview. They are
+  /// deliberately kept out of the four-destination dock, while their real
+  /// feature pages continue to use the existing guarded data wiring.
+  Widget _chatQuickLinks() {
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(
+        JySpace.sm,
+        JySpace.sm,
+        JySpace.sm,
+        JySpace.xs,
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
           children: [
-            Icon(icons[destination], size: 40),
-            const SizedBox(height: 16),
-            Text(
-              titles[destination],
-              style: Theme.of(context).textTheme.titleMedium,
+            _ChatQuickLink(
+              key: const Key('chat-open-ai'),
+              icon: Icons.smart_toy_outlined,
+              label: 'AI',
+              tooltip: '打开 AI 助手',
+              onTap: _openAiHubRoute,
             ),
-            const SizedBox(height: 8),
-            Text(details[destination], textAlign: TextAlign.center),
-            if (module != null) ...[
-              const SizedBox(height: 12),
-              Chip(
-                key: Key('module-status-${module.id}'),
-                label: Text('模块状态：${module.availabilityLabel}'),
-              ),
-            ],
+            _ChatQuickLink(
+              key: const Key('chat-open-contacts'),
+              icon: Icons.people_outline,
+              label: '联系人',
+              tooltip: '打开联系人',
+              onTap: _openContactsRoute,
+            ),
+            _ChatQuickLink(
+              key: const Key('chat-open-moments'),
+              icon: Icons.photo_library_outlined,
+              label: '动态',
+              tooltip: '打开动态',
+              onTap: () => setState(() {
+                widget.navigation.advance();
+                destination = 1;
+                mobileChat = false;
+              }),
+            ),
+            _ChatQuickLink(
+              key: const Key('chat-open-inbox'),
+              icon: Icons.inbox_outlined,
+              label: '收件箱',
+              tooltip: '打开收件箱',
+              onTap: _openInboxRoute,
+            ),
           ],
         ),
       ),
     );
   }
+
+  void _openSettingsFromMy() {
+    if (!mounted) return;
+    setState(() {
+      widget.navigation.advance();
+      settings = true;
+      mobileChat = false;
+    });
+  }
+
+  Widget _spaceOverview() {
+    final model = widget.model;
+    final offline = model is ClientRuntime
+        ? model.offlineMoments?.offline ?? !model.online
+        : !model.online;
+    return SpaceScreen(
+      moments: moments(),
+      offline: offline,
+      onOpenCompanion: _openCompanionRoute,
+      onOpenWorld: _openWorldDestination,
+    );
+  }
+
+  Widget _myOverview() => MyScreen(
+    model: widget.model,
+    onOpenProfile: openProfile,
+    onOpenAiHub: _openAiHubRoute,
+    onOpenSettings: _openSettingsFromMy,
+    onOpenAppearance: () =>
+        SettingsScreen.openAppearance(context, widget.model),
+    onOpenNotifications: () =>
+        SettingsScreen.openNotifications(context, widget.model),
+    onOpenPrivacy: () => SettingsScreen.openPrivacy(context, widget.model),
+    onOpenWorld: _openWorldDestination,
+    onOpenCompanion: _openCompanionRoute,
+    onOpenContacts: _openContactsRoute,
+    onOpenInbox: _openInboxRoute,
+    onOpenFavorites: FavoritesScreen.canOpen(widget.model)
+        ? () => FavoritesScreen.open(context, widget.model)
+        : null,
+  );
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -1033,12 +1169,54 @@ class _ShellHomeState extends State<_ShellHome> {
       // the tapped conversation opens and the chat surface becomes visible, so
       // real reading (and therefore the notification clear) can happen. Each
       // published revision is consumed once.
+      if (!_startupChecked && model.conversationsLoaded) {
+        _startupChecked = true;
+        final id = model.takeStartupConversation();
+        final owner = model.connectedAccountId;
+        final session = model.ownAiSessionContext;
+        if (id != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted ||
+                !identical(model, widget.model) ||
+                widget.navigation.generation != _startupNavigation ||
+                !model.authenticated ||
+                model.locked ||
+                model.connectedAccountId != owner ||
+                model.ownAiSessionContext != session ||
+                model.selectedConversationId != null ||
+                model.notificationOpenRequest != null ||
+                model.incomingSharedText != null ||
+                model.incomingShareNotice != null ||
+                !model.conversations.any((row) => row.id == id)) {
+              return;
+            }
+            select(id);
+          });
+        }
+      }
+      if (mobileChat &&
+          model.conversationsLoaded &&
+          model.selectedConversationId == null) {
+        mobileChat = false;
+      }
       final openRequest = model.notificationOpenRequest;
       if (openRequest != null &&
-          openRequest.revision != _handledNotificationOpenRevision) {
-        _handledNotificationOpenRevision = openRequest.revision;
+          !identical(openRequest, widget.navigation.handledNotification)) {
+        widget.navigation.handledNotification = openRequest;
+        final session = model.ownAiSessionContext;
+        final account = model.connectedAccountId;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
+          if (!mounted ||
+              !identical(model, widget.model) ||
+              model.locked ||
+              !model.authenticated ||
+              account != model.connectedAccountId ||
+              session != model.ownAiSessionContext ||
+              model.notificationOpenRequest?.revision != openRequest.revision ||
+              model.selectedConversationId != openRequest.conversationId) {
+            return;
+          }
+          if (widget.navigation.shortcutOnTop) Navigator.of(context).pop();
           setState(() {
             destination = 0;
             settings = false;
@@ -1078,7 +1256,17 @@ class _ShellHomeState extends State<_ShellHome> {
                     width: 320,
                     child: KeyedSubtree(
                       key: const Key('shell-list-board'),
-                      child: ConversationList(model: model, onSelected: select),
+                      child: Column(
+                        children: [
+                          _chatQuickLinks(),
+                          Expanded(
+                            child: ConversationList(
+                              model: model,
+                              onSelected: select,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(width: JySpace.md),
@@ -1090,6 +1278,7 @@ class _ShellHomeState extends State<_ShellHome> {
                         plugins: plugins,
                         openRevision: _chatOpenRevision,
                         avatar: _chatAvatar(active: chatVisible),
+                        onOpenCompanion: _openCompanionRoute,
                         visible: chatVisible,
                       ),
                     ),
@@ -1102,7 +1291,17 @@ class _ShellHomeState extends State<_ShellHome> {
               children: [
                 Offstage(
                   offstage: mobileChat,
-                  child: ConversationList(model: model, onSelected: select),
+                  child: Column(
+                    children: [
+                      _chatQuickLinks(),
+                      Expanded(
+                        child: ConversationList(
+                          model: model,
+                          onSelected: select,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 Offstage(
                   offstage: !mobileChat,
@@ -1111,6 +1310,7 @@ class _ShellHomeState extends State<_ShellHome> {
                     plugins: plugins,
                     openRevision: _chatOpenRevision,
                     avatar: _chatAvatar(active: chatVisible),
+                    onOpenCompanion: _openCompanionRoute,
                     visible: chatVisible,
                     // 通话与语音房入口仅接入 Android 原生运行时。
                     onOpenVoiceCall:
@@ -1137,6 +1337,7 @@ class _ShellHomeState extends State<_ShellHome> {
                       // The shell back is not a route pop, so retire the old
                       // chat callbacks before the next frame builds the list.
                       widget.navigation.advance();
+                      unawaited(model.forgetStartupConversation());
                       setState(() => mobileChat = false);
                     },
                   ),
@@ -1160,18 +1361,12 @@ class _ShellHomeState extends State<_ShellHome> {
               }),
               onOpenProfile: openProfile,
             )
-          : destination == 5
-          ? world()
           : destination == 1
-          ? aiHub()
+          ? _spaceOverview()
           : destination == 2
-          ? contacts()
+          ? world()
           : destination == 3
-          ? moments()
-          : destination == 4
-          ? inbox()
-          : destination != 0
-          ? empty()
+          ? _myOverview()
           : null;
       final content = Stack(
         fit: StackFit.expand,
@@ -1217,6 +1412,7 @@ class _ShellHomeState extends State<_ShellHome> {
             if (settings) {
               settings = false;
             } else if (backToChat) {
+              unawaited(model.forgetStartupConversation());
               mobileChat = false;
             } else {
               destination = 0;
@@ -1224,13 +1420,18 @@ class _ShellHomeState extends State<_ShellHome> {
           });
         },
         child: Scaffold(
-          // v3 2.1：窄屏打开会话或设置时，页面标题与连接状态由会话/设置自己的
-          // 头部承担；外壳只留个人资料与设置两个 48dp 入口，不再重复。
-          appBar: _shellAppBar(
-            context,
-            wide: wide,
-            collapsed: !wide && (showChat || settings),
-          ),
+          // In compact layouts the chat, space and world pages own their
+          // single header. The overview retains profile and settings shortcuts.
+          appBar:
+              !wide &&
+                  !settings &&
+                  (showChat || destination == 1 || destination == 2)
+              ? null
+              : _shellAppBar(
+                  context,
+                  wide: wide,
+                  collapsed: !wide && (showChat || settings),
+                ),
           body: SafeArea(
             child: Column(
               children: [
@@ -1505,6 +1706,42 @@ class _ShellHomeState extends State<_ShellHome> {
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class _ChatQuickLink extends StatelessWidget {
+  const _ChatQuickLink({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final JyPalette palette = JyPalette.of(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: JySpace.xs),
+      child: Semantics(
+        button: true,
+        label: '$label，$tooltip',
+        child: TextButton.icon(
+          onPressed: onTap,
+          icon: Icon(icon, size: 18, color: palette.signal),
+          label: Text(label),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, JySpace.x5),
+            padding: const EdgeInsets.symmetric(horizontal: JySpace.sm),
+          ),
         ),
       ),
     );

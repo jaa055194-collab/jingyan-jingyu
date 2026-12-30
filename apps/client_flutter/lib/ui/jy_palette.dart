@@ -24,16 +24,7 @@ enum JyPalettePreset {
   }
 }
 
-/// v3「精密陪伴」的颜色 token。
-///
-/// 挂在 [ThemeData.extensions] 上；页面用 [JyPalette.of] 取色，不写
-/// `Color(0x…)`。字段名和规范表格里的 token 同名，[dark]、[light] 是两套值。
-///
-/// v3 把页面底色换成雾青/松烟、主强调色换成松绿/青绿，深浅两套都只用
-/// 一个强调色；token 名沿用 v2（`signal` 是主行动/当前选择，`ember` 只留给
-/// 伙伴在场），这样页面不必跟着改名。候选对比（以 v3 规格记录）：
-/// 浅色 signal/canvas 5.66:1、白字/signal 6.28:1、正文/canvas 14.85:1、
-/// 深色 signal/canvas 10.43:1、正文/canvas 16.01:1；其余见各组件测试。
+/// 鲸言鲸语的语义色。所有页面从主题取色，亮暗切换时仍有可读的前景与底色。
 @immutable
 class JyPalette extends ThemeExtension<JyPalette> {
   /// 一套完整的 token。
@@ -66,89 +57,32 @@ class JyPalette extends ThemeExtension<JyPalette> {
     required this.shadow,
   });
 
-  /// 深色（松烟底 + 青绿强调）。
-  static const JyPalette dark = JyPalette(
-    canvas: Color(0xFF111815),
-    slab: Color(0xFF161E1A),
-    raised: Color(0xFF1D2721),
-    overlay: Color(0xFF1B2420),
-    text1: Color(0xFFEDF3EE),
-    text2: Color(0xFFAEB9B2),
-    text3: Color(0xFF93A099),
-    signal: Color(0xFF7AD6BA),
-    onSignal: Color(0xFF07231B),
-    signalSoft: Color(0xFF16332B),
-    onSignalSoft: Color(0xFFC3EEDF),
-    ember: Color(0xFFF2C98A),
-    onEmber: Color(0xFF231806),
-    emberSoft: Color(0xFF33281A),
-    onEmberSoft: Color(0xFFF7DFB8),
-    success: Color(0xFF6FD9AE),
-    warning: Color(0xFFF1C86B),
-    danger: Color(0xFFFF8591),
-    onDanger: Color(0xFF2A0509),
-    dangerSoft: Color(0xFF3A161B),
-    onDangerSoft: Color(0xFFFFD3D7),
-    outline: Color(0xFF6E7F77),
-    hairline: Color(0xFF23302A),
-    edgeHighlight: Color(0x14FFFFFF), // 白，8%
-    scrim: Color(0x99000000), // 黑，60%
-    shadow: Color(0x73000000), // 黑，45%
-  );
-
-  /// 浅色（雾青底 + 松绿强调）。
-  static const JyPalette light = JyPalette(
-    canvas: Color(0xFFF1F4EF),
-    slab: Color(0xFFF7FAF5),
-    raised: Color(0xFFE7EDE4),
-    overlay: Color(0xFFFCFDFA),
-    text1: Color(0xFF18211D),
-    text2: Color(0xFF4A564F),
-    text3: Color(0xFF5E6A63),
-    signal: Color(0xFF146C60),
-    onSignal: Color(0xFFFFFFFF),
-    signalSoft: Color(0xFFD9E9E2),
-    onSignalSoft: Color(0xFF0C3B32),
-    ember: Color(0xFF8A5A24),
-    onEmber: Color(0xFFFFFFFF),
-    emberSoft: Color(0xFFF4E7D6),
-    onEmberSoft: Color(0xFF4A2D08),
-    success: Color(0xFF127A55),
-    warning: Color(0xFF8A6100),
-    danger: Color(0xFFC42F40),
-    onDanger: Color(0xFFFFFFFF),
-    dangerSoft: Color(0xFFFBE3E6),
-    onDangerSoft: Color(0xFF6E0F1B),
-    outline: Color(0xFF6F7C74),
-    hairline: Color(0xFFDBE3DB),
-    edgeHighlight: Color(0xFFFFFFFF), // 白，100%
-    scrim: Color(0x66131F19), // #131F19，40%
-    shadow: Color(0x1F131F19), // #131F19，12%
-  );
+  /// 旧页面依然可以按亮度读取默认主题。
+  static const JyPalette dark = deepSea;
+  static const JyPalette light = almondTea;
 
   /// Default warm palette for new users.
   ///
-  /// The older [light] and [dark] constants remain available for compatibility
-  /// with existing screens and visual tests. New shell surfaces should choose
-  /// one of the redesign palettes through [forPreset].
+  /// New shell surfaces choose one of the redesign palettes through
+  /// [forPreset].
   static const JyPalette almondTea = JyPalette(
     canvas: Color(0xFFFAF1E7),
     slab: Color(0xFFFFFCF6),
     raised: Color(0xFFF6E8DC),
     overlay: Color(0xFFFFFCF6),
     text1: Color(0xFF412C24),
-    text2: Color(0xFF795D51),
-    text3: Color(0xFF8C7266),
+    text2: Color(0xFF644D42),
+    text3: Color(0xFF7B6256),
     signal: Color(0xFFA3452E),
     onSignal: Color(0xFFFFFFFF),
     signalSoft: Color(0xFFFFD9BF),
     onSignalSoft: Color(0xFF5E2418),
-    ember: Color(0xFFC2764E),
+    ember: Color(0xFF9A5230),
     onEmber: Color(0xFFFFFFFF),
     emberSoft: Color(0xFFF8E0D3),
     onEmberSoft: Color(0xFF5C2D1D),
-    success: Color(0xFF357A54),
-    warning: Color(0xFF9A6300),
+    success: Color(0xFF2C6B45),
+    warning: Color(0xFF8E5800),
     danger: Color(0xFFBA3D38),
     onDanger: Color(0xFFFFFFFF),
     dangerSoft: Color(0xFFFBE4E0),
@@ -167,17 +101,17 @@ class JyPalette extends ThemeExtension<JyPalette> {
     raised: Color(0xFFDCEEF5),
     overlay: Color(0xFFFFFFFF),
     text1: Color(0xFF142E40),
-    text2: Color(0xFF526C7A),
-    text3: Color(0xFF6B8490),
+    text2: Color(0xFF385867),
+    text3: Color(0xFF526C7A),
     signal: Color(0xFF14668A),
     onSignal: Color(0xFFFFFFFF),
     signalSoft: Color(0xFFC4E9FD),
     onSignalSoft: Color(0xFF0B405D),
-    ember: Color(0xFF337A8D),
+    ember: Color(0xFF2E6779),
     onEmber: Color(0xFFFFFFFF),
     emberSoft: Color(0xFFD8F0F4),
     onEmberSoft: Color(0xFF174954),
-    success: Color(0xFF187A62),
+    success: Color(0xFF126E56),
     warning: Color(0xFF886000),
     danger: Color(0xFFB93643),
     onDanger: Color(0xFFFFFFFF),
@@ -238,19 +172,70 @@ class JyPalette extends ThemeExtension<JyPalette> {
     }
   }
 
-  /// Returns a palette with a custom action color and derived semantic tints.
+  /// Visible palette for the active brightness, including legacy accounts
+  /// whose preferences only contain an explicit light, dark or system mode.
+  static JyPalettePreset effectivePreset(
+    Brightness brightness,
+    JyPalettePreset preset,
+  ) {
+    if (preset == JyPalettePreset.custom) return preset;
+    if (brightness == Brightness.dark) return JyPalettePreset.deepSea;
+    return preset == JyPalettePreset.deepSea
+        ? JyPalettePreset.almondTea
+        : preset;
+  }
+
+  /// The stored light choice survives a switch to dark or system mode. The
+  /// dark surface is always Deep Sea. Custom accents adapt to both surfaces.
+  static JyPalette resolve(
+    Brightness brightness,
+    JyPalettePreset preset, {
+    Color? customAccent,
+  }) {
+    if (preset == JyPalettePreset.custom) {
+      return fallback(brightness).withAccent(customAccent ?? almondTea.signal);
+    }
+    if (brightness == Brightness.dark) return deepSea;
+    return preset == JyPalettePreset.seaSalt ? seaSalt : almondTea;
+  }
+
+  /// Contrast is measured on the least favourable surface, including the
+  /// input field and message backgrounds. Preserve the chosen hue when a
+  /// very light or dark colour needs adjusting for links and icon buttons.
   JyPalette withAccent(Color accent) {
-    final bool darkAccent = accent.computeLuminance() < 0.42;
-    final Color onAccent = darkAccent ? Colors.white : const Color(0xFF142E40);
-    final Color soft = Color.lerp(canvas, accent, 0.18)!;
-    final Color onSoft = darkAccent
-        ? Color.lerp(text1, Colors.white, 0.22)!
-        : Color.lerp(text1, const Color(0xFF142E40), 0.18)!;
+    final bool darkSurface = canvas.computeLuminance() < 0.5;
+    final Color extreme = darkSurface ? Colors.white : Colors.black;
+    final Color requested = accent.withValues(alpha: 1);
+    final double background = raised.computeLuminance();
+    bool readable(Color color) {
+      final double ink = color.computeLuminance();
+      return darkSurface
+          ? (ink + 0.05) >= 4.5 * (background + 0.05)
+          : (background + 0.05) >= 4.5 * (ink + 0.05);
+    }
+
+    Color action = requested;
+    if (!readable(action)) {
+      double lo = 0;
+      double hi = 1;
+      action = extreme;
+      for (int i = 0; i < 12; i++) {
+        final double t = (lo + hi) / 2;
+        final Color candidate = Color.lerp(requested, extreme, t)!;
+        if (readable(candidate)) {
+          action = candidate;
+          hi = t;
+        } else {
+          lo = t;
+        }
+      }
+    }
+    final Color soft = Color.lerp(canvas, action, darkSurface ? 0.2 : 0.16)!;
     return copyWith(
-      signal: accent,
-      onSignal: onAccent,
+      signal: action,
+      onSignal: darkSurface ? Colors.black : Colors.white,
       signalSoft: soft,
-      onSignalSoft: onSoft,
+      onSignalSoft: text1,
     );
   }
 
@@ -342,8 +327,7 @@ class JyPalette extends ThemeExtension<JyPalette> {
   /// 悬浮物阴影。
   final Color shadow;
 
-  /// 第 4 节的 ColorScheme 映射。surfaceContainerHighest 没有对应 token：
-  /// 深色 #24312B、浅色 #E3EAE2。关掉 surfaceTint，面只用 token 色。
+  /// Material 表面统一取当前配色，不混入其他主题的颜色。
   ColorScheme toColorScheme(Brightness brightness) {
     return ColorScheme(
       brightness: brightness,
@@ -369,9 +353,7 @@ class JyPalette extends ThemeExtension<JyPalette> {
       surfaceContainerLow: slab,
       surfaceContainer: raised,
       surfaceContainerHigh: overlay,
-      surfaceContainerHighest: brightness == Brightness.dark
-          ? const Color(0xFF24312B)
-          : const Color(0xFFE3EAE2),
+      surfaceContainerHighest: raised,
       outline: outline,
       outlineVariant: hairline,
       shadow: shadow.withAlpha(0xFF),

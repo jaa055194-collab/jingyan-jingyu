@@ -56,6 +56,8 @@ class _Chat extends AndroidPrivateAiChatPort {
   bool syncEnabled = false;
   @override
   List<PrivateAiExchange> exchanges = [];
+  @override
+  String? pendingUserText;
   PrivateAiChatMode activeMode = PrivateAiChatMode.chat;
   bool modesAvailable = false;
   @override
@@ -817,6 +819,40 @@ void main() {
   });
 
   group('work modes', () {
+    testWidgets(
+      'companion and assistant share the draft and respect plugin acceptance',
+      (tester) async {
+        final chat = _Chat();
+        await _open(tester, chat);
+        await tester.enterText(_key('draft'), '还没写完');
+        await tester.tap(find.text('助手'));
+        await tester.pumpAndSettle();
+        expect(chat.mode, PrivateAiChatMode.chat);
+        expect(find.textContaining('安装并启用'), findsOneWidget);
+        chat.modesAvailable = true;
+        chat.pendingUserText = '上一条';
+        chat.changed();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('助手'));
+        await tester.pumpAndSettle();
+        expect(chat.mode, PrivateAiChatMode.work);
+        expect(find.textContaining('下一条生效'), findsOneWidget);
+        expect(find.text('上一条'), findsOneWidget);
+        expect(
+          tester.widget<TextField>(_key('draft')).controller!.text,
+          '还没写完',
+        );
+        chat.pendingUserText = null;
+        chat.changed();
+        await tester.pumpAndSettle();
+        expect(find.textContaining('下一条生效'), findsNothing);
+        await tester.tap(find.text('陪伴'));
+        await tester.pumpAndSettle();
+        expect(chat.mode, PrivateAiChatMode.chat);
+        expect(chat.sends, isEmpty);
+      },
+    );
+
     testWidgets('capsule switches the session mode and opens the workbench', (
       tester,
     ) async {
