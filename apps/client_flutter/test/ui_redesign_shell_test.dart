@@ -108,6 +108,15 @@ void main() {
     expect(find.byType(MyScreen), findsOneWidget);
     expect(find.text('我的伙伴'), findsOneWidget);
     expect(find.text('记忆与陪伴'), findsOneWidget);
+    double arrowX(String key) => tester
+        .getCenter(
+          find.descendant(
+            of: find.byKey(Key(key)),
+            matching: find.byIcon(Icons.chevron_right_rounded),
+          ),
+        )
+        .dx;
+    expect(arrowX('my-open-appearance'), arrowX('my-open-notifications'));
     expect(find.text('联系人'), findsOneWidget);
     expect(find.text('收件箱'), findsOneWidget);
   });

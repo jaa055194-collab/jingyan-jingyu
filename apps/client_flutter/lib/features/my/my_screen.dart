@@ -303,7 +303,7 @@ class _Entry extends StatelessWidget {
               Expanded(child: Text(title, style: style.bodyLarge)),
               if (value != null) ...[
                 const SizedBox(width: 8),
-                Flexible(
+                Expanded(
                   child: Text(
                     value!,
                     textAlign: TextAlign.end,
