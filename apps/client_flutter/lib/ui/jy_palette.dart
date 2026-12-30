@@ -1,5 +1,29 @@
 import 'package:material_ui/material_ui.dart';
 
+/// The user-facing palette choices from the UI redesign.
+///
+/// The wire names are deliberately stable because this value is stored in the
+/// device settings file and must survive an app upgrade.
+enum JyPalettePreset {
+  almondTea('almond_tea', '杏仁茶'),
+  seaSalt('sea_salt', '海盐白'),
+  deepSea('deep_sea', '深海夜'),
+  custom('custom', '自定义');
+
+  const JyPalettePreset(this.wire, this.label);
+
+  final String wire;
+  final String label;
+
+  static JyPalettePreset fromWire(Object? value) {
+    final String? wire = value is String ? value : null;
+    for (final JyPalettePreset preset in values) {
+      if (preset.wire == wire) return preset;
+    }
+    return almondTea;
+  }
+}
+
 /// v3「精密陪伴」的颜色 token。
 ///
 /// 挂在 [ThemeData.extensions] 上；页面用 [JyPalette.of] 取色，不写
@@ -101,6 +125,134 @@ class JyPalette extends ThemeExtension<JyPalette> {
     scrim: Color(0x66131F19), // #131F19，40%
     shadow: Color(0x1F131F19), // #131F19，12%
   );
+
+  /// Default warm palette for new users.
+  ///
+  /// The older [light] and [dark] constants remain available for compatibility
+  /// with existing screens and visual tests. New shell surfaces should choose
+  /// one of the redesign palettes through [forPreset].
+  static const JyPalette almondTea = JyPalette(
+    canvas: Color(0xFFFAF1E7),
+    slab: Color(0xFFFFFCF6),
+    raised: Color(0xFFF6E8DC),
+    overlay: Color(0xFFFFFCF6),
+    text1: Color(0xFF412C24),
+    text2: Color(0xFF795D51),
+    text3: Color(0xFF8C7266),
+    signal: Color(0xFFA3452E),
+    onSignal: Color(0xFFFFFFFF),
+    signalSoft: Color(0xFFFFD9BF),
+    onSignalSoft: Color(0xFF5E2418),
+    ember: Color(0xFFC2764E),
+    onEmber: Color(0xFFFFFFFF),
+    emberSoft: Color(0xFFF8E0D3),
+    onEmberSoft: Color(0xFF5C2D1D),
+    success: Color(0xFF357A54),
+    warning: Color(0xFF9A6300),
+    danger: Color(0xFFBA3D38),
+    onDanger: Color(0xFFFFFFFF),
+    dangerSoft: Color(0xFFFBE4E0),
+    onDangerSoft: Color(0xFF6D1D1A),
+    outline: Color(0xFF94766A),
+    hairline: Color(0xFFE8D6CA),
+    edgeHighlight: Color(0xFFFFFFFF),
+    scrim: Color(0x661F120D),
+    shadow: Color(0x241F120D),
+  );
+
+  /// Cool light palette from the approved UI direction.
+  static const JyPalette seaSalt = JyPalette(
+    canvas: Color(0xFFEAF4F8),
+    slab: Color(0xFFFFFFFF),
+    raised: Color(0xFFDCEEF5),
+    overlay: Color(0xFFFFFFFF),
+    text1: Color(0xFF142E40),
+    text2: Color(0xFF526C7A),
+    text3: Color(0xFF6B8490),
+    signal: Color(0xFF14668A),
+    onSignal: Color(0xFFFFFFFF),
+    signalSoft: Color(0xFFC4E9FD),
+    onSignalSoft: Color(0xFF0B405D),
+    ember: Color(0xFF337A8D),
+    onEmber: Color(0xFFFFFFFF),
+    emberSoft: Color(0xFFD8F0F4),
+    onEmberSoft: Color(0xFF174954),
+    success: Color(0xFF187A62),
+    warning: Color(0xFF886000),
+    danger: Color(0xFFB93643),
+    onDanger: Color(0xFFFFFFFF),
+    dangerSoft: Color(0xFFFBE3E7),
+    onDangerSoft: Color(0xFF6A1723),
+    outline: Color(0xFF698591),
+    hairline: Color(0xFFD2E4EA),
+    edgeHighlight: Color(0xFFFFFFFF),
+    scrim: Color(0x66111E26),
+    shadow: Color(0x24111E26),
+  );
+
+  /// Dark palette from the approved UI direction.
+  static const JyPalette deepSea = JyPalette(
+    canvas: Color(0xFF0C1A2A),
+    slab: Color(0xFF1A2B3F),
+    raised: Color(0xFF203A52),
+    overlay: Color(0xFF1A2B3F),
+    text1: Color(0xFFE5EFFB),
+    text2: Color(0xFFABC1D4),
+    text3: Color(0xFF8CA7BC),
+    signal: Color(0xFF93DBFF),
+    onSignal: Color(0xFF092437),
+    signalSoft: Color(0xFF224D66),
+    onSignalSoft: Color(0xFFD7F1FF),
+    ember: Color(0xFFFFC38B),
+    onEmber: Color(0xFF2B1809),
+    emberSoft: Color(0xFF4A2D20),
+    onEmberSoft: Color(0xFFFFDEC5),
+    success: Color(0xFF76D8B6),
+    warning: Color(0xFFFFD166),
+    danger: Color(0xFFFF8F9E),
+    onDanger: Color(0xFF33070D),
+    dangerSoft: Color(0xFF4E1C27),
+    onDangerSoft: Color(0xFFFFD5DC),
+    outline: Color(0xFF6F91A8),
+    hairline: Color(0xFF2B465D),
+    edgeHighlight: Color(0x14FFFFFF),
+    scrim: Color(0x99000000),
+    shadow: Color(0x73000000),
+  );
+
+  /// Resolves a redesign preset into a complete token set.
+  ///
+  /// Custom palettes start from the warm default and replace the action color
+  /// while retaining its semantic contrast. The optional accent is ignored for
+  /// the built-in presets.
+  static JyPalette forPreset(JyPalettePreset preset, {Color? customAccent}) {
+    switch (preset) {
+      case JyPalettePreset.almondTea:
+        return almondTea;
+      case JyPalettePreset.seaSalt:
+        return seaSalt;
+      case JyPalettePreset.deepSea:
+        return deepSea;
+      case JyPalettePreset.custom:
+        return almondTea.withAccent(customAccent ?? almondTea.signal);
+    }
+  }
+
+  /// Returns a palette with a custom action color and derived semantic tints.
+  JyPalette withAccent(Color accent) {
+    final bool darkAccent = accent.computeLuminance() < 0.42;
+    final Color onAccent = darkAccent ? Colors.white : const Color(0xFF142E40);
+    final Color soft = Color.lerp(canvas, accent, 0.18)!;
+    final Color onSoft = darkAccent
+        ? Color.lerp(text1, Colors.white, 0.22)!
+        : Color.lerp(text1, const Color(0xFF142E40), 0.18)!;
+    return copyWith(
+      signal: accent,
+      onSignal: onAccent,
+      signalSoft: soft,
+      onSignalSoft: onSoft,
+    );
+  }
 
   /// 按亮度取 [dark] 或 [light]。
   static JyPalette fallback(Brightness brightness) =>

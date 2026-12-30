@@ -549,7 +549,9 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Future<void> _restoreAppearanceDefaults() async {
-    // 外观默认：跟随系统、100% 字号、正常动效。每一项都立即生效并保存。
+    // 外观默认：杏仁茶、跟随系统、100% 字号、正常动效。每一项都立即
+    // 生效并保存，旧用户的其他本机数据不受影响。
+    await model.setPalettePreset(JyPalettePreset.almondTea);
     await model.setThemeMode(ThemeMode.system);
     await model.setFontScale(1);
     await model.setReduceMotion(false);
@@ -584,6 +586,35 @@ class SettingsScreen extends StatelessWidget {
       children: [
         _AppearancePreview(model: model),
         const SizedBox(height: JySpace.md),
+        Wrap(
+          spacing: JySpace.sm,
+          runSpacing: JySpace.sm,
+          children: [
+            for (final JyPalettePreset preset in JyPalettePreset.values)
+              ChoiceChip(
+                key: Key('appearance-palette-${preset.wire}'),
+                avatar: CircleAvatar(
+                  radius: 8,
+                  backgroundColor: JyPalette.forPreset(
+                    preset,
+                    customAccent: model.customAccent,
+                  ).signal,
+                ),
+                label: Text(preset.label),
+                selected: model.palettePreset == preset,
+                onSelected: model.busy
+                    ? null
+                    : (_) => model.setPalettePreset(preset),
+              ),
+          ],
+        ),
+        if (model.palettePreset == JyPalettePreset.custom) ...[
+          const SizedBox(height: JySpace.sm),
+          _CustomAccentPicker(model: model),
+        ],
+        const SizedBox(height: JySpace.xl),
+        Text('亮暗模式', style: text.titleSmall),
+        const SizedBox(height: JySpace.sm),
         Wrap(
           spacing: JySpace.sm,
           runSpacing: JySpace.sm,
@@ -792,9 +823,8 @@ class SettingsScreen extends StatelessWidget {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => RuntimeDiagnosticsScreen(
-                          diagnostics: diagnostics,
-                        ),
+                        builder: (_) =>
+                            RuntimeDiagnosticsScreen(diagnostics: diagnostics),
                       ),
                     ),
                   ),
@@ -1388,6 +1418,57 @@ class _OfficialAgentSection extends StatelessWidget {
   }
 }
 
+class _CustomAccentPicker extends StatelessWidget {
+  const _CustomAccentPicker({required this.model});
+
+  final ShellViewModel model;
+
+  static const List<(String, Color)> _swatches = <(String, Color)>[
+    ('珊瑚', Color(0xFFA3452E)),
+    ('松绿', Color(0xFF146C60)),
+    ('海蓝', Color(0xFF14668A)),
+    ('薰衣草', Color(0xFF7356A8)),
+    ('向日葵', Color(0xFF9A6300)),
+    ('莓果', Color(0xFFB93643)),
+  ];
+
+  Future<void> _select(Color color) async {
+    await model.setCustomAccent(color);
+    await model.setPalettePreset(JyPalettePreset.custom);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Color selected = model.customAccent ?? JyPalette.almondTea.signal;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('自定义强调色', style: Theme.of(context).textTheme.bodyMedium),
+        const SizedBox(height: JySpace.xs),
+        Wrap(
+          spacing: JySpace.sm,
+          runSpacing: JySpace.sm,
+          children: [
+            for (final (String label, Color color) in _swatches)
+              Semantics(
+                button: true,
+                selected: color.toARGB32() == selected.toARGB32(),
+                label: label,
+                child: ChoiceChip(
+                  key: Key('appearance-accent-${color.toARGB32()}'),
+                  label: Text(label),
+                  avatar: CircleAvatar(radius: 8, backgroundColor: color),
+                  selected: color.toARGB32() == selected.toARGB32(),
+                  onSelected: model.busy ? null : (_) => _select(color),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 /// v3 外观预览：直接显示当前真实 palette、主题模式和字号，不用假截图或装饰图。
 class _AppearancePreview extends StatelessWidget {
   const _AppearancePreview({required this.model});
@@ -1426,7 +1507,7 @@ class _AppearancePreview extends StatelessWidget {
                 ),
                 const SizedBox(height: JySpace.xs),
                 Text(
-                  '预览文字与颜色来自当前主题，修改后立即生效。',
+                  '配色：${model.palettePreset.label}。预览文字与颜色来自当前主题，修改后立即生效。',
                   style: text.bodySmall?.copyWith(color: palette.text2),
                 ),
               ],

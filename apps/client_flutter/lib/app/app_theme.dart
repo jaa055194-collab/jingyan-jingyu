@@ -28,8 +28,8 @@ const EdgeInsets appDialogInsetPadding = EdgeInsets.symmetric(
 );
 
 /// 第 4 节的 ColorScheme 映射，见 [JyPalette.toColorScheme]。
-ColorScheme appColorScheme(Brightness brightness) =>
-    JyPalette.fallback(brightness).toColorScheme(brightness);
+ColorScheme appColorScheme(Brightness brightness, {JyPalette? palette}) =>
+    (palette ?? JyPalette.fallback(brightness)).toColorScheme(brightness);
 
 /// 镜语主题（MASTER.md 第 4–7 节）。
 ///
@@ -43,9 +43,9 @@ ColorScheme appColorScheme(Brightness brightness) =>
 /// signalSoft，上面的图标、文字、刻度和按压层改成 onSignalSoft。
 /// FilledButton.tonal 和 IconButton.filledTonal 的底色在主题层改不了
 /// （按钮主题分不出变体），要在调用处换掉。
-ThemeData buildAppTheme(Brightness brightness) {
-  final JyPalette p = JyPalette.fallback(brightness);
-  final ColorScheme scheme = appColorScheme(brightness);
+ThemeData buildAppTheme(Brightness brightness, {JyPalette? palette}) {
+  final JyPalette p = palette ?? JyPalette.fallback(brightness);
+  final ColorScheme scheme = appColorScheme(brightness, palette: p);
   final TextTheme text = JyTypography.textTheme(p.text1);
   final BorderSide hairline = BorderSide(color: p.hairline);
   final BorderSide outline = BorderSide(color: p.outline);
@@ -363,3 +363,16 @@ ThemeData buildAppTheme(Brightness brightness) {
     ),
   );
 }
+
+/// Builds a theme from one of the user-facing appearance presets.
+///
+/// Keeping this adapter beside [buildAppTheme] lets the shell rebuild its two
+/// cached Material themes without duplicating palette selection logic.
+ThemeData buildPresetAppTheme(
+  Brightness brightness,
+  JyPalettePreset preset, {
+  Color? customAccent,
+}) => buildAppTheme(
+  brightness,
+  palette: JyPalette.forPreset(preset, customAccent: customAccent),
+);

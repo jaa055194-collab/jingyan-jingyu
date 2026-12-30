@@ -80,6 +80,7 @@ import '../net/voice_api.dart';
 import '../net/voice_message_api.dart';
 import '../net/world_api.dart';
 import '../platform/native_platform.dart';
+import '../ui/jy_palette.dart';
 import 'android_private_ai_chat_port.dart';
 import 'conversation_mapping.dart';
 import 'message_notifications.dart';
@@ -3679,6 +3680,20 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   @override
   double get fontScale => (preferences['fontScale'] as num? ?? 1).toDouble();
   @override
+  JyPalettePreset get palettePreset =>
+      JyPalettePreset.fromWire(preferences['appearancePalette']);
+  @override
+  Color? get customAccent {
+    final Object? value = preferences['appearanceAccent'];
+    final int? argb = switch (value) {
+      int v => v,
+      num v when v.isFinite && v >= 0 && v <= 0xFFFFFFFF => v.toInt(),
+      _ => null,
+    };
+    return argb == null ? null : Color(argb);
+  }
+
+  @override
   bool get reduceMotion => preferences['reduceMotion'] == true;
 
   /// Device-level: the first-launch film plays once per install, so signing
@@ -3803,6 +3818,7 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       preferences =
           storedSettings['preferences'] as Map<String, Object?>? ?? {};
       _sanitizeProfilePreferences();
+      _sanitizeAppearancePreferences();
       _notificationCenter.setAgentNotificationsEnabled(
         preferences['agentNotificationsEnabled'] != false,
       );
@@ -4013,6 +4029,18 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
             (oldPreferences['fontScale'] as num) >= 0.8 &&
             (oldPreferences['fontScale'] as num) <= 2)
           'fontScale': oldPreferences['fontScale'],
+        if (oldPreferences['reduceMotion'] is bool)
+          'reduceMotion': oldPreferences['reduceMotion'],
+        if (JyPalettePreset.values.any(
+          (preset) => preset.wire == oldPreferences['appearancePalette'],
+        ))
+          'appearancePalette': oldPreferences['appearancePalette'],
+        if (oldPreferences['appearanceAccent'] is num &&
+            (oldPreferences['appearanceAccent'] as num).isFinite &&
+            (oldPreferences['appearanceAccent'] as num) >= 0 &&
+            (oldPreferences['appearanceAccent'] as num) <= 0xFFFFFFFF)
+          'appearanceAccent': (oldPreferences['appearanceAccent'] as num)
+              .toInt(),
       };
     }
     await _settingsStorage.write(settings);
@@ -4962,6 +4990,26 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
         normalizeProfileAvatarStyleId(
           preferences[profileAvatarStylePreferenceKey],
         );
+  }
+
+  /// Repairs device-local appearance values without changing the user's
+  /// existing light/dark, font-size or reduced-motion preferences.
+  void _sanitizeAppearancePreferences() {
+    final Object? storedPalette = preferences['appearancePalette'];
+    if (storedPalette != null &&
+        !JyPalettePreset.values.any((preset) => preset.wire == storedPalette)) {
+      preferences.remove('appearancePalette');
+    }
+    final Object? storedAccent = preferences['appearanceAccent'];
+    final bool validAccent = switch (storedAccent) {
+      int v => v >= 0 && v <= 0xFFFFFFFF,
+      num v => v.isFinite && v >= 0 && v <= 0xFFFFFFFF,
+      _ => storedAccent == null,
+    };
+    if (!validAccent) preferences.remove('appearanceAccent');
+    if (storedAccent is num && storedAccent is! int && validAccent) {
+      preferences['appearanceAccent'] = storedAccent.toInt();
+    }
   }
 
   /// Stages one local profile value and writes the settings section. The
@@ -9340,6 +9388,14 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   @override
   Future<void> setReduceMotion(bool value) =>
       _applyPreference('reduceMotion', value);
+
+  @override
+  Future<void> setPalettePreset(JyPalettePreset value) =>
+      _applyPreference('appearancePalette', value.wire);
+
+  @override
+  Future<void> setCustomAccent(Color value) =>
+      _applyPreference('appearanceAccent', value.toARGB32());
 
   /// Saves the local display name. An empty value clears the override and
   /// returns to the default name; a non-empty value must fit the same bound
