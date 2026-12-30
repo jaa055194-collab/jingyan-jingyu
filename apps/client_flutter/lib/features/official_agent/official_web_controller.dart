@@ -341,7 +341,7 @@ class OfficialWebController extends ChangeNotifier {
   }) : _runtime = runtime, // ignore: prefer_initializing_formals
        _scheduler = scheduler ?? const OfficialWebTimerScheduler(),
        _scripts = scripts, // ignore: prefer_initializing_formals
-       _timings = timings {
+       _timings = timings { // ignore: prefer_initializing_formals
     // ignore: prefer_initializing_formals
     final OfficialRuntimeStatus? last = _runtime.lastStatus;
     if (last != null) {
@@ -2441,8 +2441,9 @@ class OfficialWebController extends ChangeNotifier {
     final loaded = payload['pageLoaded'];
     final interactive = payload['interactive'];
     final tokenCleared = payload['tokenCleared'];
-    if (loaded is! bool || interactive is! bool || tokenCleared is! bool)
+    if (loaded is! bool || interactive is! bool || tokenCleared is! bool) {
       return;
+    }
     final local = _localSelection;
     final selected =
         local == null || payload['visibleSessionId'] == local.sessionId;
@@ -2767,8 +2768,9 @@ class OfficialWebController extends ChangeNotifier {
           observation: _observation,
         );
     if (!result.ready || !_runtimeConfirms()) return;
-    if (_expectation.isStandaloneHome && !_standaloneRuntimeUsable(fresh))
+    if (_expectation.isStandaloneHome && !_standaloneRuntimeUsable(fresh)) {
       return;
+    }
     // R3/G7: every reveal re-checks the identity gate against the live
     // mapping state (revoked/retired/stale/cross-account since the page was
     // opened blocks the unmask and shows the structured retry page).
