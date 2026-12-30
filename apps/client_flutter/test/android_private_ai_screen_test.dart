@@ -173,6 +173,7 @@ Future<void> _open(
   double textScale = 1,
   VoidCallback? onOpenVoiceCall,
   VoidCallback? onOpenWorkbench,
+  Future<void> Function(BuildContext)? onOpenDshAssistant,
   PluginDocumentPayload? document,
   VoidCallback? onDismissDocument,
   Future<PrivateAiHostChatConfig> Function()? readHostConfig,
@@ -197,6 +198,7 @@ Future<void> _open(
         chat: chat,
         onOpenVoiceCall: onOpenVoiceCall,
         onOpenWorkbench: onOpenWorkbench,
+        onOpenDshAssistant: onOpenDshAssistant,
         document: document,
         onDismissDocument: onDismissDocument,
         readHostConfig: readHostConfig,
@@ -820,38 +822,109 @@ void main() {
 
   group('work modes', () {
     testWidgets(
-      'companion and assistant share the draft and respect plugin acceptance',
+      'DSH preserves the private draft, plugin mode and pending reply without sending',
       (tester) async {
-        final chat = _Chat();
-        await _open(tester, chat);
+        final chat = _Chat()
+          ..activeMode = PrivateAiChatMode.development
+          ..modesAvailable = true
+          ..pendingUserText = '上一条';
+        final gate = Completer<void>();
+        var opened = 0;
+        await _open(
+          tester,
+          chat,
+          onOpenDshAssistant: (context) {
+            opened++;
+            return gate.future;
+          },
+        );
         await tester.enterText(_key('draft'), '还没写完');
+        await tester.pump();
+        final controller = tester.widget<TextField>(_key('draft')).controller!;
+        final previousSend = tester.widget<IconButton>(_key('send')).onPressed!;
         await tester.tap(find.text('助手'));
-        await tester.pumpAndSettle();
-        expect(chat.mode, PrivateAiChatMode.chat);
-        expect(find.textContaining('安装并启用'), findsOneWidget);
-        chat.modesAvailable = true;
-        chat.pendingUserText = '上一条';
-        chat.changed();
-        await tester.pumpAndSettle();
         await tester.tap(find.text('助手'));
+        previousSend();
         await tester.pumpAndSettle();
-        expect(chat.mode, PrivateAiChatMode.work);
-        expect(find.textContaining('下一条生效'), findsOneWidget);
+        expect(opened, 1);
+        expect(find.byKey(const Key('chat-dsh-opening')), findsOneWidget);
+        expect(tester.widget<IconButton>(_key('send')).onPressed, isNull);
+        expect(chat.sends, isEmpty);
+        expect(chat.mode, PrivateAiChatMode.development);
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('chat-dsh-opening')), findsNothing);
+        expect(find.textContaining('下一条生效'), findsNothing);
         expect(find.text('上一条'), findsOneWidget);
         expect(
-          tester.widget<TextField>(_key('draft')).controller!.text,
-          '还没写完',
+          tester.widget<TextField>(_key('draft')).controller,
+          same(controller),
         );
-        chat.pendingUserText = null;
-        chat.changed();
-        await tester.pumpAndSettle();
-        expect(find.textContaining('下一条生效'), findsNothing);
-        await tester.tap(find.text('陪伴'));
-        await tester.pumpAndSettle();
-        expect(chat.mode, PrivateAiChatMode.chat);
+        expect(controller.text, '还没写完');
+        expect(chat.mode, PrivateAiChatMode.development);
         expect(chat.sends, isEmpty);
       },
     );
+
+    testWidgets('missing DSH cannot fall back to a work plugin', (
+      tester,
+    ) async {
+      final chat = _Chat()..modesAvailable = true;
+      await _open(tester, chat);
+      await tester.enterText(_key('draft'), '还没写完');
+      await tester.tap(find.text('助手'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('暂无法使用本机 DSH 助手'), findsOneWidget);
+      expect(chat.mode, PrivateAiChatMode.chat);
+      expect(chat.sends, isEmpty);
+      expect(tester.widget<TextField>(_key('draft')).controller!.text, '还没写完');
+    });
+
+    testWidgets('expired private session ignores a late DSH failure', (
+      tester,
+    ) async {
+      final chat = _Chat();
+      final gate = Completer<void>();
+      await _open(tester, chat, onOpenDshAssistant: (_) => gate.future);
+      await tester.enterText(_key('draft'), '旧账号草稿');
+      await tester.tap(find.text('助手'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chat-dsh-opening')), findsOneWidget);
+      chat.isCurrent = false;
+      chat.changed();
+      await tester.pumpAndSettle();
+      gate.completeError(StateError('old workspace'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('会话已失效'), findsOneWidget);
+      expect(find.textContaining('暂无法使用本机 DSH 助手'), findsNothing);
+      expect(find.text('旧账号草稿'), findsNothing);
+      expect(chat.sends, isEmpty);
+    });
+
+    testWidgets('only the explicit plugin selector changes the next turn', (
+      tester,
+    ) async {
+      final chat = _Chat()
+        ..modesAvailable = true
+        ..pendingUserText = '上一条';
+      await _open(tester, chat);
+      await tester.enterText(_key('draft'), '还没写完');
+      await _tap(tester, 'mode-selector');
+      await _tap(tester, 'mode-work');
+      await tester.pumpAndSettle();
+      expect(chat.mode, PrivateAiChatMode.work);
+      expect(find.textContaining('下一条生效'), findsOneWidget);
+      expect(find.text('上一条'), findsOneWidget);
+      expect(tester.widget<TextField>(_key('draft')).controller!.text, '还没写完');
+      chat.pendingUserText = null;
+      chat.changed();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('下一条生效'), findsNothing);
+      await _tap(tester, 'mode-selector');
+      await _tap(tester, 'mode-chat');
+      expect(chat.mode, PrivateAiChatMode.chat);
+      expect(chat.sends, isEmpty);
+    });
 
     testWidgets('capsule switches the session mode and opens the workbench', (
       tester,

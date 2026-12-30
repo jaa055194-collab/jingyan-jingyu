@@ -803,6 +803,7 @@ class ChatPane extends StatefulWidget {
     this.onOpenVoiceCall,
     this.onOpenVoiceRoom,
     this.onOpenCompanion,
+    this.onOpenDshAssistant,
     this.plugins,
   });
   final ShellViewModel model;
@@ -810,6 +811,12 @@ class ChatPane extends StatefulWidget {
 
   final VoidCallback? onBack;
   final ValueChanged<String>? onOpenCompanion;
+  final Future<void> Function(
+    BuildContext context,
+    String conversationId,
+    String aiAccountId,
+  )?
+  onOpenDshAssistant;
   final int openRevision;
 
   /// 阶段七：由 app 层接线。为 null 时不显示对应入口（未接线/平台不支持）。
@@ -839,15 +846,8 @@ class ChatPane extends StatefulWidget {
 
 class _ChatPaneState extends State<ChatPane> {
   final composer = TextEditingController();
-  // Input tools belong to this login and this peer. They are never written
-  // into the outbox, conversation history or the host's personality settings.
-  final _assistantChats = <(String, String)>{};
   Object? _intentOwner;
-  (String, String)? _nextTurn;
-
-  bool get _generating =>
-      widget.model.busy ||
-      widget.model.messages.any((m) => m.aiDraft && !m.aiDraftFailed);
+  Object? _dshAttempt;
 
   String? _companionId(ShellConversation? conversation) {
     final model = widget.model;
@@ -881,37 +881,69 @@ class _ChatPaneState extends State<ChatPane> {
     return id;
   }
 
-  void _changeIntent((String, String) scope, bool assistant) {
+  Future<void> _openDsh((String, String) scope) async {
     final model = widget.model;
-    if (!_isVoiceViewCurrent() ||
-        model.selectedConversationId != scope.$1 ||
-        model.locked ||
-        !model.authenticated ||
-        _assistantChats.contains(scope) == assistant) {
+    final owner = _intentOwner;
+    bool current() =>
+        _isVoiceViewCurrent() &&
+        identical(widget.model, model) &&
+        owner ==
+            (
+              model,
+              model.connectedAccountId,
+              model.ownAiSessionContext,
+              scope,
+            ) &&
+        model.selectedConversationId == scope.$1 &&
+        _companionId(
+              model.conversations.where((c) => c.id == scope.$1).firstOrNull,
+            ) ==
+            scope.$2;
+
+    if (_dshAttempt != null || !current()) return;
+    if (model.supportsVoiceRecording && model.voiceRecording) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('请先结束录音，再打开本机 DSH 助手。')));
       return;
     }
-    setState(() {
-      _nextTurn = _generating ? scope : null;
-      if (assistant) {
-        _assistantChats.add(scope);
-      } else {
-        _assistantChats.remove(scope);
+    final open = widget.onOpenDshAssistant;
+    if (open == null) {
+      showDshUnavailable(context);
+      return;
+    }
+    final attempt = Object();
+    setState(() => _dshAttempt = attempt);
+    try {
+      await open(context, scope.$1, scope.$2);
+    } catch (_) {
+      if (mounted && identical(_dshAttempt, attempt) && current()) {
+        showDshUnavailable(context);
       }
-    });
+    } finally {
+      if (mounted && identical(_dshAttempt, attempt)) {
+        setState(() => _dshAttempt = null);
+      }
+    }
   }
 
   Future<void> _chooseStarter((String, String) scope) async {
+    if (_dshAttempt != null) return;
     final model = widget.model;
     final owner = _intentOwner;
-    final assistant = _assistantChats.contains(scope);
     final draft = model.draft;
-    final starter = await chooseChatStarter(context, assistant: assistant);
+    final starter = await chooseChatStarter(context);
     if (starter == null ||
         !_isVoiceViewCurrent() ||
         !identical(model, widget.model) ||
-        owner != (model, model.connectedAccountId, model.ownAiSessionContext) ||
+        owner !=
+            (
+              model,
+              model.connectedAccountId,
+              model.ownAiSessionContext,
+              scope,
+            ) ||
         model.selectedConversationId != scope.$1 ||
-        _assistantChats.contains(scope) != assistant ||
+        _dshAttempt != null ||
         model.draft != draft ||
         model.locked ||
         !model.authenticated ||
@@ -1291,6 +1323,7 @@ class _ChatPaneState extends State<ChatPane> {
   /// reveal stays armed until the list change is observed (or the send ends
   /// without one).
   Future<void> _sendMessage() async {
+    if (_dshAttempt != null) return;
     final draft = widget.model.draft;
     if (_isImageCommand(draft)) {
       await _generateImage();
@@ -1540,8 +1573,8 @@ class _ChatPaneState extends State<ChatPane> {
       final modes = companion == null
           ? null
           : ChatIntentSwitch(
-              assistant: _assistantChats.contains(companion),
-              onChanged: (value) => _changeIntent(companion, value),
+              opening: _dshAttempt != null,
+              onOpen: () => unawaited(_openDsh(companion)),
             );
       final theme = Theme.of(context);
       final palette = JyPalette.of(context);
@@ -1549,12 +1582,11 @@ class _ChatPaneState extends State<ChatPane> {
       // stays in the empty state / queue strip and is not hidden.
       // The status line has fixed height. A snackbar here would cover the
       // composer and swallow an immediate tap on the new tools.
-      final status = companion != null && _nextTurn == companion
-          ? '下一条生效'
-          : !model.online
+      final status = !model.online
           ? '离线 · 消息将加入待发送队列'
-          : companion != null && _assistantChats.contains(companion)
-          ? '任务模板'
+          : companion != null &&
+                model.messages.any((m) => m.aiDraft && !m.aiDraftFailed)
+          ? '正在回复中'
           : '已连接';
       final avatar = JyAvatar(label: title, size: 40, kind: avatarKind);
       return Material(
@@ -1951,21 +1983,9 @@ class _ChatPaneState extends State<ChatPane> {
   Widget build(BuildContext context) {
     final model = widget.model;
     final conversationId = model.selectedConversationId;
-    final intentOwner = (
-      model,
-      model.connectedAccountId,
-      model.ownAiSessionContext,
-    );
-    if (_intentOwner != intentOwner || !model.authenticated || model.locked) {
-      _intentOwner = intentOwner;
-      _assistantChats.clear();
-      _nextTurn = null;
-    }
-    if (_nextTurn != null &&
-        (_nextTurn!.$1 != conversationId || !_generating)) {
-      _nextTurn = null;
-    }
     if (conversationId == null) {
+      _dshAttempt = null;
+      _intentOwner = null;
       return const StatusPanel(
         fill: true,
         icon: Icons.chat_bubble_outline,
@@ -2058,12 +2078,24 @@ class _ChatPaneState extends State<ChatPane> {
     final companion = companionId == null
         ? null
         : (conversationId, companionId);
-    final assistant = companion != null && _assistantChats.contains(companion);
+    final owner = (
+      model,
+      model.connectedAccountId,
+      model.ownAiSessionContext,
+      companion,
+    );
+    if (_intentOwner != owner) {
+      _dshAttempt = null;
+      _intentOwner = owner;
+    }
     // A direct chat names its peer (private remark first, then default name).
     final title = selected.isEmpty ? '聊天' : selected.first.displayTitle;
     final attachmentName = model.selectedAttachmentName;
     final canManageAttachment =
-        model.authenticated && !model.busy && !model.locked;
+        model.authenticated &&
+        !model.busy &&
+        !model.locked &&
+        _dshAttempt == null;
     final canSendAttachment = canManageAttachment && model.online;
     final collapseAttachments =
         companion != null || model.supportsVoiceRecording;
@@ -2297,7 +2329,7 @@ class _ChatPaneState extends State<ChatPane> {
       }
     }
 
-    return Column(
+    final chatView = Column(
       children: [
         _buildChatHeader(
           title: title,
@@ -2523,7 +2555,11 @@ class _ChatPaneState extends State<ChatPane> {
                           ),
                           FilledButton(
                             onPressed: canSendAttachment
-                                ? model.sendSelectedAttachment
+                                ? () async {
+                                    if (_dshAttempt == null) {
+                                      await model.sendSelectedAttachment();
+                                    }
+                                  }
                                 : null,
                             child: const Text('发送附件'),
                           ),
@@ -2709,9 +2745,7 @@ class _ChatPaneState extends State<ChatPane> {
                                   // mid-typing. Only sending waits.
                                   onChanged: model.updateDraft,
                                   decoration: InputDecoration(
-                                    hintText: assistant
-                                        ? '要处理什么事？'
-                                        : companion == null
+                                    hintText: companion == null
                                         ? '输入消息'
                                         : '给$title发消息…',
                                     hintMaxLines: 1,
@@ -2735,13 +2769,11 @@ class _ChatPaneState extends State<ChatPane> {
                               if (companion != null)
                                 IconButton(
                                   key: const Key('chat-intent-tools'),
-                                  tooltip: assistant ? '打开任务模板' : '打开聊天开场白',
-                                  icon: Icon(
-                                    assistant
-                                        ? Icons.checklist_rounded
-                                        : Icons.chat_bubble_outline_rounded,
-                                  ),
-                                  onPressed: () => _chooseStarter(companion),
+                                  tooltip: '任务模板与聊天开场白',
+                                  icon: const Icon(Icons.edit_note_rounded),
+                                  onPressed: _dshAttempt == null
+                                      ? () => _chooseStarter(companion)
+                                      : null,
                                 ),
                               if (model.supportsVoiceRecording)
                                 VoiceRecorderControl(
@@ -2762,12 +2794,14 @@ class _ChatPaneState extends State<ChatPane> {
                                 enabled:
                                     !model.busy &&
                                     !_imageBusy &&
+                                    _dshAttempt == null &&
                                     model.draft.trim().isNotEmpty,
                                 child: IconButton.filled(
                                   tooltip: '发送',
                                   onPressed:
                                       model.busy ||
                                           _imageBusy ||
+                                          _dshAttempt != null ||
                                           model.draft.trim().isEmpty
                                       ? null
                                       : _sendMessage,
@@ -2789,6 +2823,7 @@ class _ChatPaneState extends State<ChatPane> {
         ),
       ],
     );
+    return ChatWorkspaceGuard(opening: _dshAttempt != null, child: chatView);
   }
 
   /// One message row: optional centered time capsule, the bubble itself, and

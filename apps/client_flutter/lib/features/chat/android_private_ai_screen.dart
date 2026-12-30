@@ -57,6 +57,7 @@ class AndroidPrivateAiScreen extends StatelessWidget {
     required this.chat,
     this.onOpenVoiceCall,
     this.onOpenWorkbench,
+    this.onOpenDshAssistant,
     this.document,
     this.onDismissDocument,
     this.readHostConfig,
@@ -66,6 +67,7 @@ class AndroidPrivateAiScreen extends StatelessWidget {
   final AndroidPrivateAiChatPort chat;
   final VoidCallback? onOpenVoiceCall;
   final VoidCallback? onOpenWorkbench;
+  final Future<void> Function(BuildContext context)? onOpenDshAssistant;
 
   /// Encrypted local pending queue for messages the host could not take.
   /// Null keeps older callers source-compatible and hides the section.
@@ -86,6 +88,7 @@ class AndroidPrivateAiScreen extends StatelessWidget {
     chat: chat,
     onOpenVoiceCall: onOpenVoiceCall,
     onOpenWorkbench: onOpenWorkbench,
+    onOpenDshAssistant: onOpenDshAssistant,
     document: document,
     onDismissDocument: onDismissDocument,
     readHostConfig: readHostConfig,
@@ -101,6 +104,7 @@ class _PrivateAiSession extends StatefulWidget {
     required this.chat,
     this.onOpenVoiceCall,
     this.onOpenWorkbench,
+    this.onOpenDshAssistant,
     this.document,
     this.onDismissDocument,
     this.readHostConfig,
@@ -110,6 +114,7 @@ class _PrivateAiSession extends StatefulWidget {
   final AndroidPrivateAiChatPort chat;
   final VoidCallback? onOpenVoiceCall;
   final VoidCallback? onOpenWorkbench;
+  final Future<void> Function(BuildContext context)? onOpenDshAssistant;
   final PluginDocumentPayload? document;
   final VoidCallback? onDismissDocument;
   final Future<PrivateAiHostChatConfig> Function()? readHostConfig;
@@ -124,6 +129,7 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
   final _history = ScrollController();
   var _invalidated = false;
   var _running = false;
+  var _openingDsh = false;
   bool _switchingMode = false;
   bool _nextTurnUsesNewMode = false;
   String? _localNotice;
@@ -134,7 +140,7 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
   bool get _working => _running || _chat.busy;
   bool get _canReadProfile =>
       _current && _chat.initialized && _chat.online && !_working;
-  bool get _canSend => _current && _blockReason == null;
+  bool get _canSend => _current && !_openingDsh && _blockReason == null;
 
   bool get _pendingAtLimit => _chat.hostPendingCount >= 48;
 
@@ -258,8 +264,31 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
     );
   }
 
+  Future<void> _openDsh() async {
+    if (_openingDsh ||
+        !_current ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    final open = widget.onOpenDshAssistant;
+    if (open == null) {
+      showDshUnavailable(context);
+      return;
+    }
+    setState(() => _openingDsh = true);
+    try {
+      await open(context);
+    } catch (_) {
+      if (mounted && _current && ModalRoute.of(context)?.isCurrent != false) {
+        showDshUnavailable(context);
+      }
+    } finally {
+      if (mounted) setState(() => _openingDsh = false);
+    }
+  }
+
   void _selectMode(PrivateAiChatMode mode) {
-    if (!_current) return;
+    if (_openingDsh || !_current) return;
     final generating = _chat.pendingUserText != null;
     final before = _chat.mode;
     _switchingMode = true;
@@ -533,7 +562,7 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
         : _nonEmpty(_chat.model) ?? '未配置';
     final persona = _personaLabel(_chat);
     final reason = _blockReason;
-    return Scaffold(
+    final chatView = Scaffold(
       appBar: title,
       body: SafeArea(
         top: false,
@@ -710,21 +739,8 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                               child: Row(
                                 children: [
                                   ChatIntentSwitch(
-                                    localPlugin: true,
-                                    assistant:
-                                        _chat.mode != PrivateAiChatMode.chat,
-                                    onChanged: (assistant) {
-                                      if (assistant ==
-                                          (_chat.mode !=
-                                              PrivateAiChatMode.chat)) {
-                                        return;
-                                      }
-                                      _selectMode(
-                                        assistant
-                                            ? PrivateAiChatMode.work
-                                            : PrivateAiChatMode.chat,
-                                      );
-                                    },
+                                    opening: _openingDsh,
+                                    onOpen: () => unawaited(_openDsh()),
                                   ),
                                   const SizedBox(width: 8),
                                   _ModeCapsule(
@@ -753,7 +769,10 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
                                   child: TextField(
                                     key: const Key('private-ai-draft'),
                                     controller: _draft,
-                                    enabled: _chat.initialized && !_working,
+                                    enabled:
+                                        _chat.initialized &&
+                                        !_working &&
+                                        !_openingDsh,
                                     minLines: 1,
                                     maxLines: compact ? 2 : 4,
                                     decoration: const InputDecoration(
@@ -792,6 +811,7 @@ class _PrivateAiSessionState extends State<_PrivateAiSession> {
         ),
       ),
     );
+    return ChatWorkspaceGuard(opening: _openingDsh, child: chatView);
   }
 }
 

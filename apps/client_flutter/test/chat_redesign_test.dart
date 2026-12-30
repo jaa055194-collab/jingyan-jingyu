@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:client_flutter/app/app_theme.dart';
 import 'package:client_flutter/app/shell_view_model.dart';
 import 'package:client_flutter/features/chat/chat_pane.dart';
@@ -55,6 +57,19 @@ class _Model extends TestShellModel {
 
   @override
   String? selectedAttachmentName;
+  int sends = 0;
+  int attachmentSends = 0;
+  @override
+  Future<void> sendSelectedAttachment() async {
+    attachmentSends++;
+  }
+
+  @override
+  Future<void> sendMessage() async {
+    sends++;
+    await super.sendMessage();
+  }
+
   @override
   bool get supportsVoiceRecording => true;
   @override
@@ -70,6 +85,7 @@ Future<void> _pump(
   bool overview = false,
   double scale = 1,
   ValueChanged<String>? onOpen,
+  Future<void> Function(BuildContext, String, String)? onDsh,
 }) async {
   tester.view.physicalSize = const Size(320, 740);
   tester.view.devicePixelRatio = 1;
@@ -92,7 +108,12 @@ Future<void> _pump(
                   model: model,
                   onSelected: (id) => model.selectConversation(id),
                 )
-              : ChatPane(model: model, onBack: () {}, onOpenCompanion: onOpen),
+              : ChatPane(
+                  model: model,
+                  onBack: () {},
+                  onOpenCompanion: onOpen,
+                  onOpenDshAssistant: onDsh,
+                ),
         ),
       ),
     ),
@@ -132,11 +153,28 @@ void main() {
   );
 
   testWidgets(
-    'switch preserves draft, pending attachment, reply and history offset',
+    'DSH opens once, without sending, and returns to the same draft, attachment and history offset',
     (tester) async {
       final model = _Model()..selectedAttachmentName = 'note.txt';
       final opened = <String>[];
-      await _pump(tester, model, onOpen: opened.add);
+      final requests = <(String, String)>[];
+      final gate = Completer<void>();
+      await _pump(
+        tester,
+        model,
+        onOpen: opened.add,
+        onDsh: (context, id, ai) async {
+          requests.add((id, ai));
+          await gate.future;
+          if (!context.mounted) return;
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  Scaffold(appBar: AppBar(title: const Text('DSH 工作区'))),
+            ),
+          );
+        },
+      );
       await tester.tap(find.byKey(const Key('chat-companion-profile')));
       expect(opened, ['partner-id']);
       await tester.enterText(find.byKey(const Key('composer')), '已经写好的正文');
@@ -148,12 +186,35 @@ void main() {
       await tester.pumpAndSettle();
       final before = controller.offset;
       final history = model.messages;
-      await tester.tap(find.byKey(const Key('chat-intent-assistant')));
+      final pane = tester.state(find.byType(ChatPane));
+      final assistant = find.byKey(const Key('chat-intent-assistant'));
+      final send = find.widgetWithIcon(IconButton, Icons.send);
+      final sendBeforeRebuild = tester.widget<IconButton>(send).onPressed!;
+      final sendAttachmentBeforeRebuild = tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '发送附件'))
+          .onPressed!;
+      await tester.tap(assistant);
+      await tester.tap(assistant);
+      sendBeforeRebuild();
+      sendAttachmentBeforeRebuild();
       await tester.pumpAndSettle();
-      expect(find.textContaining('下一条生效'), findsOneWidget);
-      expect(find.byTooltip('打开任务模板'), findsOneWidget);
+      expect(requests, [('ai', 'partner-id')]);
+      expect(find.byKey(const Key('chat-dsh-opening')), findsOneWidget);
+      expect(tester.widget<IconButton>(send).onPressed, isNull);
+      expect(model.sends, 0);
+      expect(model.attachmentSends, 0);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('DSH 工作区'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chat-dsh-opening')), findsNothing);
+      expect(tester.state(find.byType(ChatPane)), same(pane));
+      expect(tester.widget<IconButton>(send).onPressed, isNotNull);
+      expect(model.sends, 0);
       expect(model.draft, '已经写好的正文');
       expect(model.selectedAttachmentName, 'note.txt');
+      expect(model.attachmentSends, 0);
       expect(identical(model.messages, history), isTrue);
       expect(controller.offset, before);
       expect(model.selectedConversationId, 'ai');
@@ -161,13 +222,59 @@ void main() {
     },
   );
 
+  testWidgets('missing DSH does not send or insert a template', (tester) async {
+    final model = _Model()..drafts['ai'] = '保留这段话';
+    await _pump(tester, model);
+    await tester.tap(find.text('助手'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('暂无法使用本机 DSH 助手'), findsOneWidget);
+    expect(model.sends, 0);
+    expect(model.draft, '保留这段话');
+    expect(find.text('列清单'), findsNothing);
+  });
+
+  testWidgets('late DSH failure cannot interrupt the next account', (
+    tester,
+  ) async {
+    final model = _Model();
+    final first = Completer<void>();
+    final second = Completer<void>();
+    final owners = <String?>[];
+    await _pump(
+      tester,
+      model,
+      onDsh: (context, id, ai) {
+        owners.add(model.connectedAccountId);
+        return owners.length == 1 ? first.future : second.future;
+      },
+    );
+    await tester.tap(find.text('助手'));
+    await tester.pumpAndSettle();
+    model.connectedAccountId = 'another-owner';
+    model.updateDraft('新账号草稿');
+    model.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chat-dsh-opening')), findsNothing);
+    await tester.tap(find.text('助手'));
+    await tester.pumpAndSettle();
+    expect(owners, ['owner', 'another-owner']);
+    first.completeError(StateError('old workspace'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('暂无法使用本机 DSH 助手'), findsNothing);
+    expect(find.byKey(const Key('chat-dsh-opening')), findsOneWidget);
+    second.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chat-dsh-opening')), findsNothing);
+    expect(model.draft, '新账号草稿');
+    expect(model.sends, 0);
+  });
+
   testWidgets(
     'a selected starter is editable before send and is scoped to the original peer',
     (tester) async {
       final model = _Model()..drafts['ai'] = '项目会议';
       await _pump(tester, model);
-      await tester.tap(find.text('助手'));
-      await tester.pumpAndSettle();
+      expect(find.byTooltip('任务模板与聊天开场白'), findsOneWidget);
       await tester.tap(find.byKey(const Key('chat-intent-tools')));
       await tester.pumpAndSettle();
       expect(model.draft, '项目会议');
@@ -175,13 +282,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(model.draft, '帮我把下面的内容整理成待办清单。\n项目会议');
       expect(model.messages.last.id, 'pending');
-      await tester.tap(find.text('陪伴'));
-      await tester.pumpAndSettle();
-      expect(find.byTooltip('打开聊天开场白'), findsOneWidget);
       await tester.tap(find.byKey(const Key('chat-intent-tools')));
       await tester.pumpAndSettle();
       await model.selectConversation('friend');
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('聊聊今天'));
       await tester.tap(find.text('聊聊今天'));
       await tester.pumpAndSettle();
       expect(model.draft, isEmpty);

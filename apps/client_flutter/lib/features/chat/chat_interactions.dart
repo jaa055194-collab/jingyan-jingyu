@@ -8,19 +8,17 @@ import '../../ui/jy_motion.dart';
 import '../../ui/jy_palette.dart';
 import '../../ui/jy_tokens.dart';
 
-/// The host uses this as an input-tool selector. The private client binds it
-/// to the accepted plugin mode. The control never decides what gets sent.
+/// This opens the embedded DSH workspace. Chat templates and private AI
+/// plugin modes have their own controls and never change the destination.
 class ChatIntentSwitch extends StatelessWidget {
   const ChatIntentSwitch({
     super.key,
-    required this.assistant,
-    required this.onChanged,
-    this.localPlugin = false,
+    required this.opening,
+    required this.onOpen,
   });
 
-  final bool assistant;
-  final ValueChanged<bool> onChanged;
-  final bool localPlugin;
+  final bool opening;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -35,21 +33,20 @@ class ChatIntentSwitch extends StatelessWidget {
         children: [
           for (final value in [false, true])
             Semantics(
-              selected: assistant == value,
+              selected: opening == value,
               inMutuallyExclusiveGroup: true,
               child: Tooltip(
-                message: localPlugin
-                    ? (value ? '使用工作或开发插件' : '使用对话模式')
-                    : (value ? '使用任务模板' : '使用聊天开场白'),
+                message: value ? '打开本机 DSH 助手' : '当前陪伴聊天',
                 child: TextButton(
                   key: Key(
                     value ? 'chat-intent-assistant' : 'chat-intent-companion',
                   ),
                   style: TextButton.styleFrom(
-                    foregroundColor: assistant == value
+                    foregroundColor: colors.text2,
+                    disabledForegroundColor: opening == value
                         ? colors.onSignal
                         : colors.text2,
-                    backgroundColor: assistant == value
+                    disabledBackgroundColor: opening == value
                         ? colors.signal
                         : Colors.transparent,
                     minimumSize: const Size(48, 36),
@@ -60,7 +57,7 @@ class ChatIntentSwitch extends StatelessWidget {
                         ? Duration.zero
                         : JyDurations.micro,
                   ),
-                  onPressed: () => onChanged(value),
+                  onPressed: opening || !value ? null : onOpen,
                   child: Text(value ? '助手' : '陪伴'),
                 ),
               ),
@@ -71,24 +68,68 @@ class ChatIntentSwitch extends StatelessWidget {
   }
 }
 
+/// Keep the same composer and scroll view mounted while the workspace is
+/// starting and while its route is on top. Block both pointer and IME input.
+class ChatWorkspaceGuard extends StatelessWidget {
+  const ChatWorkspaceGuard({
+    super.key,
+    required this.opening,
+    required this.child,
+  });
+
+  final bool opening;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      ExcludeFocus(
+        excluding: opening,
+        child: ExcludeSemantics(
+          excluding: opening,
+          child: AbsorbPointer(absorbing: opening, child: child),
+        ),
+      ),
+      if (opening)
+        ColoredBox(
+          color: Colors.black26,
+          child: Center(
+            child: Semantics(
+              liveRegion: true,
+              child: Material(
+                key: const Key('chat-dsh-opening'),
+                color: JyPalette.of(context).raised,
+                borderRadius: BorderRadius.circular(16),
+                child: const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('正在打开本机 DSH 助手…'),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+void showDshUnavailable(BuildContext context) {
+  ScaffoldMessenger.of(context)
+      .showSnackBar(const SnackBar(content: Text('此会话暂无法使用本机 DSH 助手。')));
+}
+
 /// Produces only a user-selected piece of editable text. No host parameters,
 /// hidden instructions or changes to an in-flight request are involved.
-Future<String?> chooseChatStarter(
-  BuildContext context, {
-  required bool assistant,
-}) {
-  final choices = assistant
-      ? const [
-          (Icons.checklist_rounded, '列清单', '帮我把下面的内容整理成待办清单。'),
-          (Icons.calendar_month_outlined, '做计划', '帮我按优先级安排这件事，列出时间和步骤。'),
-          (Icons.edit_note_rounded, '润色文字', '请保留原意，把下面这段话改得自然、简洁。'),
-          (Icons.subject_rounded, '提炼要点', '请概括下面的内容，标出最重要的三点。'),
-        ]
-      : const [
-          (Icons.wb_twilight_outlined, '聊聊今天', '今天有件事想和你分享。'),
-          (Icons.favorite_outline_rounded, '说说心情', '我想说说现在的感受，你先听我讲好吗？'),
-          (Icons.lightbulb_outline_rounded, '一起想想', '有件事我还没想明白，陪我一起想想吧。'),
-        ];
+Future<String?> chooseChatStarter(BuildContext context) {
+  const choices = [
+    (Icons.checklist_rounded, '列清单', '帮我把下面的内容整理成待办清单。'),
+    (Icons.calendar_month_outlined, '做计划', '帮我按优先级安排这件事，列出时间和步骤。'),
+    (Icons.edit_note_rounded, '润色文字', '请保留原意，把下面这段话改得自然、简洁。'),
+    (Icons.subject_rounded, '提炼要点', '请概括下面的内容，标出最重要的三点。'),
+    (Icons.wb_twilight_outlined, '聊聊今天', '今天有件事想和你分享。'),
+    (Icons.favorite_outline_rounded, '说说心情', '我想说说现在的感受，你先听我讲好吗？'),
+    (Icons.lightbulb_outline_rounded, '一起想想', '有件事我还没想明白，陪我一起想想吧。'),
+  ];
   return showModalBottomSheet<String>(
     context: context,
     showDragHandle: true,
@@ -102,10 +143,7 @@ Future<String?> chooseChatStarter(
         shrinkWrap: true,
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         children: [
-          Text(
-            assistant ? '任务模板' : '聊天开场白',
-            style: Theme.of(context).textTheme.titleLarge,
-          ),
+          Text('任务模板与聊天开场白', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: JySpace.xs),
           Text(
             '点选后加到草稿开头，你可以编辑后再发送。',

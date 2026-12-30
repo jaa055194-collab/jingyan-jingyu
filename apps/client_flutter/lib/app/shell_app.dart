@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show Listenable, defaultTargetPlatform;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show Completer, unawaited;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -1073,6 +1073,106 @@ class _ShellHomeState extends State<_ShellHome> {
   void _openCompanionRoute([String? aiAccountId]) =>
       openCompanionHome(context, widget.model, aiAccountId: aiAccountId);
 
+  /// Resolves the own-AI account represented by one direct chat. This repeats
+  /// the chat pane's conservative resolution so the DSH entry is never opened
+  /// for a stale conversation, a friend chat, or a disabled AI.
+  String? _dshAiForConversation(String conversationId) {
+    final model = widget.model;
+    if (!model.authenticated || model.locked) return null;
+    final conversation = model.conversations
+        .where((row) => row.id == conversationId)
+        .firstOrNull;
+    if (conversation == null || conversation.kind != 'direct') return null;
+    final peer = conversation.peer;
+    if (peer != null && !peer.isAi) return null;
+    var aiAccountId =
+        peer?.accountId ?? model.stickyAiForConversation(conversationId);
+    if (aiAccountId == null) {
+      for (final ai in model.ownAiAccounts) {
+        final state = model.ownAiDirectState(ai.accountId);
+        if (!ai.disabled && state.conversationId == conversationId) {
+          aiAccountId = ai.accountId;
+          break;
+        }
+      }
+    }
+    if (aiAccountId == null || aiAccountId.isEmpty) return null;
+    final ai = model.ownAiAccounts
+        .where((row) => row.accountId == aiAccountId)
+        .firstOrNull;
+    if (ai?.disabled == true || (model.ownAiLoaded && ai == null)) return null;
+    return aiAccountId;
+  }
+
+  /// Opens the real embedded DSH harness for the current direct chat. The
+  /// future intentionally stays pending while the DSH page is visible so the
+  /// chat's assistant state cannot fall back to the ordinary composer behind
+  /// the overlay. It completes when the user returns to Jingyan or the
+  /// authenticated session becomes invalid.
+  Future<void> _openDshAssistant(
+    BuildContext sourceContext,
+    String conversationId,
+    String aiAccountId,
+  ) async {
+    final model = widget.model;
+    if (model is! ClientRuntime ||
+        defaultTargetPlatform != TargetPlatform.android ||
+        !model.authenticated ||
+        model.locked ||
+        model.selectedConversationId != conversationId ||
+        _dshAiForConversation(conversationId) != aiAccountId) {
+      throw StateError('当前聊天已变化，无法打开本机 DSH 助手');
+    }
+    final agent = _officialAgent;
+    if (agent == null) throw StateError('本机 DSH 宿主尚未就绪');
+    final host = _officialAgentHost;
+    if (!agent.initialized) {
+      if (host != null) {
+        await host.initialize();
+      } else {
+        await agent.initialize();
+      }
+    }
+    final owner = model.connectedAccountId;
+    final session = model.ownAiSessionContext;
+    bool current() =>
+        mounted &&
+        identical(model, widget.model) &&
+        model.authenticated &&
+        !model.locked &&
+        model.connectedAccountId == owner &&
+        model.ownAiSessionContext == session &&
+        model.selectedConversationId == conversationId &&
+        _dshAiForConversation(conversationId) == aiAccountId;
+    if (!sourceContext.mounted || !current()) return;
+
+    if (!agent.running) {
+      await agent.requestEnable(sourceContext, openWhenReady: false);
+    }
+    if (!current() || !agent.running) {
+      throw StateError(agent.errorMessage ?? '本机 DSH 引擎未进入运行状态');
+    }
+    await agent.enterOfficialUi();
+    if (!current()) return;
+    if (!agent.overlayPresent) {
+      throw StateError(agent.errorMessage ?? '官方 DSH 界面未能打开');
+    }
+
+    final done = Completer<void>();
+    void observe() {
+      if (done.isCompleted) return;
+      if (!current() || !agent.overlayVisible) done.complete();
+    }
+
+    agent.addListener(observe);
+    observe();
+    try {
+      await done.future;
+    } finally {
+      agent.removeListener(observe);
+    }
+  }
+
   /// Secondary tools remain one tap away from the chat overview. They are
   /// deliberately kept out of the four-destination dock, while their real
   /// feature pages continue to use the existing guarded data wiring.
@@ -1286,6 +1386,7 @@ class _ShellHomeState extends State<_ShellHome> {
                         openRevision: _chatOpenRevision,
                         avatar: _chatAvatar(active: chatVisible),
                         onOpenCompanion: _openCompanionRoute,
+                        onOpenDshAssistant: _openDshAssistant,
                         visible: chatVisible,
                       ),
                     ),
@@ -1318,6 +1419,7 @@ class _ShellHomeState extends State<_ShellHome> {
                     openRevision: _chatOpenRevision,
                     avatar: _chatAvatar(active: chatVisible),
                     onOpenCompanion: _openCompanionRoute,
+                    onOpenDshAssistant: _openDshAssistant,
                     visible: chatVisible,
                     // 通话与语音房入口仅接入 Android 原生运行时。
                     onOpenVoiceCall:
