@@ -1064,13 +1064,30 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
       return;
     }
     final store = storage;
+    final generation = _generation;
+    final previous = _savedConversation;
     _savedConversation = id;
     try {
-      await writeClientSection(store, 'lastHostConversation', id);
+      await writeClientSection(
+        store,
+        'lastHostConversation',
+        id,
+        checkActive: () {
+          if (!_current(generation) ||
+              !identical(store, storage) ||
+              _switching ||
+              locked ||
+              _savedConversation != id) {
+            throw const _ReadInterrupted();
+          }
+        },
+      );
     } catch (_) {
       // A failed preference write never blocks sending or opening a chat.
-      if (identical(store, storage) && _savedConversation == id) {
-        _savedConversation = null;
+      if (_current(generation) &&
+          identical(store, storage) &&
+          _savedConversation == id) {
+        _savedConversation = previous;
       }
     }
   }
@@ -4982,9 +4999,10 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_disposed) return;
-    // Save one launch target when the visible chat backgrounds, before the
-    // lock policy runs. Frequent taps need not rewrite the account snapshot.
+    // A lock-enabled session checkpoints the visible chat while unlocked.
+    // Never start a new account write as the lock takes effect.
     if (state != AppLifecycleState.resumed &&
+        !appLockEnabled &&
         _chatVisible &&
         _selected != null) {
       unawaited(_rememberConversation(_selected));
@@ -6846,6 +6864,11 @@ class ClientRuntime extends ShellViewModel with WidgetsBindingObserver {
   Future<void> _advanceVisibleRead(String? conversationId) async {
     if (conversationId == null || conversationId.isEmpty) return;
     if (!_chatOnScreen(conversationId)) return;
+    if (appLockEnabled && _savedConversation != conversationId) {
+      final generation = _generation;
+      await _rememberConversation(conversationId);
+      if (!_current(generation) || !_chatOnScreen(conversationId)) return;
+    }
     final locate = _locate;
     if (locate != null && locate.conversationId == conversationId) {
       switch (locate.phase) {

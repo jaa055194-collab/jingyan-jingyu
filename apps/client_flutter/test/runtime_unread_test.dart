@@ -386,6 +386,9 @@ void main() {
       await started.future.timeout(const Duration(seconds: 5));
       expect(host.acks, hasLength(1));
       final beforeLock = await shellFile.readAsString();
+      // The resume target must already be durable while unlocked. Even a
+      // preference write after the lifecycle lock would violate this guard.
+      expect(jsonDecode(beforeLock)['lastHostConversation'], _read);
       expect(runtime.shell.readSeqFor(_read), 1);
 
       runtime.didChangeAppLifecycleState(AppLifecycleState.paused);
