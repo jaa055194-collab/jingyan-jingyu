@@ -1,7 +1,10 @@
+import 'package:client_flutter/app/app_theme.dart';
 import 'package:client_flutter/features/app_update/app_update_controller.dart';
 import 'package:client_flutter/features/app_update/app_update_screen.dart';
 import 'package:client_flutter/net/app_update_api.dart';
 import 'package:client_flutter/platform/native_platform.dart';
+import 'package:client_flutter/ui/ui.dart' show JySlab;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -52,7 +55,12 @@ class _FakePort extends AppUpdatePort {
   @override
   Future<void> initialize() async => initializeCalls++;
   @override
-  Future<void> check() async => checkCalls++;
+  Future<void> check() async {
+    checkCalls++;
+    phase = AppUpdatePhase.checking;
+    notifyListeners();
+  }
+
   @override
   Future<void> download() async => downloadCalls++;
   @override
@@ -102,6 +110,69 @@ void main() {
     await tester.pump();
     expect(port.checkCalls, 1);
   });
+
+  for (final (width, systemScale, appScale) in const [
+    (320.0, 2.0, 1.5),
+    (390.0, 1.0, 1.0),
+  ]) {
+    testWidgets(
+      'checking shows the full status and spinner at ${width.toInt()}px '
+      'with system scale $systemScale and app scale $appScale',
+      (tester) async {
+        final port = _FakePort();
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 844);
+        tester.platformDispatcher.textScaleFactorTestValue = systemScale;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildAppTheme(Brightness.light),
+            builder: (context, child) {
+              // Match the shell's combination of system and in-app text scales.
+              final media = MediaQuery.of(context);
+              return MediaQuery(
+                data: media.copyWith(
+                  textScaler: TextScaler.linear(
+                    media.textScaler.scale(1) * appScale,
+                  ),
+                ),
+                child: child!,
+              );
+            },
+            home: AppUpdateScreen(createPort: () => port),
+          ),
+        );
+        final check = find.byKey(const Key('app-update-check'));
+        await tester.ensureVisible(check);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.tap(check);
+        await tester.pump();
+        expect(port.checkCalls, 1);
+        expect(tester.widget<FilledButton>(check).onPressed, isNull);
+
+        final status = find.byKey(const Key('app-update-status'));
+        final text = tester.renderObject<RenderParagraph>(status);
+        expect(text.text.toPlainText(), '正在检查更新…');
+        expect(text.textScaler.scale(1), systemScale * appScale);
+        expect(text.didExceedMaxLines, isFalse);
+        final label = tester.getRect(status);
+        final spinner = tester.getRect(find.byType(CircularProgressIndicator));
+        final card = find.ancestor(of: status, matching: find.byType(JySlab));
+        final viewport = tester.getRect(find.byType(SingleChildScrollView));
+        final visible = tester.getRect(card).intersect(viewport);
+        expect(viewport.width, width);
+        expect(tester.takeException(), isNull, reason: 'status $label in $visible');
+        expect(spinner.isEmpty, isFalse);
+        expect(visible.intersect(spinner), spinner);
+        expect(visible.intersect(label), label);
+        expect(label.overlaps(spinner), isFalse);
+      },
+    );
+  }
 
   testWidgets('available shows the release and starts a download', (tester) async {
     final port = await _pump(
