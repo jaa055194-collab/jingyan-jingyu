@@ -215,15 +215,17 @@ class _AppUpdateScreenState extends State<AppUpdateScreen>
         '点击"检查更新"，从服务器读取最新安装包。',
         key: Key('app-update-status'),
       ),
-      AppUpdatePhase.checking => Row(
-        children: const [
+      AppUpdatePhase.checking => const Row(
+        children: [
           SizedBox(
             width: 18,
             height: 18,
             child: CircularProgressIndicator(strokeWidth: 2),
           ),
           SizedBox(width: JySpace.sm),
-          Text('正在检查更新…', key: Key('app-update-status')),
+          Flexible(
+            child: Text('正在检查更新…', key: Key('app-update-status')),
+          ),
         ],
       ),
       AppUpdatePhase.noRelease => const Text(
